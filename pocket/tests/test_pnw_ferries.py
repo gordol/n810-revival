@@ -39,3 +39,15 @@ class FerryTests(unittest.TestCase):
                 before=sailing.pose(half-.001)[2]
                 after=sailing.pose(half+.001)[2]
                 self.assertLess(abs(math.remainder(after-before,math.tau)),.001)
+
+    def test_vehicle_ramp_matches_deck_and_street_height_at_both_ends(self):
+        slip=ferries.VehicleSlip('ferry',0,(10.,-12.),7.3,.57,50.,False)
+        for along,expected in [(0,7.3),(25,4.8),(50,2.3),(75,2.3)]:
+            position=slip.position(along)
+            self.assertAlmostEqual(slip.floor(*position),expected)
+            self.assertAlmostEqual(slip.offsets(*position)[0],along)
+        self.assertIsNone(slip.floor(300.,400.))
+        hull,ramp=slip.actors()
+        self.assertEqual(hull[0],8)
+        self.assertEqual(ramp[0],21)
+        self.assertAlmostEqual(ramp[2]+ramp[6],2.3)

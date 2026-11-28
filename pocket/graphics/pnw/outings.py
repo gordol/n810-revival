@@ -627,7 +627,7 @@ class ExploreMenu(HikeMenu):
         elif label in OUTINGS:
             key=OUTINGS[label]
             available=dict(v.dock_services()) if key in ferries.SERVICES else {}
-            if key in available:v.board_ferry(key,available[key])
+            if key in available:v.select_ferry(key,available[key])
             elif available and v.road and not ferries.SERVICES[key].accepts(v.road):
                 v.travel_error='This passenger service accepts walkers and bicycles.'
             else:v.start_outing(key)

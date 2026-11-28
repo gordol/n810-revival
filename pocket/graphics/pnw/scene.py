@@ -701,6 +701,7 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
 class RainierView:
     outing=pending_outing=stair_goal=None
     ride_time=0.
+    vehicle_slip=None
     ferry_vehicle=None
     arriving_vehicle=None
     needle_deck=False
@@ -980,8 +981,20 @@ class RainierView:
         position=(self.road.x,self.road.z) if self.road else self.camera[:2]
         return tuple(ferries.nearby(position,self.road))
 
-    def board_ferry(self,key,end):
+    def select_ferry(self,key,end):
         if (key,end) not in self.dock_services():return False
+        if self.road and not ferries.SERVICES[key].fast and self.road.kind!='bicycle':
+            self.vehicle_slip=ferries.VehicleSlip.at(key,end,lambda x,z:surface(self.world[0],x,z))
+            self.road.cruise=False
+            self.road.assist=False
+            self.notebook=None
+            return True
+        return self.board_ferry(key,end)
+
+    def board_ferry(self,key,end):
+        slip=self.vehicle_slip
+        if not (slip and not slip.unloading and (slip.service,slip.end)==(key,end)):
+            if (key,end) not in self.dock_services():return False
         road=self.road
         self.start_outing(key)
         self.boarding_time=end*(ferries.SERVICES[key].crossing+ferries.DOCK_TIME)
@@ -996,10 +1009,16 @@ class RainierView:
         sailing=ferries.SERVICES[self.outing]
         end=sailing.dock(self.ride_time)
         if end is None:return
+        key=self.outing
         vehicle=self.ferry_vehicle
         landing=sailing.road_exit(end) if vehicle else sailing.landside(end)
         self.start_outing('market',landing)
         self.arriving_vehicle=vehicle
+        if vehicle and not sailing.fast and vehicle.kind!='bicycle':
+            self.vehicle_slip=ferries.VehicleSlip.at(
+                key,end,lambda x,z:surface(self.world[0],x,z),unloading=True)
+            slip=self.vehicle_slip
+            self.stair_landing=(*slip.position(slip.length+21.),slip.heading+math.pi,.04)
 
     def footer(self,x,width):
         if self.outing in ferries.SERVICES:
@@ -1168,7 +1187,10 @@ class RainierView:
             elif not hit(box,x,y):continue
             if action.startswith('board:'):
                 _,key,end=action.split(':')
-                self.board_ferry(key,int(end))
+                self.select_ferry(key,int(end))
+            elif action=='sail-now':
+                slip=self.vehicle_slip
+                self.board_ferry(slip.service,slip.end)
             elif action in ('stairs-up','stairs-down','stairs-market'):
                 if action=='stairs-market':
                     from pnw.seattle_places import arcade_origin
@@ -1617,6 +1639,8 @@ class RainierView:
             sailing=ferries.SERVICES[key]
             label=('Fast' if sailing.fast else 'Ferry')+' to '+ferries.PORTS[sailing.ports[1-end]].removesuffix(' Fast Ferry Dock')
             sail_buttons.append((f'board:{key}:{end}',label,(0,3+3*index,min(width,28),3)))
+        if self.vehicle_slip:
+            sail_buttons=[] if self.vehicle_slip.unloading else [('sail-now','Board now',(0,4,13,3))]
         if self.road:
             options=(('repair','Repair'),('paint','Paint'),('tune','Factory tune' if self.road.tuned else 'Street tune'),
                      ('leave-shop','Done')) if self.road.at_shop() else (('leave-shop','Cancel shop'),) if self.road.shop_target else (('shop','Auto shop'),)
@@ -1715,6 +1739,7 @@ class RainierView:
     def start_outing(self,outing,landing=None):
         self.stair_goal=None
         self.stair_landing=landing
+        self.vehicle_slip=None
         self.ferry_vehicle=self.arriving_vehicle=None
         self.boarding_time=0.
         from pnw.outings import build_world as build_outing
@@ -1936,6 +1961,14 @@ class RainierView:
                 from pnw.seattle_places import BridgeRoads
                 self.road.bridge_roads=BridgeRoads(lambda x,z:surface(field,x,z))
             self.road.bridge_roads.sample(owner.x,owner.z,surface(field,owner.x,owner.z),update=True)
+        if self.vehicle_slip and self.road and not self.travel_job:
+            slip=self.vehicle_slip
+            along,across=slip.offsets(self.road.x,self.road.z)
+            if slip.unloading and (along<1 or abs(across)>14):
+                self.vehicle_slip=None
+            elif not slip.unloading:
+                if along>slip.length+8 and abs(across)<4.4:self.board_ferry(slip.service,slip.end)
+                elif math.dist(slip.shore,(self.road.x,self.road.z))>slip.length+200:self.vehicle_slip=None
         if self.bike:owner.x,owner.z,owner.yaw,owner.pitch=self.bike.advance(dt,self.walk_height)
         if any(self.pad_sticks) and not (self.road or self.bike or self.ski or self.climb or self.glider or self.notebook or self.album):
             self.walk_with_controller(owner,dt)
@@ -2049,6 +2082,9 @@ class RainierView:
             self.camera=camera;self.age=age;self.pixel_dirty=True
 
     def walk_height(self,x,z):
+        if self.vehicle_slip:
+            deck=self.vehicle_slip.floor(x,z)
+            if deck is not None:return deck
         if self.outing in market_visit.FLOORS:return market_visit.stairs(self.outing,x,z)
         if self.outing=='needle' and self.needle_deck:
             from pnw.seattle_places import DECK_HEIGHT,places
@@ -2382,6 +2418,10 @@ class RainierView:
                 poses.append((kind,vx,deck,vz,math.degrees(angle),0.,vehicle.paint))
         elif sound_region:
             docks=set()
+            if self.vehicle_slip:
+                slip=self.vehicle_slip
+                docks.add((ferries.SERVICES[slip.service].ports[slip.end],False))
+                poses.extend(slip.actors())
             for sailing in ferries.SERVICES.values():
                 for end,port in enumerate(sailing.ports):
                     if (port,sailing.fast) in docks:continue
@@ -2512,7 +2552,9 @@ class RainierView:
                         # Continue the surface under this axle only when it is
                         # close to the vehicle's actual elevation.
                         deck=self.traffic_bridges.lane_height(u,v,angle,bed) if self.traffic_bridges else bed
-                        heights.append(min((bed,deck),key=lambda h:abs(h-py)))
+                        slip_floor=self.vehicle_slip.floor(u,v) if self.vehicle_slip else None
+                        heights.append(slip_floor if slip_floor is not None and abs(slip_floor-py)<4.
+                                       else min((bed,deck),key=lambda h:abs(h-py)))
                     grade=(heights[1]-heights[0])*.5
                     slopes=(grade*sn,grade*cs)
                 packed.extend((*pose,*slopes))
@@ -2615,6 +2657,9 @@ class RainierView:
                 ink.label(1,3,label[:w-4],0xFFD15A)
             if self.road:
                 ink.label(1,1,self.road.hint(),0xFFEDBF)
+                if self.vehicle_slip:
+                    instruction='Drive down the ramp to shore' if self.vehicle_slip.unloading else 'Drive up the striped ferry ramp'
+                    ink.label(1,3,instruction,0xFFEDBF)
                 if self.road.actor_kind==9:
                     label='Traffic stop active' if self.road.stop_target is not None else 'Siren on' if self.road.siren else 'J: siren   K: stop car ahead'
                     ink.label(1,4,label,0xFFEDBF)

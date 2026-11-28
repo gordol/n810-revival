@@ -515,6 +515,20 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,0,0,.80f,.06f,.48f,.25f,.23f,.22f);
    }
    glPopMatrix();
+  }else if(kind==21){
+   /* Match the drivable loading bridge, including its street-end grade. */
+   float length=pose,rise=p[6];
+   glBegin(GL_QUADS);
+   glColor3f(.33f,.36f,.36f);
+   glVertex3f(-4.4f,.02f,0);glVertex3f(4.4f,.02f,0);
+   glVertex3f(4.4f,rise+.02f,length);glVertex3f(-4.4f,rise+.02f,length);
+   for(int side=-1;side<=1;side+=2){
+    float x=side*4.1f;
+    glColor3f(.92f,.72f,.22f);
+    glVertex3f(x-.09f,.035f,0);glVertex3f(x+.09f,.035f,0);
+    glVertex3f(x+.09f,rise+.035f,length);glVertex3f(x-.09f,rise+.035f,length);
+   }
+   glEnd();
   }else if(kind==20){
    market_body(0,1.25f,0,1.f,.93f,2.f,.80f,.23f,.09f);
    market_body(0,1.42f,.73f,.95f,.75f,1.40f,.13f,.25f,.32f);

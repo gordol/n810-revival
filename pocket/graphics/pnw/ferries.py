@@ -130,3 +130,45 @@ def nearby(position,ride):
             for end in (0,1):
                 if math.dist(position,sailing.landside(end)[:2])<145:
                     yield key,end
+
+@dataclass
+class VehicleSlip:
+    """Loading bridge from a mapped street approach onto the moored car deck."""
+    service: str
+    end: int
+    shore: tuple
+    height: float
+    heading: float
+    length: float
+    unloading: bool
+
+    @classmethod
+    def at(cls,key,end,terrain,unloading=False):
+        sailing=SERVICES[key]
+        x,z,yaw,_=sailing.road_exit(end)
+        px,pz=sailing.path[-1 if end else 0]
+        distance=math.hypot(px-x,pz-z)
+        heading=math.atan2(px-x,pz-z) if distance>1 else yaw+math.pi
+        return cls(key,end,(x,z),terrain(x,z),heading,max(1.,distance)+9.,unloading)
+
+    def position(self,along):
+        return (self.shore[0]+along*math.sin(self.heading),
+                self.shore[1]+along*math.cos(self.heading))
+
+    def offsets(self,x,z):
+        dx,dz=x-self.shore[0],z-self.shore[1]
+        s,c=math.sin(self.heading),math.cos(self.heading)
+        return dx*s+dz*c,dx*c-dz*s
+
+    def floor(self,x,z):
+        along,side=self.offsets(x,z)
+        if -2<=along<=self.length+58 and abs(side)<=4.4:
+            fraction=max(0.,min(1.,along/self.length))
+            return self.height+(2.3-self.height)*fraction
+        return None
+
+    def actors(self):
+        px,pz=self.position(self.length+35.)
+        angle=math.degrees(self.heading)
+        return [(8,px,0.,pz,angle,0.,0),
+                (21,self.shore[0],self.height,self.shore[1],angle,self.length,2.3-self.height)]
