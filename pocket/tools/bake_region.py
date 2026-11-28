@@ -84,7 +84,11 @@ def build(files,target,*,buildings=(),places=()):
                         if len(ring)<3:continue
                         x=sum(p[0] for p in ring)//len(ring);z=sum(p[1] for p in ring)//len(ring)
                         model='garage' if props.get('parking')=='multi-storey' else 'building'
-                        store(x,z,model,[round(height,1),[[px-x,pz-z] for px,pz in ring],x,z,len(polygon)==1])
+                        row=[round(height,1),[[px-x,pz-z] for px,pz in ring],x,z,len(polygon)==1]
+                        if props.get('building') in ('house','detached','bungalow','semidetached_house','terrace','cabin'):
+                            row.append({'home':props['building'],'roof':props.get('roof:shape',''),
+                                        'year':props.get('start_date','')})
+                        store(x,z,model,row)
     db.execute('CREATE INDEX tiles ON features(tx,tz)')
     db.commit();db.close()
     return counts

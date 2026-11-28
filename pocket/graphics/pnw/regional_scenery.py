@@ -178,7 +178,7 @@ class Neighborhood:
                                 f=(px+.22*math.cos(b),y,pz+.22*math.sin(b))
                                 face((e,f,(px,y+h*.4,pz)),(.30,.22,.15),0.)
                     continue
-                height,ring,cx,cz,roof=row
+                height,ring,cx,cz,roof,*metadata=row
                 px,pz=cx/10,cz/10
                 if len(ring)>250:continue
                 points=[(px+a/10,pz+b/10) for a,b in ring]
@@ -189,6 +189,11 @@ class Neighborhood:
                     if len(mesh)//7>246000:del mesh[start:]
                     storefront_vertices+=(len(mesh)-start)//7
                     if (round(px/4),round(pz/4)) in authored_sites():continue
+                if metadata and metadata[0].get('home') and roof:
+                    from pnw.homes import house
+                    house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0],
+                          not airborne and math.hypot(px-x,pz-z)<400 and len(mesh)//7<240000)
+                    continue
                 top=ground(px,pz)+height
                 if kind=='garage':
                     # Open ground floor with support columns around the perimeter.
