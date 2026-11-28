@@ -2335,7 +2335,11 @@ class RainierView:
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=[]
             if self.neighborhood and self.neighborhood.room:
-                reserved.append(self.neighborhood.room.patron(self.age,ground))
+                reserved.append(self.neighborhood.room.walker(self.age,ground))
+            if self.outing!='scuba' and self.neighborhood and altitude<80:
+                nearby=(d for d in self.neighborhood.walkers if math.hypot(d.x-x,d.z-z)<100)
+                for d in sorted(nearby,key=lambda d:math.hypot(d.x-x,d.z-z))[:4]:
+                    reserved.append(d.walker(self.age,ground,outside=True))
             for car in sorted(self.parked_cars,key=lambda car:math.hypot(car.x-x,car.z-z))[:8]:
                 if math.hypot(car.x-x,car.z-z)<350:
                     y=ground(car.x,car.z)

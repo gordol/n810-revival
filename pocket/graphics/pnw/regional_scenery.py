@@ -67,6 +67,7 @@ class Neighborhood:
         self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
         self.cell=None
         self.doors=[]
+        self.walkers=[]
         self.room=None
         self.places=[]
         self.signals=[]
@@ -269,6 +270,18 @@ class Neighborhood:
                     if inside:service_bay(points,curb,ground,face)
                 if roof:
                     for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
+        # Short walks along business frontages only where there is room off-road.
+        from pnw.seattle_places import on_road
+        self.walkers=[]
+        for door in self.doors:
+            if (round(door.x)*73+round(door.z)*19)%4:continue
+            path=[door.point(s,-1.65) for s in (-1.25,0.,1.25)]
+            for u,v in path:
+                boxes=bounds_by_tile.get((math.floor(u/512),math.floor(v/512)),{})
+                if on_road(u,v) or any(l<=u<=r and b<=v<=t for l,r,b,t in
+                        boxes.get((math.floor(u/32),math.floor(v/32)),())):break
+            else:
+                if abs(ground(*path[0])-ground(*path[-1]))<.6:self.walkers.append(door)
         return mesh
 
     def nearby(self,x,z):
