@@ -215,11 +215,34 @@ static void docked_ferry(void){
 static void passenger_catamaran(void){
  for(int side=-1;side<=1;side+=2){
   market_body(side*3.22f,.34f,0,1.12f,1.9f,19.5f,.11f,.24f,.37f);
-  market_panel(side*4.12f,2.3f,-9.6f,.055f,1.f,6.f,.82f,.85f,.85f);
+  for(int post=0;post<6;post++)
+   market_panel(side*4.12f,2.3f,-15.f+post*2.2f,.055f,1.f,.06f,.8f,.84f,.82f);
+  market_panel(side*4.12f,2.62f,-9.6f,.04f,.05f,6.f,.55f,.64f,.65f);
   market_panel(side*4.14f,3.28f,-9.6f,.07f,.08f,6.f,.17f,.27f,.33f);
  }
  market_panel(0,1.92f,0,4.25f,.38f,15.7f,.42f,.47f,.47f);
- market_panel(0,2.3f,4.95f,4.f,2.6f,9.f,.86f,.88f,.85f);
+ market_panel(0,2.3f,13.9f,4.f,2.6f,.10f,.85f,.88f,.86f);
+ for(int side=-1;side<=1;side+=2){
+  /* Open center door from the aft deck into the saloon aisle. */
+  market_panel(side*2.55f,2.3f,-4.f,1.45f,2.6f,.10f,.85f,.88f,.86f);
+  market_panel(side*2.55f,3.18f,-4.12f,1.05f,1.1f,.035f,.15f,.31f,.36f);
+  market_panel(side*2.55f,3.26f,-4.17f,.035f,.95f,.015f,.65f,.71f,.70f);
+  market_panel(side*3.95f,2.3f,4.95f,.10f,.90f,9.f,.84f,.87f,.84f);
+  for(int row=0;row<5;row++){
+   float z=-1.7f+row*3.15f;
+   market_panel(side*2.52f,2.3f,z,.12f,.43f,.23f,.31f,.33f,.34f);
+   market_panel(side*2.52f,2.73f,z,.92f,.16f,.46f,.13f,.36f,.39f);
+   market_panel(side*2.52f,2.85f,z-.44f,.92f,.72f,.10f,.16f,.39f,.43f);
+  }
+  market_panel(side*3.92f,3.22f,4.95f,.06f,.06f,9.f,.91f,.75f,.31f);
+ }
+ for(int z=-15;z<=13;z++)
+  market_panel(0,2.301f,z,3.93f,.003f,.013f,.35f,.40f,.40f);
+ market_panel(0,4.64f,-4.f,1.10f,.26f,.10f,.84f,.87f,.85f);
+ glColor3f(.72f,.74f,.70f);
+ glBegin(GL_QUADS);
+ glVertex3f(-4,4.9f,-4.05f);glVertex3f(4,4.9f,-4.05f);
+ glVertex3f(4,4.9f,14);glVertex3f(-4,4.9f,14);glEnd();
  market_panel(0,4.9f,4.95f,4.16f,.26f,9.2f,.13f,.37f,.48f);
  market_panel(0,5.16f,9.f,2.5f,1.7f,3.3f,.88f,.88f,.84f);
  market_panel(0,5.75f,12.32f,2.25f,.8f,.04f,.14f,.26f,.32f);

@@ -1615,7 +1615,7 @@ class RainierView:
         sail_buttons=[]
         for index,(key,end) in enumerate(self.dock_services()):
             sailing=ferries.SERVICES[key]
-            label=('Fast' if sailing.fast else 'Ferry')+' to '+ferries.PORTS[sailing.ports[1-end]]
+            label=('Fast' if sailing.fast else 'Ferry')+' to '+ferries.PORTS[sailing.ports[1-end]].removesuffix(' Fast Ferry Dock')
             sail_buttons.append((f'board:{key}:{end}',label,(0,3+3*index,min(width,28),3)))
         if self.road:
             options=(('repair','Repair'),('paint','Paint'),('tune','Factory tune' if self.road.tuned else 'Street tune'),
@@ -1819,7 +1819,12 @@ class RainierView:
                         owner.x,owner.z=nx,nz-215.
                         owner.yaw,owner.pitch=0.,-.38
                     elif self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):
-                        owner.x,owner.z,owner.yaw,owner.pitch,_=ride_pose(self.outing,self.ride_time)
+                        hull=ride_pose(self.outing,self.ride_time)
+                        owner.x,owner.z,owner.yaw,owner.pitch,_=hull
+                        if self.outing in ferries.SERVICES:
+                            sailing=ferries.SERVICES[self.outing]
+                            owner.x,owner.z=sailing.deck_position((0.,0.,0.),hull,(-1.5,-11.))
+                            owner.yaw+=.35
                     if self.outing in BAYS and self.stair_landing:
                         self.glider.board(self.stair_landing)
                         self.stair_landing=None

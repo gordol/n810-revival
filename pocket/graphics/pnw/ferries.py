@@ -95,7 +95,12 @@ class Sailing:
         # Clear promenade bounded by the hull and the passenger cabin.
         if self.fast:
             across=max(-3.6,min(3.6,across))
-            along=max(-14.,min(-5.,along))
+            along=max(-13.,min(13.,along))
+            if along>-4.6 and abs(across)>.82:
+                # Stay outside the aft bulkhead when approaching beside the
+                # door; once inside, the paired seat rows bound the aisle.
+                if along< -3.5:along=-4.6
+                else:across=math.copysign(.82,across)
         else:
             across=max(-6.6,min(6.6,across))
             along=max(-32.,min(32.,along))
