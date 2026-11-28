@@ -10,6 +10,7 @@ import zlib
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
 from pnw.terrain import layout, pixel
+from bake_housing import ResidentialAreas
 
 def place_type(props):
     for key in ('shop','amenity','tourism','office','craft','leisure'):
@@ -41,10 +42,11 @@ def build(files,target,*,buildings=(),places=()):
         return round((x-cx)*spacing*5),round((cy-y)*spacing*5)
     db=sqlite3.connect(target)
     db.execute('CREATE TABLE features (tx INTEGER,tz INTEGER,model TEXT,data BLOB)')
+    housing=ResidentialAreas(db)
     counts=Counter()
     def store(x,z,kind,data):
         counts[kind]+=1
-        db.execute('INSERT INTO features VALUES (?,?,?,?)',(x//5120,z//5120,kind,
+        return db.execute('INSERT INTO features VALUES (?,?,?,?)',(x//5120,z//5120,kind,
                    zlib.compress(json.dumps(data,separators=(',',':')).encode(),1)))
     inputs = [(file, 'tagged') for file in files]
     inputs.extend((file, 'building') for file in buildings)
@@ -57,6 +59,14 @@ def build(files,target,*,buildings=(),places=()):
                 if not geometry:continue
                 coords=geometry['coordinates'];kind=geometry['type']
                 name=props.get('name') or (props.get('names') or {}).get('primary','')
+                if kind in ('Polygon','MultiPolygon'):
+                    for polygon in coords if kind=='MultiPolygon' else [coords]:
+                        if props.get('landuse')=='residential':housing.add(polygon,project)
+                        if props.get('leisure')=='garden' and len(polygon)==1:
+                            ring=[project(*p[:2]) for p in polygon[0][:-1]]
+                            if 3<=len(ring)<=80:
+                                x=sum(p[0] for p in ring)//len(ring);z=sum(p[1] for p in ring)//len(ring)
+                                store(x,z,'garden',ring)
                 category=place_type(props)
                 if category or layer=='place':
                     label=name or props.get('brand') or ''
@@ -88,7 +98,14 @@ def build(files,target,*,buildings=(),places=()):
                         if props.get('building') in ('house','detached','bungalow','semidetached_house','terrace','cabin'):
                             row.append({'home':props['building'],'roof':props.get('roof:shape',''),
                                         'year':props.get('start_date','')})
-                        store(x,z,model,row)
+                        record=store(x,z,model,row)
+                        if props.get('building')=='yes' and not category and height<=10 and len(polygon)==1:
+                            # Exclude sheds, large buildings and long industrial footprints.
+                            area=abs(sum(a*d-b*c for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1])))/200
+                            xs,zs=zip(*ring)
+                            if 55<=area<=240 and max(max(xs)-min(xs),max(zs)-min(zs))<=260:
+                                db.execute('INSERT INTO possible_homes VALUES(?,?,?)',(record.lastrowid,x,z))
+    housing.finish(db)
     db.execute('CREATE INDEX tiles ON features(tx,tz)')
     db.commit();db.close()
     return counts

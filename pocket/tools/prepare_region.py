@@ -176,7 +176,7 @@ def install(target):
         region = cached_region()
         features = folder / 'features.osm.pbf'
         subprocess.run(['osmium', 'tags-filter', region, 'wr/building', 'nwr/shop', 'nwr/amenity',
-                        'nwr/tourism', 'nwr/office', 'nwr/craft', 'nwr/leisure', 'n/natural=tree', 'n/highway=traffic_signals', 'w/parking=multi-storey', '-o', features], check=True)
+                        'nwr/tourism', 'nwr/office', 'nwr/craft', 'nwr/leisure', 'wr/landuse=residential', 'n/natural=tree', 'n/highway=traffic_signals', 'w/parking=multi-storey', '-o', features], check=True)
         with subprocess.Popen(['osmium', 'export', features, '-f', 'geojsonseq'],
                               stdout=subprocess.PIPE) as export:
             try:

@@ -164,6 +164,11 @@ class Neighborhood:
                 if kind=='signal':
                     self.signals.append((row[0]/10,row[1]/10));continue
                 if len(mesh)//7>247000:continue
+                if kind=='garden':
+                    points=[(u/10,v/10) for u,v in row]
+                    for tri in roof_faces(points):
+                        face([(u,ground(u,v)+.055,v) for u,v in tri],(.23,.38,.18),.512)
+                    continue
                 if kind in ('tree','woodland'):
                     positions=[(row[0]/10,row[1]/10)] if kind=='tree' else row
                     for px,pz in positions:
@@ -205,9 +210,9 @@ class Neighborhood:
                     if len(mesh)//7>246000:del mesh[start:]
                     storefront_vertices+=(len(mesh)-start)//7
                     if authored:continue
-                if metadata and metadata[0].get('home') and roof:
+                if (kind=='house' or metadata and metadata[0].get('home')) and roof and not doors:
                     from pnw.homes import house
-                    house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0],
+                    house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0] if metadata else {},
                           not airborne and math.hypot(px-x,pz-z)<400 and len(mesh)//7<240000)
                     continue
                 top=ground(px,pz)+height
