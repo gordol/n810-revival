@@ -71,18 +71,19 @@ class Sailing:
         return x+45*math.sin(yaw),z+45*math.cos(yaw),yaw,0.
 
     def road_exit(self,end):
-        from pnw.regional_roads import nearby
+        from pnw.seattle_places import nearby_driving_segments
         x,z,yaw,pitch=self.landside(end)
         candidates=[]
         slip=self.path[-1 if end else 0]
-        for ax,az,dx,dz,length2,_ in nearby(x,z,120.):
+        for ax,az,dx,dz,length2,_ in nearby_driving_segments(math.floor(x/32),math.floor(z/32),4,False):
             if not length2:continue
             fraction=max(0.,min(1.,((x-ax)*dx+(z-az)*dz)/length2))
             px,pz=ax+dx*fraction,az+dz*fraction
             if (px-slip[0])*math.sin(yaw)+(pz-slip[1])*math.cos(yaw)<0:continue
             heading=math.atan2(dx,dz)
             if math.cos(heading-yaw)<0:heading+=math.pi
-            candidates.append((math.hypot(x-px,z-pz),px,pz,heading))
+            distance=math.hypot(x-px,z-pz)
+            if distance<=120.:candidates.append((distance,px,pz,heading))
         if not candidates:return x,z,yaw,pitch
         _,x,z,yaw=min(candidates)
         return x,z,yaw,pitch
