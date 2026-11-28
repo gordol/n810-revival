@@ -1804,7 +1804,9 @@ class RainierView:
                 owner.cancel_keys()
                 self.needle_deck=False
                 from pnw.outings import ROAD_RIDES,StreetRide
-                self.road=StreetRide(self.pending_outing) if self.pending_outing in ROAD_RIDES.values() else None
+                terminal=ferries.STARTS.get(self.pending_outing)
+                kind=terminal[0] if terminal else self.pending_outing
+                self.road=StreetRide(kind) if kind in ROAD_RIDES.values() else None
                 self.outing=('tacoma' if self.pending_outing.startswith('tacoma-') else 'market') if self.road else self.pending_outing
                 self.lookout_site=self.meadow_site=None
                 self.flower_sites=[]
@@ -1856,6 +1858,13 @@ class RainierView:
                     if getattr(self,'stair_landing',None):
                         owner.x,owner.z,owner.yaw,owner.pitch=self.stair_landing
                         self.stair_landing=None
+                    if terminal:
+                        sailing=ferries.SERVICES[terminal[1]]
+                        owner.x,owner.z,_,_=sailing.road_exit(0)
+                        dx,dz=sailing.path[0][0]-owner.x,sailing.path[0][1]-owner.z
+                        self.road.x,self.road.z=owner.x,owner.z
+                        self.road.heading=self.road.chase_heading=owner.yaw=math.atan2(dx,dz)
+                        self.road.assist=False
                     if self.arriving_vehicle:
                         self.road=self.arriving_vehicle
                         self.arriving_vehicle=None

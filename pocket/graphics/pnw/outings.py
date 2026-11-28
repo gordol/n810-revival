@@ -48,6 +48,7 @@ ROAD_RIDES={'Market delivery car':'car','Market motorcycle':'motorcycle','Market
 ROAD_RIDES.update({f'Tacoma {kind}':f'tacoma-{kind}' for kind in ('car','motorcycle','bicycle')})
 ROAD_RIDES.update({'Market rental scooter':'scooter','Pickup':'pickup','Electric':'electric','Motorbike':'motorbike','Sports car to Tacoma':'sports-car'})
 OUTINGS.update(ROAD_RIDES)
+OUTINGS.update(ferries.TERMINAL_OUTINGS)
 OUTINGS.update(rail.RIDES)
 OUTINGS.update(market_visit.DESTINATIONS)
 
@@ -591,7 +592,7 @@ class StreetRide:
 class ExploreMenu(HikeMenu):
     groups={'Fly':('Thun Field hangar','Helicopter at Thun Field','Skydive over Rainier','Balloon over the Sound','Plane from Rainier','Plane from Thun Field','Research jet from Rainier','Hang glide','Paramotor'),
             'Mountain sports':('Put on skis','Climb summit ice','Mountain bike loop'),
-            'Ferries':tuple(service.label for service in ferries.SERVICES.values()),
+            'Ferries':(*ferries.TERMINAL_OUTINGS,*(service.label for service in ferries.SERVICES.values())),
             'Passenger rail':tuple(rail.RIDES),
             'City rides':tuple(ROAD_RIDES),
             'On the water':('Kayak on Commencement Bay','Canoe on Commencement Bay','Boat on Commencement Bay','Bainbridge ferry','Puget Sound kelp dive'),

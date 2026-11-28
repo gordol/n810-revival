@@ -124,6 +124,9 @@ SERVICES={key:service(key,*args) for key,args in {
     'bremerton-fast':('Bremerton Fast Ferry','pier50','bremerton-fast-dock',True),
     'vashon-water-taxi':('Vashon Water Taxi','pier50','vashon',True)}.items()}
 
+STARTS={'colman-car':('sports-car','bremerton-ferry'), 'pier50-bicycle':('bicycle','bremerton-fast')}
+TERMINAL_OUTINGS={'Drive at Colman Dock':'colman-car','Cycle at Pier 50':'pier50-bicycle'}
+
 def nearby(position,ride):
     for key,sailing in SERVICES.items():
         if sailing.accepts(ride):
