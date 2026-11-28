@@ -79,5 +79,10 @@ class RoadSurfaceTests(unittest.TestCase):
     def test_coupes_are_uncommon_and_patrol_vehicles_are_in_traffic(self):
         fleet=[vehicle_type(i) for i in range(1541)]
         self.assertLess(fleet.count(10)/len(fleet),.05)
-        self.assertGreater((fleet.count(14)+fleet.count(15))/len(fleet),.65)
+        self.assertGreater(sum(fleet.count(k) for k in (14,15,18,22,23,24))/len(fleet),.65)
+        self.assertTrue({22,23,24,25}.issubset(fleet))
+        household=[vehicle_type(i,household=True) for i in range(20000)]
+        for kinds,share in [((14,22,23,18,10),446),((15,24),302),((17,),161),((25,),47),((19,),29)]:
+            measured=sum(household.count(k) for k in kinds)/len(household)
+            self.assertAlmostEqual(measured,share/985,delta=.012)
         self.assertIn(9,fleet)

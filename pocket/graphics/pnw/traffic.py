@@ -121,20 +121,31 @@ def road_cells():
         for cell in by_cell:cells.setdefault(cell,set()).add(direction)
     return cells
 
-def vehicle_type(identity):
-    if identity%67==39:return 9  # occasional marked cruiser on ordinary routes
-    if identity%19==12:return 17  # pickup
-    if identity%29==13:return 18  # electric
-    if identity%43==14:return 19  # motorbike
-    value=identity%23
-    if value==3:return 11  # bus
-    if value==7:return 12  # tractor-trailer
-    if value==18:return 10  # sports coupe
-    if value in (0,9,15):return 5  # delivery van
-    return 14 if value%2 else 15  # sedan or crossover
+# Tickets in tenths of a percent, from 2022 NHTS Table 6-4 for household
+# vehicles. Subdivisions within auto and SUV, and service traffic, are authored.
+HOUSEHOLD_TYPES=((14,245),(22,98),(23,63),(18,35),(10,5),  # cars: 446
+                 (15,222),(24,80),                         # SUVs: 302
+                 (17,161),(25,47),(19,29))                  # pickups, vans, bikes
+SERVICE_TYPES=((5,32),(12,17),(11,9),(9,7))
+HOUSEHOLD_POOL=tuple(kind for kind,weight in HOUSEHOLD_TYPES for _ in range(weight))
+TRAFFIC_POOL=HOUSEHOLD_POOL+tuple(kind for kind,weight in SERVICE_TYPES for _ in range(weight))
+
+# Game meshes in metres: half-length and maximum roof height.
+BODY_SIZE={5:(2.33,2.24),9:(2.33,1.61),10:(2.25,1.19),11:(5.83,3.44),
+           12:(7.89,4.1),14:(2.35,1.51),15:(2.27,1.80),17:(2.60,1.90),
+           18:(2.24,1.51),19:(1.02,1.),22:(2.04,1.54),23:(2.44,1.63),
+           24:(2.61,1.95),25:(2.62,1.83)}
+
+def vehicle_type(identity,household=False):
+    # Mix consecutive spawn IDs before indexing the weighted lookup.
+    seed=identity & 0xffffffff
+    seed=((seed ^ (seed >> 16))*0x45d9f3b) & 0xffffffff
+    seed=((seed ^ (seed >> 16))*0x45d9f3b) & 0xffffffff
+    pool=HOUSEHOLD_POOL if household else TRAFFIC_POOL
+    return pool[(seed ^ (seed >> 16))%len(pool)]
 
 def half_length(identity):
-    return {11:5.8,12:7.8,17:2.6,19:1.02}.get(vehicle_type(identity),2.2)
+    return BODY_SIZE[vehicle_type(identity)][0]
 
 def point(route,at,lane):
     spans,ends,_=route
@@ -327,7 +338,7 @@ class Traffic:
         sn,cs=math.sin(road.heading),math.cos(road.heading)
         player=Body(*previous,road.heading,road.speed*sn+road.slip*cs,road.speed*cs-road.slip*sn,
                     road.spin,{11:10500.,12:18000.,5:2200.,17:2250.,18:1950.,19:260.}.get(road.actor_kind,1500.),
-                    {11:5.8,12:7.8,17:2.6,19:1.02}.get(road.actor_kind,2.2),.36 if road.actor_kind==19 else .95,road.damage)
+                    BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0],.36 if road.actor_kind==19 else .95,road.damage)
         dx,dz=road.x-player.x,road.z-player.z
         steps=max(1,math.ceil(math.hypot(dx,dz)/.7))
         for _ in range(steps):

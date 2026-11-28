@@ -17,6 +17,7 @@ from pnw.river_detail import RiverQuality, shade_tree
 from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spruce_sprays, trail_cover
 from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understory
 from pnw import market_visit
+from pnw.traffic import BODY_SIZE,vehicle_type
 from pnw import ferries, rail
 from pnw.outings import AIRCRAFT,AIR_SPORTS,start_sport,HANGAR,BAYS,ExploreMenu,PauseMenu,regional_vehicle
 from pnw.hiking import HikeMenu, ReliefMap, bounds, region_field, summit_start
@@ -917,7 +918,7 @@ class RainierView:
                 self.patrol_owner=road if road.patrol else None
                 self.third_person=True
                 sn,cs=math.sin(road.heading),math.cos(road.heading)
-                length={11:5.8,12:7.8}.get(road.actor_kind,2.2)
+                length=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]
                 for side,along in ((1.7,0),(-1.7,0),(0,-length-.8),(0,length+.8),(0,0)):
                     u,v=road.x+cs*side+sn*along,road.z-sn*side+cs*along
                     if self.walk_bridges and self.walk_bridges.deck is not None:
@@ -929,7 +930,6 @@ class RainierView:
             self.road=None
         elif self.camera and self.on_city_foot():
             from pnw.outings import StreetRide
-            from pnw.traffic import vehicle_type
             x,z=self.camera[:2]
             parked=min(self.parked_cars,key=lambda r:math.hypot(x-r.x,z-r.z),default=None)
             distance,key,body=self.traffic.nearest_car(x,z)
@@ -2369,7 +2369,7 @@ class RainierView:
                     if slot in occupied or slot in self.garage_taken:continue
                     car=StreetRide('car')
                     car.x,car.z,car.heading,car.chase_heading=u,v,0.,0.
-                    car.actor_kind=14 if slot[2]%3 else 15
+                    car.actor_kind=vehicle_type(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2],household=True)
                     car.paint=(slot[0]+slot[2])%5
                     car.garage_slot=slot
                     self.parked_cars.append(car)
@@ -2488,7 +2488,7 @@ class RainierView:
                     py=terrain(parked.x,parked.z)
                     if parked.bridge_roads:py=parked.bridge_roads.sample(parked.x,parked.z,py)
                     stationary.append(Body(parked.x,parked.z,parked.heading,0,0,0,1500,
-                                           {11:5.8,12:7.8}.get(parked.actor_kind,2.2),1.,elevation=py))
+                                           BODY_SIZE.get(parked.actor_kind,(2.2,1.45))[0],1.,elevation=py))
                 pedestrian=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
                 signals=[]
                 from pnw.seattle_places import service_frontage
@@ -2506,7 +2506,6 @@ class RainierView:
                     lamps=int(braking)+2*int(daylight<.65 or bool(self.weather))
                     if turn==2:lamps+=16
                     if (self.age+index*.17)% .78<.39:lamps+=12 if turn==2 else 4 if turn<0 else 8 if turn>0 else 0
-                    from pnw.traffic import vehicle_type
                     kind=vehicle_type(index)
                     poses.append((kind,px,road_y+.06,pz,
                                   math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),1+index%4+32*int(distance>100)))
@@ -2552,7 +2551,8 @@ class RainierView:
             if self.road.actor_kind==9:player=(*player[:5],self.age%1 if self.road.siren else -1.,player[6])
             poses=poses[:actor_limit-1]+[player]
             yaw=self.road.chase_heading
-            length,height={12:(15.6,4.1),11:(11.6,3.4),5:(4.5,2.35)}.get(self.road.actor_kind,(4.4,1.45))
+            half_length,height=BODY_SIZE.get(self.road.actor_kind,(2.2,1.45))
+            length=half_length*2
             pullback=length*.85+3.7+min(abs(self.road.speed)*.065,3.6)
             camera_x=x-pullback*math.sin(yaw)
             camera_z=z-pullback*math.cos(yaw)

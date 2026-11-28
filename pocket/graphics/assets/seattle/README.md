@@ -166,3 +166,10 @@ Route assignments are illustrative. The passenger-only routes use a shared catam
 [Compare the ferry profiles at the same scale](../../../../docs/assets/screenshots/washington-ferry-models.jpg),
 [view the Bainbridge exterior](../../../../docs/assets/screenshots/bainbridge-ferry-exterior.jpg),
 or [browse the road vehicle models](../../../../docs/assets/screenshots/puget-sound-vehicle-models.jpg).
+
+Traffic uses U.S. household vehicle shares from the [2022 National Household
+Travel Survey, Table 6-4](https://nhts.ornl.gov/media/2022/pub/2022_NHTS_Summary_Travel_Trends.pdf).
+Cars account for 44.6%, SUVs 30.2%, pickups 16.1%, vans 4.7% and motorcycles
+or mopeds 2.9%. The game normalizes these represented classes and uses authored
+weights within each class. Moving traffic adds a separate service vehicle mix.
+These nationwide ownership figures serve as a proxy for Puget Sound traffic.
