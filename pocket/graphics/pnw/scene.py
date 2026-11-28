@@ -2446,7 +2446,7 @@ class RainierView:
         if self.outing in ferries.SERVICES:
             sailing=ferries.SERVICES[self.outing]
             hx,hz,angle,_,deck=sailing.pose(self.ride_time)
-            poses.append((8,hx,0.,hz,math.degrees(angle),float(sailing.fast),0))
+            poses.append(sailing.actor(hx,hz,angle))
             vehicle=self.ferry_vehicle
             if vehicle:
                 kind=13 if vehicle.kind=='bicycle' else vehicle.actor_kind
@@ -2468,9 +2468,8 @@ class RainierView:
                     if math.hypot(x-px,z-pz)>550:continue
                     docks.add((port,sailing.fast))
                     angle=sailing.landside(end)[2]+math.pi
-                    reach=17 if sailing.fast else 45
-                    poses.append((8,px+reach*math.sin(angle),0.,pz+reach*math.cos(angle),
-                                  math.degrees(angle),float(sailing.fast),0))
+                    reach=17 if sailing.fast else sailing.half_length-2
+                    poses.append(sailing.actor(px+reach*math.sin(angle),pz+reach*math.cos(angle),angle))
         actor_limit=96
         self.traffic_gain=0.
         if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):

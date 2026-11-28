@@ -19,6 +19,21 @@ class Sailing:
     fast: bool
     path: tuple
 
+    @property
+    def hull(self):
+        if self.fast:return 4                  # Passenger catamaran
+        if 'tahlequah' in self.ports:return 2  # Kwa-di Tabil
+        if 'bremerton' in self.ports:return 1  # Jumbo
+        if 'vashon' in self.ports:return 3     # Issaquah
+        return 0                              # Jumbo Mark II
+
+    @property
+    def half_length(self):
+        return (70.23,67.08,41.73,49.98,19.5)[self.hull]
+
+    def actor(self,x,z,heading):
+        return (8,x,0.,z,math.degrees(heading),self.half_length,self.hull)
+
     @cached_property
     def legs(self):
         return tuple((a,b,math.dist(a,b)) for a,b in zip(self.path,self.path[1:]) if a!=b)
@@ -172,9 +187,10 @@ class VehicleSlip:
         return None
 
     def actors(self):
-        px,pz=self.position(self.length+35.)
+        sailing=SERVICES[self.service]
+        px,pz=self.position(self.length+sailing.half_length-12.)
         angle=math.degrees(self.heading)
-        return [(8,px,0.,pz,angle,0.,0),
+        return [sailing.actor(px,pz,self.heading),
                 (21,self.shore[0],self.height,self.shore[1],angle,self.length,2.3-self.height)]
 
 class CabinWalk:

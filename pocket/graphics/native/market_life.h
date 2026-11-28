@@ -262,38 +262,149 @@ static void ferry_passenger_cabin(void){
 
 }
 
-/* Double-ended Sound ferry. The open vehicle deck runs between the two ramps. */
-static void docked_ferry(void){
- for(int k=0;k<48;k++){
-  float a=k*.130899694f,b=(k+1)*.130899694f;
-  glBegin(GL_QUAD_STRIP);
-  for(int tier=0;tier<3;tier++){
-   float width=tier==0?7.4f:10.f,length=tier==0?41.f:47.f,y=tier==0?-2.f:tier==1?.9f:2.3f;
-   glColor3f(.12f+.04f*tier,.21f+.06f*tier,.21f+.04f*tier);
-   glVertex3f(width*sinf(a),y,length*cosf(a));glVertex3f(width*sinf(b),y,length*cosf(b));
+/* The paired loading aprons are nearly square across the bow. Stations are
+ * fractions of half-length and half-beam, mirrored at the other end. */
+static void ferry_shell(float length,float beam){
+ static const float station[][2]={{0,1},{.54f,1},{.73f,.97f},{.87f,.86f},{.96f,.69f},{1,.56f}};
+ static const float frame[][5]={{-.85f,.86f,.065f,.085f,.086f},
+  {.92f,1,.095f,.12f,.12f},{1.12f,1.015f,.18f,.20f,.19f},
+  {1.44f,1.015f,.065f,.082f,.08f},{1.55f,1,.035f,.32f,.19f},{2.30f,1,.88f,.86f,.77f}};
+ for(int end=-1;end<=1;end+=2){
+  for(int i=0;i<5;i++){
+   float za=end*length*station[i][0],zb=end*length*station[i+1][0];
+   float a=beam*station[i][1],b=beam*station[i+1][1];
+   glBegin(GL_QUADS);glColor3f(.32f,.34f,.32f);
+   glVertex3f(-a,2.3f,za);glVertex3f(a,2.3f,za);glVertex3f(b,2.3f,zb);glVertex3f(-b,2.3f,zb);
+   for(int tier=0;tier<5;tier++){
+    const float *lo=frame[tier],*hi=frame[tier+1];
+    for(int side=-1;side<=1;side+=2){
+     float light=side<0?.87f:1.f;
+     glColor3f(lo[2]*light,lo[3]*light,lo[4]*light);
+     glVertex3f(side*a*lo[1],lo[0],za);glVertex3f(side*b*lo[1],lo[0],zb);
+     glVertex3f(side*b*hi[1],hi[0],zb);glVertex3f(side*a*hi[1],hi[0],za);
+    }
+    if(i==4){
+     glColor3f(lo[2],lo[3],lo[4]);
+     glVertex3f(-b*lo[1],lo[0],zb);glVertex3f(b*lo[1],lo[0],zb);
+     glVertex3f(b*hi[1],hi[0],zb);glVertex3f(-b*hi[1],hi[0],zb);
+    }
+   }
+   glEnd();
+  }
+ }
+}
+
+/* Chamfered bridge wings with forward-raked glass, separated by mullions. */
+static void ferry_pilothouse(float z,float w,int end){
+ static const float ring[][2]={{-.70f,1},{.70f,1},{1,.58f},{1,-.6f},
+                                {.70f,-1},{-.70f,-1},{-1,-.6f},{-1,.58f},{-.70f,1}};
+ for(int i=0;i<8;i++){
+  float ax=w*ring[i][0],az=3.6f*ring[i][1],bx=w*ring[i+1][0],bz=3.6f*ring[i+1][1];
+  glBegin(GL_QUADS);
+  for(int row=0;row<3;row++){
+   float y=row==0?11.85f:row==1?12.85f:14.1f;
+   float top=row==0?12.85f:row==1?14.1f:14.4f;
+   float low=row==2?1.05f:1.f,high=row==0?1.f:1.05f;
+   if(row==1)glColor3f(.13f+.03f*fabsf(ring[i][0]),.25f,.30f);
+   else glColor3f(.88f,.87f,.79f);
+   glVertex3f(ax*low,y,z+az*low);glVertex3f(bx*low,y,z+bz*low);
+   glVertex3f(bx*high,top,z+bz*high);glVertex3f(ax*high,top,z+az*high);
   }
   glEnd();
+  for(int n=0;n<3;n++){
+   float t=n/3.f;
+   market_panel((ax+(bx-ax)*t)*1.035f,12.84f,z+(az+(bz-az)*t)*1.035f,.066f,1.27f,.066f,.85f,.86f,.79f);
+  }
  }
- glBegin(GL_TRIANGLE_FAN);glColor3f(.42f,.43f,.41f);glVertex3f(0,2.3f,0);
- for(int k=0;k<=48;k++)glVertex3f(10.f*sinf(k*.130899694f),2.3f,47.f*cosf(k*.130899694f));
+ glColor3f(.095f,.34f,.23f);glBegin(GL_TRIANGLE_FAN);glVertex3f(0,14.95f,z);
+ for(int i=0;i<=8;i++)glVertex3f(w*1.05f*ring[i][0],14.4f,z+3.78f*ring[i][1]);
  glEnd();
- for(int side=-1;side<=1;side+=2){
-  for(int j=-3;j<=3;j++)market_panel(side*7.6f,2.3f,j*7.f,.23f,3.6f,.27f,.86f,.87f,.81f);
-  market_panel(0,9.4f,side*17.f,4.1f,2.1f,4.8f,.90f,.90f,.84f);
-  market_panel(0,10.2f,side*21.83f,3.7f,.85f,.04f,.18f,.31f,.34f);
+ market_panel(0,14.4f,z,.115f,5.10f,.115f,.76f,.78f,.74f);
+ market_panel(0,18.0f,z,1.18f,.10f,.075f,.52f,.56f,.54f);
+ for(int i=0;i<7;i++){
+  float y=18.0f+.14f*i;
+  if(i%2)glColor3f(.89f,.85f,.77f);else glColor3f(.61f,.15f,.16f);
+  glBegin(GL_QUADS);glVertex3f(0,y,z);glVertex3f(.15f,y-.2f,z-1.6f*end);
+  glVertex3f(.15f,y-.06f,z-1.6f*end);glVertex3f(0,y+.14f,z);glEnd();
  }
- ferry_passenger_cabin();
- market_panel(0,9.1f,0,8.f,.30f,28.f,.22f,.37f,.30f);
- market_panel(0,9.4f,0,1.7f,3.2f,2.4f,.19f,.34f,.27f);
- for(int side=-1;side<=1;side+=2){
-  for(int z=-31;z<=31;z+=4)
-   market_panel(side*7.f,2.3f,z,.055f,1.04f,.055f,.84f,.86f,.80f);
-  for(int bar=1;bar<=3;bar++)
-   market_panel(side*7.f,2.3f+.33f*bar,0,.04f,.06f,31.f,.83f,.86f,.80f);
-  for(int z=-36;z<=36;z+=5)
-   market_panel(side*2.f,2.305f,z,.06f,.01f,1.25f,.93f,.78f,.34f);
- }
+ glColor3f(.12f,.20f,.33f);glBegin(GL_QUADS);
+ glVertex3f(.015f,18.5f,z);glVertex3f(.094f,18.4f,z-.72f*end);
+ glVertex3f(.094f,18.94f,z-.72f*end);glVertex3f(.015f,19.0f,z);glEnd();
+ market_panel(0,16.42f,z,.88f,.13f,.13f,.89f,.88f,.80f);
+ market_panel(.64f,14.4f,z-.5f,.035f,2.4f,.035f,.38f,.39f,.37f);
+}
 
+static void docked_ferry(int hull,float length){
+ /* Half-beams (metres). Half-length is supplied by the sailing so the
+  * mooring, vehicle transfer and rendered hull all use the same apron. */
+ const float beam=hull==1?13.25f:hull==2?10.08f:hull==3?12.f:13.72f;
+
+ float house=length*(hull==2?.75f:.85f);
+ float bridge_station=house*(hull==2?.84f:hull==3?.78f:.82f);
+ ferry_shell(length,beam);
+ ferry_passenger_cabin();
+ for(int side=-1;side<=1;side+=2){
+  float x=side*(beam-.55f);
+  market_panel(x,2.3f,0,.18f,1.12f,house,.90f,.89f,.81f);
+  market_panel(x,5.4f,0,.20f,.65f,house,.90f,.89f,.81f);
+  int bays=(int)(house/3.f);
+  for(int i=-bays;i<=bays;i++)
+   market_panel(x,3.42f,house*i/bays,.17f,1.98f,.31f,.88f,.87f,.80f);
+  market_panel(x,6.08f,0,.18f,.53f,house,.10f,.30f,.22f);
+  for(int i=-bays;i<=bays;i++){
+   float z=house*i/bays;
+   market_panel(x,6.61f,z,.038f,.83f,.038f,.76f,.77f,.70f);
+  }
+  for(int rail=1;rail<=2;rail++)market_panel(x,6.61f+.4f*rail,0,.036f,.05f,house,.79f,.79f,.72f);
+  market_panel(side*(beam+7.7f)*.5f,5.91f,0,(beam-7.7f)*.5f,.25f,house,.64f,.67f,.60f);
+  /* Clerestory above the main passenger saloon. */
+  market_panel(side*5.55f,9.4f,0,.15f,.66f,house*.78f,.92f,.90f,.82f);
+  market_panel(side*5.55f,10.06f,0,.15f,1.14f,house*.78f,.17f,.29f,.31f);
+  for(float z=-house*.78f;z<=house*.78f;z+=1.65f)
+   market_panel(side*5.71f,10.06f,z,.045f,1.14f,.085f,.88f,.87f,.81f);
+  market_panel(0,9.35f,side*house*.78f,5.6f,1.85f,.12f,.87f,.86f,.78f);
+  float bz=side*bridge_station;
+  market_panel(0,9.4f,bz,4.2f,2.45f,3.25f,.86f,.86f,.79f);
+  market_panel(0,11.75f,bz,5.05f,.19f,4.15f,.28f,.42f,.33f);
+  ferry_pilothouse(bz,hull==2?3.3f:4.4f,side);
+  if(hull==2){
+   /* High solid end towers above the open ramps on the 64-car ferry. */
+   for(int face=-1;face<=1;face+=2){
+    glColor3f(.88f,.87f,.81f);glBegin(GL_QUADS);
+    glVertex3f(face*8.65f,2.3f,side*length*.88f);
+    glVertex3f(face*9.7f,2.3f,side*length*.47f);
+    glVertex3f(face*9.7f,9.35f,side*length*.47f);
+    glVertex3f(face*8.65f,9.35f,side*length*.83f);glEnd();
+   }
+  }
+  /* Outer passenger promenade and the sloping steel screens at the aprons. */
+  float rail=beam-1.15f;
+  market_panel(side*rail,6.62f,0,.12f,.79f,house,.89f,.88f,.82f);
+  market_panel(side*rail,8.84f,0,.14f,.38f,house,.90f,.89f,.82f);
+  for(int j=-bays*2;j<=bays*2;j++)
+   market_panel(side*rail,7.41f,j*house/(bays*2),.10f,1.43f,.09f,.84f,.85f,.80f);
+  market_panel(side*(rail+7.7f)*.5f,9.1f,0,(rail-7.7f)*.5f,.2f,house,.52f,.59f,.54f);
+  for(int end=-1;end<=1;end+=2){
+   glBegin(GL_QUADS);glColor3f(.84f,.85f,.80f);
+   glVertex3f(side*(beam-.55f),2.3f,end*house*.94f);
+   glVertex3f(side*(beam*.69f),2.3f,end*length*.94f);
+   glVertex3f(side*(beam*.72f),6.62f,end*length*.91f);
+   glVertex3f(side*(beam-.55f),6.62f,end*house*.94f);
+   glEnd();
+  }
+  for(int i=0;i<5;i++)
+   market_body(side*5.9f,11.78f,house*(.32f+i*.055f),.42f,.40f,.92f,.87f,.85f,.73f);
+  for(float z=-length+3;z<length-2;z+=4)
+   market_panel(side*2.f,2.306f,z,.05f,.01f,.95f,.82f,.70f,.36f);
+ }
+ /* A single exhaust casing and black uptake crown mark the centerline. */
+ float funnel=hull<=1?4.55f:2.72f;
+ market_panel(0,11.88f,0,1.82f,2.15f,funnel,.87f,.87f,.82f);
+ market_panel(0,12.12f,0,1.84f,.50f,funnel+.015f,.05f,.35f,.22f);
+ market_panel(0,14.03f,0,1.83f,.62f,funnel,.08f,.10f,.09f);
+ for(int i=-1;i<=1;i++)market_panel(0,14.65f,i*funnel*.61f,.48f,.52f,.43f,.13f,.15f,.14f);
+ market_panel(0,9.1f,0,8.05f,.31f,house*.87f,.23f,.37f,.28f);
+ market_panel(0,11.2f,0,5.85f,.68f,bridge_station+1.0f,.72f,.74f,.66f);
 }
 
 /* Twin fine hulls, low forward saloon, raised wheelhouse and open aft bike deck. */
@@ -658,7 +769,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    market_panel(-.25f,1.46f,0,.23f,.07f,.11f,pose>=0 && pose<.5f?1.f:.30f,.08f,.09f);
    market_panel(.25f,1.46f,0,.23f,.07f,.11f,.09f,.16f,pose>=.5f?1.f:.32f);
   }else if(kind==8){
-   if(pose>.5f)passenger_catamaran();else docked_ferry();
+   if((int)p[6]==4)passenger_catamaran();else docked_ferry((int)p[6],pose);
   }else if(kind==7){
    if(i && (int)actors[9*(i-1)]==0){
     float yaw=p[4]*.017453293f,dx=leash_hand[0]-p[1],dz=leash_hand[2]-p[3];

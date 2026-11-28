@@ -157,3 +157,8 @@ Under **Explore → Ferries**, choose a crossing to preview on foot. At a termin
 Use the walking controls to explore the moving deck. **Next dock** skips the remainder of the crossing. In a motor vehicle, select the destination and drive up the striped ramp until the crossing begins, or select **Board now**. At the destination, select **Ashore** to return to the driving seat and drive down the ramp to the street. Walkers and cyclists can go ashore directly. Crossings run on accelerated game time with a fifteen-second layover. The double-ended vehicle ferry and the passenger catamaran are game models.
 
 On the double-ended car ferries, the aft port staircase with yellow tread edges leads from the parked vehicles to the passenger cabin. Follow the center aisle past the window booths and individual chairs to reach the galley. Select **Sit down** near a seat or press controller **A**. Use **Stand up** or **A** to return to the aisle, then take the same stairs back to the car deck.
+
+The car ferry exteriors are original procedural interpretations of the Jumbo Mark II,
+Jumbo, Issaquah and Kwa-di Tabil classes. Hull dimensions and exterior profiles
+follow the [WSDOT Ferries Division Fleet Guide](https://wsdot.wa.gov/sites/default/files/2026-01/WSF-FleetGuide-December2025.pdf).
+Route assignments are illustrative. The passenger-only routes use a shared catamaran.

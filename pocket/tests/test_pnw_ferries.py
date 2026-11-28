@@ -52,6 +52,16 @@ class FerryTests(unittest.TestCase):
         self.assertEqual(ramp[0],21)
         self.assertAlmostEqual(ramp[2]+ramp[6],2.3)
 
+    def test_each_car_ferry_overlaps_the_end_of_the_loading_bridge(self):
+        for key,sailing in ferries.SERVICES.items():
+            if sailing.fast:continue
+            with self.subTest(service=key):
+                slip=ferries.VehicleSlip(key,0,(0.,0.),3.,.81,50.,False)
+                ship,_=slip.actors()
+                along,_=slip.offsets(ship[1],ship[3])
+                self.assertAlmostEqual(along-ship[5],slip.length-12.)
+                self.assertEqual(ship[6],sailing.hull)
+
     def test_passenger_can_climb_dine_and_return_to_the_same_car_deck(self):
         walk=ferries.CabinWalk()
         walk.move(-5.,-12.)
