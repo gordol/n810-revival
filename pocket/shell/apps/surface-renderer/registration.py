@@ -410,7 +410,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
         def key_event(self,key,kind,now):
             if self.pause_key(key,kind=='press'):return True
             scene=self.pixel_scene
-            if key=='0' and scene and not getattr(scene,'glider',None):
+            if key=='0' and scene and (not getattr(scene,'glider',None) or scene.outing=='helicopter'):
                 if kind=='press':return self.ground_key(key)
                 return True
             if key in ('e','f') and (getattr(scene,'road',None) or getattr(scene,'outing',None) in ('market','tacoma') or (getattr(scene,'on_city_foot',lambda:False)() and (key=='f' or scene.outing!='hangar'))):

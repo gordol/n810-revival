@@ -463,6 +463,22 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,0,0,.80f,.06f,.48f,.25f,.23f,.22f);
    }
    glPopMatrix();
+  }else if(kind==20){
+   market_body(0,1.25f,0,1.f,.93f,2.f,.80f,.23f,.09f);
+   market_body(0,1.42f,.73f,.95f,.75f,1.40f,.13f,.25f,.32f);
+   market_body(0,1.45f,-2.75f,.28f,.30f,2.25f,.77f,.23f,.09f);
+   market_panel(0,1.91f,-4.75f,.08f,.58f,.30f,.75f,.22f,.10f);
+   for(int side=-1;side<=1;side+=2){
+    market_panel(side*.86f,.09f,0,.065f,.07f,1.67f,.17f,.19f,.20f);
+    for(int end=-1;end<=1;end+=2)
+     market_panel(side*.80f,.39f,end*.85f,.055f,.30f,.055f,.24f,.26f,.27f);
+   }
+   market_panel(0,2.28f,0,.08f,.30f,.08f,.22f,.24f,.24f);
+   glPushMatrix();glRotatef(pose,0,1,0);
+   market_panel(0,2.60f,0,4.9f,.035f,.14f,.18f,.19f,.20f);
+   market_panel(0,2.60f,0,.14f,.035f,4.9f,.18f,.19f,.20f);glPopMatrix();
+   glPushMatrix();glTranslatef(.15f,1.9f,-4.72f);glRotatef(pose*2,1,0,0);
+   market_panel(0,0,0,.035f,.72f,.075f,.19f,.20f,.21f);glPopMatrix();
   }else if(kind==16){
    market_panel(0,1.8f,0,.08f,1.8f,.08f,.38f,.40f,.39f);
    for(int face=0;face<4;face++){

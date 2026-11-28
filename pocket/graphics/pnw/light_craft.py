@@ -13,6 +13,7 @@ class Helicopter(HangGlider):
         super().__init__(SimpleNamespace(x=x,z=z,heading=0.),field.height,True)
         self.altitude=field.height(x,z)
         self.clearance=self.speed=0.
+        self.external=False
         self.motor=False  # collective climb command starts in hold
 
     def toggle_motor(self):
@@ -36,6 +37,11 @@ class Helicopter(HangGlider):
         self.altitude=max(ground,self.altitude+climb*dt)
         self.clearance=self.altitude-ground
         return self.x,self.z,self.heading,.04
+
+    def controls(self,w,h):
+        buttons=super().controls(w,h)
+        if not self.menu:buttons.append(('ground-view','View (0)',(w-12,h-5,12,3)))
+        return buttons
 
     def wheel_items(self):
         return [('motor','Hold' if self.motor or self.descending else 'Climb',math.pi),

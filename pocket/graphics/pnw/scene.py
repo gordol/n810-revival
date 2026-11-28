@@ -841,6 +841,10 @@ class RainierView:
         return ('',)*max(0,self.host.window(self.name).h-3)+(footer,)
 
     def toggle_ground_view(self):
+        if self.glider and self.outing=='helicopter':
+            self.glider.external=not self.glider.external
+            self.pixel_dirty=True
+            return True
         if self.glider or self.outing in ('ferry','wheel',*rail.RIDES.values()):return False
         if self.road:self.road.overhead=not self.road.overhead
         else:self.third_person=not self.third_person
@@ -1353,7 +1357,8 @@ class RainierView:
                     if self.outing=='scuba':self.start_outing('boat')
                     else:self.end_flight()
                 return
-            if self.outing in AIRCRAFT and button==8:self.glider.toggle_gear()
+            if self.outing=='helicopter' and button==8:self.toggle_ground_view()
+            elif self.outing in AIRCRAFT and button==8:self.glider.toggle_gear()
             elif self.outing in AIRCRAFT and button==4:
                 self.glider.menu=not self.glider.menu
                 self.glider.cancel_input()
@@ -2344,6 +2349,15 @@ class RainierView:
                 identity=shopper('flower delivery',0)|(BOUQUET if self.road.delivered else 0)
                 poses.append((0,rx+1.8,ground(rx+1.8,rz),rz,225.,12.5,identity))
         camera_x,camera_z=x,z
+        if self.outing=='helicopter' and self.glider and self.glider.external:
+            equipment=None
+            target=self.glider.altitude-origin.y
+            poses=poses[:actor_limit-1]+[(20,x,target,z,math.degrees(yaw),(self.age*720)%360,0)]
+            pullback=15.+min(abs(self.glider.speed)*.08,4.)
+            camera_x=x-pullback*math.sin(yaw)
+            camera_z=z-pullback*math.cos(yaw)
+            eye=max(target+7.,ground(camera_x,camera_z)-origin.y+1.2)
+            pitch=math.atan2(eye-target-1.4,pullback)
         if self.road and self.road.overhead:
             equipment=None
             player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),2.*int(daylight<.65 or bool(self.weather))+16*int(self.road.damage>.35)+32*int(self.road.actor_kind==19),self.road.paint)
