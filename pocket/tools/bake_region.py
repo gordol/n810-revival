@@ -50,6 +50,11 @@ def build(files,target,*,buildings=(),places=()):
         return db.execute('INSERT INTO features VALUES (?,?,?,?)',(x//5120,z//5120,kind,
                    zlib.compress(json.dumps(data,separators=(',',':')).encode(),1)))
     sidewalks=defaultdict(list)
+    pending=0
+    def flush_walkways():
+        for (tx,tz),quads in sidewalks.items():
+            store(tx*5120,tz*5120,'sidewalk',quads)
+        sidewalks.clear()
     inputs = [(file, 'tagged') for file in files]
     inputs.extend((file, 'building') for file in buildings)
     inputs.extend((file, 'place') for file in places)
@@ -74,9 +79,13 @@ def build(files,target,*,buildings=(),places=()):
                     for corners in sidewalk_quads(points,props):
                         x=sum(u for u,v in corners)//4;z=sum(v for u,v in corners)//4
                         sidewalks[x//5120,z//5120].append(corners)
+                        pending+=1
+                        if pending==4096:
+                            flush_walkways()
+                            pending=0
                     if props.get('natural')=='tree_row':
                         for x,z in row_trees(points):
-                            store(x,z,'tree',[x,z,'',props.get('leaf_type','')])
+                            store(x,z,'tree',[x,z,'',props.get('leaf_type',''),props.get('leaf_cycle','')])
                 category=place_type(props)
                 if category or layer=='place':
                     label=name or props.get('brand') or ''
@@ -94,7 +103,7 @@ def build(files,target,*,buildings=(),places=()):
                     if props.get('highway')=='traffic_signals':model='signal'
                     elif props.get('natural')=='tree':model='tree'
                     else:continue
-                    x,z=project(*coords[:2]);store(x,z,model,[x,z,name,props.get('leaf_type','')] if model=='tree' else [x,z,name])
+                    x,z=project(*coords[:2]);store(x,z,model,[x,z,name,props.get('leaf_type',''),props.get('leaf_cycle','')] if model=='tree' else [x,z,name])
                 elif kind in ('MultiPolygon','Polygon') and (layer=='building' or 'building' in props or props.get('subtype')=='building' or 'num_floors' in props or props.get('parking')=='multi-storey'):
                     try:height=float(props.get('height') or float(props.get('building:levels') or props.get('num_floors') or 0)*3.15)
                     except (TypeError,ValueError):height=0
@@ -115,7 +124,7 @@ def build(files,target,*,buildings=(),places=()):
                             xs,zs=zip(*ring)
                             if 55<=area<=240 and max(max(xs)-min(xs),max(zs)-min(zs))<=260:
                                 db.execute('INSERT INTO possible_homes VALUES(?,?,?)',(record.lastrowid,x,z))
-    for (tx,tz),quads in sidewalks.items():store(tx*5120,tz*5120,'sidewalk',quads)
+    flush_walkways()
     housing.finish(db)
     db.execute('CREATE INDEX tiles ON features(tx,tz)')
     db.commit();db.close()
