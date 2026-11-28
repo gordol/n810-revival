@@ -702,6 +702,7 @@ class RainierView:
     outing=pending_outing=stair_goal=None
     ride_time=0.
     vehicle_slip=None
+    cabin_walk=None
     ferry_vehicle=None
     arriving_vehicle=None
     needle_deck=False
@@ -1345,7 +1346,7 @@ class RainierView:
             if self.outing in ferries.SERVICES:
                 sailing=ferries.SERVICES[self.outing]
                 hull=sailing.pose(self.ride_time)
-                target=ground_target(camera,u,v,aspect,lambda px,pz:hull[4]-origin.y,
+                target=ground_target(camera,u,v,aspect,lambda px,pz:hull[4]+(self.cabin_walk.rise if self.cabin_walk else 0.)-origin.y,
                                      bounds=bounds(field),regional=True)
                 self.destination=sailing.deck_position(hull,hull,target) if target else None
                 self.cruise=False
@@ -1851,6 +1852,7 @@ class RainierView:
                         if self.outing in ferries.SERVICES:
                             sailing=ferries.SERVICES[self.outing]
                             owner.x,owner.z=sailing.deck_position((0.,0.,0.),hull,(-1.5,-11.))
+                            self.cabin_walk=None if sailing.fast else ferries.CabinWalk()
                             owner.yaw+=.35
                     if self.outing in BAYS and self.stair_landing:
                         self.glider.board(self.stair_landing)
@@ -2076,7 +2078,11 @@ class RainierView:
         if self.outing in ferries.SERVICES:
             sailing=ferries.SERVICES[self.outing]
             hull=sailing.pose(self.ride_time)
-            owner.x,owner.z=sailing.deck_position(hull,hull,(owner.x,owner.z))
+            if self.cabin_walk and not sailing.fast:
+                local=sailing.deck_position(hull,(0.,0.,0.),(owner.x,owner.z))
+                local=self.cabin_walk.move(*local)
+                owner.x,owner.z=sailing.deck_position((0.,0.,0.),hull,local)
+            else:owner.x,owner.z=sailing.deck_position(hull,hull,(owner.x,owner.z))
         camera=(owner.x,owner.z,owner.yaw,owner.pitch)
         age=owner.clock()-owner.started-owner.paused_total
         if self.fishing.state!='idle':
@@ -2137,7 +2143,7 @@ class RainierView:
                 ground=bottom+(base+lookout.DECK-bottom)*step/14
         if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):
             from pnw.outings import ride_pose
-            if self.outing in ferries.SERVICES:ground=0.
+            if self.outing in ferries.SERVICES:ground=self.cabin_walk.rise if self.cabin_walk else 0.
             ground+=ride_pose(self.outing,self.ride_time)[4]
         if self.glider:ground=self.glider.altitude
         if getattr(self,"ski",None):ground+=self.ski.lift
@@ -2645,6 +2651,9 @@ class RainierView:
                 dock=ferry_stop(self.ride_time,self.outing)
                 ink.label(1,1,ferries.SERVICES[self.outing].label,0xFFEDBF)
                 if dock:ink.label(1,4,ferries.PORTS[dock],0xFFF6DD)
+                if self.cabin_walk:
+                    label={'car':'Passenger stairs · aft, port side','stairs':'Passenger stairs','cabin':'Passenger cabin · galley forward'}
+                    ink.label(1,2,label[self.cabin_walk.level],0xFFF6DD)
             if not self.road and self.outing in ('wheel','market','fishshop','needle','hoh'):
                 place={'wheel':'Pier 57 · Great Wheel','market':'Pike Place Market','fishshop':'Pike Place Fish Market','needle':'Space Needle','hoh':'Hoh Rain Forest'}
                 label=place[self.outing]

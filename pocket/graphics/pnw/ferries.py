@@ -176,3 +176,41 @@ class VehicleSlip:
         angle=math.degrees(self.heading)
         return [(8,px,0.,pz,angle,0.,0),
                 (21,self.shore[0],self.height,self.shore[1],angle,self.length,2.3-self.height)]
+
+class CabinWalk:
+    """Passenger position and support surface in the car ferry's moving frame."""
+    def __init__(self):
+        self.x,self.z=-1.5,-11.
+        self.level='car'
+
+    @property
+    def rise(self):
+        if self.level=='stairs':return min(4.1,max(0.,(-14-self.z)*.5125))
+        return 4.1 if self.level=='cabin' else 0.
+
+    def move(self,x,z):
+        dx,dz=x-self.x,z-self.z
+        steps=max(1,math.ceil(math.hypot(dx,dz)/.20))
+        for _ in range(steps):
+            self.step(self.x+dx/steps,self.z)
+            self.step(self.x,self.z+dz/steps)
+        return self.x,self.z
+
+    def step(self,x,z):
+        in_stairs=-6.1<x<-3.9 and -22<z<-14
+        if self.level=='stairs':
+            if not -6.1<x<-3.9:return
+            if z<=-22:self.level='cabin'
+            elif z>=-14:self.level='car'
+        elif in_stairs:
+            if self.level=='car' and self.z>=-14 or self.level=='cabin' and self.z<=-22:
+                self.level='stairs'
+            else:return
+        elif self.level=='cabin':
+            if abs(x)>7.25 or abs(z)>26.5:return
+            # Dining booths to port, individual lounge seats to starboard.
+            if any(abs(x+4.6)<1.65 and abs(z-row)<1.98 for row in (-7,0,7,14)):return
+            if any(abs(x-col)<.67 and abs(z-row)<.76 for col in (3.3,5.6)
+                   for row in (-6,-3,0,3,6,9,12,15)):return
+            if x<-2.35 and 18.75<z:return
+        self.x,self.z=x,z

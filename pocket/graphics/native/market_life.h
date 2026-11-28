@@ -174,6 +174,76 @@ static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,in
  glPopClientAttrib();glPopAttrib();
 }
 
+/* The stair opening and furniture footprints correspond to CabinWalk. */
+static void ferry_passenger_cabin(void){
+ const float floor=6.4f;
+ /* Port stairwell, with a landing outside the aft end of the opening. */
+ market_panel(2.5f,5.9f,0,6.f,.5f,31.f,.31f,.40f,.35f);
+ market_panel(-7.5f,5.9f,0,1.f,.5f,31.f,.31f,.40f,.35f);
+ market_panel(-5.f,5.9f,-26.5f,1.5f,.5f,4.5f,.31f,.40f,.35f);
+ market_panel(-5.f,5.9f,8.5f,1.5f,.5f,22.5f,.31f,.40f,.35f);
+ for(int i=0;i<24;i++){
+  float top=2.3f+(i+1)*4.1f/24, z=-14.f-(i+.5f)/3;
+  market_panel(-5.f,top-.18f,z,1.49f,.18f,.167f,.42f,.44f,.43f);
+  market_panel(-5.f,top,z+.13f,1.49f,.009f,.032f,.92f,.73f,.22f);
+ }
+ for(int side=-1;side<=1;side+=2){
+  float x=-5.f+side*1.44f;
+  for(int n=0;n<=4;n++)
+   market_panel(x,2.3f+n*1.025f,-14.f-n*2.f,.035f,.94f,.035f,.75f,.77f,.72f);
+  glPushMatrix();glTranslatef(x,5.27f,-18.f);glRotatef(27.14f,1,0,0);
+  market_panel(0,0,0,.049f,.075f,4.5f,.83f,.66f,.30f);glPopMatrix();
+ }
+ /* Sills and narrow window mullions leave sight lines to the Sound. */
+ for(int side=-1;side<=1;side+=2){
+  float x=side*7.65f;
+  market_panel(x,floor,0,.12f,.76f,27.f,.82f,.83f,.77f);
+  market_panel(x,8.75f,0,.12f,.35f,27.f,.82f,.83f,.77f);
+  for(int n=-9;n<=9;n++)market_panel(x,7.16f,n*3.f,.12f,1.6f,.08f,.71f,.73f,.67f);
+  market_panel(0,floor,side*26.95f,7.7f,.78f,.10f,.79f,.81f,.76f);
+  for(int n=-3;n<=3;n++)market_panel(n*2.4f,7.18f,side*26.95f,.08f,1.92f,.10f,.74f,.76f,.72f);
+ }
+ glBegin(GL_QUADS);glColor3f(.82f,.83f,.77f);
+ glVertex3f(-7.7f,9.09f,-27);glVertex3f(7.7f,9.09f,-27);
+ glVertex3f(7.7f,9.09f,27);glVertex3f(-7.7f,9.09f,27);glEnd();
+ for(int n=-4;n<=4;n++)market_panel(0,9.02f,n*5.4f,1.02f,.05f,.18f,.99f,.94f,.78f);
+ /* Window booths, with a pedestal table between opposing upholstered benches. */
+ for(int n=0;n<4;n++){
+  float z=-7.f+n*7.f;
+  market_panel(-4.6f,floor,z,.10f,.73f,.15f,.39f,.42f,.42f);
+  market_panel(-4.6f,7.13f,z,1.14f,.07f,.52f,.71f,.52f,.33f);
+  for(int side=-1;side<=1;side+=2){
+   market_panel(-4.6f,floor,z+side*1.29f,1.10f,.38f,.34f,.30f,.33f,.32f);
+   market_panel(-4.6f,6.78f,z+side*1.29f,1.20f,.13f,.41f,.14f,.40f,.41f);
+   market_panel(-4.6f,6.86f,z+side*1.67f,1.20f,.59f,.085f,.13f,.33f,.36f);
+  }
+ }
+ /* Individual lounge chairs on open frames across the central aisle. */
+ for(int col=0;col<2;col++)for(int row=0;row<8;row++){
+  float x=3.3f+2.3f*col,z=-6.f+row*3.f;
+  for(int side=-1;side<=1;side+=2){
+   market_panel(x+side*.31f,floor,z,.045f,.41f,.30f,.50f,.54f,.53f);
+   market_panel(x+side*.39f,6.92f,z,.045f,.07f,.31f,.44f,.32f,.22f);
+  }
+  market_panel(x,6.81f,z,.37f,.11f,.35f,.24f,.36f,.50f);
+  market_panel(x,6.9f,z-.32f,.37f,.66f,.08f,.21f,.31f,.44f);
+ }
+ /* Galley service counter, prep bench, coffee urns and a hot-food case. */
+ market_panel(-5.f,floor,20.f,2.35f,.89f,.55f,.56f,.37f,.24f);
+ market_panel(-5.f,7.29f,20.f,2.43f,.075f,.62f,.76f,.77f,.72f);
+ market_panel(-5.f,floor,25.f,2.38f,.93f,.52f,.51f,.55f,.56f);
+ market_panel(-5.f,7.33f,25.f,2.45f,.06f,.57f,.80f,.81f,.78f);
+ for(int k=0;k<2;k++){
+  float x=-6.7f+k*.46f;
+  market_body(x,7.72f,20.f,.18f,.32f,.18f,.57f,.61f,.62f);
+  market_panel(x,7.48f,19.80f,.035f,.075f,.07f,.14f,.16f,.16f);
+ }
+ for(int k=0;k<2;k++)
+  market_panel(-4.65f+k*.74f,7.38f,20.f,.31f,.07f,.33f,.62f,.37f,.18f);
+ for(int k=0;k<2;k++)market_panel(-5.1f+k*1.66f,7.36f,20.f,.03f,.53f,.36f,.62f,.65f,.64f);
+ market_panel(-4.27f,7.88f,20.f,.89f,.05f,.40f,.81f,.82f,.76f);
+}
+
 /* Double-ended Sound ferry. The open vehicle deck runs between the two ramps. */
 static void docked_ferry(void){
  for(int k=0;k<48;k++){
@@ -194,10 +264,7 @@ static void docked_ferry(void){
   market_panel(0,9.4f,side*17.f,4.1f,2.1f,4.8f,.90f,.90f,.84f);
   market_panel(0,10.2f,side*21.83f,3.7f,.85f,.04f,.18f,.31f,.34f);
  }
- market_panel(0,5.9f,0,8.5f,.5f,31.f,.15f,.31f,.26f);
- market_panel(0,6.4f,0,7.7f,2.7f,27.f,.91f,.90f,.83f);
- for(int side=-1;side<=1;side+=2)
-  for(int i=-8;i<=8;i++)market_panel(side*7.72f,7.25f,i*3.f,.04f,1.15f,1.17f,.20f,.32f,.34f);
+ ferry_passenger_cabin();
  market_panel(0,9.1f,0,8.f,.30f,28.f,.22f,.37f,.30f);
  market_panel(0,9.4f,0,1.7f,3.2f,2.4f,.19f,.34f,.27f);
  for(int side=-1;side<=1;side+=2){
