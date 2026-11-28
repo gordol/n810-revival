@@ -477,6 +477,14 @@ class OutingTests(unittest.TestCase):
             craft.advance(1,lambda x,z:2.,bounds)
             self.assertEqual((craft.x,craft.z,craft.speed),(*water,0.))
 
+    def test_traffic_decodes_two_way_regional_pack_roads(self):
+        import zlib
+        from pnw.traffic import mapped_paths
+        forward,reverse=mapped_paths(123,2,zlib.compress(b'[[1,2],[1,2],[1,12]]'))
+        self.assertEqual(forward[1],reverse[1])
+        self.assertEqual(forward[0][0][:4],(1,2,0.,1.))
+        self.assertEqual(reverse[0][0][:4],(1,12,0.,-1.))
+
     def test_round_trips(self):
         duration=pnw.CROSSING+pnw.DOCK_TIME
         self.assertEqual(pnw.ferry_stop(0),'colman')

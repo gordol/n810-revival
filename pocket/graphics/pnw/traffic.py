@@ -86,7 +86,8 @@ def make_route(points,highways=False):
     for a,b in zip(points,points[1:]):
         length=math.dist(a,b)
         if length<.01:continue
-        spans.append((*a,(b[0]-a[0])/length,(b[1]-a[1])/length,start,*profiles.get((a,b),(0,None))))
+        profile=profiles.get((tuple(a),tuple(b)),(0,None)) if profiles else (0,None)
+        spans.append((*a,(b[0]-a[0])/length,(b[1]-a[1])/length,start,*profile))
         for i in range(math.floor(min(a[0],b[0])/256),math.floor(max(a[0],b[0])/256)+1):
             for j in range(math.floor(min(a[1],b[1])/256),math.floor(max(a[1],b[1])/256)+1):
                 cells.setdefault((i,j),[]).append(len(spans)-1)
