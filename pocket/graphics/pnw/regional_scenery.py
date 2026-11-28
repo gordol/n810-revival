@@ -66,15 +66,25 @@ class Neighborhood:
     def __init__(self):
         self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
         self.cell=None
+        self.doors=[]
+        self.room=None
         self.places=[]
         self.signals=[]
         self.parking={}
 
     def close(self):self.db.close()
 
-    def update(self,x,z,ground,airborne=False,field=None):
+    def update(self,x,z,ground,airborne=False,field=None,on_foot=False):
         cell=(math.floor(x/512),math.floor(z/512),airborne)
-        if self.cell==cell:return None
+        # Keep the room resident until the walker has left its storefront.
+        room=None
+        if on_foot:
+            if self.room and self.room.contains(x,z):room=self.room
+            else:room=min((door for door in self.doors if math.hypot(door.x-x,door.z-z)<7),
+                          key=lambda door:math.hypot(door.x-x,door.z-z),default=None)
+        if self.cell==cell and room==self.room:return None
+        self.room=None
+        self.doors=[]
         self.cell=cell
         mesh=array('f');self.places=[];self.signals=[];self.parking={}
         def face(vertices,color,material):
@@ -185,10 +195,16 @@ class Neighborhood:
                 if kind!='garage':
                     # Preserve room for the ordinary building after adding signs.
                     start=len(mesh)
-                    frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250)
+                    authored=(round(px/4),round(pz/4)) in authored_sites()
+                    doors=[] if not authored and roof and height>3.4 else None
+                    frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
+                                   doors,room)
+                    if doors and len(mesh)//7<=246000:
+                        self.doors.extend(doors)
+                        if room in doors:self.room=room
                     if len(mesh)//7>246000:del mesh[start:]
                     storefront_vertices+=(len(mesh)-start)//7
-                    if (round(px/4),round(pz/4)) in authored_sites():continue
+                    if authored:continue
                 if metadata and metadata[0].get('home') and roof:
                     from pnw.homes import house
                     house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0],
@@ -227,7 +243,17 @@ class Neighborhood:
                     at=(a[0],top,a[1]);bt=(b[0],top,b[1])
                     material=.229 if height>28 else .228
                     if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
-                    face((av,bv,bt,av,bt,at),tone,material)
+                    if self.room and doors and self.room in doors and self.room.edge==(a,b):
+                        length=math.dist(a,b)
+                        t=self.room.along
+                        l=t-self.room.width;r=t+self.room.width
+                        cuts=[a,*(tuple(a[k]+(b[k]-a[k])*d/length for k in (0,1)) for d in (l,r)),b]
+                        for i,(u,v) in enumerate(zip(cuts,cuts[1:])):
+                            sill=3.28 if i==1 else -1.
+                            low=(u[0],ground(*u)+sill,u[1]);end=(v[0],ground(*v)+sill,v[1])
+                            hi=(u[0],top,u[1]);far=(v[0],top,v[1])
+                            face((low,end,far,low,far,hi),tone,material)
+                    else:face((av,bv,bt,av,bt,at),tone,material)
                 # Attach the bay to the footprint that actually contains the POI.
                 for shop,curb in services:
                     sx,sz=shop

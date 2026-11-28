@@ -2202,7 +2202,7 @@ class RainierView:
             from pnw.vehicle_impact import StreetObstacles
             if self.upload:self.street_walls=StreetObstacles(data,terrain_count)
             airborne=self.outing in (*AIRCRAFT,'helicopter') and self.glider and self.glider.clearance>30
-            stand=self.neighborhood.update(x,z,lambda px,pz:surface(field,px,pz),bool(airborne),field)
+            stand=self.neighborhood.update(x,z,lambda px,pz:surface(field,px,pz),bool(airborne),field,self.on_city_foot())
             if stand is not None:
                 from pnw.outings import StreetRide
                 slots=self.neighborhood.parking
@@ -2334,6 +2334,8 @@ class RainierView:
                                   math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),1+index%4+32*int(distance>100)))
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=[]
+            if self.neighborhood and self.neighborhood.room:
+                reserved.append(self.neighborhood.room.patron(self.age,ground))
             for car in sorted(self.parked_cars,key=lambda car:math.hypot(car.x-x,car.z-z))[:8]:
                 if math.hypot(car.x-x,car.z-z)<350:
                     y=ground(car.x,car.z)
@@ -2379,7 +2381,8 @@ class RainierView:
             bx,bz,bh,_=self.parked_bike.advance(0.,ground)
             if math.hypot(x-bx,z-bz)<140:
                 poses=poses[:actor_limit-1]+[(13,bx,ground(bx,bz)-origin.y,bz,math.degrees(bh),0.,0.)]
-        if self.third_person and not (self.road or self.glider or self.lens or self.binoculars or self.shutter
+        inside_shop=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z) and self.on_city_foot()
+        if self.third_person and not (inside_shop or self.road or self.glider or self.lens or self.binoculars or self.shutter
                                       or self.outing in ('ferry','wheel',*rail.RIDES.values())):
             foot=ground(x,z)-origin.y
             if self.bike:poses=poses[:actor_limit-2]+[(13,x,foot,z,math.degrees(yaw),0.,0.)]

@@ -1,0 +1,94 @@
+"""Small street-facing rooms, fitted to the mapped footprint at the shop door."""
+from dataclasses import dataclass
+import math
+
+
+@dataclass(frozen=True)
+class Room:
+    name: str
+    kind: str
+    x: float
+    z: float
+    nx: float
+    nz: float
+    width: float
+    edge: tuple
+    along: float
+
+    def point(self,side,depth):
+        return self.x-self.nz*side-self.nx*depth,self.z+self.nx*side-self.nz*depth
+
+    def contains(self,x,z):
+        dx,dz=x-self.x,z-self.z
+        return (abs(-self.nz*dx+self.nx*dz)<=self.width and
+                -.25<=-self.nx*dx-self.nz*dz<=4.35)
+
+    def fits(self,outline):
+        # Reject a room crossed by any other wall, including concave notches.
+        for a,b in zip(outline,outline[1:]+outline[:1]):
+            if (a,b)==self.edge:continue
+            local=[]
+            for x,z in (a,b):
+                dx,dz=x-self.x,z-self.z
+                local.append((-self.nz*dx+self.nx*dz,-self.nx*dx-self.nz*dz))
+            lo,hi=0.,1.
+            for axis,l,r in ((0,-self.width,self.width),(1,.02,4.2)):
+                start,end=local[0][axis],local[1][axis]
+                if abs(end-start)<1e-8:
+                    if not l<start<r:lo,hi=1.,0.
+                else:
+                    u,v=sorted(((l-start)/(end-start),(r-start)/(end-start)))
+                    lo,hi=max(lo,u),min(hi,v)
+            if lo<hi:return False
+        return True
+
+    def render(self,ground,face):
+        w=self.width
+        def panel(corners,color):
+            pts=[]
+            for side,h,depth in corners:
+                x,z=self.point(side,depth)
+                pts.append((x,ground(x,z)+h,z))
+            a,b,c,d=pts
+            face((a,b,c,a,c,d),color,0.)
+        def wall(l,r,b,t,d,color):
+            panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
+        plaster=(.75,.71,.61)
+        floor=(.49,.43,.35)
+        for h,color in ((.025,floor),(3.28,(.80,.79,.71))):
+            panel(((-w,h,0),(w,h,0),(w,h,4.2),(-w,h,4.2)),color)
+        wall(-w,w,0,3.28,4.2,plaster)
+        for s in (-1,1):
+            panel(((s*w,0,0),(s*w,0,4.2),(s*w,3.28,4.2),(s*w,3.28,0)),plaster)
+            l,r=sorted((s*.80,s*w))
+            wall(l,r,-.15,.86,0,(.46,.45,.41))
+            wall(l,l+.055,.86,2.55,0,(.26,.29,.27))
+            wall(r-.055,r,.86,2.55,0,(.26,.29,.27))
+        wall(-w,w,2.55,3.28,0,(.32,.31,.27))
+        from pnw.market_visit import lettering
+        lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
+        wall(-w+.15,w-.15,0,1.05,3.48,(.43,.44,.41))
+        panel(((-w+.15,1.05,3.48),(w-.15,1.05,3.48),(w-.15,1.05,4.16),(-w+.15,1.05,4.16)),(.65,.64,.58))
+        if self.kind=='laundry':
+            for i in range(max(1,int(2*w)-1)):
+                center=-w+1+i
+                for k in range(8):
+                    a,b=k*math.tau/8,(k+1)*math.tau/8
+                    hub=(center,.53,3.46)
+                    panel((hub,(center+.31*math.cos(a),.53+.31*math.sin(a),3.46),
+                           (center+.31*math.cos(b),.53+.31*math.sin(b),3.46),hub),(.14,.23,.28))
+        elif self.kind in ('market','hardware','retail','health','garden'):
+            for h in (1.45,1.96,2.47):
+                wall(-w+.24,w-.24,h,h+.09,4.00,(.45,.32,.23))
+                for i in range(max(1,int(w*2)-1)):
+                    l=-w+.4+i
+                    wall(l,l+.45,h+.09,h+.33,4.04,(.40+i%2*.20,.39,.25))
+
+    def patron(self,age,ground):
+        from pnw.market_life import shopper
+        seed=round(self.x)+round(self.z)
+        phase=age*.65+seed
+        side=math.sin(phase)*min(1.25,self.width-.65)
+        x,z=self.point(side,2.45)
+        yaw=math.degrees(math.atan2(-self.nz,self.nx))+(180 if math.cos(phase)<0 else 0)
+        return (0,x,ground(x,z),z,yaw,age*4%math.tau,shopper(self.name,0))

@@ -33,7 +33,7 @@ class Frontages:
         kind=style(category)
         if kind:self.cells[math.floor(x/64),math.floor(z/64)].append((x,z,name,kind))
 
-    def draw(self,points,ground,face,detail):
+    def draw(self,points,ground,face,detail,doors=None,active=None):
         walls=list(zip(points,points[1:]+points[:1]))
         xs,zs=zip(*points)
         tenants=defaultdict(set)
@@ -71,6 +71,14 @@ class Frontages:
                         u,v=x+ux*offset,z+uz*offset
                         pts.append((u+nx*depth,ground(u,v)+h,v+nz*depth))
                     face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),color,0.)
+                if doors is not None and width>=1.65:
+                    from pnw.shop_rooms import Room
+                    room=Room(name,kind,x,z,nx,nz,width,(a,b),t)
+                    if room.fits(points):
+                        doors.append(room)
+                        if room==active:
+                            room.render(ground,face)
+                            continue
                 shopfront(kind,name,width,panel,detail)
 
 
