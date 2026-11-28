@@ -2312,7 +2312,7 @@ class RainierView:
                 from pathlib import Path
                 upload=ctx.lib.pocket_scene_vehicle_mesh
                 upload.argtypes=[C.c_void_p,C.c_uint,C.POINTER(C.c_uint),C.c_char_p,C.c_uint]
-                for slot,model in enumerate(('coupe','delivery-van','transit-bus','tractor-trailer','sedan','crossover','patrol','pickup','electric','motorbike')):
+                for slot,model in enumerate(('coupe','delivery-van','transit-bus','tractor-trailer','sedan','crossover','patrol','pickup','electric','motorbike','hatchback','wagon','three-row-suv','minivan')):
                     mesh=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle'/(model+'.zlib')).read_bytes())
                     groups=(C.c_uint*29).from_buffer_copy(mesh)
                     ctx.check(upload(ctx.handle,slot,groups,mesh[116:],(len(mesh)-116)//24))
@@ -2579,7 +2579,7 @@ class RainierView:
             packed=[]
             for pose in poses:
                 slopes=(0.,0.)
-                if self.outing not in ferries.SERVICES and pose[0] in (5,9,10,11,12,14,17,18,19,15):
+                if self.outing not in ferries.SERVICES and pose[0] in (5,9,10,11,12,14,17,18,19,15,22,23,24,25):
                     px,py,pz=pose[1:4]
                     angle=math.radians(pose[4])
                     sn,cs=math.sin(angle),math.cos(angle)

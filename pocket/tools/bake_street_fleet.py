@@ -61,7 +61,7 @@ def shell(sections, material):
             faces.append((a,b,b+8,a+8))
     faces.append(tuple(range(len(verts)-8,len(verts))))
     mesh=bpy.data.meshes.new('Bodywork')
-    mesh.from_pydata(verts,[],faces)
+    mesh.from_pydata(verts,[],[tuple(reversed(face)) for face in faces])
     mesh.update()
     obj=bpy.data.objects.new('Bodywork',mesh)
     bpy.context.collection.objects.link(obj)
@@ -72,25 +72,51 @@ def shell(sections, material):
     obj.modifiers.new('Panel normals','WEIGHTED_NORMAL')
 
 
+# Half-length, body half-width, roof height, rear glass foot, rear roof station,
+# front roof station and windshield foot, all in metres.
+PROFILES={
+    'sedan':(2.30,.92,1.46,-1.58,-1.02,.35,1.16),
+    'patrol':(2.30,.92,1.46,-1.58,-1.02,.35,1.16),
+    'hatchback':(1.99,.86,1.49,-1.82,-1.47,.27,1.18),
+    'wagon':(2.39,.92,1.52,-2.21,-1.89,.37,1.22),
+    'crossover':(2.22,.94,1.69,-2.05,-1.64,.38,1.30),
+    'three-row-suv':(2.56,1.01,1.84,-2.40,-2.11,.49,1.44),
+    'minivan':(2.57,.99,1.78,-2.45,-2.21,.68,1.76),
+}
+
+
 def passenger(name):
-    utility=name=='crossover'
-    roof=1.71 if utility else 1.46
-    rear=-1.82 if utility else -1.56
-    shell([(-2.18,.79,.42,.89),(-1.85,.91,.38,1.01),
-           (1.18,.92,.36,.98),(1.95,.86,.42,.88),(2.19,.78,.45,.79)],PAINT)
-    shell([(rear,.85,.91,1.07),(rear+.46,.76,.93,roof),
-           (.40,.74,.93,roof),(1.20,.84,.92,1.04)],GLASS)
-    box((0,roof,.5*(rear+.86)),(1.33,.08,.40-rear-.46),PAINT,.07)
-    wheels([-1.37,1.35],.94,.33,set())
+    length,w,roof,rear,roof_back,roof_front,glass_front=PROFILES[name]
+    utility=name in ('crossover','three-row-suv','wagon')
+    sill=.99 if roof<1.6 else 1.11
+    shell([(-length,.85*w,.43,sill-.16),(-length+.27,w,.36,sill),
+           (-length*.5,w,.31,sill+.02),(length*.42,w,.31,sill),
+           (length-.29,.96*w,.38,sill-.10),(length,.83*w,.44,sill-.21)],PAINT)
+    shell([(rear,.92*w,sill-.07,sill+.10),(roof_back,.81*w,sill-.06,roof-.035),
+           ((roof_back+roof_front)/2,.80*w,sill-.06,roof),
+           (roof_front,.80*w,sill-.06,roof-.035),(glass_front,.91*w,sill-.08,sill+.07)],GLASS)
+    shell([(roof_back-.055,.78*w,roof-.08,roof+.01),
+           ((roof_back+roof_front)/2,.79*w,roof-.04,roof+.05),
+           (roof_front+.05,.78*w,roof-.08,roof+.01)],PAINT)
+    radius=.32 if roof<1.6 else .37
+    wheels([-length*.63,length*.62],w+.06,radius,set())
     for side in (-1,1):
-        box((side*.81,(roof+.97)/2,-.34),(.09,roof-.96,.10),RUBBER)
-        for z in (-.85,.34):
-            box((side*.92,.86,z),(.035,.046,.16),CHROME)
-        box((side*.94,1.07,.75),(.21,.115,.23),PAINT)
-        box((side*.64,.76,2.13),(.34,.12,.13),HEAD,.04)
-        box((side*.64,.83,-2.15),(.36,.14,.10),TAIL,.04)
-    box((0,.61,2.18),(.83,.18,.06),RUBBER)
-    box((0,.57,-2.19),(.38,.13,.04),WHITE)
+        # Side glass, door breaks and a continuous rocker under the doors.
+        for z in (-.23,roof_back+.28):
+            box((side*.89*w,(roof+sill)/2,z),(.055,roof-sill,.10),RUBBER)
+        for z in (roof_back+.28,-.09):
+            box((side*(w+.008),sill-.14,z),(.032,.045,.15),CHROME)
+            box((side*(w+.002),sill-.34,z-.13),(.014,.37,.013),RUBBER,.004)
+        box((side*w,.38,0),(.065,.095,length*.97),RUBBER)
+        box((side*(w+.065),sill+.09,roof_front+.32),(.22,.125,.24),PAINT)
+        box((side*.62*w,sill-.30,length-.012),(.38,.104,.079),HEAD)
+        box((side*.65*w,sill-.25,-length+.006),(.36,.134,.075),TAIL)
+        if name=='minivan':
+            box((side*w,sill-.10,-length*.57),(.038,.035,.97),RUBBER)
+    box((0,sill-.41,length+.012),(.88,.21,.071),RUBBER)
+    for y in (-.47,-.41,-.35):
+        box((0,sill+y,length+.052),(.82,.017,.022),CHROME)
+    box((0,.53,-length-.022),(.43,.15,.04),WHITE)
     if name=='patrol':
         for side in (-1,1):
             box((side*.922,.69,-.10),(.036,.36,1.48),WHITE)
@@ -158,7 +184,7 @@ def bake(name):
         motorbike()
         export(name)
         return
-    if name in ('sedan','crossover','patrol'):
+    if name in PROFILES:
         passenger(name)
         export(name)
         return
@@ -222,4 +248,4 @@ def export(name):
     (OUTPUT/(name+'.zlib')).write_bytes(zlib.compress(blob,9))
 
 
-for vehicle in ('tractor-trailer','transit-bus','delivery-van','sedan','crossover','patrol','pickup','electric','motorbike'):bake(vehicle)
+for vehicle in ('tractor-trailer','transit-bus','delivery-van','sedan','crossover','patrol','pickup','electric','motorbike','hatchback','wagon','three-row-suv','minivan'):bake(vehicle)
