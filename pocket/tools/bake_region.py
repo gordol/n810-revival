@@ -11,6 +11,29 @@ import zlib
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
 from pnw.terrain import layout, pixel
 
+def place_type(props):
+    for key in ('shop','amenity','tourism','office','craft','leisure'):
+        if props.get(key):
+            return key+'='+str(props[key])
+    primary=(props.get('categories') or {}).get('primary','')
+    return 'category='+primary if primary else ''
+
+
+def interior_point(polygons):
+    """Pick the widest interior span on a component midline, excluding holes."""
+    best=None
+    for polygon in polygons:
+        ys=[p[1] for p in polygon[0]]
+        y=(min(ys)+max(ys))/2
+        cuts=sorted(a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1])
+                    for ring in polygon for a,b in zip(ring,ring[1:])
+                    if (a[1]>y)!=(b[1]>y))
+        for left,right in zip(cuts[::2],cuts[1::2]):
+            candidate=(right-left,(left+right)/2,y)
+            if best is None or candidate>best:best=candidate
+    return best[1:] if best else None
+
+
 def build(files,target,*,buildings=(),places=()):
     cx,cy,spacing=layout('sound')
     def project(lon,lat):
@@ -34,10 +57,22 @@ def build(files,target,*,buildings=(),places=()):
                 if not geometry:continue
                 coords=geometry['coordinates'];kind=geometry['type']
                 name=props.get('name') or (props.get('names') or {}).get('primary','')
+                category=place_type(props)
+                if category or layer=='place':
+                    label=name or props.get('brand') or ''
+                    if not label and props.get('shop') not in (None,'yes','vacant'):
+                        label=props['shop'].replace('_',' ').title()
+                    if label:
+                        anchor=None
+                        if kind=='Point':anchor=coords[:2]
+                        elif kind in ('Polygon','MultiPolygon'):
+                            anchor=interior_point([coords] if kind=='Polygon' else coords)
+                        if anchor:
+                            x,z=project(*anchor)
+                            store(x,z,'place',[x,z,label,category])
                 if kind=='Point':
                     if props.get('highway')=='traffic_signals':model='signal'
                     elif props.get('natural')=='tree':model='tree'
-                    elif name and (layer=='place' or any(props.get(k) for k in ('amenity','shop','tourism','categories'))):model='place'
                     else:continue
                     x,z=project(*coords[:2]);store(x,z,model,[x,z,name])
                 elif kind in ('MultiPolygon','Polygon') and (layer=='building' or 'building' in props or props.get('subtype')=='building' or 'num_floors' in props or props.get('parking')=='multi-storey'):

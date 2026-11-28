@@ -142,7 +142,7 @@ class Neighborhood:
                 if kind=='signal':
                     self.signals.append((row[0]/10,row[1]/10));continue
                 if kind=='place':
-                    px,pz,name=row;self.places.append((px/10,pz/10,name));continue
+                    px,pz,name=row[:3];self.places.append((px/10,pz/10,name));continue
                 if len(mesh)//7>247000:continue
                 if kind in ('tree','woodland'):
                     positions=[(row[0]/10,row[1]/10)] if kind=='tree' else row
