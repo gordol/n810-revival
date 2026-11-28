@@ -13,7 +13,7 @@ static GLuint rainier_program(void){
   "float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}"
   "float noise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);"
   "return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}"
-  "uniform vec3 waterEye;uniform vec2 shadeCenter;uniform vec2 shadowStep;uniform int regional;uniform int skyPass;uniform vec4 skyCamera;uniform vec2 bankCS;uniform float daylight;uniform float overcast;"
+  "uniform vec3 waterEye;uniform vec2 shadeCenter;uniform vec2 shadowStep;uniform int regional;uniform int skyPass;uniform vec4 skyCamera;uniform vec2 bankCS;uniform float daylight;uniform float overcast;uniform int weatherKind;"
   "vec3 horizon(){return mix(vec3(.095,.13,.20),mix(vec3(.87,.58,.43),vec3(.68,.80,.86),smoothstep(.35,.9,daylight)),daylight);}"
   "vec3 skyDirection(){vec2 uv=vec2(pos.x*skyCamera.z,-pos.y)*skyCamera.w;"
   "uv=vec2(dot(uv,bankCS),dot(uv,vec2(-bankCS.y,bankCS.x)));"
@@ -27,7 +27,7 @@ static GLuint rainier_program(void){
   "vec2 p=dir.xz/max(.075,alt)*2.1+vec2(waterTime*.013,waterTime*.002);"
   "float n=.57*noise(p)+.30*noise(2.1*p)+.13*noise(4.4*p);"
   "float cloud=smoothstep(.52-.15*overcast,.78-.12*overcast,n)*smoothstep(.015,.14,alt);"
-  "return mix(col,mix(vec3(.13,.16,.22),vec3(.87,.88,.86),daylight),cloud);}"
+  "col=mix(col,mix(vec3(.13,.16,.22),vec3(.87,.88,.86),daylight),cloud);return mix(col,horizon()*(.77+.14*n),.85*overcast*overcast);}"
   "uniform sampler2D marketMaterials;uniform vec3 marketLamps[4];uniform int marketNear;"
   "vec3 lampGlow(vec3 ray,float depth){vec3 glow=vec3(0.);"
   "for(int i=0;i<4;i++){vec3 d=marketLamps[i]-waterEye;float t=dot(d,ray);"
@@ -170,6 +170,9 @@ static GLuint rainier_program(void){
   "float grit=(noise(p*15.)-.5)*(1.-smoothstep(.025,.11,length(fwidth(p))));"
   "float aggregate=texture2D(marketMaterials,p*.8).a;"
   "col*=.64+.34*aggregate+.20*noise(p*.24)+.18*grit;}"
+  "if(regional==2 && (abs(tint.a-.249)<.0001 || abs(tint.a-.260)<.0001)){"
+  "if(weatherKind==2 || weatherKind==5)col*=weatherKind==5?.61:.78;"
+  "if(weatherKind==6)col=mix(col,vec3(.82,.86,.87),smoothstep(.22,.76,noise(pos.xz*.26))*.73);}"
   "if(regional==2 && tint.a>.2259 && tint.a<.2291){vec3 n=normalize(cross(dFdx(relativePos),dFdy(relativePos)));"
   "bool tower=abs(tint.a-.229)<.0001 || abs(tint.a-.227)<.0001;vec2 wall=vec2(tint.a>.2275?pos.x:pos.z,pos.y);"
   "vec2 uv=wall/(tower?vec2(1.65,3.65):vec2(2.8,3.15));"
@@ -949,7 +952,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1i(sky_pass,1);
  glUniform4f(glGetUniformLocation(s->rainier_program,"skyCamera"),yaw,pitch,(float)w/h,.5543f/fmaxf(1.f,focal));
  glUniform1f(glGetUniformLocation(s->rainier_program,"daylight"),daylight);
- glUniform1f(glGetUniformLocation(s->rainier_program,"overcast"),weather?1.f:0.f);
+ int sheltered=weather&8;weather&=7;
+ const float clouds[]={0.f,.45f,.73f,.96f,.89f,1.f,.84f,0.f};
+ const float haze[]={.000008f,.00018f,.00013f,.000045f,.0019f,.00055f,.00036f,.000008f};
+ glUniform1f(glGetUniformLocation(s->rainier_program,"overcast"),clouds[weather]);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"weatherKind"),weather);
  glUniform1f(glGetUniformLocation(s->rainier_program,"waterTime"),age);
  glBegin(GL_TRIANGLE_STRIP);glVertex2f(-1,-1);glVertex2f(1,-1);glVertex2f(-1,1);glVertex2f(1,1);glEnd();
  glUniform1i(sky_pass,0);
@@ -967,7 +974,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
  GLint blend=glGetUniformLocation(s->rainier_program,"poseBlend");
- glUniform1f(glGetUniformLocation(s->rainier_program,"hazeDensity"),(lens<0?(weather?.00018f:.000008f):.00042f*(weather?5.f:1.f)));
+ glUniform1f(glGetUniformLocation(s->rainier_program,"hazeDensity"),(lens<0?haze[weather]:.00042f+haze[weather]*3.f));
  glUniform1i(glGetUniformLocation(s->rainier_program,"camp"),camp&3);
  glUniform4f(glGetUniformLocation(s->rainier_program,"supplies"),(camp>>2)&1,(camp>>3)&1,(camp>>4)&1,(camp>>5)&1);
  glUniform1i(glGetUniformLocation(s->rainier_program,"season"),season);
@@ -1116,16 +1123,20 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glDepthMask(GL_TRUE);glDisable(GL_BLEND);
  }
  /* Wrap rain through a world-aligned volume around the eye. */
- if(weather==2){
+ if(!sheltered && (weather==2 || weather==5 || weather==6)){
   glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
-  glLineWidth(1.f);glColor4f(.55f,.68f,.76f,.25f+.16f*daylight);glBegin(GL_LINES);
-  for(int k=0;k<160;k++){
-   float dx=k*7.937f+age*.9f-east,dz=k*k*.231f-north,dy=k*3.831f-age*6.f-eye;
+  int snow=weather==6,heavy=weather==5;
+  glLineWidth(1.f);glPointSize(2.f);
+  if(snow)glColor4f(.90f,.94f,1.f,.81f);else glColor4f(.55f,.68f,.76f,.25f+.16f*daylight);
+  glBegin(snow?GL_POINTS:GL_LINES);
+  for(int k=0;k<(heavy?420:snow?240:160);k++){
+   float drift=snow?.38f*sinf(age+k):0.f;
+   float dx=k*7.937f+age*(heavy?2.4f:.9f)+drift-east,dz=k*k*.231f-north,dy=k*3.831f-age*(snow?1.2f:heavy?10.f:6.f)-eye;
    float px=east+dx-12.f*floorf(dx/12.f)-6.f,pz=north+dz-12.f*floorf(dz/12.f)-6.f;
    float py=eye+dy-9.f*floorf(dy/9.f)-3.f;
-   glVertex3f(px,py,pz);glVertex3f(px+.033f,py-.22f,pz);
+   glVertex3f(px,py,pz);if(!snow)glVertex3f(px+(heavy?.09f:.033f),py-(heavy?.32f:.22f),pz);
   }
-  glEnd();glDepthMask(GL_TRUE);glDisable(GL_BLEND);
+  glEnd();glPointSize(1.f);glDepthMask(GL_TRUE);glDisable(GL_BLEND);
  }
  /* A hatch hangs over the trout pool during clear, mild daylight. */
  if(ripple && !weather && (season==0 || season==3) && daylight>.35f){

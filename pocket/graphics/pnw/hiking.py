@@ -1,4 +1,5 @@
 """Travel choices and the full prepared Rainier elevation grid."""
+from pnw.weather import SEASONS,WEATHER
 from pnw.units import mph, feet
 import math
 
@@ -72,8 +73,8 @@ class HikeMenu:
     def lines(self,width):
         v=self.view
         if self.trip:
-            rows=['Camp & sky','Season   '+('Summer','Autumn','Winter','Spring')[v.season],
-                  'Weather   '+('Clear','Mist','Showers')[v.weather]]
+            rows=['Camp & sky','Season   '+SEASONS[v.season],
+                  'Weather   '+WEATHER[v.weather]]
             if not v.regional:rows+=['Visit river overlook','Pack tent' if v.tent else 'Pitch tent at camp',
                                     'Bigfoot story   '+('On' if v.story else 'Off')]
             if not v.party:rows.append('Visit Mt Fremont lookout')
@@ -98,8 +99,8 @@ class HikeMenu:
         v=self.view
         if self.trip:
             y//=self.trip_spacing()
-            if y==1:v.season=(v.season+1)%4
-            elif y==2:v.weather=(v.weather+1)%3
+            if y==1:v.season=(v.season+1)%len(SEASONS)
+            elif y==2:v.weather=(v.weather+1)%len(WEATHER)
             elif not v.regional and y==3:v.move_to_view();return False
             elif not v.regional and y==4:
                 v.tent=not v.tent

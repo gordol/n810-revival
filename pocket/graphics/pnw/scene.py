@@ -2074,7 +2074,8 @@ class RainierView:
             sound(ctx.handle,self.sound and not paused,self.glider.speed,self.glider.motor and not self.glider.descending)
         elif self.regional:
             speed=self.ski.speed/28. if self.ski else 0.
-            wind=.46+.15*self.weather+.30*speed
+            from pnw.weather import WIND_GAIN
+            wind=WIND_GAIN[self.weather]+.30*speed
             if self.glider:wind+=.21+.06*abs(self.glider.bank)
             skis=0.
             if self.ski and self.ski.mode=='ski' and self.ski.air_y is None:
@@ -2432,7 +2433,7 @@ class RainierView:
         result=draw(ctx.handle,*rect,data.buffer_info()[0] if self.upload else None,self.counts[0],terrain_count if high or self.regional else base_count,
                        indices.buffer_info()[0] if self.upload else None,self.counts[1],commands,len(commands),
                        camera_x,eye,camera_z,yaw,pitch,self.age,mask,direction,self.trail.fed,high,
-                       C.addressof(C.c_ubyte.from_buffer(shadows)) if upload_shade and shadows is not None else None,hikers_buffer,len(hikers)//3,marker,ripple,-2 if sound_region else -1 if self.regional else int(self.lens or self.binoculars),pixels,photo_index,focal, ((1+int(self.story) if self.tent else 0)+4*self.supplies+32*int(self.camp_built)) if not self.regional else 0,self.season,self.weather,origin.y,daylight,sun_angle,*center,stand_ptr,self.stand_count if self.regional else 0,0 if self.regional else 6*(len(channel().rows)-1),omit_first,omit_end,equipment,market,actor_count)
+                       C.addressof(C.c_ubyte.from_buffer(shadows)) if upload_shade and shadows is not None else None,hikers_buffer,len(hikers)//3,marker,ripple,-2 if sound_region else -1 if self.regional else int(self.lens or self.binoculars),pixels,photo_index,focal, ((1+int(self.story) if self.tent else 0)+4*self.supplies+32*int(self.camp_built)) if not self.regional else 0,self.season,self.weather+(8 if inside_shop else 0),origin.y,daylight,sun_angle,*center,stand_ptr,self.stand_count if self.regional else 0,0 if self.regional else 6*(len(channel().rows)-1),omit_first,omit_end,equipment,market,actor_count)
         self.context=ctx
         if result==-2 and high and self.quality.auto:
             self.release()

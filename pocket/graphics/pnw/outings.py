@@ -2,6 +2,7 @@
 from array import array
 from dataclasses import dataclass
 from functools import lru_cache
+from pnw.weather import SEASONS,WEATHER
 from pnw.units import mph, feet, road_distance
 import math
 from collections import deque
@@ -681,10 +682,11 @@ class PauseMenu:
         if self.page=='Driving controls':return ('Resume','Back')
         if self.page=='Flight guide':
             return ('Next page','Back')
-        if getattr(self.view,'road',None):return ('Resume','Driving controls','Places','Weather: '+('Clear','Mist','Showers')[self.view.weather],'Vehicle damage: '+('On' if self.view.vehicle_damage else 'Off'),'Controller')
+        sky=('Weather: '+WEATHER[getattr(self.view,'weather',0)],'Season: '+SEASONS[getattr(self.view,'season',0)])
+        if getattr(self.view,'road',None):return ('Resume','Driving controls','Places',*sky,'Vehicle damage: '+('On' if self.view.vehicle_damage else 'Off'),'Controller')
         flight=self.view.outing in AIRCRAFT and self.view.glider
         rows=('Resume','Controller','Flight controls','Flight guide')
-        return rows+('Leave aircraft',) if flight else rows
+        return rows+(('Leave aircraft',) if flight else ())+sky
 
     def lines(self,width):
         return ()
@@ -765,7 +767,9 @@ class PauseMenu:
         elif label.startswith('Vehicle damage:'):
             self.view.vehicle_damage=not self.view.vehicle_damage
         elif label.startswith('Weather:'):
-            self.view.weather=(self.view.weather+direction)%3
+            self.view.weather=(self.view.weather+direction)%len(WEATHER)
+        elif label.startswith('Season:'):
+            self.view.season=(self.view.season+direction)%len(SEASONS)
         elif label=='Next page':self.guide_page=(self.guide_page+1)%3
         elif label=='Resume':self.view.resume_game()
         elif label=='Leave aircraft':
