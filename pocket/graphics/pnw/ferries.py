@@ -153,7 +153,7 @@ class VehicleSlip:
         px,pz=sailing.path[-1 if end else 0]
         distance=math.hypot(px-x,pz-z)
         heading=math.atan2(px-x,pz-z) if distance>1 else yaw+math.pi
-        return cls(key,end,(x,z),terrain(x,z),heading,max(1.,distance)+9.,unloading)
+        return cls(key,end,(x,z),max(2.3,terrain(x,z)+.1),heading,max(1.,distance)+9.,unloading)
 
     def position(self,along):
         return (self.shore[0]+along*math.sin(self.heading),

@@ -1961,7 +1961,10 @@ class RainierView:
                     road.spin,road.damage=player.spin,player.damage
             from pnw.vehicle_impact import strike_scenery
             walls=[wall for wall in (self.street_walls,self.nearby_walls) if wall]
-            if walls and not road.assist:
+            # The terminal apron is a raised drivable surface. Its mapped
+            # quay walls lie below vehicles already on the loading bridge.
+            on_slip=self.vehicle_slip and self.vehicle_slip.floor(road.x,road.z) is not None
+            if walls and not road.assist and not on_slip:
                 strike_scenery(road,old,self.walk_height,walls)
                 owner.x,owner.z=road.x,road.z
             if not self.vehicle_damage:road.damage=previous_damage
