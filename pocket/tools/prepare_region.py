@@ -148,7 +148,7 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and (launch or version>=6)):
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= (5 if launch else 6)):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -197,5 +197,5 @@ def install(target):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--launch', action='store_true', help='reuse an installed pack containing regional roads')
+    parser.add_argument('--launch', action='store_true', help='reuse an installed pack containing regional roads and woodland')
     prepare(parser.parse_args().launch)

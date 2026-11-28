@@ -127,7 +127,7 @@ pack. Desktop `make gui EXTRA="--outing sports-car"` and Termux
 The first run downloads the Washington Geofabrik extract (about 350 MiB), clips
 it with osmium-tool, and installs the indexed database (about 271 MiB for the tested extract) in
 the Pocket data directory. Allow 1 GiB of temporary free space. Later launches
-reuse the installed pack offline, including after a Git update. A default installation that predates the regional road tiles upgrades once on launch. An explicitly selected POCKET_REGION_SCENERY file stays under user control. Run
+reuse the installed pack offline, including after a Git update. A default installation that predates regional road tiles or mapped woodland upgrades once on launch. An explicitly selected POCKET_REGION_SCENERY file stays under user control. Run
 `make regional-scenery` explicitly to upgrade its format. New installations
 retain the clipped source under `$XDG_CACHE_HOME/pocket/rainier-walk`
 (default `~/.cache/pocket/rainier-walk`) for offline rebuilds. Older installs
