@@ -92,6 +92,7 @@ def collide(a, b):
 class StreetObstacles:
     """Index upright faces of the same local meshes used for rendering."""
     def __init__(self, mesh, vertices):
+        from pnw.homes import ROOF_MATERIAL
         self.cells = {}
         self.roofs = {}
         for i in range(0, vertices * 7, 21):
@@ -100,12 +101,12 @@ class StreetObstacles:
             cx, cy, cz = mesh[i+14:i+17]
             low, high = min(ay, by, cy), max(ay, by, cy)
             # Flat hard surfaces include roof decks on both authored and paged meshes.
-            if high-low < .005 and mesh[i+6]==0:
+            if (high-low < .005 and mesh[i+6]==0) or abs(mesh[i+6]-ROOF_MATERIAL)<1e-7:
                 dx,dz=bx-ax,bz-az
                 ex,ez=cx-ax,cz-az
                 det=dx*ez-dz*ex
                 if abs(det)>.01 and max(abs(dx),abs(dz),abs(ex),abs(ez))<1000:
-                    triangle=(ax,az,dx,dz,ex,ez,det,high)
+                    triangle=(ax,az,dx,dz,ex,ez,det,ay,by-ay,cy-ay)
                     for u in range(math.floor(min(ax,bx,cx)/32),math.floor(max(ax,bx,cx)/32)+1):
                         for v in range(math.floor(min(az,bz,cz)/32),math.floor(max(az,bz,cz)/32)+1):
                             self.roofs.setdefault((u,v),[]).append(triangle)
@@ -125,10 +126,10 @@ class StreetObstacles:
 
     def roof_height(self,x,z):
         top=-math.inf
-        for ax,az,dx,dz,ex,ez,det,h in self.roofs.get((math.floor(x/32),math.floor(z/32)),()):
+        for ax,az,dx,dz,ex,ez,det,h,du,dv in self.roofs.get((math.floor(x/32),math.floor(z/32)),()):
             u=((x-ax)*ez-(z-az)*ex)/det
             v=(dx*(z-az)-dz*(x-ax))/det
-            if min(u,v)>=-1e-7 and u+v<=1.0000001:top=max(top,h)
+            if min(u,v)>=-1e-7 and u+v<=1.0000001:top=max(top,h+du*u+dv*v)
         return top
 
     def contact(self, x, z, y, radius):

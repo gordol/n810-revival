@@ -213,7 +213,7 @@ class Neighborhood:
                 if (kind=='house' or metadata and metadata[0].get('home')) and roof and not doors:
                     from pnw.homes import house
                     house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0] if metadata else {},
-                          not airborne and math.hypot(px-x,pz-z)<400 and len(mesh)//7<240000)
+                          not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and len(mesh)//7<240000)
                     continue
                 top=ground(px,pz)+height
                 if kind=='garage':

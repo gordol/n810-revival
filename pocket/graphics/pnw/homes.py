@@ -2,6 +2,10 @@
 import math
 
 
+# Dedicated material identifies a load-bearing pitched roof to the collision index.
+ROOF_MATERIAL=.001
+
+
 def house(points,triangles,ground,face,height,seed,tags,detail):
     edges=list(zip(points,points[1:]+points[:1]))
     a,b=max(edges,key=lambda e:math.dist(*e))
@@ -43,7 +47,7 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                     t=u/(u-v)
                     polygon.append((p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])))
             vertices=[(p[0],top(p),p[1]) for p in polygon]
-            for i in range(1,len(vertices)-1):face((vertices[0],vertices[i],vertices[i+1]),roof,0.)
+            for i in range(1,len(vertices)-1):face((vertices[0],vertices[i],vertices[i+1]),roof,ROOF_MATERIAL)
     if not detail:return
     winding=1 if sum(p[0]*q[1]-p[1]*q[0] for p,q in edges)>0 else -1
     for p,q in edges:
