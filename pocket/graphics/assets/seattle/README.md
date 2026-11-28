@@ -27,7 +27,7 @@ The street extractor accepts the Seattle Center, downtown, infill and waterfront
 exports with `pocket/tools/seattle_buildings.py --streets`. It retains named
 surface streets in the walking district and flags mapped crossing nodes.
 Widths, paint, terminal approaches and sign placement are game scenery.
-The accelerated ferry rides OSM way 332476322 in both directions. Runway
+The accelerated ferry services follow the OSM paths in ferry-routes.json, © OpenStreetMap contributors (ODbL). Runway
 thresholds and widths come from the [OurAirports public-domain runway dataset](https://ourairports.com/data/).
 
 The same ODbL credit applies to tacoma-streets.json. It contains named drivable ways from the OSM API 0.6 map export for (-122.447,47.249,-122.436,47.257), including the complete returned ways. The same map export supplied 99 height- or floor-tagged Tacoma building footprints in buildings.json using the existing building extractor. Dock Street way 687454686 supplies the illustrated Tacoma delivery route.
@@ -150,3 +150,8 @@ Version 8 keeps mapped house types, roof shapes, and construction dates when sup
 On foot, approach a regional storefront to open its entrance when the footprint has space for the room. Walk through the doorway to enter or leave. The windows look onto the same street, with its live vehicles and occasional pedestrians. One furnished room is resident at a time. Authored landmarks, buildings with courtyards, and frontages without sufficient depth retain their existing exteriors.
 
 Version 9 includes separately mapped ground-level sidewalks, side-specific sidewalk tags on streets, and mapped tree rows. The importer spaces trees along each row and preserves leaf type and leaf cycle where supplied. Use **Pause** while driving or flying, or **Camp & Sky** while hiking, to change the weather and season. Deciduous trees change color in autumn and expose their branches in winter.
+
+
+Under **Explore → Ferries**, choose a crossing to preview on foot. At a terminal, use the destination button while driving, cycling or walking to board with your current vehicle. Vehicle ferries run between Colman Dock and Bremerton or Bainbridge, between north Vashon and Fauntleroy or Southworth, and between Tahlequah and Point Defiance. Pier 50 serves the passenger-only Bremerton Fast Ferry and Vashon Water Taxi. Both take bicycles.
+
+Use the walking controls to explore the moving deck. **Next dock** skips the remainder of the crossing. **Ashore** unloads you and your vehicle at the current terminal. Crossings run on accelerated game time with a fifteen-second layover. The double-ended vehicle ferry and the passenger catamaran are game models.

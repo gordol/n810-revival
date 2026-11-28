@@ -1895,7 +1895,7 @@ class RainierView:
                 owner.x,owner.z=sailing.deck_position(previous,current,(owner.x,owner.z))
                 if self.destination:
                     self.destination=sailing.deck_position(previous,current,self.destination)
-                if self.cruise:self.cruise_heading+=current[2]-previous[2]
+                if self.cruise and self.cruise_heading is not None:self.cruise_heading+=current[2]-previous[2]
             else:owner.x,owner.z=current[:2]
             owner.yaw+=current[2]-previous[2]
         if self.road and not self.notebook:
