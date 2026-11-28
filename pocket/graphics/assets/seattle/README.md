@@ -162,3 +162,7 @@ The car ferry exteriors are original procedural interpretations of the Jumbo Mar
 Jumbo, Issaquah and Kwa-di Tabil classes. Hull dimensions and exterior profiles
 follow the [WSDOT Ferries Division Fleet Guide](https://wsdot.wa.gov/sites/default/files/2026-01/WSF-FleetGuide-December2025.pdf).
 Route assignments are illustrative. The passenger-only routes use a shared catamaran.
+
+[Compare the ferry profiles at the same scale](../../../../docs/assets/screenshots/washington-ferry-models.jpg),
+[view the Bainbridge exterior](../../../../docs/assets/screenshots/bainbridge-ferry-exterior.jpg),
+or [browse the road vehicle models](../../../../docs/assets/screenshots/puget-sound-vehicle-models.jpg).
