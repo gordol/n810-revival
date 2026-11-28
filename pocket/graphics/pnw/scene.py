@@ -977,6 +977,20 @@ class RainierView:
         self.pixel_dirty=True
         return True
 
+    def ferry_seat(self):
+        walk=self.cabin_walk
+        if self.outing not in ferries.SERVICES or not walk:return False
+        if not walk.standing_spot and not walk.nearby_seat():return False
+        angle=walk.toggle_seat()
+        sailing=ferries.SERVICES[self.outing]
+        hull=sailing.pose(self.ride_time)
+        self.trip_pose=(*sailing.deck_position((0.,0.,0.),hull,(walk.x,walk.z)),
+                        self.camera[2] if angle is None else hull[2]+angle,self.camera[3])
+        self.cruise=False
+        self.destination=None
+        self.pixel_dirty=True
+        return True
+
     def dock_services(self):
         if not self.camera or not (self.road or self.on_city_foot()):return ()
         position=(self.road.x,self.road.z) if self.road else self.camera[:2]
@@ -1189,6 +1203,7 @@ class RainierView:
             if action.startswith('board:'):
                 _,key,end=action.split(':')
                 self.select_ferry(key,int(end))
+            elif action=='ferry-seat':self.ferry_seat()
             elif action=='sail-now':
                 slip=self.vehicle_slip
                 self.board_ferry(slip.service,slip.end)
@@ -1415,6 +1430,7 @@ class RainierView:
                 elif button in (13,14):self.notebook.turn_page(-1 if button==13 else 1)
                 self.pixel_dirty=True
             return
+        if button==0 and self.ferry_seat():return
         if self.road:
             if button in (7,2,3):self.vehicle_signal({7:'h',2:'j',3:'k'}[button])
             if button==0:self.road.cruise=not self.road.cruise
@@ -1655,6 +1671,10 @@ class RainierView:
         if self.outing=='hangar':
             kind=self.hangar_bay()
             return [(kind,'Board '+BAYS[kind][1],(1,height-4,19,3))] if kind else []
+        if self.outing in ferries.SERVICES and self.cabin_walk:
+            walk=self.cabin_walk
+            if walk.standing_spot or walk.nearby_seat():
+                return [('ferry-seat','Stand up' if walk.standing_spot else 'Sit down',(width-14,height-4,14,3))]
         if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):return []
         if self.glider:return self.glider.controls(width,height)
         if self.bike:return [('dismount','Dismount',(0,0,11,3)),
@@ -2145,6 +2165,7 @@ class RainierView:
             from pnw.outings import ride_pose
             if self.outing in ferries.SERVICES:ground=self.cabin_walk.rise if self.cabin_walk else 0.
             ground+=ride_pose(self.outing,self.ride_time)[4]
+            if self.outing in ferries.SERVICES and self.cabin_walk and self.cabin_walk.standing_spot:ground-=.27
         if self.glider:ground=self.glider.altitude
         if getattr(self,"ski",None):ground+=self.ski.lift
         return x,ground-origin.y+1.25,z

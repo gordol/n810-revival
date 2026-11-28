@@ -182,6 +182,26 @@ class CabinWalk:
     def __init__(self):
         self.x,self.z=-1.5,-11.
         self.level='car'
+        self.standing_spot=None
+
+    def nearby_seat(self):
+        if self.level!='cabin':return None
+        seats=[(x,z,0.) for x in (3.3,5.6) for z in range(-6,16,3)]
+        for z in (-7,0,7,14):
+            seats.extend([(-4.6,z-1.29,0.),(-4.6,z+1.29,math.pi)])
+        seat=min(seats,key=lambda seat:math.hypot(seat[0]-self.x,seat[1]-self.z))
+        return seat if math.hypot(seat[0]-self.x,seat[1]-self.z)<2.4 else None
+
+    def toggle_seat(self):
+        if self.standing_spot:
+            self.x,self.z=self.standing_spot
+            self.standing_spot=None
+            return
+        seat=self.nearby_seat()
+        if seat:
+            self.standing_spot=self.x,self.z
+            self.x,self.z=seat[:2]
+            return seat[2]
 
     @property
     def rise(self):
@@ -189,6 +209,7 @@ class CabinWalk:
         return 4.1 if self.level=='cabin' else 0.
 
     def move(self,x,z):
+        if self.standing_spot:return self.x,self.z
         dx,dz=x-self.x,z-self.z
         steps=max(1,math.ceil(math.hypot(dx,dz)/.20))
         for _ in range(steps):

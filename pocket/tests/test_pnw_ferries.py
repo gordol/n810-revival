@@ -51,3 +51,25 @@ class FerryTests(unittest.TestCase):
         self.assertEqual(hull[0],8)
         self.assertEqual(ramp[0],21)
         self.assertAlmostEqual(ramp[2]+ramp[6],2.3)
+
+    def test_passenger_can_climb_dine_and_return_to_the_same_car_deck(self):
+        walk=ferries.CabinWalk()
+        walk.move(-5.,-12.)
+        walk.move(-5.,-18.)
+        self.assertAlmostEqual(walk.rise,2.05)
+        walk.move(-5.,-24.)
+        self.assertEqual(walk.level,'cabin')
+        walk.move(-1.,-24.)
+        walk.move(-1.,0.)
+        walk.move(-4.6,0.)
+        self.assertGreater(walk.x,-3.)
+        standing=walk.x,walk.z
+        self.assertIsNotNone(walk.toggle_seat())
+        seated=walk.x,walk.z
+        self.assertEqual(walk.move(0.,18.),seated)
+        walk.toggle_seat()
+        self.assertEqual((walk.x,walk.z),standing)
+        walk.move(-1.,-24.)
+        walk.move(-5.,-24.)
+        walk.move(-5.,-12.)
+        self.assertEqual((walk.level,walk.rise),('car',0.))
