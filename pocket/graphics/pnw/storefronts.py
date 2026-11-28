@@ -7,11 +7,16 @@ from pnw.market_visit import lettering
 
 def style(category):
     key,_,value=category.partition('=')
-    if value in ('restaurant','fast_food','cafe','coffee_shop','bakery','bar','pub'):
+    if key=='shop':
+        if value in ('hardware','doityourself','paint'):return 'hardware'
+        if value=='laundry':return 'laundry'
+        if value=='dry_cleaning':return 'cleaners'
+        if value in ('garden_centre','florist'):return 'garden'
+    if value in ('restaurant','fast_food','cafe','coffee_shop','bakery','pastry','bar','pub'):
         return 'cafe'
     if value in ('grocery','supermarket','convenience','greengrocer','grocery_store'):
         return 'market'
-    if value in ('pharmacy','clinic','doctors','dentist','hospital'):
+    if value in ('pharmacy','chemist','clinic','doctors','dentist','hospital'):
         return 'health'
     if value in ('hotel','motel','hostel'):return 'lodging'
     if value in ('car_repair','tyres','car_parts'):return 'garage'
@@ -72,7 +77,8 @@ class Frontages:
 def shopfront(kind,name,w,panel,detail):
     tones={'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
-           'retail':(.36,.24,.30)}
+           'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),
+           'cleaners':(.27,.35,.44),'garden':(.24,.36,.17)}
     tone=tones[kind]
     def rect(l,b,r,t,d,color):
         panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
@@ -94,6 +100,44 @@ def shopfront(kind,name,w,panel,detail):
             l=-w+i*w/4;r=l+w/4
             panel(((l,2.55,.17),(r,2.55,.17),(r,2.28,.98),(l,2.28,.98)),
                   tone if i%2 else (.84,.78,.63))
+        if kind=='market':
+            for i,color in enumerate(((.65,.20,.10),(.43,.60,.18),(.80,.56,.13))):
+                l=-w+.16+i*(w-.72)/3
+                r=l+(w-.72)/3-.03
+                rect(l,.42,r,.80,.24,(.47,.32,.17))
+                rect(l+.02,.79,r-.02,.91,.23,color)
+    elif kind=='hardware':
+        for side in (-1,1):
+            center=side*(w+.5)/2
+            half=(w-.72)/2
+            for i in range(4):
+                bottom=.54+i*.25
+                rect(center-half,bottom,center+half,bottom+.12,.21,(.65,.47,.27))
+            for offset in (-.7,.7):
+                post=center+offset*half
+                rect(post-.025,.40,post+.025,1.55,.23,tone)
+    elif kind=='laundry':
+        for side in (-1,1):
+            center=side*(w+.5)/2
+            r=min(.33,(w-.75)*.42)
+            rect(center-r-.05,.42,center+r+.05,1.38,.19,(.83,.84,.80))
+            rect(center-r,1.20,center+r,1.30,.20,(.39,.46,.49))
+            for i in range(8):
+                a,b=i*math.tau/8,(i+1)*math.tau/8
+                hub=(center,.85,.21)
+                panel((hub,(center+r*math.cos(a),.85+r*math.sin(a),.21),
+                       (center+r*math.cos(b),.85+r*math.sin(b),.21),hub),(.15,.25,.31))
+    elif kind=='cleaners':
+        rect(-w+.14,1.75,-.51,1.80,.19,(.67,.70,.68))
+        for i in range(4):
+            l=-w+.18+i*(w-.72)/4
+            rect(l,.73,l+(w-.72)/5,1.69,.20,(.66,.72-i*.08,.63))
+    elif kind=='garden':
+        for side in (-1,1):
+            center=side*(w+.5)/2
+            rect(center-.20,.15,center+.20,.54,.34,(.58,.32,.20))
+            panel(((center-.30,.54,.32),(center-.17,1.11,.32),
+                   (center+.21,1.25,.32),(center+.30,.54,.32)),(.26,.48,.19))
     elif kind=='garage':
         rect(-w+.18,.1,w*.38,2.40,.18,(.51,.54,.53))
         for i in range(1,9):rect(-w+.18,.27*i,w*.38,.27*i+.04,.20,tone)
