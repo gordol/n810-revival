@@ -135,14 +135,24 @@ class Neighborhood:
                           (px+radius,crown,pz),(px,crown,pz-radius))
                     for j,a in enumerate(ring):
                         face((a,ring[(j+1)%4],tip),(.12,.23+seed/2400,.13),.512)
+        from pnw.storefronts import Frontages
+        frontages=Frontages()
+        storefront_vertices=0
+        for tx,tz in nearby:
+            for (blob,) in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='place'",(tx,tz)):
+                px,pz,name,*tags=json.loads(zlib.decompress(blob))
+                category=tags[0] if tags else ''
+                label=category.partition('=')[2].replace('_',' ')
+                display=f'{name} · {label}' if label and label.casefold()!=name.casefold() else name
+                self.places.append((px/10,pz/10,display))
+                frontages.add(px/10,pz/10,name,category)
         for tx,tz in nearby:
             road_bounds=bounds_by_tile[tx,tz]
             for kind,blob in self.db.execute('SELECT model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):
+                if kind=='place':continue
                 row=json.loads(zlib.decompress(blob))
                 if kind=='signal':
                     self.signals.append((row[0]/10,row[1]/10));continue
-                if kind=='place':
-                    px,pz,name=row[:3];self.places.append((px/10,pz/10,name));continue
                 if len(mesh)//7>247000:continue
                 if kind in ('tree','woodland'):
                     positions=[(row[0]/10,row[1]/10)] if kind=='tree' else row
@@ -170,8 +180,15 @@ class Neighborhood:
                     continue
                 height,ring,cx,cz,roof=row
                 px,pz=cx/10,cz/10
-                if (kind!='garage' and (round(px/4),round(pz/4)) in authored_sites()) or len(ring)>250:continue
+                if len(ring)>250:continue
                 points=[(px+a/10,pz+b/10) for a,b in ring]
+                if kind!='garage':
+                    # Preserve room for the ordinary building after adding signs.
+                    start=len(mesh)
+                    frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250)
+                    if len(mesh)//7>246000:del mesh[start:]
+                    storefront_vertices+=(len(mesh)-start)//7
+                    if (round(px/4),round(pz/4)) in authored_sites():continue
                 top=ground(px,pz)+height
                 if kind=='garage':
                     # Open ground floor with support columns around the perimeter.

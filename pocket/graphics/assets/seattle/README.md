@@ -127,7 +127,7 @@ pack. Desktop `make gui EXTRA="--outing sports-car"` and Termux
 The first run downloads the Washington Geofabrik extract (about 350 MiB), clips
 it with osmium-tool, and installs the indexed database (about 271 MiB for the tested extract) in
 the Pocket data directory. Allow 1 GiB of temporary free space. Later launches
-reuse the installed pack offline, including after a Git update. A default installation that predates regional road tiles or mapped woodland upgrades once on launch. An explicitly selected POCKET_REGION_SCENERY file stays under user control. Run
+reuse the installed pack offline, including after a Git update. A default installation that predates the version 7 business inventory upgrades once on launch. An explicitly selected POCKET_REGION_SCENERY file stays under user control. Run
 `make regional-scenery` explicitly to upgrade its format. New installations
 retain the clipped source under `$XDG_CACHE_HOME/pocket/rainier-walk`
 (default `~/.cache/pocket/rainier-walk`) for offline rebuilds. Older installs
@@ -142,3 +142,5 @@ The auto shop inventory uses named OpenStreetMap repair businesses (© OpenStree
 While driving, **H** sounds the horn. In a patrol vehicle, **J** toggles the lights and siren. With the siren on, **K** directs a vehicle ahead traveling in the same direction to pull over. Press **K** again to release it. The corresponding controller inputs are left-stick click, X, and Y.
 
 Locality labels use nearby OpenStreetMap place nodes. The coordinates show the player’s projected world position in decimal degrees.
+
+Version 7 keeps business and amenity types on nearby Places destinations. The regional import reads named OSM shop, amenity, tourism, craft, leisure, and office nodes and areas, including multipolygons. Street-level scenery uses the tagged businesses inside a building footprint to select its storefronts. Cafés and markets have awnings, pharmacies have a cross, hotels have an entry canopy, and garages have a roll-up door. Signs use the mapped names.

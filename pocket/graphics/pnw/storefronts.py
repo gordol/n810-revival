@@ -1,0 +1,109 @@
+"""Street-level frontages for businesses inside mapped building outlines."""
+from collections import defaultdict
+import math
+
+from pnw.market_visit import lettering
+
+
+def style(category):
+    key,_,value=category.partition('=')
+    if value in ('restaurant','fast_food','cafe','coffee_shop','bakery','bar','pub'):
+        return 'cafe'
+    if value in ('grocery','supermarket','convenience','greengrocer','grocery_store'):
+        return 'market'
+    if value in ('pharmacy','clinic','doctors','dentist','hospital'):
+        return 'health'
+    if value in ('hotel','motel','hostel'):return 'lodging'
+    if value in ('car_repair','tyres','car_parts'):return 'garage'
+    if value in ('bank','credit_union'):return 'bank'
+    if key=='shop' and value not in ('vacant','no','mall'):return 'retail'
+    return ''
+
+
+class Frontages:
+    def __init__(self):
+        self.cells=defaultdict(list)
+
+    def add(self,x,z,name,category):
+        kind=style(category)
+        if kind:self.cells[math.floor(x/64),math.floor(z/64)].append((x,z,name,kind))
+
+    def draw(self,points,ground,face,detail):
+        walls=list(zip(points,points[1:]+points[:1]))
+        xs,zs=zip(*points)
+        tenants=defaultdict(set)
+        for i in range(math.floor(min(xs)/64),math.floor(max(xs)/64)+1):
+            for j in range(math.floor(min(zs)/64),math.floor(max(zs)/64)+1):
+                for x,z,name,kind in self.cells.get((i,j),()):
+                    if not sum((a[1]>z)!=(b[1]>z) and x<a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1])
+                               for a,b in walls)%2:continue
+                    choices=[]
+                    for a,b in walls:
+                        length=math.dist(a,b)
+                        if length<3:continue
+                        dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+                        t=max(0.,min(length,(x-a[0])*dx+(z-a[1])*dz))
+                        choices.append((math.hypot(x-a[0]-t*dx,z-a[1]-t*dz),a,b,t))
+                    if choices:
+                        _,a,b,t=min(choices)
+                        tenants[a,b].add((t,name,kind))
+        direction=1 if sum(a[0]*b[1]-a[1]*b[0] for a,b in walls)>0 else -1
+        for (a,b),shops in tenants.items():
+            length=math.dist(a,b)
+            dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+            # Screen-right as seen from the street.
+            ux,uz=direction*dx,direction*dz
+            nx,nz=direction*dz,-direction*dx
+            for index,(t,name,kind) in enumerate(sorted(shops)):
+                span=length/len(shops)
+                width=min(4.8,span*.46)
+                if width<1.35:continue
+                t=max(span*index+width,min(t,span*(index+1)-width))
+                x,z=a[0]+dx*t,a[1]+dz*t
+                def panel(vertices,color):
+                    pts=[]
+                    for offset,h,depth in vertices:
+                        u,v=x+ux*offset,z+uz*offset
+                        pts.append((u+nx*depth,ground(u,v)+h,v+nz*depth))
+                    face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),color,0.)
+                shopfront(kind,name,width,panel,detail)
+
+
+def shopfront(kind,name,w,panel,detail):
+    tones={'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
+           'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
+           'retail':(.36,.24,.30)}
+    tone=tones[kind]
+    def rect(l,b,r,t,d,color):
+        panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
+    rect(-w,.12,w,3.25,.08,(.73,.70,.63))
+    rect(-w+.12,.4,w-.12,2.38,.11,(.18,.29,.32))
+    if kind!='garage':
+        for side in (-1,1):
+            l,r=(-w+.15,-.5) if side<0 else (.5,w-.15)
+            rect(l,1.92,r,2.30,.125,(.30,.44,.47))
+            mid=(l+r)/2
+            rect(mid-.035,.4,mid+.035,2.38,.135,(.12,.17,.18))
+            rect(l,.34,r,.43,.16,(.47,.48,.44))
+    rect(-.46,.12,.46,2.38,.14,(.12,.19,.21))
+    rect(-.37,.47,.37,2.23,.15,(.25,.38,.40))
+    rect(.26,.94,.30,1.3,.18,(.75,.75,.67))
+    rect(-w,2.52,w,3.25,.18,tone)
+    if kind in ('cafe','market'):
+        for i in range(8):
+            l=-w+i*w/4;r=l+w/4
+            panel(((l,2.55,.17),(r,2.55,.17),(r,2.28,.98),(l,2.28,.98)),
+                  tone if i%2 else (.84,.78,.63))
+    elif kind=='garage':
+        rect(-w+.18,.1,w*.38,2.40,.18,(.51,.54,.53))
+        for i in range(1,9):rect(-w+.18,.27*i,w*.38,.27*i+.04,.20,tone)
+    elif kind=='health':
+        rect(-w+.22,1.24,-w+.95,1.45,.18,(.85,.95,.88))
+        rect(-w+.48,.98,-w+.69,1.72,.19,(.85,.95,.88))
+    elif kind=='lodging':
+        rect(-w*.60,2.36,w*.60,2.52,1.1,tone)
+        for s in (-1,1):rect(s*w*.55-.05,.10,s*w*.55+.05,2.36,1.,tone)
+    elif kind=='bank':
+        for s in (-1,1):rect(s*w*.8-.12,.1,s*w*.8+.12,2.5,.19,(.78,.75,.69))
+    if detail:
+        lettering(name.upper()[:32],-w+.14,2.68,.21,.38,panel,(.98,.94,.83),board_width=2*w-.28)
