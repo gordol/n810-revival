@@ -20,7 +20,7 @@ class Helicopter(HangGlider):
         self.motor=not (self.motor or self.descending)
         self.descending=False
 
-    def advance(self,dt,height,limits):
+    def advance(self,dt,height,limits,layers=()):
         turn=self.stick+self.drag[0]+('right' in self.keys)-('left' in self.keys)
         forward=self.pitch_stick+self.drag[1]+('up' in self.keys)-('down' in self.keys)
         response=-math.expm1(-2*dt)
@@ -30,9 +30,19 @@ class Helicopter(HangGlider):
         if self.clearance<=.01 and (not self.motor or self.descending):target=0.
         self.speed+=(target-self.speed)*response
         west,east,south,north=limits
-        self.x=max(west,min(east,self.x+math.sin(self.heading)*self.speed*dt))
-        self.z=max(south,min(north,self.z+math.cos(self.heading)*self.speed*dt))
+        distance=self.speed*dt
+        steps=max(1,math.ceil(abs(distance)))
+        for _ in range(steps):
+            x=max(west,min(east,self.x+math.sin(self.heading)*distance/steps))
+            z=max(south,min(north,self.z+math.cos(self.heading)*distance/steps))
+            if any(layer.contact(x,z,self.altitude+1.,.9) for layer in layers):
+                self.speed=0.
+                break
+            self.x,self.z=x,z
         ground=height(self.x,self.z)
+        for layer in layers:
+            roof=layer.roof_height(self.x,self.z)
+            if roof<=self.altitude+.05:ground=max(ground,roof)
         climb=-4. if self.descending else 6. if self.motor else 0.
         self.altitude=max(ground,self.altitude+climb*dt)
         self.clearance=self.altitude-ground

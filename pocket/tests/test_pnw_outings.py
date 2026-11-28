@@ -447,6 +447,24 @@ class OutingTests(unittest.TestCase):
         craft.advance(5,ground,bounds)
         self.assertEqual(craft.altitude,12.)
 
+    def test_helicopter_lands_on_a_roof_and_can_lift_off(self):
+        from pnw.vehicle_impact import StreetObstacles
+        ground=lambda x,z:0.
+        craft=pnw.regional_vehicle('helicopter',SimpleNamespace(height=ground))
+        craft.x=craft.z=2.
+        craft.altitude=20.
+        vertices=((0,12,0),(10,12,0),(0,12,10))
+        layer=StreetObstacles([n for v in vertices for n in (*v,.4,.4,.4,0.)],3)
+        self.assertLess(layer.roof_height(9,9),0)
+        craft.descending=True
+        limits=(-20,20,-20,20)
+        for _ in range(5):craft.advance(1,ground,limits,[layer])
+        self.assertEqual((craft.altitude,craft.clearance),(12.,0.))
+        craft.descending=False
+        craft.toggle_motor()
+        craft.advance(1,ground,limits,[layer])
+        self.assertEqual((craft.altitude,craft.clearance),(18.,6.))
+
     def test_paddle_outings_stop_on_land(self):
         for kind in ('canoe','kayak'):
             craft=pnw.regional_vehicle(kind,SimpleNamespace(height=lambda x,z:0.))

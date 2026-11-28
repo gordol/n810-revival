@@ -1857,7 +1857,10 @@ class RainierView:
         if any(self.pad_sticks) and not (self.road or self.bike or self.ski or self.climb or self.glider or self.notebook or self.album):
             self.walk_with_controller(owner,dt)
         if self.glider:
-            owner.x,owner.z,owner.yaw,owner.pitch=self.glider.advance(dt,self.walk_height,bounds(self.world[0]))
+            args=(dt,self.walk_height,bounds(self.world[0]))
+            if self.outing=='helicopter':
+                args+=([wall for wall in (self.street_walls,self.nearby_walls) if wall],)
+            owner.x,owner.z,owner.yaw,owner.pitch=self.glider.advance(*args)
             if self.glider.landed:
                 self.glider=None
                 owner.cancel_keys()
