@@ -1,0 +1,41 @@
+"""Fictional street geometry and shared weather controls."""
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import unittest
+
+pocket = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(pocket/'graphics'), str(pocket/'tools'), str(pocket/'shell'), str(pocket/'shell/apps/landscape-lab')]
+from bake_walkways import row_trees, sidewalk_quads
+from pnw.outings import PauseMenu
+from pnw.weather import SEASONS, WEATHER
+
+
+class RegionalWalkwayTests(unittest.TestCase):
+    def test_corner_shares_an_edge_and_respects_separately_mapped_side(self):
+        points = [(0, 0), (100, 0), (100, 100)]
+        tags = {'highway': 'residential', 'sidewalk': 'both', 'sidewalk:right': 'separate'}
+        first, second = sidewalk_quads(points, tags)
+        self.assertGreater(min(first[0][1], first[1][1]), 0)
+        self.assertEqual(first[2:], (second[1], second[0]))
+        tags = {'highway': 'footway', 'footway': 'sidewalk'}
+        panel, = sidewalk_quads(points[:2], tags)
+        self.assertEqual(panel[0][1] + panel[1][1], 0)
+        self.assertFalse(list(sidewalk_quads(points, dict(tags, bridge='yes'))))
+
+    def test_tree_spacing_continues_around_a_corner(self):
+        self.assertEqual(list(row_trees([(0, 0), (60, 0), (60, 0), (60, 170)])),
+                         [(45, 0), (60, 75), (60, 165)])
+
+    def test_pause_menu_cycles_seasons_and_weather_in_both_directions(self):
+        for road in (object(), None):
+            view = SimpleNamespace(road=road, outing='jet', glider=True, vehicle_damage=True,
+                                   weather=0, season=0)
+            menu = PauseMenu(view)
+            for label, choices in [('Weather', WEATHER), ('Season', SEASONS)]:
+                menu.selected = next(i for i, row in enumerate(menu.rows()) if row.startswith(label))
+                for choice in choices:
+                    self.assertEqual(menu.rows()[menu.selected], f'{label}: {choice}')
+                    menu.activate()
+                menu.activate(-1)
+                self.assertEqual(menu.rows()[menu.selected], f'{label}: {choices[-1]}')
