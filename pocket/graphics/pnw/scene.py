@@ -17,7 +17,7 @@ from pnw.river_detail import RiverQuality, shade_tree
 from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spruce_sprays, trail_cover
 from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understory
 from pnw import market_visit
-from pnw import rail
+from pnw import ferries, rail
 from pnw.outings import AIRCRAFT,AIR_SPORTS,start_sport,HANGAR,BAYS,ExploreMenu,PauseMenu,regional_vehicle
 from pnw.hiking import HikeMenu, ReliefMap, bounds, region_field, summit_start
 from pnw.valley_map import ValleyMap
@@ -701,6 +701,8 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
 class RainierView:
     outing=pending_outing=stair_goal=None
     ride_time=0.
+    ferry_vehicle=None
+    arriving_vehicle=None
     needle_deck=False
     road=bike=glider=climb=None
     pad_sticks=(0.,0.,0.,0.)
@@ -824,10 +826,14 @@ class RainierView:
             field=self.world[0]
             elevation=round(self.walk_height(*self.camera[:2])) if self.camera else 0
             labels=(labels[0],f'{elevation} m','Explore','Mute' if self.sound else 'Sound','Map')
-            if self.outing in ('ferry','wheel',*rail.RIDES.values()):
+            if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):
                 from pnw.outings import ferry_stop
-                exit_label='Ashore' if self.outing=='ferry' and ferry_stop(self.ride_time) else 'Exit'
+                exit_label='Ashore' if self.outing in ferries.SERVICES and ferry_stop(self.ride_time,self.outing) else 'Exit'
                 labels=(exit_label,'Restart','Explore',labels[3],'Map')
+            if self.outing in ferries.SERVICES:
+                sailing=ferries.SERVICES[self.outing]
+                dock=sailing.dock(self.ride_time)
+                labels=('Ashore' if dock is not None else 'At sea','Next dock','Explore',labels[3],'Walk')
             if self.glider:labels=('Stop' if self.outing else 'Land','Restart','Explore',labels[3],'Map')
         if self.glider and self.outing in ('jet','hangar-jet'):labels=('Stop','Flight','Explore','Pause','Map')
         if self.outing=='scuba':labels=('Surface','Restart','Explore','Mute' if self.sound else 'Sound','Pause')
@@ -845,7 +851,7 @@ class RainierView:
             self.glider.external=not self.glider.external
             self.pixel_dirty=True
             return True
-        if self.glider or self.outing in ('ferry','wheel',*rail.RIDES.values()):return False
+        if self.glider or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):return False
         if self.road:self.road.overhead=not self.road.overhead
         else:self.third_person=not self.third_person
         self.pixel_dirty=True
@@ -877,7 +883,7 @@ class RainierView:
 
     def on_city_foot(self):
         return (getattr(self,"regional",False) and self.outing and not (self.road or self.glider or self.ski or self.bike or self.climb)
-                and self.outing not in ('hoh','wheel','ferry','scuba',*rail.RIDES.values(),*market_visit.FLOORS))
+                and self.outing not in ('hoh','wheel',*ferries.SERVICES,'scuba',*rail.RIDES.values(),*market_visit.FLOORS))
 
     def vehicle_signal(self,key):
         road=self.road
@@ -971,7 +977,51 @@ class RainierView:
         self.pixel_dirty=True
         return True
 
+    def dock_services(self):
+        if not self.camera or not (self.road or self.on_city_foot()):return ()
+        position=(self.road.x,self.road.z) if self.road else self.camera[:2]
+        return tuple(ferries.nearby(position,self.road))
+
+    def board_ferry(self,key,end):
+        if (key,end) not in self.dock_services():return False
+        road=self.road
+        self.start_outing(key)
+        self.boarding_time=end*(ferries.SERVICES[key].crossing+ferries.DOCK_TIME)
+        if road:
+            road.cancel_input()
+            road.speed=road.slip=road.spin=0.
+            road.cruise=False
+        self.ferry_vehicle=road
+        return True
+
+    def leave_ferry(self):
+        sailing=ferries.SERVICES[self.outing]
+        end=sailing.dock(self.ride_time)
+        if end is None:return
+        landing=sailing.landside(end)
+        vehicle=self.ferry_vehicle
+        self.start_outing('market',landing)
+        self.arriving_vehicle=vehicle
+
     def footer(self,x,width):
+        if self.outing in ferries.SERVICES:
+            if self.travel_job:return True
+            sailing=ferries.SERVICES[self.outing]
+            if x<width//6:self.leave_ferry()
+            elif x<width*3//7:
+                half=sailing.crossing+ferries.DOCK_TIME
+                previous=sailing.pose(self.ride_time)
+                self.ride_time=half if self.ride_time%(2*half)<half else 0.
+                current=sailing.pose(self.ride_time)
+                self.trip_pose=(*sailing.deck_position(previous,current,self.camera[:2]),
+                                self.camera[2]+current[2]-previous[2],self.camera[3])
+            elif x<width*4//7:self.notebook=ExploreMenu(self)
+            elif x<width*3//4:self.sound=not self.sound
+            else:
+                self.cruise=not self.cruise
+                self.cruise_heading=self.camera[2]
+            self.pixel_dirty=True
+            return True
         if self.outing in rail.RIDES.values():
             if x<width//6:self.outing='station'
             elif x<width*3//7:self.ride_time=rail.sample(self.outing,self.ride_time)[2]
@@ -1018,13 +1068,8 @@ class RainierView:
             self.landing_sound=False
             self.pixel_dirty=True
             return True
-        if self.outing in ('ferry','wheel',*rail.RIDES.values()):
-            from pnw.outings import CROSSING,DOCK_TIME,ferry_stop
-            stop=ferry_stop(self.ride_time) if self.outing=='ferry' else None
-            if self.outing=='ferry' and x<width//6:
-                inbound=self.ride_time%(2*(CROSSING+DOCK_TIME))>=CROSSING+DOCK_TIME
-                self.start_outing(stop or ('bainbridge' if inbound else 'colman'))
-            elif width//6<=x<width*3//7:self.ride_time=0.
+        if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):
+            if width//6<=x<width*3//7:self.ride_time=0.
             elif x<width*4//7:
                 if self.outing=='wheel' and x<width//6:self.outing='waterfront'
                 self.cruise=False
@@ -1123,7 +1168,10 @@ class RainierView:
             if self.glider and self.glider.menu:
                 if self.glider.wheel_choice(x,y,width,height)!=action:continue
             elif not hit(box,x,y):continue
-            if action in ('stairs-up','stairs-down','stairs-market'):
+            if action.startswith('board:'):
+                _,key,end=action.split(':')
+                self.board_ferry(key,int(end))
+            elif action in ('stairs-up','stairs-down','stairs-market'):
                 if action=='stairs-market':
                     from pnw.seattle_places import arcade_origin
                     from pnw.pike_market import offset
@@ -1558,6 +1606,11 @@ class RainierView:
         return None
 
     def walk_tools(self,width,height):
+        sail_buttons=[]
+        for index,(key,end) in enumerate(self.dock_services()):
+            sailing=ferries.SERVICES[key]
+            label=('Fast' if sailing.fast else 'Ferry')+' to '+ferries.PORTS[sailing.ports[1-end]]
+            sail_buttons.append((f'board:{key}:{end}',label,(0,3+3*index,min(width,28),3)))
         if self.road:
             options=(('repair','Repair'),('paint','Paint'),('tune','Factory tune' if self.road.tuned else 'Street tune'),
                      ('leave-shop','Done')) if self.road.at_shop() else (('leave-shop','Cancel shop'),) if self.road.shop_target else (('shop','Auto shop'),)
@@ -1567,18 +1620,18 @@ class RainierView:
             if self.road.actor_kind==9:
                 buttons.extend((('siren','Siren',(width-15,height-10,15,3)),
                                 ('stop-car','Stop / release',(width-15,height-7,15,3))))
-            return buttons
+            return sail_buttons+buttons
         if self.outing=='hangar':
             kind=self.hangar_bay()
             return [(kind,'Board '+BAYS[kind][1],(1,height-4,19,3))] if kind else []
-        if self.outing in ('ferry','wheel',*rail.RIDES.values()):return []
+        if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):return []
         if self.glider:return self.glider.controls(width,height)
         if self.bike:return [('dismount','Dismount',(0,0,11,3)),
                             ('ground-view','View (0)',(width-12,height-4,12,3)),
                             ('pedal','Brake' if self.bike.pedaling else 'Pedal',(width//2-6,height-4,12,4))]
         if self.ski:return self.ski.controls(width,height)
         if self.climb:return self.climb.controls(width,height)
-        buttons=river_tools(width,height,self.lens,self.binoculars,self.zoom,self.regional)
+        buttons=sail_buttons+river_tools(width,height,self.lens,self.binoculars,self.zoom,self.regional)
         buttons.append(('run','Walk' if self.run_toggle else 'Run',(width-12,height-10,12,3)))
         buttons.append(('ground-view','View (0)',(width-12,height-7,12,3)))
         if self.near_bike():buttons.append(('remount','Mount bike',(1,height-4,14,3)))
@@ -1656,6 +1709,8 @@ class RainierView:
     def start_outing(self,outing,landing=None):
         self.stair_goal=None
         self.stair_landing=landing
+        self.ferry_vehicle=self.arriving_vehicle=None
+        self.boarding_time=0.
         from pnw.outings import build_world as build_outing
         self.pending_outing=outing
         self.travel_error=''
@@ -1728,7 +1783,7 @@ class RainierView:
                     from pnw.outings import ride_pose
                     owner.x=owner.z=owner.yaw=0.
                     owner.pitch=-.08
-                    self.ride_time=getattr(self,'boarding_time',0.) if self.outing=='ferry' else 0.
+                    self.ride_time=getattr(self,'boarding_time',0.) if self.outing in ferries.SERVICES else 0.
                     self.boarding_time=0.
                     if self.outing in market_visit.STREETS:
                         from pnw.market_life import Delivery,FishCounter
@@ -1757,7 +1812,7 @@ class RainierView:
                         nx,nz=places()['Space Needle']
                         owner.x,owner.z=nx,nz-215.
                         owner.yaw,owner.pitch=0.,-.38
-                    elif self.outing in ('ferry','wheel',*rail.RIDES.values()):
+                    elif self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):
                         owner.x,owner.z,owner.yaw,owner.pitch,_=ride_pose(self.outing,self.ride_time)
                     if self.outing in BAYS and self.stair_landing:
                         self.glider.board(self.stair_landing)
@@ -1765,6 +1820,12 @@ class RainierView:
                     if getattr(self,'stair_landing',None):
                         owner.x,owner.z,owner.yaw,owner.pitch=self.stair_landing
                         self.stair_landing=None
+                    if self.arriving_vehicle:
+                        self.road=self.arriving_vehicle
+                        self.arriving_vehicle=None
+                        self.road.x,self.road.z,self.road.heading=owner.x,owner.z,owner.yaw
+                        self.road.chase_heading=owner.yaw
+                        self.road.bridge_roads=None
                 else:
                     owner.x,owner.z=summit_start(world[0])
                     owner.yaw,owner.pitch=0.,-.38
@@ -1814,12 +1875,15 @@ class RainierView:
             self.valley_pose=None
         now=owner.clock()
         dt=min(.1,max(0.,now-(self.last_tick or now)))
-        if self.outing in ('ferry','wheel',*rail.RIDES.values()) and not self.notebook:
+        if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()) and not self.notebook:
             from pnw.outings import ride_pose
-            old_yaw=ride_pose(self.outing,self.ride_time)[2]
+            previous=ride_pose(self.outing,self.ride_time)
             self.ride_time+=dt
-            owner.x,owner.z,heading,_,_=ride_pose(self.outing,self.ride_time)
-            owner.yaw+=heading-old_yaw
+            current=ride_pose(self.outing,self.ride_time)
+            if self.outing in ferries.SERVICES:
+                owner.x,owner.z=ferries.SERVICES[self.outing].deck_position(previous,current,(owner.x,owner.z))
+            else:owner.x,owner.z=current[:2]
+            owner.yaw+=current[2]-previous[2]
         if self.road and not self.notebook:
             road=self.road
             old=(road.x,road.z)
@@ -1928,14 +1992,6 @@ class RainierView:
         elif self.outing in market_visit.STREETS and not self.travel_job and not self.road:
             from pnw.pike_market import offset
             from pnw.seattle_places import arcade_origin
-            from pnw.outings import CROSSING,DOCK_TIME
-            for terminal,side in (('colman',1),('bainbridge',-1)):
-                cx,cz=market_visit.site(terminal)
-                if abs(owner.x-(cx+side*3))<2.5 and abs(owner.z-cz)<3.:
-                    self.boarding_time=0. if side==1 else CROSSING+DOCK_TIME
-                    self.cruise=False;self.destination=None
-                    self.start_outing('ferry')
-                    break
             stair=offset(arcade_origin(),-8,5.5)
             if math.hypot(owner.x-stair[0],owner.z-stair[1])<1.05:
                 self.cruise=False;self.destination=None
@@ -1953,6 +2009,10 @@ class RainierView:
                 owner.x,owner.z=walk_past_obstacles(self.camera[:2],(owner.x,owner.z),self.walk_height,layers)
             self.walk_bridges.sample(owner.x,owner.z,surface(self.world[0],owner.x,owner.z),update=True)
             owner.x,owner.z=self.traffic.separate_walker(owner.x,owner.z,self.walk_height(owner.x,owner.z))
+        if self.outing in ferries.SERVICES:
+            sailing=ferries.SERVICES[self.outing]
+            hull=sailing.pose(self.ride_time)
+            owner.x,owner.z=sailing.deck_position(hull,hull,(owner.x,owner.z))
         camera=(owner.x,owner.z,owner.yaw,owner.pitch)
         age=owner.clock()-owner.started-owner.paused_total
         if self.fishing.state!='idle':
@@ -2008,8 +2068,9 @@ class RainierView:
                 bottom=surface(field,cx,cz-7.4)
                 step=min(14,int((z-cz+7.4)/.3)+1)
                 ground=bottom+(base+lookout.DECK-bottom)*step/14
-        if self.outing in ('ferry','wheel',*rail.RIDES.values()):
+        if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):
             from pnw.outings import ride_pose
+            if self.outing in ferries.SERVICES:ground=0.
             ground+=ride_pose(self.outing,self.ride_time)[4]
         if self.glider:ground=self.glider.altitude
         if getattr(self,"ski",None):ground+=self.ski.lift
@@ -2266,7 +2327,7 @@ class RainierView:
                 ctx.check(setup(ctx.handle,int(self.market_snack=='piroshky'),mesh.buffer_info()[0],len(mesh)//6))
             equipment=(C.c_float*3)({'coffee':5,'piroshky':6,'flowers':7,'honey':8}[self.market_snack],0.,0.)
         if self.road:equipment=(C.c_float*3)({'car':12,'motorcycle':13,'bicycle':14,'sports-car':12,'scooter':16}[self.road.kind] if self.road.actor_kind!=19 else 13,self.road.steer,self.road.speed)
-        if self.outing=='ferry':equipment=(C.c_float*3)(4,0.,0.)
+
         market=None
         actor_count=0
         poses=[]
@@ -2279,11 +2340,6 @@ class RainierView:
                 poses=actors(self.age,self.walk_height,self.fish_counter.advance(self.age))
                 van=self.delivery.advance(self.age,(x,z),poses,self.walk_height)
                 if van and not self.road:poses.append(van)
-            for terminal,side in (('colman',1),('bainbridge',-1)):
-                cx,cz=market_visit.site(terminal)
-                if math.hypot(x-cx,z-cz)<520:
-                    px=cx-side*43
-                    poses.append((8,px,ground(px,cz),cz,90.,0.,0.))
             poses.extend(street_walkers(self.age,ground,x,z))
             nx,nz=places()['Space Needle']
             if math.hypot(x-nx,z-(nz-183))<140:
@@ -2293,6 +2349,30 @@ class RainierView:
             for i,lane in enumerate((-4.4,-1.55,1.55,4.4)):
                 dx,dz,heading,gait,identity=stroll(self.outing,i,self.age,8.)
                 poses.append((0,lane+dx,0.,dz,math.degrees(heading),gait,identity))
+        if self.outing in ferries.SERVICES:
+            sailing=ferries.SERVICES[self.outing]
+            hx,hz,angle,_,deck=sailing.pose(self.ride_time)
+            poses.append((8,hx,0.,hz,math.degrees(angle),float(sailing.fast),0))
+            vehicle=self.ferry_vehicle
+            if vehicle:
+                kind=13 if vehicle.kind=='bicycle' else vehicle.actor_kind
+                along=-10. if sailing.fast else 6.
+                across=2.6
+                vx=hx+across*math.cos(angle)+along*math.sin(angle)
+                vz=hz-across*math.sin(angle)+along*math.cos(angle)
+                poses.append((kind,vx,deck,vz,math.degrees(angle),0.,vehicle.paint))
+        elif sound_region:
+            docks=set()
+            for sailing in ferries.SERVICES.values():
+                for end,port in enumerate(sailing.ports):
+                    if (port,sailing.fast) in docks:continue
+                    px,pz=sailing.path[-1 if end else 0]
+                    if math.hypot(x-px,z-pz)>550:continue
+                    docks.add((port,sailing.fast))
+                    angle=sailing.landside(end)[2]+math.pi
+                    reach=17 if sailing.fast else 45
+                    poses.append((8,px+reach*math.sin(angle),0.,pz+reach*math.cos(angle),
+                                  math.degrees(angle),float(sailing.fast),0))
         actor_limit=96
         self.traffic_gain=0.
         if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
@@ -2388,7 +2468,7 @@ class RainierView:
                 poses=poses[:actor_limit-1]+[(13,bx,ground(bx,bz)-origin.y,bz,math.degrees(bh),0.,0.)]
         inside_shop=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z) and self.on_city_foot()
         if self.third_person and not (inside_shop or self.road or self.glider or self.lens or self.binoculars or self.shutter
-                                      or self.outing in ('ferry','wheel',*rail.RIDES.values())):
+                                      or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values())):
             foot=ground(x,z)-origin.y
             if self.bike:poses=poses[:actor_limit-2]+[(13,x,foot,z,math.degrees(yaw),0.,0.)]
             poses=poses[:actor_limit-1]+[(0,x,foot+(.25 if self.bike else 0),z,math.degrees(yaw),
@@ -2402,7 +2482,7 @@ class RainierView:
             packed=[]
             for pose in poses:
                 slopes=(0.,0.)
-                if pose[0] in (5,9,10,11,12,14,17,18,19,15):
+                if self.outing not in ferries.SERVICES and pose[0] in (5,9,10,11,12,14,17,18,19,15):
                     px,py,pz=pose[1:4]
                     angle=math.radians(pose[4])
                     sn,cs=math.sin(angle),math.cos(angle)
@@ -2487,10 +2567,11 @@ class RainierView:
                 ink.label(1,h-5,label,0xFFF6DD)
             if self.outing in rail.RIDES.values():
                 ink.label(1,1,rail.sample(self.outing,self.ride_time)[1],0xFFEDBF)
-            if self.outing=='ferry':
+            if self.outing in ferries.SERVICES:
                 from pnw.outings import ferry_stop
-                dock=ferry_stop(self.ride_time)
-                if dock:ink.label(1,4,'Colman Dock' if dock=='colman' else 'Bainbridge Island',0xFFF6DD)
+                dock=ferry_stop(self.ride_time,self.outing)
+                ink.label(1,1,ferries.SERVICES[self.outing].label,0xFFEDBF)
+                if dock:ink.label(1,4,ferries.PORTS[dock],0xFFF6DD)
             if not self.road and self.outing in ('ferry','wheel','market','fishshop','needle','hoh'):
                 place={'ferry':'Seattle – Bainbridge ferry','wheel':'Pier 57 · Great Wheel','market':'Pike Place Market','fishshop':'Pike Place Fish Market','needle':'Space Needle','hoh':'Hoh Rain Forest'}
                 label=place[self.outing]
