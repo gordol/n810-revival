@@ -190,13 +190,28 @@ class Neighborhood:
                         y=ground(px,pz)
                         r=1.7+seed/110
                         h=5.8+seed/28
-                        green=(.14,.25+seed/1800,.16)
+                        leaf=row[3] if kind=='tree' and len(row)>3 else ''
+                        cycle=row[4] if kind=='tree' and len(row)>4 else ''
+                        broad=leaf=='broadleaved' or (not leaf and seed%4!=0 and kind=='tree')
+                        deciduous=cycle=='deciduous' or (broad and cycle!='evergreen')
+                        green=(.21,.36+seed/1800,.17) if broad else (.14,.25+seed/1800,.16)
+                        bark=(.32,.24,.18)
+                        if broad:r*=1.25
                         for i in range(6):
                             a=i*math.tau/6;b=(i+1)*math.tau/6
                             e=(px+r*math.cos(a),y+h*.42,pz+r*math.sin(a))
                             f=(px+r*math.cos(b),y+h*.42,pz+r*math.sin(b))
                             low=(px,y+h*.18,pz)
-                            face((low,e,f,e,f,(px,y+h,pz)),green,.512)
+                            if broad:
+                                upper=(px+.72*r*math.cos(a),y+h*.79,pz+.72*r*math.sin(a))
+                                other=(px+.72*r*math.cos(b),y+h*.79,pz+.72*r*math.sin(b))
+                                face((low,e,f,e,f,other,e,other,upper,upper,other,(px,y+h,pz)),
+                                     green,.515 if deciduous else .512)
+                            else:face((low,e,f,e,f,(px,y+h,pz)),green,.515 if deciduous else .512)
+                            if deciduous:
+                                branch=(px+r*.85*math.cos(a),y+h*(.68+.035*(i%3)),pz+r*.85*math.sin(a))
+                                face(((px-.12,y+h*.31,pz),(px+.12,y+h*.31,pz),branch,
+                                      (px,y+h*.31,pz-.12),(px,y+h*.31,pz+.12),branch),bark,0.)
                             if i%2==0:
                                 e=(px+.22*math.cos(a),y,pz+.22*math.sin(a))
                                 f=(px+.22*math.cos(b),y,pz+.22*math.sin(b))
