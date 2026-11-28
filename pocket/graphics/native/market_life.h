@@ -212,6 +212,8 @@ static void ferry_passenger_cabin(void){
   float z=-7.f+n*7.f;
   market_panel(-4.6f,floor,z,.10f,.73f,.15f,.39f,.42f,.42f);
   market_panel(-4.6f,7.13f,z,1.14f,.07f,.52f,.71f,.52f,.33f);
+  market_panel(-5.39f,7.20f,z,.13f,.17f,.055f,.58f,.65f,.63f);
+  market_panel(-5.39f,7.37f,z,.10f,.032f,.02f,.95f,.91f,.81f);
   for(int side=-1;side<=1;side+=2){
    market_panel(-4.6f,floor,z+side*1.29f,1.10f,.38f,.34f,.30f,.33f,.32f);
    market_panel(-4.6f,6.78f,z+side*1.29f,1.20f,.13f,.41f,.14f,.40f,.41f);
@@ -242,6 +244,22 @@ static void ferry_passenger_cabin(void){
   market_panel(-4.65f+k*.74f,7.38f,20.f,.31f,.07f,.33f,.62f,.37f,.18f);
  for(int k=0;k<2;k++)market_panel(-5.1f+k*1.66f,7.36f,20.f,.03f,.53f,.36f,.62f,.65f,.64f);
  market_panel(-4.27f,7.88f,20.f,.89f,.05f,.40f,.81f,.82f,.76f);
+ /* Prep sink with inset bowl and faucet, and the galley range and hood. */
+ market_panel(-6.32f,7.391f,25.f,.52f,.012f,.34f,.28f,.34f,.35f);
+ market_panel(-6.32f,7.404f,25.f,.41f,.004f,.25f,.41f,.47f,.47f);
+ market_panel(-6.32f,7.39f,25.39f,.035f,.30f,.035f,.68f,.72f,.72f);
+ market_panel(-6.32f,7.66f,25.26f,.035f,.045f,.15f,.76f,.79f,.77f);
+ market_panel(-3.64f,7.39f,25.f,.61f,.045f,.37f,.18f,.22f,.23f);
+ for(int k=0;k<2;k++)
+  market_body(-3.94f+k*.60f,7.45f,25.f,.20f,.025f,.20f,.10f,.13f,.14f);
+ market_panel(-3.64f,8.45f,25.f,.83f,.21f,.54f,.62f,.67f,.66f);
+ market_panel(-3.64f,8.66f,25.f,.37f,.44f,.34f,.54f,.59f,.59f);
+ for(int k=0;k<4;k++){
+  float x=-7.04f+k*1.02f;
+  market_panel(x,6.50f,24.46f,.47f,.69f,.025f,.49f,.54f,.54f);
+  market_panel(x,7.04f,24.42f,.12f,.025f,.032f,.25f,.28f,.28f);
+ }
+
 }
 
 /* Double-ended Sound ferry. The open vehicle deck runs between the two ramps. */
