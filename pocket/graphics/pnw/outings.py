@@ -9,7 +9,7 @@ from collections import deque
 import random
 from struct import Struct
 
-from pnw import market_visit, rail
+from pnw import ferries, market_visit, rail
 from pnw.terrain import GRIDS,elevations,layout,location,sound_aerial
 from pnw.hiking import HangGlider,HikeMenu
 
@@ -52,26 +52,15 @@ OUTINGS.update(rail.RIDES)
 OUTINGS.update(market_visit.DESTINATIONS)
 
 WHEEL=(47.6062,-122.3425)
-# Seattle and Bainbridge landings and Eagle Harbor bends, OSM way 332476322.
-FERRY=tuple(location('sound',*p) for p in (
-    (47.6028952, -122.3398411),(47.6028572, -122.3408157),(47.6028536, -122.3411992),
-    (47.6028717, -122.3417062),(47.6027487, -122.3567748),(47.6024883, -122.3667527),
-    (47.6033274, -122.3921586),(47.6049478, -122.438078),(47.6068719, -122.4718523),
-    (47.6073349, -122.4835253),(47.6076821, -122.4864006),(47.608391, -122.4891043),
-    (47.609447, -122.4908209),(47.6106622, -122.4920011),(47.6131647, -122.4933958),
-    (47.6160867, -122.4949622),(47.6176488, -122.4959064),(47.6194423, -122.4973655),
-    (47.620339, -122.4990392),(47.6208887, -122.5012279),(47.6217448, -122.5069982),
-    (47.6219853, -122.508332),(47.6221412, -122.5095054),
-))
-FERRY_LEGS=tuple((a,b,math.dist(a,b)) for a,b in zip(FERRY,FERRY[1:]))
-CROSSING=sum(length for _,_,length in FERRY_LEGS)/45.
-DOCK_TIME=15.
+OUTINGS.update({service.label:key for key,service in ferries.SERVICES.items()})
+FERRY=ferries.SERVICES['ferry'].path
+CROSSING=ferries.SERVICES['ferry'].crossing
+DOCK_TIME=ferries.DOCK_TIME
 
-def ferry_stop(elapsed):
-    t=elapsed%(2*(CROSSING+DOCK_TIME))
-    if t<DOCK_TIME:return 'colman'
-    if CROSSING+DOCK_TIME<=t<CROSSING+2*DOCK_TIME:return 'bainbridge'
-    return None
+def ferry_stop(elapsed,outing='ferry'):
+    sailing=ferries.SERVICES[outing]
+    end=sailing.dock(elapsed)
+    return sailing.ports[end] if end is not None else None
 
 def runway_geometry():
     # Threshold coordinates and widths from OurAirports runways.csv.
@@ -98,17 +87,7 @@ def ride_pose(outing,elapsed):
         x,z=location('sound',*WHEEL)
         phase=elapsed*math.tau/100.
         return x,z+23*math.sin(phase),1.45,-.04,4+23*(1-math.cos(phase))
-    phase=elapsed%(2*(CROSSING+DOCK_TIME))
-    returning=phase>=CROSSING+DOCK_TIME
-    t=phase-(CROSSING+DOCK_TIME) if returning else phase
-    distance=max(0.,min(CROSSING,t-DOCK_TIME))
-    along=45*(CROSSING-distance if returning else distance)
-    for (x,z),(ex,ez),d in FERRY_LEGS:
-        if along<=d:
-            t=along/d
-            return x+(ex-x)*t,z+(ez-z)*t,math.atan2(ex-x,ez-z)+math.pi*returning,.015,5.
-        along-=d
-    return *FERRY[-1],0.,0.,5.
+    return ferries.SERVICES[outing].pose(elapsed)
 
 def dive_world():
     """A small illustrative kelp bed, in local metres below the waterline."""
@@ -612,6 +591,7 @@ class StreetRide:
 class ExploreMenu(HikeMenu):
     groups={'Fly':('Thun Field hangar','Helicopter at Thun Field','Skydive over Rainier','Balloon over the Sound','Plane from Rainier','Plane from Thun Field','Research jet from Rainier','Hang glide','Paramotor'),
             'Mountain sports':('Put on skis','Climb summit ice','Mountain bike loop'),
+            'Ferries':tuple(service.label for service in ferries.SERVICES.values()),
             'Passenger rail':tuple(rail.RIDES),
             'City rides':tuple(ROAD_RIDES),
             'On the water':('Kayak on Commencement Bay','Canoe on Commencement Bay','Boat on Commencement Bay','Bainbridge ferry','Puget Sound kelp dive'),

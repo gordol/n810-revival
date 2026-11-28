@@ -1,0 +1,103 @@
+"""Offline Puget Sound ferry sailings and passenger deck coordinates."""
+import json
+import math
+from functools import cached_property, lru_cache
+from dataclasses import dataclass
+from pathlib import Path
+
+from pnw.terrain import location
+
+DOCK_TIME = 15.
+PORTS = {'colman':'Colman Dock', 'bainbridge':'Bainbridge Island', 'bremerton':'Bremerton',
+         'fauntleroy':'Fauntleroy', 'vashon':'Vashon Island', 'southworth':'Southworth',
+         'pier50':'Pier 50', 'bremerton-fast-dock':'Bremerton Fast Ferry Dock'}
+# Endpoints follow the order of the shipped OSM route shapes.
+@dataclass(frozen=True)
+class Sailing:
+    label: str
+    ports: tuple
+    fast: bool
+    path: tuple
+
+    @cached_property
+    def legs(self):
+        return tuple((a,b,math.dist(a,b)) for a,b in zip(self.path,self.path[1:]) if a!=b)
+
+    @cached_property
+    def crossing(self):
+        return sum(d for _,_,d in self.legs)/self.speed
+
+    @property
+    def speed(self):
+        return 65. if self.fast else 45.
+
+    def accepts(self,ride):
+        return ride is None or not self.fast or ride.kind=='bicycle'
+
+    def dock(self,time):
+        phase=time%(2*(self.crossing+DOCK_TIME))
+        half=self.crossing+DOCK_TIME
+        if phase<DOCK_TIME:return 0
+        if half<=phase<half+DOCK_TIME:return 1
+        return None
+
+    def pose(self,time):
+        half=self.crossing+DOCK_TIME
+        phase=time%(2*half)
+        reverse=phase>=half
+        seconds=max(0.,phase%half-DOCK_TIME)
+        distance=(self.crossing-seconds if reverse else seconds)*self.speed
+        for a,b,length in self.legs:
+            if distance<=length:break
+            if b==self.path[-1]:
+                distance=length
+                break
+            distance-=length
+        fraction=distance/length
+        return (a[0]+(b[0]-a[0])*fraction,a[1]+(b[1]-a[1])*fraction,
+                math.atan2(b[0]-a[0],b[1]-a[1])+math.pi*reverse,.015,2.3)
+
+    def landside(self,end):
+        # Follow the final approach inland beyond the tip of the boarding slip.
+        x,z=self.path[-1 if end else 0]
+        a,b,_=self.legs[-1 if end else 0]
+        yaw=math.atan2(b[0]-a[0],b[1]-a[1])+(0 if end else math.pi)
+        return x+45*math.sin(yaw),z+45*math.cos(yaw),yaw,0.
+
+    def deck_position(self,previous,current,position):
+        dx,dz=position[0]-previous[0],position[1]-previous[1]
+        s,c=math.sin(previous[2]),math.cos(previous[2])
+        across=dx*c-dz*s
+        along=dx*s+dz*c
+        # Clear promenade bounded by the hull and the passenger cabin.
+        if self.fast:
+            across=max(-3.6,min(3.6,across))
+            along=max(-14.,min(-5.,along))
+        else:
+            across=max(-6.6,min(6.6,across))
+            along=max(-32.,min(32.,along))
+        s,c=math.sin(current[2]),math.cos(current[2])
+        return current[0]+across*c+along*s,current[1]-across*s+along*c
+
+@lru_cache(maxsize=1)
+def shapes():
+    path=Path(__file__).resolve().parents[1]/'assets/seattle/ferry-routes.json'
+    return json.loads(path.read_text())
+
+def service(key,label,first,last,fast=False):
+    return Sailing(label,(first,last),fast,tuple(location('sound',*p) for p in shapes()[key]))
+
+SERVICES={key:service(key,*args) for key,args in {
+    'ferry':('Bainbridge ferry','colman','bainbridge'),
+    'bremerton-ferry':('Bremerton car ferry','colman','bremerton'),
+    'vashon-ferry':('Fauntleroy – Vashon car ferry','fauntleroy','vashon'),
+    'southworth-vashon':('Southworth – Vashon car ferry','southworth','vashon'),
+    'bremerton-fast':('Bremerton Fast Ferry','pier50','bremerton-fast-dock',True),
+    'vashon-water-taxi':('Vashon Water Taxi','pier50','vashon',True)}.items()}
+
+def nearby(position,ride):
+    for key,sailing in SERVICES.items():
+        if sailing.accepts(ride):
+            for end in (0,1):
+                if math.dist(position,sailing.landside(end)[:2])<145:
+                    yield key,end
