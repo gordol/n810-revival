@@ -200,6 +200,35 @@ static void docked_ferry(void){
   for(int i=-8;i<=8;i++)market_panel(side*7.72f,7.25f,i*3.f,.04f,1.15f,1.17f,.20f,.32f,.34f);
  market_panel(0,9.1f,0,8.f,.30f,28.f,.22f,.37f,.30f);
  market_panel(0,9.4f,0,1.7f,3.2f,2.4f,.19f,.34f,.27f);
+ for(int side=-1;side<=1;side+=2){
+  for(int z=-31;z<=31;z+=4)
+   market_panel(side*7.f,2.3f,z,.055f,1.04f,.055f,.84f,.86f,.80f);
+  for(int bar=1;bar<=3;bar++)
+   market_panel(side*7.f,2.3f+.33f*bar,0,.04f,.06f,31.f,.83f,.86f,.80f);
+  for(int z=-36;z<=36;z+=5)
+   market_panel(side*2.f,2.305f,z,.06f,.01f,1.25f,.93f,.78f,.34f);
+ }
+
+}
+
+/* Twin fine hulls, low forward saloon, raised wheelhouse and open aft bike deck. */
+static void passenger_catamaran(void){
+ for(int side=-1;side<=1;side+=2){
+  market_body(side*3.22f,.34f,0,1.12f,1.9f,19.5f,.11f,.24f,.37f);
+  market_panel(side*4.12f,2.3f,-9.6f,.055f,1.f,6.f,.82f,.85f,.85f);
+  market_panel(side*4.14f,3.28f,-9.6f,.07f,.08f,6.f,.17f,.27f,.33f);
+ }
+ market_panel(0,1.92f,0,4.25f,.38f,15.7f,.42f,.47f,.47f);
+ market_panel(0,2.3f,4.95f,4.f,2.6f,9.f,.86f,.88f,.85f);
+ market_panel(0,4.9f,4.95f,4.16f,.26f,9.2f,.13f,.37f,.48f);
+ market_panel(0,5.16f,9.f,2.5f,1.7f,3.3f,.88f,.88f,.84f);
+ market_panel(0,5.75f,12.32f,2.25f,.8f,.04f,.14f,.26f,.32f);
+ for(int side=-1;side<=1;side+=2)
+  for(int z=-3;z<14;z+=2)
+   market_panel(side*4.02f,3.1f,z,.035f,1.25f,.82f,.15f,.29f,.37f);
+ market_panel(0,2.3f,-15.5f,4.15f,1.f,.08f,.85f,.86f,.83f);
+ for(int i=-2;i<=2;i++)
+  market_panel(i*.8f,2.3f,-13.9f,.04f,.54f,.65f,.55f,.59f,.58f);
 }
 
 #include "market_person.h"
@@ -507,7 +536,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    market_panel(-.25f,1.46f,0,.23f,.07f,.11f,pose>=0 && pose<.5f?1.f:.30f,.08f,.09f);
    market_panel(.25f,1.46f,0,.23f,.07f,.11f,.09f,.16f,pose>=.5f?1.f:.32f);
   }else if(kind==8){
-   docked_ferry();
+   if(pose>.5f)passenger_catamaran();else docked_ferry();
   }else if(kind==7){
    if(i && (int)actors[9*(i-1)]==0){
     float yaw=p[4]*.017453293f,dx=leash_hand[0]-p[1],dz=leash_hand[2]-p[3];
