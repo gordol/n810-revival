@@ -826,10 +826,8 @@ class RainierView:
             field=self.world[0]
             elevation=round(self.walk_height(*self.camera[:2])) if self.camera else 0
             labels=(labels[0],f'{elevation} m','Explore','Mute' if self.sound else 'Sound','Map')
-            if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):
-                from pnw.outings import ferry_stop
-                exit_label='Ashore' if self.outing in ferries.SERVICES and ferry_stop(self.ride_time,self.outing) else 'Exit'
-                labels=(exit_label,'Restart','Explore',labels[3],'Map')
+            if self.outing in ('wheel',*rail.RIDES.values()):
+                labels=('Exit','Restart','Explore',labels[3],'Map')
             if self.outing in ferries.SERVICES:
                 sailing=ferries.SERVICES[self.outing]
                 dock=sailing.dock(self.ride_time)
@@ -998,8 +996,8 @@ class RainierView:
         sailing=ferries.SERVICES[self.outing]
         end=sailing.dock(self.ride_time)
         if end is None:return
-        landing=sailing.landside(end)
         vehicle=self.ferry_vehicle
+        landing=sailing.road_exit(end) if vehicle else sailing.landside(end)
         self.start_outing('market',landing)
         self.arriving_vehicle=vehicle
 
@@ -1322,6 +1320,14 @@ class RainierView:
             if not self.regional and math.hypot((1-u)*aspect-1.7*radius,1-v-1.8*radius)<1.65*radius:
                 return self.guide()
             self.trail.free_look=False
+            if self.outing in ferries.SERVICES:
+                sailing=ferries.SERVICES[self.outing]
+                hull=sailing.pose(self.ride_time)
+                target=ground_target(camera,u,v,aspect,lambda px,pz:hull[4]-origin.y,
+                                     bounds=bounds(field),regional=True)
+                self.destination=sailing.deck_position(hull,hull,target) if target else None
+                self.cruise=False
+                return True
             self.destination=ground_target(camera,u,v,aspect,ground,
                                            bounds=bounds(field),regional=self.regional)
             self.cruise=self.trail.guiding=False
@@ -1826,6 +1832,10 @@ class RainierView:
                         self.road.x,self.road.z,self.road.heading=owner.x,owner.z,owner.yaw
                         self.road.chase_heading=owner.yaw
                         self.road.bridge_roads=None
+                        if self.road.assist:
+                            # Resume manual driving on the new shore. Its previous
+                            # guided delivery route runs on the other side.
+                            self.road.assist=False
                 else:
                     owner.x,owner.z=summit_start(world[0])
                     owner.yaw,owner.pitch=0.,-.38
@@ -1881,7 +1891,11 @@ class RainierView:
             self.ride_time+=dt
             current=ride_pose(self.outing,self.ride_time)
             if self.outing in ferries.SERVICES:
-                owner.x,owner.z=ferries.SERVICES[self.outing].deck_position(previous,current,(owner.x,owner.z))
+                sailing=ferries.SERVICES[self.outing]
+                owner.x,owner.z=sailing.deck_position(previous,current,(owner.x,owner.z))
+                if self.destination:
+                    self.destination=sailing.deck_position(previous,current,self.destination)
+                if self.cruise:self.cruise_heading+=current[2]-previous[2]
             else:owner.x,owner.z=current[:2]
             owner.yaw+=current[2]-previous[2]
         if self.road and not self.notebook:
@@ -2572,8 +2586,8 @@ class RainierView:
                 dock=ferry_stop(self.ride_time,self.outing)
                 ink.label(1,1,ferries.SERVICES[self.outing].label,0xFFEDBF)
                 if dock:ink.label(1,4,ferries.PORTS[dock],0xFFF6DD)
-            if not self.road and self.outing in ('ferry','wheel','market','fishshop','needle','hoh'):
-                place={'ferry':'Seattle – Bainbridge ferry','wheel':'Pier 57 · Great Wheel','market':'Pike Place Market','fishshop':'Pike Place Fish Market','needle':'Space Needle','hoh':'Hoh Rain Forest'}
+            if not self.road and self.outing in ('wheel','market','fishshop','needle','hoh'):
+                place={'wheel':'Pier 57 · Great Wheel','market':'Pike Place Market','fishshop':'Pike Place Fish Market','needle':'Space Needle','hoh':'Hoh Rain Forest'}
                 label=place[self.outing]
                 if self.outing=='market':
                     from pnw.street_map import neighborhood

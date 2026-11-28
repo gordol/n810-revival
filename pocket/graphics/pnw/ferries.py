@@ -70,6 +70,23 @@ class Sailing:
         yaw=math.atan2(b[0]-a[0],b[1]-a[1])+(0 if end else math.pi)
         return x+45*math.sin(yaw),z+45*math.cos(yaw),yaw,0.
 
+    def road_exit(self,end):
+        from pnw.regional_roads import nearby
+        x,z,yaw,pitch=self.landside(end)
+        candidates=[]
+        slip=self.path[-1 if end else 0]
+        for ax,az,dx,dz,length2,_ in nearby(x,z,120.):
+            if not length2:continue
+            fraction=max(0.,min(1.,((x-ax)*dx+(z-az)*dz)/length2))
+            px,pz=ax+dx*fraction,az+dz*fraction
+            if (px-slip[0])*math.sin(yaw)+(pz-slip[1])*math.cos(yaw)<0:continue
+            heading=math.atan2(dx,dz)
+            if math.cos(heading-yaw)<0:heading+=math.pi
+            candidates.append((math.hypot(x-px,z-pz),px,pz,heading))
+        if not candidates:return x,z,yaw,pitch
+        _,x,z,yaw=min(candidates)
+        return x,z,yaw,pitch
+
     def deck_position(self,previous,current,position):
         dx,dz=position[0]-previous[0],position[1]-previous[1]
         s,c=math.sin(previous[2]),math.cos(previous[2])
