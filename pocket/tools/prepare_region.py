@@ -146,7 +146,9 @@ def prepare(launch=False):
         with sqlite3.connect(f'{target.resolve().as_uri()}?mode=ro', uri=True) as db:
             db.execute('SELECT tx,tz,model,data FROM features LIMIT 1').fetchone()
             version = db.execute('PRAGMA user_version').fetchone()[0]
-        if launch or version >= 6 or os.environ.get('POCKET_REGION_SCENERY'):
+            road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
+            has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and (launch or version>=6)):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -195,5 +197,5 @@ def install(target):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--launch', action='store_true', help='reuse an installed pack of any supported version')
+    parser.add_argument('--launch', action='store_true', help='reuse an installed pack containing regional roads')
     prepare(parser.parse_args().launch)
