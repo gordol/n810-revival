@@ -113,6 +113,28 @@ class Neighborhood:
                         for j in range(math.floor(bounds[2]/32),math.floor(bounds[3]/32)+1):
                             road_bounds.setdefault((i,j),[]).append(bounds)
             if local:bounds_by_tile[tx,tz]=road_bounds
+        if airborne:
+            # Low-detail crowns fill the same outer tiles as the aerial streets.
+            # Share the allowance across tiles so a dense stand cannot hide its neighbors.
+            outer=[ij for ij in cells if ij not in nearby]
+            allowance=min(36000,max(0,246000-len(mesh)//7))
+            per_tile=allowance//(12*len(outer))
+            for tx,tz in outer:
+                if not per_tile:break
+                rows=self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='woodland'",(tx,tz))
+                points=[point for (blob,) in rows for point in json.loads(zlib.decompress(blob))]
+                count=min(len(points),per_tile)
+                for i in range(count):
+                    px,pz=points[i*len(points)//count]
+                    seed=(px*73+pz*19)&255
+                    y=ground(px,pz)
+                    radius=4.+seed/55
+                    crown=y+4.+seed/70
+                    tip=(px,crown+5.+seed/65,pz)
+                    ring=((px-radius,crown,pz),(px,crown,pz+radius),
+                          (px+radius,crown,pz),(px,crown,pz-radius))
+                    for j,a in enumerate(ring):
+                        face((a,ring[(j+1)%4],tip),(.12,.23+seed/2400,.13),.512)
         for tx,tz in nearby:
             road_bounds=bounds_by_tile[tx,tz]
             for kind,blob in self.db.execute('SELECT model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):

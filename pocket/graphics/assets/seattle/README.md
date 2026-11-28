@@ -135,7 +135,7 @@ need one download on their first explicit upgrade if that cache is missing. macO
 Termux uses pkg. On Linux install osmium-tool with your package manager.
 Use REGIONAL_SCENERY=bundled to skip preparation when traveling offline.
 
-Regional pack version 6 pages drivable OSM streets, including residential and service roads, from the clipped Puget Sound extract. It adds directed local traffic routes, mapped signals, parking garages, individual trees, and woodland canopy. Roads and traffic load around the viewer from the installed SQLite database. The tested extract contained 532,191 additional road ways and 87,493 traffic ways. Counts change with the source snapshot.
+Regional pack version 6 pages drivable OSM streets, including residential and service roads, from the clipped Puget Sound extract. It adds directed local traffic routes, mapped signals, parking garages, individual trees, and woodland canopy. Roads and traffic load around the viewer from the installed SQLite database. The tested extract contained 532,191 additional road ways and 87,493 traffic ways. Counts change with the source snapshot. Individual trees come from OSM `natural=tree` nodes. Forest stands use sparse canopy positions inside `natural=wood` and `landuse=forest` polygons, respecting interior clearings. In flight, simplified crowns extend woodland into the outer road tiles.
 
 The auto shop inventory uses named OpenStreetMap repair businesses (© OpenStreetMap contributors, ODbL). In a car, select **Auto shop** for the nearest shop or press **M** to browse destinations. Stop within 35 metres of the marked street frontage to repair, repaint, or tune the vehicle.
 
