@@ -72,34 +72,49 @@ class Neighborhood:
 
     def close(self):self.db.close()
 
-    def update(self,x,z,ground):
-        cell=(math.floor(x/512),math.floor(z/512))
+    def update(self,x,z,ground,airborne=False,field=None):
+        cell=(math.floor(x/512),math.floor(z/512),airborne)
         if self.cell==cell:return None
         self.cell=cell
         mesh=array('f');self.places=[];self.signals=[];self.parking={}
         def face(vertices,color,material):
             for px,py,pz in vertices:mesh.extend((px,py,pz,*color,material))
         services=service_signs(x,z,ground,face)
-        for tx,tz in sorted(((cell[0]+dx,cell[1]+dz) for dx in (-1,0,1) for dz in (-1,0,1)),
-                            key=lambda ij:math.hypot(x-(ij[0]+.5)*512,z-(ij[1]+.5)*512)):
-            from pnw.regional_roads import tile
+        from pnw.regional_roads import tile
+        from pnw.seattle_places import pavement_faces
+        radius=3 if airborne else 1
+        cells=sorted(((cell[0]+dx,cell[1]+dz) for dx in range(-radius,radius+1)
+                      for dz in range(-radius,radius+1)),
+                     key=lambda ij:math.hypot(x-(ij[0]+.5)*512,z-(ij[1]+.5)*512))
+        nearby=[ij for ij in cells if max(abs(ij[0]-cell[0]),abs(ij[1]-cell[1]))<=1]
+        bounds_by_tile={}
+        path=database_path().resolve()
+        # Give every nearby street priority over buildings and distant pavement.
+        for tx,tz in nearby+[ij for ij in cells if ij not in nearby]:
+            local=(tx,tz) in nearby
+            if not local and len(mesh)//7>=90000:break
             road_quads=list(airport_road_cells().get((tx,tz),()))
-            for ax,az,dx,dz,l2,w in tile(database_path().resolve(),tx,tz):
+            for ax,az,dx,dz,l2,w in tile(path,tx,tz):
                 length=math.sqrt(l2)
                 nx,nz=dz*w/length,-dx*w/length
                 bx,bz=ax+dx,az+dz
                 road_quads.append(((ax-nx,az-nz),(bx-nx,bz-nz),(bx+nx,bz+nz),(ax+nx,az+nz)))
             road_bounds={}
             for corners in road_quads:
-                xs,zs=zip(*corners)
-                bounds=min(xs)-2,max(xs)+2,min(zs)-2,max(zs)+2
-                for i in range(math.floor(bounds[0]/32),math.floor(bounds[1]/32)+1):
-                    for j in range(math.floor(bounds[2]/32),math.floor(bounds[3]/32)+1):
-                        road_bounds.setdefault((i,j),[]).append(bounds)
-            for corners in road_quads:
-                if len(mesh)//7>=246000:break
-                a,b,c,d=((u,ground(u,v)+.095,v) for u,v in corners)
-                face((a,b,c,a,c,d),(.27,.28,.28),.249)
+                if len(mesh)//7>=(246000 if local else 90000):break
+                for polygon in pavement_faces(corners,field):
+                    vertices=[(u,ground(u,v)+.095,v) for u,v in polygon]
+                    for i in range(1,len(vertices)-1):
+                        face((vertices[0],vertices[i],vertices[i+1]),(.27,.28,.28),.249)
+                if local:
+                    xs,zs=zip(*corners)
+                    bounds=min(xs)-2,max(xs)+2,min(zs)-2,max(zs)+2
+                    for i in range(math.floor(bounds[0]/32),math.floor(bounds[1]/32)+1):
+                        for j in range(math.floor(bounds[2]/32),math.floor(bounds[3]/32)+1):
+                            road_bounds.setdefault((i,j),[]).append(bounds)
+            if local:bounds_by_tile[tx,tz]=road_bounds
+        for tx,tz in nearby:
+            road_bounds=bounds_by_tile[tx,tz]
             for kind,blob in self.db.execute('SELECT model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):
                 row=json.loads(zlib.decompress(blob))
                 if kind=='signal':

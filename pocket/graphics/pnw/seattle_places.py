@@ -218,28 +218,31 @@ def inside_ground_ramp(x,z,cells):
         if 0<=t<=1 and math.hypot(x-ax-t*dx,z-az-t*dz)<width-.2:return True
     return False
 
+def pavement_faces(points,field):
+    # Split where the DEM changes slope, including the diagonal inside each cell.
+    faces=[points]
+    if field:
+        origin=field.origin;step=field.dx
+        for a,b,offset in ((1,0,origin.x),(0,1,origin.z),(1,1,origin.x+origin.z)):
+            values=[a*x+b*z-offset for x,z in points]
+            for k in range(math.floor(min(values)/step)+1,math.ceil(max(values)/step)):
+                split=[]
+                for face in faces:
+                    parts=([],[])
+                    for (x,z),(ex,ez) in zip(face,face[1:]+face[:1]):
+                        d=a*x+b*z-offset-k*step;e=a*ex+b*ez-offset-k*step
+                        if d<=0:parts[0].append((x,z))
+                        if d>=0:parts[1].append((x,z))
+                        if d*e<0:
+                            t=d/(d-e);point=(x+t*(ex-x),z+t*(ez-z))
+                            for part in parts:part.append(point)
+                    split.extend(part for part in parts if len(part)>=3)
+                faces=split
+    return faces
+
 def streets(height,quad,field=None):
     def pavement(points,color,material,lift):
-        # Split where the DEM changes slope, including the diagonal inside each cell.
-        faces=[points]
-        if field:
-            origin=field.origin;step=field.dx
-            for a,b,offset in ((1,0,origin.x),(0,1,origin.z),(1,1,origin.x+origin.z)):
-                values=[a*x+b*z-offset for x,z in points]
-                for k in range(math.floor(min(values)/step)+1,math.ceil(max(values)/step)):
-                    split=[]
-                    for face in faces:
-                        parts=([],[])
-                        for (x,z),(ex,ez) in zip(face,face[1:]+face[:1]):
-                            d=a*x+b*z-offset-k*step;e=a*ex+b*ez-offset-k*step
-                            if d<=0:parts[0].append((x,z))
-                            if d>=0:parts[1].append((x,z))
-                            if d*e<0:
-                                t=d/(d-e);point=(x+t*(ex-x),z+t*(ez-z))
-                                for part in parts:part.append(point)
-                        split.extend(part for part in parts if len(part)>=3)
-                    faces=split
-        for face in faces:
+        for face in pavement_faces(points,field):
             vertices=[(x,height(x,z)+lift,z) for x,z in face]
             if len(vertices)==4:quad(vertices,color,material)
             else:

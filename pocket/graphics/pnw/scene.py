@@ -2201,7 +2201,8 @@ class RainierView:
             if self.neighborhood is None:self.neighborhood=Neighborhood()
             from pnw.vehicle_impact import StreetObstacles
             if self.upload:self.street_walls=StreetObstacles(data,terrain_count)
-            stand=self.neighborhood.update(x,z,lambda px,pz:surface(field,px,pz))
+            airborne=self.outing in (*AIRCRAFT,'helicopter') and self.glider and self.glider.clearance>30
+            stand=self.neighborhood.update(x,z,lambda px,pz:surface(field,px,pz),bool(airborne),field)
             if stand is not None:
                 from pnw.outings import StreetRide
                 slots=self.neighborhood.parking
