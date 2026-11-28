@@ -1,6 +1,6 @@
 """Build Pocket's offline scenery database from an OSM or Overture GeoJSON sequence."""
 import argparse
-from collections import Counter
+from collections import Counter,defaultdict
 from contextlib import nullcontext
 import json
 from pathlib import Path
@@ -11,6 +11,7 @@ import zlib
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
 from pnw.terrain import layout, pixel
 from bake_housing import ResidentialAreas
+from bake_walkways import sidewalk_quads,row_trees
 
 def place_type(props):
     for key in ('shop','amenity','tourism','office','craft','leisure'):
@@ -48,6 +49,7 @@ def build(files,target,*,buildings=(),places=()):
         counts[kind]+=1
         return db.execute('INSERT INTO features VALUES (?,?,?,?)',(x//5120,z//5120,kind,
                    zlib.compress(json.dumps(data,separators=(',',':')).encode(),1)))
+    sidewalks=defaultdict(list)
     inputs = [(file, 'tagged') for file in files]
     inputs.extend((file, 'building') for file in buildings)
     inputs.extend((file, 'place') for file in places)
@@ -67,6 +69,14 @@ def build(files,target,*,buildings=(),places=()):
                             if 3<=len(ring)<=80:
                                 x=sum(p[0] for p in ring)//len(ring);z=sum(p[1] for p in ring)//len(ring)
                                 store(x,z,'garden',ring)
+                if kind=='LineString':
+                    points=[project(*p[:2]) for p in coords]
+                    for corners in sidewalk_quads(points,props):
+                        x=sum(u for u,v in corners)//4;z=sum(v for u,v in corners)//4
+                        sidewalks[x//5120,z//5120].append(corners)
+                    if props.get('natural')=='tree_row':
+                        for x,z in row_trees(points):
+                            store(x,z,'tree',[x,z,'',props.get('leaf_type','')])
                 category=place_type(props)
                 if category or layer=='place':
                     label=name or props.get('brand') or ''
@@ -84,7 +94,7 @@ def build(files,target,*,buildings=(),places=()):
                     if props.get('highway')=='traffic_signals':model='signal'
                     elif props.get('natural')=='tree':model='tree'
                     else:continue
-                    x,z=project(*coords[:2]);store(x,z,model,[x,z,name])
+                    x,z=project(*coords[:2]);store(x,z,model,[x,z,name,props.get('leaf_type','')] if model=='tree' else [x,z,name])
                 elif kind in ('MultiPolygon','Polygon') and (layer=='building' or 'building' in props or props.get('subtype')=='building' or 'num_floors' in props or props.get('parking')=='multi-storey'):
                     try:height=float(props.get('height') or float(props.get('building:levels') or props.get('num_floors') or 0)*3.15)
                     except (TypeError,ValueError):height=0
@@ -105,6 +115,7 @@ def build(files,target,*,buildings=(),places=()):
                             xs,zs=zip(*ring)
                             if 55<=area<=240 and max(max(xs)-min(xs),max(zs)-min(zs))<=260:
                                 db.execute('INSERT INTO possible_homes VALUES(?,?,?)',(record.lastrowid,x,z))
+    for (tx,tz),quads in sidewalks.items():store(tx*5120,tz*5120,'sidewalk',quads)
     housing.finish(db)
     db.execute('CREATE INDEX tiles ON features(tx,tz)')
     db.commit();db.close()

@@ -124,6 +124,14 @@ class Neighborhood:
                         for j in range(math.floor(bounds[2]/32),math.floor(bounds[3]/32)+1):
                             road_bounds.setdefault((i,j),[]).append(bounds)
             if local:bounds_by_tile[tx,tz]=road_bounds
+        for tx,tz in nearby:
+            for (blob,) in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='sidewalk'",(tx,tz)):
+                for corners in json.loads(zlib.decompress(blob)):
+                    if len(mesh)//7>=246000:break
+                    for polygon in pavement_faces([(u/10,v/10) for u,v in corners],field):
+                        verts=[(u,ground(u,v)+.13,v) for u,v in polygon]
+                        for i in range(1,len(verts)-1):
+                            face((verts[0],verts[i],verts[i+1]),(.68,.66,.61),.260)
         if airborne:
             # Low-detail crowns fill the same outer tiles as the aerial streets.
             # Share the allowance across tiles so a dense stand cannot hide its neighbors.
@@ -160,7 +168,7 @@ class Neighborhood:
         for tx,tz in nearby:
             road_bounds=bounds_by_tile[tx,tz]
             for kind,blob in self.db.execute('SELECT model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):
-                if kind=='place':continue
+                if kind in ('place','sidewalk'):continue
                 row=json.loads(zlib.decompress(blob))
                 if kind=='signal':
                     self.signals.append((row[0]/10,row[1]/10));continue

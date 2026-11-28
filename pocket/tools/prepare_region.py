@@ -148,7 +148,7 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 8):
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 9):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -176,7 +176,8 @@ def install(target):
         region = cached_region()
         features = folder / 'features.osm.pbf'
         subprocess.run(['osmium', 'tags-filter', region, 'wr/building', 'nwr/shop', 'nwr/amenity',
-                        'nwr/tourism', 'nwr/office', 'nwr/craft', 'nwr/leisure', 'wr/landuse=residential', 'n/natural=tree', 'n/highway=traffic_signals', 'w/parking=multi-storey', '-o', features], check=True)
+                        'nwr/tourism', 'nwr/office', 'nwr/craft', 'nwr/leisure', 'wr/landuse=residential', 'n/natural=tree', 'w/natural=tree_row',
+                        'w/footway=sidewalk', 'w/sidewalk', 'w/sidewalk:left', 'w/sidewalk:right', 'w/sidewalk:both', 'n/highway=traffic_signals', 'w/parking=multi-storey', '-o', features], check=True)
         with subprocess.Popen(['osmium', 'export', features, '-f', 'geojsonseq'],
                               stdout=subprocess.PIPE) as export:
             try:
@@ -190,7 +191,7 @@ def install(target):
         add_airport_roads(region, folder, database)
         add_regional_roads(region,folder,database)
         add_woodland(region,folder,database)
-        with sqlite3.connect(database) as db:db.execute("PRAGMA user_version=8")
+        with sqlite3.connect(database) as db:db.execute("PRAGMA user_version=9")
         os.replace(database, target)
         print(f'Installed {target} ({dict(counts)})')
 
