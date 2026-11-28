@@ -40,18 +40,24 @@ def wheels(axles,halfwidth,radius,duals):
             cylinder((x,radius,z),radius,.26,RUBBER)
             if i in duals:cylinder((x-side*.27,radius,z),radius,.23,RUBBER)
             cylinder((x+side*.135,radius,z),radius*.65,.045,CHROME)
-            cylinder((x+side*.166,radius,z),radius*.28,.06,RUBBER)
+            face=x+side*.166
+            cylinder((face,radius,z),radius*.53,.032,RUBBER)
             for j in range(6):
                 angle=j*math.tau/6
-                cylinder((x+side*.17,radius+radius*.43*math.sin(angle),z+radius*.43*math.cos(angle)),.033,.025,CHROME)
+                reach=radius*.37
+                spoke=box((face+side*.023,radius+reach*math.cos(angle),z+reach*math.sin(angle)),
+                          (.035,radius*.49,radius*.105),CHROME,.013)
+                spoke.rotation_euler.x=angle
+            cylinder((face+side*.045,radius,z),radius*.16,.04,CHROME)
 
 
 def shell(sections, material):
     """Loft chamfered transverse sections in game coordinates."""
     verts=[]
     for z,w,b,t in sections:
-        for x,y in ((-.94*w,b),(-w,b+.08),(-w,t-.10),(-.87*w,t),
-                    (.87*w,t),(w,t-.10),(w,b+.08),(.94*w,b)):
+        corner=min(.08,(t-b)*.25)
+        for x,y in ((-.94*w,b),(-w,b+corner),(-w,t-corner),(-.87*w,t),
+                    (.87*w,t),(w,t-corner),(w,b+corner),(.94*w,b)):
             verts.append((x,y,z))
     faces=[tuple(reversed(range(8)))]
     for i in range(len(sections)-1):
