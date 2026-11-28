@@ -10,7 +10,7 @@ from pnw.terrain import location
 DOCK_TIME = 15.
 PORTS = {'colman':'Colman Dock', 'bainbridge':'Bainbridge Island', 'bremerton':'Bremerton',
          'fauntleroy':'Fauntleroy', 'vashon':'Vashon Island', 'southworth':'Southworth',
-         'pier50':'Pier 50', 'bremerton-fast-dock':'Bremerton Fast Ferry Dock'}
+         'defiance':'Point Defiance', 'tahlequah':'Tahlequah', 'pier50':'Pier 50', 'bremerton-fast-dock':'Bremerton Fast Ferry Dock'}
 # Endpoints follow the order of the shipped OSM route shapes.
 @dataclass(frozen=True)
 class Sailing:
@@ -54,8 +54,14 @@ class Sailing:
                 break
             distance-=length
         fraction=distance/length
+        heading=math.atan2(b[0]-a[0],b[1]-a[1])
+        if self.fast:
+            # Turn the passenger vessel during its layover. The double-ended
+            # car ferry backs out on its return trip without rotating the deck.
+            turn=min(1.,(phase%half)/DOCK_TIME)
+            heading+=math.pi*(turn if reverse else turn-1)
         return (a[0]+(b[0]-a[0])*fraction,a[1]+(b[1]-a[1])*fraction,
-                math.atan2(b[0]-a[0],b[1]-a[1])+math.pi*reverse,.015,2.3)
+                heading,.015,2.3)
 
     def landside(self,end):
         # Follow the final approach inland beyond the tip of the boarding slip.
@@ -91,6 +97,7 @@ SERVICES={key:service(key,*args) for key,args in {
     'ferry':('Bainbridge ferry','colman','bainbridge'),
     'bremerton-ferry':('Bremerton car ferry','colman','bremerton'),
     'vashon-ferry':('Fauntleroy – Vashon car ferry','fauntleroy','vashon'),
+    'tahlequah-ferry':('Point Defiance – Tahlequah car ferry','defiance','tahlequah'),
     'southworth-vashon':('Southworth – Vashon car ferry','southworth','vashon'),
     'bremerton-fast':('Bremerton Fast Ferry','pier50','bremerton-fast-dock',True),
     'vashon-water-taxi':('Vashon Water Taxi','pier50','vashon',True)}.items()}

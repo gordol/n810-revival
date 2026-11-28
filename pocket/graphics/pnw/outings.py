@@ -624,7 +624,13 @@ class ExploreMenu(HikeMenu):
                 return not v.start_mountain_sport(label)
             v.start_region()
             v.pending_sport=label
-        elif label in OUTINGS:v.start_outing(OUTINGS[label])
+        elif label in OUTINGS:
+            key=OUTINGS[label]
+            available=dict(v.dock_services()) if key in ferries.SERVICES else {}
+            if key in available:v.board_ferry(key,available[key])
+            elif available and v.road and not ferries.SERVICES[key].accepts(v.road):
+                v.travel_error='This passenger service accepts walkers and bicycles.'
+            else:v.start_outing(key)
         elif label=='Local trails and activities':
             if v.outing:v.return_to_valley()
             v.notebook=HikeMenu(v)
