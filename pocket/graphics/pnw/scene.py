@@ -2316,10 +2316,10 @@ class RainierView:
                     mesh=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle'/(model+'.zlib')).read_bytes())
                     groups=(C.c_uint*29).from_buffer_copy(mesh)
                     ctx.check(upload(ctx.handle,slot,groups,mesh[116:],(len(mesh)-116)//24))
-                mask=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle/water.mask.zlib').read_bytes())
+                water_mask=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle/water.mask.zlib').read_bytes())
                 upload=ctx.lib.pocket_scene_sound_water
                 upload.argtypes=[C.c_void_p,C.c_char_p,C.c_uint]
-                ctx.check(upload(ctx.handle,mask,len(mask)))
+                ctx.check(upload(ctx.handle,water_mask,len(water_mask)))
                 materials=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle/materials.rgba.zlib').read_bytes())
                 upload=ctx.lib.pocket_scene_market_materials
                 upload.argtypes=[C.c_void_p,C.c_char_p,C.c_uint]

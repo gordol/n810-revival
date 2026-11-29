@@ -62,6 +62,25 @@ class FerryTests(unittest.TestCase):
                 self.assertAlmostEqual(along-ship[5],slip.length-12.)
                 self.assertEqual(ship[6],sailing.hull)
 
+    def test_wake_direction_and_layovers(self):
+        for sailing in ferries.SERVICES.values():
+            half=sailing.crossing+ferries.DOCK_TIME
+            with self.subTest(service=sailing.label):
+                self.assertEqual(sailing.wake(0),0.)
+                self.assertEqual(sailing.wake(half),0.)
+                self.assertEqual(sailing.wake(half/2),1.)
+                self.assertEqual(sailing.wake(1.5*half),1. if sailing.fast else -1.)
+
+    def test_sound_water_mask_leaves_mercer_island_dry(self):
+        import zlib
+        mask=zlib.decompress((Path(ferries.__file__).resolve().parents[1]/
+                              'assets/seattle/water.mask.zlib').read_bytes())
+        self.assertEqual(len(mask),4096**2)
+        for lat,lon,water in [(47.60,-122.41,True),(47.60,-122.25,True),
+                              (47.62,-122.09,True),(47.59,-122.23,False)]:
+            x,z=ferries.location('sound',lat,lon)
+            self.assertEqual(bool(mask[int((z+49152)/32)*4096+int((x+65536)/32)]),water)
+
     def test_passenger_can_climb_dine_and_return_to_the_same_car_deck(self):
         walk=ferries.CabinWalk()
         walk.move(-5.,-12.)
