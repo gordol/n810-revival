@@ -98,3 +98,22 @@ class RoadSurfaceTests(unittest.TestCase):
                             lambda *args:None,{(0,0):[span,other]})
             rails=[(p[0][2],p[1][2]) for p,c in mesh if c==(.48,.48,.45) and p[0][0]==7.]
             self.assertEqual(rails,expected)
+
+    def test_first_hill_merges_continue_onto_the_common_deck(self):
+        from pnw.seattle_places import overpasses,freeway_data,freeway_lines
+        ways={r[0]:line[2] for r,line in zip(freeway_data()['roads'],freeway_lines())}
+        bridges=overpasses()
+        for way in (1156843250,1156843251):
+            points=ways[way]
+            deck=next(i for i,row in enumerate(bridges) if tuple(row[3])==points)
+            roads=BridgeRoads(lambda x,z:0.)
+            a,b=points
+            for j in range(101):
+                roads.sample(*(u+(v-u)*j/100 for u,v in zip(a,b)),0.,True)
+                self.assertEqual(roads.deck,deck)
+            onward=next(i for i in roads.joins[b] if bridges[i][3][0]==b)
+            c=bridges[onward][3][1]
+            for j in (1.,2.,5.,10.):
+                y=roads.sample(*(u+(v-u)*j/math.dist(b,c) for u,v in zip(b,c)),0.,True)
+                self.assertEqual(roads.deck,onward)
+                self.assertGreater(y,1.)

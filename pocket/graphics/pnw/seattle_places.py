@@ -521,7 +521,8 @@ class BridgeRoads:
         best=None
         for bridge,_,width,(ax,az),(bx,bz),length,y,grade in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
             dx,dz=(bx-ax)/length,(bz-az)/length
-            along=max(0.,min(length,(x-ax)*dx+(z-az)*dz))
+            projected=(x-ax)*dx+(z-az)*dz
+            along=max(0.,min(length,projected))
             gap=math.hypot(x-ax-dx*along,z-az-dz*along)
             top=y+grade*along
             if gap>width:continue
@@ -535,12 +536,12 @@ class BridgeRoads:
                     connected=any(self.deck in self.joins.get(pt,()) and math.dist((x,z),pt)<width+4
                                   for pt in ((ax,az),(bx,bz)))
             if connected:
-                candidate=(bridge!=self.deck,gap,bridge,top)
+                candidate=(abs(projected-along)>.001,bridge!=self.deck,gap,bridge,top)
                 if best is None or candidate<best:best=candidate
         if update:
-            self.deck=best[2] if best else None
-            self.last_height=best[3] if best else None
-        return best[3] if best else ground
+            self.deck=best[-2] if best else None
+            self.last_height=best[-1] if best else None
+        return best[-1] if best else ground
 
 
 def bridge_mesh(height,quad,box):
