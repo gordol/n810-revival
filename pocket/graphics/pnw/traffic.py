@@ -131,7 +131,7 @@ HOUSEHOLD_POOL=tuple(kind for kind,weight in HOUSEHOLD_TYPES for _ in range(weig
 TRAFFIC_POOL=HOUSEHOLD_POOL+tuple(kind for kind,weight in SERVICE_TYPES for _ in range(weight))
 
 # Game meshes in metres: half-length and maximum roof height.
-BODY_SIZE={5:(2.33,2.24),9:(2.33,1.61),10:(2.25,1.19),11:(5.83,3.44),
+BODY_SIZE={5:(2.95,2.64),9:(2.33,1.61),10:(2.25,1.19),11:(5.83,3.44),
            12:(7.89,4.1),14:(2.35,1.51),15:(2.27,1.80),17:(2.60,1.90),
            18:(2.24,1.51),19:(1.02,1.),22:(2.04,1.54),23:(2.44,1.63),
            24:(2.61,1.95),25:(2.62,1.83)}
