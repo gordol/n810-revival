@@ -200,3 +200,7 @@ n810-write-ab:
 .PHONY: gui explore jet mobile mobile-update regional-scenery terrain-prepare mobile-prepare-terrain
 gui explore jet mobile mobile-update regional-scenery terrain-prepare mobile-prepare-terrain:
 	$(MAKE) -C pocket $@
+
+.PHONY: family
+family:
+	python3 pocket/tools/family_launch.py $(EXTRA)

@@ -67,3 +67,23 @@ Seattle landmarks, building footprints, and the delivery route use map data
 [Open Database License](https://www.openstreetmap.org/copyright).
 In the game, open **Explore → Credits**. The [Seattle asset notes](graphics/assets/seattle/README.md)
 identify the source features and how the extracts were prepared.
+
+### Family launcher on Termux or a laptop
+
+From the repository root run `make family`. Use `make family EXTRA="--offline"` to
+skip the GitHub release check or `make family EXTRA="--outing sports-car"` to
+start driving. The launcher requires a Git checkout and the usual GUI build
+dependencies. On Termux, set up Termux:X11 and the mobile dependencies first.
+
+On launch it checks the latest published stable GitHub Release, stages its tag
+in a separate checkout under `~/.local/share/pocket/family` (or XDG_DATA_HOME),
+and builds it with the existing GUI target. It trusts the project's GitHub
+release and tag over HTTPS. A release must descend from the installed revision.
+Development branch commits reach this channel once included in a stable release.
+The first successful exit promotes the release. A failed or interrupted trial
+is skipped on later launches. The original checkout and previous release stay on
+disk. Games and preferences use the usual user data directories.
+
+After an unsuccessful launch, Pocket tries Home once with a fresh, unsaved
+layout. On Termux this retry requests software rendering. The terminal retains
+diagnostics if Home also fails. Recovery preserves the saved desktop layout.
