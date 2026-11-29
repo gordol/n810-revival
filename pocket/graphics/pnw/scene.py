@@ -2316,6 +2316,10 @@ class RainierView:
                     mesh=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle'/(model+'.zlib')).read_bytes())
                     groups=(C.c_uint*29).from_buffer_copy(mesh)
                     ctx.check(upload(ctx.handle,slot,groups,mesh[116:],(len(mesh)-116)//24))
+                mask=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle/water.mask.zlib').read_bytes())
+                upload=ctx.lib.pocket_scene_sound_water
+                upload.argtypes=[C.c_void_p,C.c_char_p,C.c_uint]
+                ctx.check(upload(ctx.handle,mask,len(mask)))
                 materials=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle/materials.rgba.zlib').read_bytes())
                 upload=ctx.lib.pocket_scene_market_materials
                 upload.argtypes=[C.c_void_p,C.c_char_p,C.c_uint]
@@ -2595,6 +2599,8 @@ class RainierView:
                                        else min((bed,deck),key=lambda h:abs(h-py)))
                     grade=(heights[1]-heights[0])*.5
                     slopes=(grade*sn,grade*cs)
+                if pose[0]==8 and self.outing in ferries.SERVICES:
+                    slopes=(ferries.SERVICES[self.outing].wake(self.ride_time),0.)
                 packed.extend((*pose,*slopes))
             market=(C.c_float*len(packed))(*packed)
         needed=set(range(min(2,len(hikers)//3)))

@@ -13,6 +13,7 @@ static GLuint rainier_program(void){
   "float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}"
   "float noise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);"
   "return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}"
+  "uniform sampler2D soundWater;uniform vec4 wakeFrame;uniform float wakeGain;"
   "uniform vec3 waterEye;uniform vec2 shadeCenter;uniform vec2 shadowStep;uniform int regional;uniform int skyPass;uniform vec4 skyCamera;uniform vec2 bankCS;uniform float daylight;uniform float overcast;uniform int weatherKind;"
   "vec3 horizon(){return mix(vec3(.095,.13,.20),mix(vec3(.87,.58,.43),vec3(.68,.80,.86),smoothstep(.35,.9,daylight)),daylight);}"
   "vec3 skyDirection(){vec2 uv=vec2(pos.x*skyCamera.z,-pos.y)*skyCamera.w;"
@@ -192,16 +193,6 @@ static GLuint rainier_program(void){
   "col=mix(col,mix(vec3(.13,.16,.17),pane,frame),glass*detail);}"
   "if(regional==2 && tint.a>.2001 && tint.a<=.2191){vec3 photo=texture2D(forestShade,pos.xz/shadeCenter+.5).rgb;"
   "col=photo*(.93+.28*(tint.g-.30));}"
-  "if(regional!=0 && animal==0 && abs(tint.a-.20)<.0001){"
-  "vec2 chop=pos.xz*.26;float drift=noise(chop*.17);float fp=length(fwidth(chop));"
-  "float wave=(noise(chop+vec2(waterTime*.55,drift*2.))-.5)*(1.-smoothstep(.4,2.,fp));"
-  "wave+=.36*(noise(chop*3.+vec2(drift,-waterTime))-.5)*(1.-smoothstep(.12,.8,fp));"
-  "float facing=abs(normalize(waterEye-pos).y);"
-  "vec3 n=normalize(vec3(.18*wave,1.,.12*(drift-.5)));vec3 ray=reflect(normalize(pos-waterEye),n);"
-  "col=mix(vec3(.059,.21,.24),skyColor(vec3(ray.x,max(.015,ray.y),ray.z)),.13+.56*pow(1.-facing,4.));"
-  "vec3 sun=normalize(vec3(-shadowStep.x,.55+daylight,-shadowStep.y));"
-  "float glint=pow(max(0.,dot(ray,sun)),90.);col+=vec3(.70,.58,.39)*glint*daylight*(1.-overcast);"
-  "col+=vec3(.045,.055,.055)*wave*(1.-smoothstep(12.,70.,length(fwidth(pos.xz))));}"
   "if(regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
   "bool base=tint.a<.218;vec3 street=flightAreas[109];bool fine=street.z>0. && street.z<4096.;vec2 sd=abs(pos.xz-street.xy);"
   "vec3 nearRoad=flightAreas[110];bool closeTile=nearRoad.z>0. && nearRoad.z<4096.;vec2 nd=abs(pos.xz-nearRoad.xy);"
@@ -216,6 +207,27 @@ static GLuint rainier_program(void){
   "vec2 d=abs(pos.xz-a.xy);if(max(d.x,d.y)<a.z)discard;}}"
   "if(regional==2 && abs(tint.a-.219)<.0001 && photoArea.z>0.){vec2 extent=abs(pos.xz-photoArea.xy);if(max(extent.x,extent.y)>photoArea.z*.5)discard;"
   "col=texture2D(flightPhoto,(pos.xz-photoArea.xy)/photoArea.z+.5).rgb;}"
+  "vec2 hydroUV=(pos.xz+vec2(65536.,49152.))/131072.;"
+  "bool inMask=regional==2 && all(greaterThanEqual(hydroUV,vec2(0.))) && all(lessThan(hydroUV,vec2(1.)));"
+  "bool waterSurface=regional!=0 && abs(tint.a-.20)<.0001;"
+  "if(inMask && tint.a>=.1969 && tint.a<=.2191)waterSurface=texture2D(soundWater,hydroUV).r>.50;"
+  "if(waterSurface && animal==0){"
+  "vec2 chop=pos.xz*.26;float drift=noise(chop*.17);float fp=length(fwidth(chop));"
+  "float wave=(noise(chop+vec2(waterTime*.55,drift*2.))-.5)*(1.-smoothstep(.4,2.,fp));"
+  "wave+=.36*(noise(chop*3.+vec2(drift,-waterTime))-.5)*(1.-smoothstep(.12,.8,fp));"
+  "float facing=abs(normalize(waterEye-pos).y);"
+  "vec3 n=normalize(vec3(.18*wave,1.,.12*(drift-.5)));vec3 ray=reflect(normalize(pos-waterEye),n);"
+  "col=mix(vec3(.059,.21,.24),skyColor(vec3(ray.x,max(.015,ray.y),ray.z)),.13+.56*pow(1.-facing,4.));"
+  "vec3 sun=normalize(vec3(-shadowStep.x,.55+daylight,-shadowStep.y));"
+  "float glint=pow(max(0.,dot(ray,sun)),90.);col+=vec3(.70,.58,.39)*glint*daylight*(1.-overcast);"
+  "col+=vec3(.045,.055,.055)*wave*(1.-smoothstep(12.,70.,length(fwidth(pos.xz))));"
+  "if(wakeGain>0.){vec2 d=pos.xz-wakeFrame.xy;float astern=-dot(d,wakeFrame.zw);"
+  "float crosswake=abs(dot(d,vec2(wakeFrame.w,-wakeFrame.z)));"
+  "float trail=smoothstep(-2.,2.,astern)*(1.-smoothstep(20.,75.,astern));"
+  "float ridge=(crosswake-2.-max(astern,0.)*.23)/(1.1+.025*max(0.,astern));"
+  "float churn=exp(-crosswake*.42)*exp(-max(astern,0.)*.08);"
+  "float foam=trail*(.40*exp(-ridge*ridge)+.53*churn)*wakeGain;"
+  "col=mix(col,vec3(.76,.85,.83),foam*(.45+.55*noise(pos.xz*.85+waterTime*.65)));}}"
   // World-space clusters, shoots and needle tips. Fade subpixel octaves
   // toward their mean so distant foliage holds together during camera motion.
   "if(animal==0 && tint.a>=.499 && tint.a<.516){"
@@ -482,6 +494,22 @@ int pocket_scene_market_materials(void *ptr,const unsigned char *pixels,unsigned
  GLint w;glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&w);
  glPopClientAttrib();glPopAttrib();
  if(w!=512){glDeleteTextures(1,&s->market_materials);s->market_materials=0;return -1;}
+ return 0;
+}
+int pocket_scene_sound_water(void *ptr,const unsigned char *pixels,unsigned bytes){
+ struct gpu_scene *s=ptr;
+ if(!s||!pixels||bytes!=4096u*4096u)return -1;
+ if(s->sound_water)return 0;
+ glPushAttrib(GL_TEXTURE_BIT);glActiveTexture(GL_TEXTURE3);
+ glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+ glPixelStorei(GL_UNPACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+ glPixelStorei(GL_UNPACK_SKIP_ROWS,0);glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
+ glGenTextures(1,&s->sound_water);glBindTexture(GL_TEXTURE_2D,s->sound_water);
+ glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE8,4096,4096,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,pixels);
+ glGenerateMipmap(GL_TEXTURE_2D);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+ GLint w;glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&w);
+ glPopClientAttrib();glPopAttrib();
+ if(w!=4096){glDeleteTextures(1,&s->sound_water);s->sound_water=0;return -1;}
  return 0;
 }
 void pocket_scene_market_lights(void *ptr,const float *lamps,int glow){
@@ -985,6 +1013,18 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1f(glGetUniformLocation(s->rainier_program,"originY"),originY);
  glUniform3f(glGetUniformLocation(s->rainier_program,"picked"),picked&1,(picked>>1)&1,(picked>>2)&1);
  glUniform1f(glGetUniformLocation(s->rainier_program,"waterTime"),age);
+ glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,s->sound_water);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"soundWater"),3);
+ float wake_gain=0.f;
+ for(unsigned i=0;i<market_count;i++){
+  const float *p=market+9*i;
+  if((int)p[0]!=8 || p[7]==0.f)continue;
+  float angle=p[4]*.017453293f,sign=p[7]<0.f?-1.f:1.f;
+  float dx=sign*sinf(angle),dz=sign*cosf(angle);
+  glUniform4f(glGetUniformLocation(s->rainier_program,"wakeFrame"),p[1]-p[5]*dx,p[3]-p[5]*dz,dx,dz);
+  wake_gain=fabsf(p[7]);break;
+ }
+ glUniform1f(glGetUniformLocation(s->rainier_program,"wakeGain"),wake_gain);
  glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,s->market_materials);
  glUniform1i(glGetUniformLocation(s->rainier_program,"marketMaterials"),2);
  glActiveTexture(GL_TEXTURE0);

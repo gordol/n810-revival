@@ -173,3 +173,9 @@ Cars account for 44.6%, SUVs 30.2%, pickups 16.1%, vans 4.7% and motorcycles
 or mopeds 2.9%. The game normalizes these represented classes and uses authored
 weights within each class. Moving traffic adds a separate service vehicle mix.
 These nationwide ownership figures serve as a proxy for Puget Sound traffic.
+
+The 32-metre surface water mask covers the Sound and inland water in Island,
+King, Kitsap, Mason, Pierce, Snohomish and Thurston counties. It uses the U.S.
+Census Bureau's [2024 TIGER/Line area hydrography](https://www2.census.gov/geo/tiger/TIGER2024/AREAWATER/).
+To regenerate it, give pocket/tools/bake_sound_water.py the directory of county
+ZIPs named by three-digit county code and the output water.mask.zlib path.

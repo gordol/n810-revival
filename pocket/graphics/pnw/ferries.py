@@ -56,6 +56,13 @@ class Sailing:
         if half<=phase<half+DOCK_TIME:return 1
         return None
 
+    def wake(self,time):
+        half=self.crossing+DOCK_TIME
+        phase=time%(2*half)
+        elapsed=phase%half-DOCK_TIME
+        strength=max(0.,min(1.,elapsed/3.,(self.crossing-elapsed)/3.))
+        return -strength if phase>=half and not self.fast else strength
+
     def pose(self,time):
         half=self.crossing+DOCK_TIME
         phase=time%(2*half)

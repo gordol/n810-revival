@@ -37,7 +37,7 @@ struct gpu_scene {
  SDL_Texture *river_print;int print_w,print_h;
  struct posed_person {GLuint program,mesh,atlas;unsigned nv,ni,skin_tile;float sole[28][2][3],attachments[28][2][3];} people[2];
  GLuint flight_photo[111],flight_mesh[111];GLsizei flight_count[111];GLfloat flight_areas[111][3];
- float market_lamps[12];int market_glow;GLuint market_materials;
+ float market_lamps[12];int market_glow;GLuint market_materials,sound_water;
  GLuint vehicle_mesh[14];unsigned vehicle_groups[14][29];
  GLuint snack_mesh[2]; GLsizei snack_count[2];
  GLuint cockpit_panel;float cockpit_speed,cockpit_altitude,cockpit_look_yaw,cockpit_look_pitch;
@@ -576,6 +576,7 @@ void pocket_scene_rainier_release(void *ptr){
  glDeleteTextures(111,s->flight_photo);memset(s->flight_photo,0,sizeof s->flight_photo);
  glDeleteBuffers(111,s->flight_mesh);memset(s->flight_mesh,0,sizeof s->flight_mesh);
  memset(s->flight_count,0,sizeof s->flight_count);memset(s->flight_areas,0,sizeof s->flight_areas);
+ glDeleteTextures(1,&s->sound_water);s->sound_water=0;
  glDeleteTextures(1,&s->market_materials);s->market_materials=0;
  glDeleteBuffers(sizeof(s->vehicle_mesh)/sizeof(*s->vehicle_mesh),s->vehicle_mesh);memset(s->vehicle_mesh,0,sizeof(s->vehicle_mesh));
  glDeleteBuffers(2,s->snack_mesh);memset(s->snack_mesh,0,sizeof(s->snack_mesh));
