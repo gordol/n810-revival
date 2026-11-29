@@ -384,7 +384,7 @@ def overpasses():
     # OSM endpoints join in bridge_spans just like the city overpasses.
     existing={frozenset((points[0],points[-1])) for _,_,_,points,_,_ in spans}
     for road, (name,kind,points,width,_) in zip(freeway_data()['roads'],freeway_lines()):
-        if road[2].get('bridge')=='yes' and frozenset((points[0],points[-1])) not in existing:
+        if road[2].get('bridge','no')!='no' and frozenset((points[0],points[-1])) not in existing:
             spans.append((name,kind,width,list(points),[],[]))
     # Use the same approaches for mesh generation, ground pavement and traffic.
     # An approach dropped only by the deck builder leaves a hole in both meshes.
@@ -403,7 +403,7 @@ def overpasses():
 @lru_cache(maxsize=1)
 def ground_freeway_nodes():
     return {point for road,line in zip(freeway_data()['roads'],freeway_lines())
-            if road[2].get('bridge')!='yes' for point in line[2]}
+            if road[2].get('bridge','no')=='no' for point in line[2]}
 
 
 def bridge_spans(height):

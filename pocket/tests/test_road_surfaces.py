@@ -117,3 +117,15 @@ class RoadSurfaceTests(unittest.TestCase):
                 y=roads.sample(*(u+(v-u)*j/math.dist(b,c) for u,v in zip(b,c)),0.,True)
                 self.assertEqual(roads.deck,onward)
                 self.assertGreater(y,1.)
+
+    def test_tagged_viaducts_have_traffic_and_collision_decks(self):
+        from pnw.seattle_places import freeway_data,freeway_lines
+        from pnw.traffic import highway_geometry
+        profiles=highway_geometry()[1]
+        checked=0
+        for road,(_,_,points,_,_) in zip(freeway_data()['roads'],freeway_lines()):
+            if road[2].get('bridge')!='viaduct':continue
+            for edge in zip(points,points[1:]):
+                self.assertGreaterEqual(profiles[edge][1],0,road[0])
+            checked+=1
+        self.assertGreater(checked,0)
