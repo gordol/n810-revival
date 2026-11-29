@@ -86,3 +86,15 @@ class RoadSurfaceTests(unittest.TestCase):
             measured=sum(household.count(k) for k in kinds)/len(household)
             self.assertAlmostEqual(measured,share/985,delta=.012)
         self.assertIn(9,fleet)
+
+    def test_merge_opens_only_the_overlapping_part_of_parapet(self):
+        from pnw.seattle_places import bridge_sections
+        span=(4,'motorway',3.,(4.,0.),(4.,12.),12.,6.,0.)
+        merge=(5,'motorway_link',1.5,(7.,8.),(12.,8.),5.,6.,0.)
+        for offset,expected in ((0,[(0,6),(10,12)]),(5,[(0,12)])):
+            mesh=[]
+            other=(*merge[:-2],6.+offset,0.)
+            bridge_sections([span],lambda x,z:0.,lambda pts,color,*_:mesh.append((pts,color)),
+                            lambda *args:None,{(0,0):[span,other]})
+            rails=[(p[0][2],p[1][2]) for p,c in mesh if c==(.48,.48,.45) and p[0][0]==7.]
+            self.assertEqual(rails,expected)

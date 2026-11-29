@@ -581,19 +581,38 @@ def bridge_sections(spans,height,quad,box,neighboring):
         strip(-half,-.8,half,-.8,(.27,.28,.27))
         for side in (-1,1):
             edge=side*half
-            # A parapet inside an adjoining deck blocks the merge itself.
-            mx=(x+ex)/2+dz*edge
-            mz=(z+ez)/2-dx*edge
-            def overlaps(other):
-                owner,_,w,(u,v),(bu,bv),dist,bottom,slope=other
-                if owner==bridge:return False
-                t=((mx-u)*(bu-u)+(mz-v)*(bv-v))/dist
-                if not 0<=t<=dist or abs(bottom+t*slope-base-grade*length*.5)>1.2:return False
-                return math.hypot(mx-u-t*(bu-u)/dist,mz-v-t*(bv-v)/dist)<w-.15
-            if any(overlaps(other) for other in neighboring.get((math.floor(mx/32),math.floor(mz/32)),())):continue
-            strip(edge,-.8,edge,.75,(.48,.48,.45))
-            strip(edge,.75,edge-side*.24,.75,(.63,.63,.59))
-            strip(edge-side*.24,.75,edge-side*.24,0,(.54,.54,.51))
+            # Follow the mitered edge and open just the portion in a merge.
+            # Sample at metre intervals so a narrow ramp can open a gap even
+            # when neither the middle nor the ends of a span touch its lane.
+            start=section_point(0,edge,0)
+            end=section_point(1,edge,0)
+            def edge_point(f,lateral,rise):
+                a=section_point(0,lateral,rise)
+                b=section_point(1,lateral,rise)
+                return tuple(u+(v-u)*f for u,v in zip(a,b))
+            def in_merge(f):
+                mx,my,mz=(u+(v-u)*f for u,v in zip(start,end))
+                for owner,other_kind,w,(u,v),(bu,bv),dist,bottom,slope in neighboring.get((math.floor(mx/32),math.floor(mz/32)),()):
+                    if owner==bridge or (kind=='footway')!=(other_kind=='footway'):continue
+                    t=((mx-u)*(bu-u)+(mz-v)*(bv-v))/dist
+                    if not 0<=t<=dist:continue
+                    px,pz=u+t*(bu-u)/dist,v+t*(bv-v)/dist
+                    if math.hypot(mx-px,mz-pz)>w+.12:continue
+                    top=bottom+t*slope
+                    bed=height(px,pz)
+                    if abs(top+approach_crossfall(top,bed)*(height(mx,mz)-bed)-my)<.85:return True
+                return False
+            steps=max(1,math.ceil(length))
+            first=0
+            for j in range(steps+1):
+                if j<steps and not in_merge((j+.5)/steps):continue
+                if first<j:
+                    left,right=first/steps,j/steps
+                    for u,h,v,k,color in ((edge,-.8,edge,.75,(.48,.48,.45)),
+                            (edge,.75,edge-side*.24,.75,(.63,.63,.59)),
+                            (edge-side*.24,.75,edge-side*.24,0,(.54,.54,.51))):
+                        quad([edge_point(left,u,h),edge_point(right,u,h),edge_point(right,v,k),edge_point(left,v,k)],color,0.)
+                first=j+1
         if kind!='footway':strip(half-.55,.012,half-.42,.012,(.89,.87,.77))
         if kind in ('motorway','motorway_link'):
             strip(-half+.2,.02,-half+.34,.02,(.86,.76,.45))
