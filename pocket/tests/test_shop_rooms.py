@@ -24,3 +24,15 @@ class RoomTests(unittest.TestCase):
         for side,enters in ((0,True),(2,False)):
             end=walk_past_obstacles(room.point(side,-2),room.point(side,2),ground,[obstacles])
             self.assertEqual(room.contains(*end),enters)
+
+    def test_shoppers_face_their_direction_through_turns(self):
+        import math
+        room=Room('Wash','laundry',6,0,0,-1,3,((0,0),(12,0)),6)
+        for outside in (False,True):
+            def pose(t):return room.walker(t,lambda x,z:0.,outside)
+            for frame in range(120):
+                t=frame/10.
+                _,x,_,z,yaw,*_=pose(t)
+                _,x1,_,z1,*_=pose(t+.001)
+                tangent=math.atan2(x1-x,z1-z)
+                self.assertLess(abs(math.remainder(math.radians(yaw)-tangent,math.tau)),.01)

@@ -85,10 +85,12 @@ class Room:
                     wall(l,l+.45,h+.09,h+.33,4.04,(.40+i%2*.20,.39,.25))
 
     def walker(self,age,ground,outside=False):
-        from pnw.market_life import shopper
-        seed=round(self.x)+round(self.z)
-        phase=age*(.43 if outside else .65)+seed
-        side=math.sin(phase)*min(1.25,self.width-.65)
-        x,z=self.point(side,-1.65 if outside else 2.45)
-        yaw=math.degrees(math.atan2(-self.nz,self.nx))+(180 if math.cos(phase)<0 else 0)
-        return (0,x,ground(x,z),z,yaw,age*4%math.tau,shopper(self.name,int(outside)))
+        from pnw.market_life import stroll
+        index=int(outside)
+        radius=.42+.08*index
+        length=2*max(.16,min(1.25,self.width-.65)-radius)
+        offset=(round(self.x)+round(self.z))%97
+        depth,side,turn,phase,identity=stroll(self.name,index,age+offset,length)
+        x,z=self.point(side,depth+(-1.65 if outside else 2.45))
+        yaw=math.degrees(math.atan2(-self.nz,self.nx)-turn)
+        return (0,x,ground(x,z),z,yaw,phase,identity)
