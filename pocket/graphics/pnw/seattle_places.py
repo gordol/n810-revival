@@ -386,14 +386,30 @@ def overpasses():
     for road, (name,kind,points,width,_) in zip(freeway_data()['roads'],freeway_lines()):
         if road[2].get('bridge')=='yes' and frozenset((points[0],points[-1])) not in existing:
             spans.append((name,kind,width,list(points),[],[]))
-    return spans
+    # Use the same approaches for mesh generation, ground pavement and traffic.
+    # An approach dropped only by the deck builder leaves a hole in both meshes.
+    ground=ground_freeway_nodes()
+    counts={}
+    for _,kind,_,points,_,_ in spans:
+        for p in (points[0],points[-1]):
+            key=(p,kind=='footway')
+            counts[key]=counts.get(key,0)+1
+    return [(name,kind,width,points,
+             before if points[0] not in ground and counts[points[0],kind=='footway']==1 else [],
+             after if points[-1] not in ground and counts[points[-1],kind=='footway']==1 else [])
+            for name,kind,width,points,before,after in spans]
+
+
+@lru_cache(maxsize=1)
+def ground_freeway_nodes():
+    return {point for road,line in zip(freeway_data()['roads'],freeway_lines())
+            if road[2].get('bridge')!='yes' for point in line[2]}
 
 
 def bridge_spans(height):
     # OSM divides one physical deck into ways. Shared endpoints must meet at
     # exactly one height even when their sampled terrain and grades differ.
-    ground_joins={point for road,line in zip(freeway_data()['roads'],freeway_lines())
-                  if road[2].get('bridge')!='yes' for point in line[2]}
+    ground_joins=ground_freeway_nodes()
     endpoints={}
     records=[]
     for bridge,(_,kind,half,points,before,after) in enumerate(overpasses()):
@@ -410,10 +426,7 @@ def bridge_spans(height):
     for bridge,kind,half,points,before,after,base,grade,total in records:
         start,end=points[0],points[-1]
         joins=[endpoints[p,kind=='footway'] for p in (start,end)]
-        lead=[] if len(joins[0])>1 else before
-        tail=[] if len(joins[1])>1 else after
-        if start in ground_joins:lead=[]
-        if end in ground_joins:tail=[]
+        lead,tail=before,after
         path=list(reversed(lead))+points+tail
         lead_len=sum(math.dist(a,b) for a,b in zip([start]+lead,lead))
         tail_len=sum(math.dist(a,b) for a,b in zip([end]+tail,tail))
