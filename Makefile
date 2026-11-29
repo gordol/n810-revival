@@ -204,3 +204,8 @@ gui explore jet mobile mobile-update regional-scenery terrain-prepare mobile-pre
 .PHONY: family
 family:
 	python3 pocket/tools/family_launch.py $(EXTRA)
+
+.PHONY: traffic-check
+traffic-check:
+	python3 -m unittest discover -s pocket/tests -p 'test_traffic_drives.py' -v
+	python3 -m unittest discover -s pocket/tests -p 'test_road_surfaces.py' -v
