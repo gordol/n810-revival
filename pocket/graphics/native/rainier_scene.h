@@ -421,6 +421,7 @@ static void river_hiker_band(float bottom,float top,float base,float rim,float r
  glEnd();
 }
 
+#include "fleet_surface.h"
 #include "market_life.h"
 
 /* Pilot-relative equipment pass. The central view stays open for navigation. */
@@ -1139,7 +1140,17 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   market_person_draw(&s->people[i%2],0,12.5f+.45f*sinf(age*.57f+i*1.9f),coat,0.f,0,NULL);
   glPopMatrix();
  }
- if(market_count)market_people(s,market,market_count);
+ if(market_count){
+  if(!s->fleet_program){
+   s->fleet_program=fleet_surface_program();
+   if(s->fleet_program)s->fleet_finish=glGetUniformLocation(s->fleet_program,"finish");
+  }
+  if(s->fleet_program){
+   glUseProgram(s->fleet_program);glUniform1f(glGetUniformLocation(s->fleet_program,"day"),daylight);
+   glUseProgram(0);
+  }
+  market_people(s,market,market_count);
+ }
  glPopAttrib();
  /* Blend the river over opaque bed, fish and banks. Depth testing leaves
     a breaching fish above the surface and hides water behind shore rocks. */

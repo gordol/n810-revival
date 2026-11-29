@@ -151,8 +151,9 @@ static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,in
  glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
  glEnable(GL_LIGHTING);glEnable(GL_LIGHT0);glEnable(GL_NORMALIZE);glDisable(GL_CULL_FACE);
  glEnable(GL_COLOR_MATERIAL);glColorMaterial(GL_FRONT_AND_BACK,GL_AMBIENT_AND_DIFFUSE);
- glLightModelfv(GL_LIGHT_MODEL_AMBIENT,ambient);glLightfv(GL_LIGHT0,GL_POSITION,sun);
+ glLightModelfv(GL_LIGHT_MODEL_AMBIENT,ambient);if(!s->fleet_program)glLightfv(GL_LIGHT0,GL_POSITION,sun);
  glLightfv(GL_LIGHT0,GL_DIFFUSE,sky);glLightfv(GL_LIGHT0,GL_SPECULAR,sky);
+ glUseProgram(s->fleet_program);
  glBindBuffer(GL_ARRAY_BUFFER,s->vehicle_mesh[slot]);
  glEnableClientState(GL_VERTEX_ARRAY);glEnableClientState(GL_NORMAL_ARRAY);glDisableClientState(GL_COLOR_ARRAY);
  glVertexPointer(3,GL_FLOAT,24,0);glNormalPointer(GL_FLOAT,24,(void *)12);
@@ -169,9 +170,10 @@ static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,in
   else if(m==14)glColor3f(lamps&2?1.f:.69f,lamps&2?.97f:.75f,.78f);
   else if(m==15||m==21||m==17||m==9)glColor3f(.62f,.66f,.68f);
   else glColor3f(.065f,.07f,.076f);
+  if(s->fleet_program)glUniform1i(s->fleet_finish,m);
   glDrawArrays(GL_TRIANGLES,first,n);first+=n;
  }
- glPopClientAttrib();glPopAttrib();
+ glUseProgram(0);glPopClientAttrib();glPopAttrib();
 }
 
 /* The stair opening and furniture footprints correspond to CabinWalk. */
@@ -769,7 +771,10 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    market_panel(-.25f,1.46f,0,.23f,.07f,.11f,pose>=0 && pose<.5f?1.f:.30f,.08f,.09f);
    market_panel(.25f,1.46f,0,.23f,.07f,.11f,.09f,.16f,pose>=.5f?1.f:.32f);
   }else if(kind==8){
+   glUseProgram(s->fleet_program);
+   if(s->fleet_program)glUniform1i(s->fleet_finish,-1);
    if((int)p[6]==4)passenger_catamaran();else docked_ferry((int)p[6],pose);
+   glUseProgram(0);
   }else if(kind==7){
    if(i && (int)actors[9*(i-1)]==0){
     float yaw=p[4]*.017453293f,dx=leash_hand[0]-p[1],dz=leash_hand[2]-p[3];
