@@ -18,6 +18,7 @@ from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spru
 from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understory
 from pnw import market_visit
 from pnw.traffic import BODY_SIZE,vehicle_type
+from pnw.locomotion import FootGait
 from pnw import ferries, rail
 from pnw.outings import AIRCRAFT,AIR_SPORTS,start_sport,HANGAR,BAYS,ExploreMenu,PauseMenu,regional_vehicle
 from pnw.hiking import HikeMenu, ReliefMap, bounds, region_field, summit_start
@@ -760,8 +761,7 @@ class RainierView:
         self.walk_bridges=None
         self.vehicle_damage=True
         self.patrol_owner=None
-        self.gait_phase=0.
-        self.avatar_pose=12.5
+        self.gait=FootGait()
         self.parked_bike=None
         self.third_person=False
         self.neighborhood=None
@@ -2112,11 +2112,10 @@ class RainierView:
         if self.camera!=camera or age-self.age>=1/20:
             step=math.dist(camera[:2],self.camera[:2]) if self.camera else 0.
             elapsed=age-self.age
-            self.avatar_pose=12.5
-            if not self.road and 0.<step<4. and elapsed>0.:
-                running=step/elapsed>2.5
-                self.gait_phase=(self.gait_phase+12*step/(2.3 if running else 1.10))%12
-                self.avatar_pose=self.gait_phase+(20 if running else 0)
+            if self.camera is None or self.road or self.glider or self.bike or step>=4. or arriving:
+                self.gait=FootGait(camera[2])
+            else:
+                self.gait.advance(camera[0]-self.camera[0],camera[1]-self.camera[1],camera[2],elapsed,camera[3])
             self.camera=camera;self.age=age;self.pixel_dirty=True
 
     def walk_height(self,x,z):
@@ -2572,8 +2571,13 @@ class RainierView:
                                       or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values())):
             foot=ground(x,z)-origin.y
             if self.bike:poses=poses[:actor_limit-2]+[(13,x,foot,z,math.degrees(yaw),0.,0.)]
-            poses=poses[:actor_limit-1]+[(0,x,foot+(.25 if self.bike else 0),z,math.degrees(yaw),
-                               self.avatar_pose,2)]
+            poses=poses[:actor_limit-1]+[(0,x,foot+(.25 if self.bike else 0),z,math.degrees(yaw if self.bike else self.gait.heading),
+                               12.5 if self.bike else self.gait.phase,2 if self.bike else 65538)]
+            motion=ctx.lib.pocket_scene_avatar_motion
+            motion.argtypes=[C.c_void_p]+[C.c_float]*7
+            motion.restype=None
+            motion(ctx.handle,self.gait.weight,self.gait.run,self.gait.stride,self.gait.look,
+                   *(t-self.gait.heading for t in self.gait.toes),self.gait.pitch)
             camera_x=x-4.2*math.sin(yaw)
             camera_z=z-4.2*math.cos(yaw)
             eye=max(foot+2.35,ground(camera_x,camera_z)-origin.y+1.1)

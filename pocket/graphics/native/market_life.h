@@ -666,7 +666,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    float anchors[2][3]={{0}};
    market_person_draw(&s->people[kind==0 && (seed&1)],kind,pose,kind==1?coats[3+seed]:coat,
-                      kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors);
+                      kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,(identity&65536u)?s->avatar_motion:NULL);
    if(i+1<count && (int)actors[9*(i+1)]==7){
     float yaw=p[4]*.017453293f,gx=width*anchors[0][0],gz=size*anchors[0][2];
     float dx=gx*cosf(yaw)+gz*sinf(yaw),dz=gz*cosf(yaw)-gx*sinf(yaw);
@@ -683,6 +683,10 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     const float *locks=market_hair_swatch(seed);
     float face=((int)((seed>>2)&15u)-7)*.009f;
     glPushMatrix();glScalef(1.f+face,1,1);
+    if(identity&65536u){
+     glRotatef(s->avatar_motion[3]*57.29578f,0,1,0);
+     glTranslatef(0,1.44f,0);glRotatef(s->avatar_motion[6]*57.29578f,1,0,0);glTranslatef(0,-1.44f,0);
+    }
     glTranslatef(anchors[1][0],anchors[1][1],anchors[1][2]);
     market_headwear(hair,hair==1?market_dyes[cap_dyes[market_choice(seed,12,8)]]:locks);
     if(hair==3||hair>=6)
