@@ -775,6 +775,7 @@ class RainierView:
         self.tent=self.story=False
         self.weather=0
         self.time_mode=0
+        self.golf=None
         self.season=0
         self.trip_pose=None
         self.album=[]
@@ -1221,6 +1222,11 @@ class RainierView:
                     self.destination=(lane,-4.6)
                     self.stair_goal=(lane,-12.)
                 self.trail.guiding=self.trail.free_look=self.cruise=False
+            elif action=='start-golf':
+                from pnw.practice_golf import Round
+                self.golf=Round(market_visit.site('golf'))
+            elif action=='golf-club' and self.golf:self.golf.club=1-self.golf.club
+            elif action=='golf-swing' and self.golf:self.golf.swing(self.age,self.camera[2])
             elif action=='agua-rental':self.start_outing('agua-kayak')
             elif action in ('rent-bike','rent-scooter'):
                 self.start_outing('bicycle' if action=='rent-bike' else 'scooter')
@@ -1706,6 +1712,12 @@ class RainierView:
                 from pnw.seattle_places import arcade_origin
                 if math.dist(self.camera[:2],offset(arcade_origin(),-8,5.5))<7:
                     buttons.append(('stairs-market','DownUnder stairs',(1,height-4,18,3)))
+                if math.dist(self.camera[:2],market_visit.site('golf'))<85:
+                    if not self.golf or self.golf.finished:
+                        buttons.append(('start-golf','Tee off',(1,height-4,12,3)))
+                    elif self.golf.flight is None and math.dist(self.camera[:2],self.golf.ball)<12:
+                        buttons.extend((('golf-club','Wedge' if not self.golf.club else 'Putter',(1,height-7,12,3)),
+                                        ('golf-swing','Backswing' if self.golf.charge is None else 'Strike',(1,height-4,12,3))))
                 if math.dist(self.camera[:2],market_visit.site('agua'))<35:
                     buttons.append(('agua-rental','Rent kayak',(1,height-4,14,3)))
                 if math.dist(self.camera[:2],rental_site(arcade_origin()))<9:
@@ -2622,6 +2634,10 @@ class RainierView:
                 reserved.extend(trains)
                 if altitude<120:
                     from pnw.neighborhood_visits import actors as neighbors
+                    if self.golf and math.dist((x,z),self.golf.origin)<145:
+                        bx,bz,lift=self.golf.position(self.age)
+                        gx,gz=self.golf.flag
+                        reserved.extend(((49,gx,ground(gx,gz),gz,0,0,0),(50,bx,ground(bx,bz)+lift,bz,0,0,0)))
                     reserved.extend(neighbors(x,z,self.age,self.season,ground,self.outing=='gameday'))
                 reserved.extend(coastal_sites.actors(x,z,self.age,lambda u,v:surface(field,u,v),(self.street_walls,self.nearby_walls)))
                 from pnw.airport_traffic import aircraft_near
@@ -2854,6 +2870,10 @@ class RainierView:
                     from pnw.seattle_places import bearing_label
                     label=bearing_label(self.shop_target,x,z)
                 ink.label(1,h-5,label,0xFFF6DD)
+            if self.golf and sound_region and math.dist((x,z),self.golf.origin)<85:
+                status=f'Round complete · {self.golf.total} strokes' if self.golf.finished else f'Hole {self.golf.hole+1}/3 · {self.golf.strokes} strokes · {round(math.dist(self.golf.ball,self.golf.flag)*1.094)} yd'
+                if self.golf.charge is not None:status+=f' · {self.golf.power(self.age):.0%}'
+                ink.label(1,5,status,0xFFF6DD)
             if self.outing in rail.RIDES.values():
                 ink.label(1,1,rail.sample(self.outing,self.ride_time)[1],0xFFEDBF)
             if self.outing in ferries.SERVICES:

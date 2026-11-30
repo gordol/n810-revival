@@ -846,6 +846,11 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,0,0,.80f,.06f,.48f,.25f,.23f,.22f);
    }
    glPopMatrix();
+  }else if(kind==49){
+   market_panel(0,1.f,0,.025f,1.f,.025f,.92f,.88f,.78f);
+   market_panel(.22f,1.86f,0,.22f,.15f,.014f,.88f,.20f,.14f);
+  }else if(kind==50){
+   market_body(0,.05f,0,.055f,.055f,.055f,.99f,.98f,.94f);
   }else if(kind==45){
    market_panel(0,1.45f,0,.24f,1.45f,.23f,.30f,.22f,.18f);
    for(int b=0;b<7;b++){
