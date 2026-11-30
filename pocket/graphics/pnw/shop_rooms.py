@@ -14,6 +14,7 @@ class Room:
     width: float
     edge: tuple
     along: float
+    cuisine: str = ''
 
     def point(self,side,depth):
         return self.x-self.nz*side-self.nx*depth,self.z+self.nx*side-self.nz*depth
@@ -42,13 +43,18 @@ class Room:
             if lo<hi:return False
         return True
 
+    def floor(self,ground,x,z):
+        depth=-(x-self.x)*self.nx-(z-self.z)*self.nz
+        mix=min(1.,max(0.,depth))
+        return ground(x,z)*(1-mix)+ground(self.x,self.z)*mix
+
     def render(self,ground,face):
         w=self.width
         def panel(corners,color):
             pts=[]
             for side,h,depth in corners:
                 x,z=self.point(side,depth)
-                pts.append((x,ground(x,z)+h,z))
+                pts.append((x,self.floor(ground,x,z)+h,z))
             a,b,c,d=pts
             face((a,b,c,a,c,d),color,0.)
         def wall(l,r,b,t,d,color):
@@ -80,8 +86,8 @@ class Room:
                            (center+.31*math.cos(b),.53+.31*math.sin(b),3.46),hub),(.14,.23,.28))
         elif self.kind in ('restaurant','cafe','bakery','bar','brewery'):
             wall(-w+.3,w-.3,1.55,2.65,4.16,(.13,.20,.16))
-            from pnw.shop_counter import MENUS
-            for i,(meal,price) in enumerate(MENUS[self.kind]):
+            from pnw.shop_counter import menu_for
+            for i,(meal,price) in enumerate(menu_for(self)):
                 lettering(f'{meal.upper()}  {price}',-w+.45,2.28-.33*i,4.14,.18,panel,(.93,.89,.72),board_width=2*w-.9)
             for side in (-1,1):
                 mid=side*(w-.62)
@@ -95,6 +101,16 @@ class Room:
                 wall(mid-half+.06,mid+half-.06,1.30,2.67,4.13,(.80,.78,.72))
                 if self.kind!='cinema':
                     wall(mid-half*.56,mid+half*.54,1.54,2.46,4.10,((.47,.24,.19),(.26,.41,.38),(.48,.38,.19))[i])
+            if self.kind=='cinema':
+                for row in range(2):
+                    d=1.45+row*.90
+                    for side in (-1,1):
+                        mid=side*(w-.6)
+                        wall(mid-.36,mid+.36,.34,.94,d,(.49,.16,.18))
+                        panel(((mid-.36,.39,d),(mid+.36,.39,d),(mid+.36,.39,d+.5),(mid-.36,.39,d+.5)),(.42,.13,.15))
+            elif self.kind=='museum':
+                wall(-.48,.48,0,.96,2.35,(.56,.54,.48))
+                wall(-.25,.25,.96,1.68,2.48,(.57,.39,.23))
         elif self.kind in ('market','hardware','retail','health','garden'):
             colors=((.66,.25,.17),(.85,.68,.25),(.36,.49,.28),(.38,.49,.56),(.72,.55,.37))
             def carton(l,r,b,t,d,color):

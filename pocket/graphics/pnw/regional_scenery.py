@@ -137,7 +137,7 @@ class Neighborhood:
                 length=math.sqrt(l2)
                 nx,nz=dz*w/length,-dx*w/length
                 bx,bz=ax+dx,az+dz
-                if index<len(styles) and len(mesh)//7<225000:
+                if index<len(styles) and len(mesh)//7<88000:
                     lanes=styles[index]&15
                     directed=styles[index]&16
                     for divider in range(1,lanes):
@@ -153,15 +153,17 @@ class Neighborhood:
                                     face((vs[0],vs[k],vs[k+1]),(.85,.70,.36) if center else (.85,.85,.8),0.)
                 road_quads.append(((ax-nx,az-nz),(bx-nx,bz-nz),(bx+nx,bz+nz),(ax+nx,az+nz)))
             for corners in road_quads:
-                if len(mesh)//7>=(246000 if local else 90000):break
+                if len(mesh)//7>=(96000 if local else 90000):break
                 for polygon in pavement_faces(corners,field):
                     vertices=[(u,ground(u,v)+.031,v) for u,v in polygon]
                     for i in range(1,len(vertices)-1):
                         face((vertices[0],vertices[i],vertices[i+1]),(.27,.28,.28),.249)
+        sidewalk_limit=min(148000,len(mesh)//7+54000)
         for tx,tz in nearby:
             for (blob,) in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='sidewalk'",(tx,tz)):
                 for corners in json.loads(zlib.decompress(blob)):
-                    if len(mesh)//7>=246000:break
+                    if len(mesh)//7>=sidewalk_limit:break
+                    if math.hypot(corners[0][0]/10-x,corners[0][1]/10-z)>530:continue
                     pieces=carriageways.sidewalk([(u/10,v/10) for u,v in corners],path)
                     for piece in pieces:
                         for (a,b),(c,d) in zip(piece,piece[1:]+piece[:1]):
@@ -207,7 +209,7 @@ class Neighborhood:
                 label=category.partition('=')[2].replace('_',' ')
                 display=f'{name} · {label}' if label and label.casefold()!=name.casefold() else name
                 self.places.append((px/10,pz/10,display))
-                frontages.add(px/10,pz/10,name,category)
+                frontages.add(px/10,pz/10,name,category,tags[1] if len(tags)>1 else '')
         woods=[];trees=[];buildings={}
         for tx,tz in nearby:
             for kind,blob in self.db.execute('SELECT model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):

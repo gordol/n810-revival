@@ -67,12 +67,13 @@ def add_regional_roads(region,folder,database):
     known.update(row[0] for row in json.loads((assets/'eastside-highways.json').read_text()))
     kinds=list(WIDTHS)+[k+'_link' for k in ('motorway','trunk','primary','secondary','tertiary')]
     streets=folder/'regional-roads.pbf'
-    subprocess.run(['osmium','tags-filter',region,'w/highway='+','.join(kinds),'-o',streets],check=True)
+    subprocess.run(['osmium','tags-filter',region,'w/highway='+','.join(kinds+['cycleway','footway']),'-o',streets],check=True)
     with sqlite3.connect(database) as db:
         # Replace only the road index when upgrading an installed pack.
         db.execute('BEGIN IMMEDIATE')
-        for table in ('traffic_paths','traffic_cells','road_tiles','road_styles','regional_bridges'):
+        for table in ('traffic_paths','traffic_cells','road_tiles','road_styles','regional_bridges','bridge_layers'):
             db.execute('DROP TABLE IF EXISTS '+table)
+        db.execute('CREATE TABLE bridge_layers(ax INTEGER,az INTEGER,bx INTEGER,bz INTEGER,layer INTEGER,PRIMARY KEY(ax,az,bx,bz)) WITHOUT ROWID')
         db.execute('CREATE TABLE regional_bridges(way INTEGER PRIMARY KEY,name TEXT,kind TEXT,width REAL,points TEXT)')
         db.execute('CREATE TABLE road_styles(tx INTEGER,tz INTEGER,data BLOB,PRIMARY KEY(tx,tz)) WITHOUT ROWID')
         styles=defaultdict(bytearray)
@@ -83,8 +84,21 @@ def add_regional_roads(region,folder,database):
             for line in export.stdout:
                 row=json.loads(line.lstrip(b'\x1e'));props=row['properties']
                 if row['geometry']['type']!='LineString' or not row['id'].startswith('w'):continue
+                if props.get('bridge','no')!='no':
+                    try:layer=int(props.get('layer',1))
+                    except ValueError:layer=1
+                    if layer>1:
+                        coords=row['geometry']['coordinates']
+                        a,b=sorted(tuple(round(v) for v in location('sound',lat,lon)) for lon,lat in (coords[0],coords[-1]))
+                        db.execute('INSERT OR REPLACE INTO bridge_layers VALUES(?,?,?,?,?)',(*a,*b,min(6,layer)))
                 if int(row['id'][1:]) in known or props.get('area')=='yes':continue
                 kind=props.get('highway')
+                if kind in ('cycleway','footway'):
+                    if props.get('bridge','no')!='no' and props.get('access') not in ('no','private'):
+                        points=[location('sound',lat,lon) for lon,lat in row['geometry']['coordinates']]
+                        db.execute('INSERT INTO regional_bridges VALUES(?,?,?,?,?)',
+                                   (int(row['id'][1:]),props.get('name',''),'footway',1.65,json.dumps(points)))
+                    continue
                 if kind not in kinds:continue
                 width=2.9 if kind.endswith('_link') else WIDTHS[kind]
                 points=[location('sound',lat,lon) for lon,lat in row['geometry']['coordinates']]
@@ -159,7 +173,7 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 14):
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 15):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -170,15 +184,8 @@ def prepare(launch=False):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if ready():
             return
-        if target.is_file():
-            with sqlite3.connect(target) as db:version=db.execute('PRAGMA user_version').fetchone()[0]
-            if version in (9,10,11,12,13) and shutil.which('osmium'):
-                with tempfile.TemporaryDirectory(dir=target.parent) as work:
-                    region=cached_region()
-                    if version==9:add_regional_roads(region,Path(work),target)
-                    if version<14:add_footways(region,Path(work),target)
-                    bake_traffic(region,Path(work),target)
-                return
+        # Older inventories lost venue categories, cuisines, or sidewalk tags.
+        # Regenerate from the cached extract and atomically replace the pack.
         install(target)
 
 

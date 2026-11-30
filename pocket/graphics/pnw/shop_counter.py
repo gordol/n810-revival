@@ -8,11 +8,24 @@ MENUS={'cafe':(('Coffee',3),('Pastry',4)), 'restaurant':(('Lunch special',12),('
        'cinema':(('Popcorn',4),)}
 
 
+CUISINES={'pizza':('Pizza slice','Side salad'),'mexican':('Tacos','Burrito'),'japanese':('Rice bowl','Miso soup'),
+          'sushi':('Sushi roll','Miso soup'),'thai':('Pad thai','Green curry'),'chinese':('Dumplings','Fried rice'),
+          'vietnamese':('Pho','Banh mi'),'indian':('Chana masala','Samosa'),'italian':('Pasta','Bruschetta'),
+          'burger':('Burger','Fries'),'sandwich':('Deli sandwich','Soup'),'seafood':('Fish and chips','Chowder')}
+
+
+def menu_for(room):
+    for cuisine in room.cuisine.lower().split(';'):
+        dishes=CUISINES.get(cuisine.strip())
+        if dishes:return ((dishes[0],10),(dishes[1],6))
+    return MENUS.get(room.kind,())
+
+
 class CounterMenu(HikeMenu):
     def __init__(self,view,room):
         super().__init__(view)
         self.room=room
-        self.items={f'{item}  ${price}':(item,price) for item,price in MENUS.get(room.kind,())}
+        self.items={f'{item}  ${price}':(item,price) for item,price in menu_for(room)}
         self.destination=min((d for d in view.neighborhood.doors if 18<math.dist((d.x,d.z),(room.x,room.z))<400),
                              key=lambda d:math.dist((d.x,d.z),(room.x,room.z)),default=None)
 

@@ -35,9 +35,9 @@ class Frontages:
     def __init__(self):
         self.cells=defaultdict(list)
 
-    def add(self,x,z,name,category):
+    def add(self,x,z,name,category,cuisine=''):
         kind=style(category)
-        if kind:self.cells[math.floor(x/64),math.floor(z/64)].append((x,z,name,kind))
+        if kind:self.cells[math.floor(x/64),math.floor(z/64)].append((x,z,name,kind,cuisine))
 
     def draw(self,points,ground,face,detail,doors=None,active=None):
         walls=list(zip(points,points[1:]+points[:1]))
@@ -45,7 +45,7 @@ class Frontages:
         tenants=defaultdict(set)
         for i in range(math.floor(min(xs)/64),math.floor(max(xs)/64)+1):
             for j in range(math.floor(min(zs)/64),math.floor(max(zs)/64)+1):
-                for x,z,name,kind in self.cells.get((i,j),()):
+                for x,z,name,kind,cuisine in self.cells.get((i,j),()):
                     if not sum((a[1]>z)!=(b[1]>z) and x<a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1])
                                for a,b in walls)%2:continue
                     choices=[]
@@ -57,7 +57,7 @@ class Frontages:
                         choices.append((math.hypot(x-a[0]-t*dx,z-a[1]-t*dz),a,b,t))
                     if choices:
                         _,a,b,t=min(choices)
-                        tenants[a,b].add((t,name,kind))
+                        tenants[a,b].add((t,name,kind,cuisine))
         direction=1 if sum(a[0]*b[1]-a[1]*b[0] for a,b in walls)>0 else -1
         for (a,b),shops in tenants.items():
             length=math.dist(a,b)
@@ -65,21 +65,24 @@ class Frontages:
             # Screen-right as seen from the street.
             ux,uz=direction*dx,direction*dz
             nx,nz=direction*dz,-direction*dx
-            for index,(t,name,kind) in enumerate(sorted(shops)):
+            for index,(t,name,kind,cuisine) in enumerate(sorted(shops)):
                 span=length/len(shops)
                 width=min(4.8,span*.46)
                 if width<1.35:continue
                 t=max(span*index+width,min(t,span*(index+1)-width))
                 x,z=a[0]+dx*t,a[1]+dz*t
+                door_level=ground(x,z)
                 def panel(vertices,color):
                     pts=[]
                     for offset,h,depth in vertices:
                         u,v=x+ux*offset,z+uz*offset
-                        pts.append((u+nx*depth,ground(u,v)+h,v+nz*depth))
+                        level=ground(u,v)
+                        mix=max(0.,min(1.,h/2.35))
+                        pts.append((u+nx*depth,level+(door_level-level)*mix+h,v+nz*depth))
                     face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),color,0.)
                 if doors is not None and width>=1.65 and kind!='worship':
                     from pnw.shop_rooms import Room
-                    room=Room(name,kind,x,z,nx,nz,width,(a,b),t)
+                    room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine)
                     if room.fits(points):
                         doors.append(room)
                         if room==active:

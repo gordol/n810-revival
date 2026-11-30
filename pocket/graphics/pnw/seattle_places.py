@@ -420,6 +420,11 @@ def ground_freeway_nodes():
 def bridge_spans(height,include_region=True):
     # OSM divides one physical deck into ways. Shared endpoints must meet at
     # exactly one height even when their sampled terrain and grades differ.
+    from pnw.regional_scenery import database_path
+    import sqlite3
+    with sqlite3.connect(database_path().resolve().as_uri()+'?mode=ro',uri=True) as db:
+        layered=db.execute("SELECT 1 FROM sqlite_master WHERE name='bridge_layers'").fetchone()
+        layers={(ax,az,bx,bz):level for ax,az,bx,bz,level in db.execute('SELECT * FROM bridge_layers')} if layered else {}
     ground_joins=ground_freeway_nodes()
     endpoints={}
     records=[]
@@ -430,7 +435,8 @@ def bridge_spans(height,include_region=True):
         total=distances[-1]
         if not total:continue
         grade=max(-.045,min(.045,(height(*points[-1])-height(*points[0]))/total))
-        base=max(height(*point)-grade*d for point,d in zip(points,distances))+5.8
+        a,b=sorted(tuple(round(v) for v in pt) for pt in (points[0],points[-1]))
+        base=max(height(*point)-grade*d for point,d in zip(points,distances))+5.8*layers.get((*a,*b),1)
         for point,y in ((points[0],base),(points[-1],base+grade*total)):
             endpoints.setdefault((point,kind=='footway'),[]).append(y)
         records.append((bridge,kind,half,points,before,after,base,grade,total))
@@ -489,6 +495,7 @@ class BridgeRoads:
     def __init__(self,height):
         self.height=height
         self.cells={}
+        self.allow_paths=False
         self.regional_tiles={}
         self.regional_spans={}
         bundled=len(overpasses(False))
@@ -499,7 +506,6 @@ class BridgeRoads:
                 self.regional_spans.setdefault(bridge,[]).append(span)
                 cell=(math.floor((x+u)/1024),math.floor((z+v)/1024))
                 self.regional_tiles.setdefault(cell,set()).add(bridge)
-            if kind=='footway':continue
             ends=terminals.setdefault(bridge,[(x,z,y),None])
             ends[1]=(u,v,y+length*grade)
             for i in range(math.floor((min(x,u)-w)/32),math.floor((max(x,u)+w)/32)+1):
@@ -543,6 +549,7 @@ class BridgeRoads:
         sn,cs=math.sin(heading),math.cos(heading)
         for bridge,kind,width,(ax,az),(bx,bz),length,y,grade in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
             dx,dz=(bx-ax)/length,(bz-az)/length
+            if kind=='footway' and not self.allow_paths:continue
             if deck is not None and bridge!=deck:continue
             alignment=abs(dx*sn+dz*cs)
             if alignment<.92:continue
@@ -557,7 +564,8 @@ class BridgeRoads:
 
     def sample(self,x,z,ground,update=False):
         best=None
-        for bridge,_,width,(ax,az),(bx,bz),length,y,grade in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+        for bridge,kind,width,(ax,az),(bx,bz),length,y,grade in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+            if kind=='footway' and not self.allow_paths:continue
             dx,dz=(bx-ax)/length,(bz-az)/length
             projected=(x-ax)*dx+(z-az)*dz
             along=max(0.,min(length,projected))

@@ -98,7 +98,8 @@ def build(files,target,*,buildings=(),places=()):
                             anchor=interior_point([coords] if kind=='Polygon' else coords)
                         if anchor:
                             x,z=project(*anchor)
-                            store(x,z,'place',[x,z,label,category])
+                            cuisine=props.get('cuisine','')
+                            store(x,z,'place',[x,z,label,category]+([cuisine] if cuisine else []))
                 if kind=='Point':
                     if props.get('highway')=='traffic_signals':model='signal'
                     elif props.get('natural')=='tree':model='tree'
