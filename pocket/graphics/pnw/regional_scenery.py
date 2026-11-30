@@ -65,6 +65,7 @@ def airport_road_cells():
 class Neighborhood:
     def __init__(self):
         self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
+        self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.cell=None
         self.doors=[]
         self.walkers=[]
@@ -115,16 +116,32 @@ class Neighborhood:
             local=(tx,tz) in nearby
             if not local and len(mesh)//7>=90000:break
             road_quads=list(airport_road_cells().get((tx,tz),()))
-            for ax,az,dx,dz,l2,w in tile(path,tx,tz):
+            style_row=self.db.execute('SELECT data FROM road_styles WHERE tx=? AND tz=?',(tx,tz)).fetchone() if self.road_styles and local else None
+            styles=zlib.decompress(style_row[0]) if style_row else ()
+            for index,(ax,az,dx,dz,l2,w) in enumerate(tile(path,tx,tz)):
                 length=math.sqrt(l2)
                 nx,nz=dz*w/length,-dx*w/length
                 bx,bz=ax+dx,az+dz
+                if index<len(styles) and len(mesh)//7<225000:
+                    lanes=styles[index]&15
+                    directed=styles[index]&16
+                    for divider in range(1,lanes):
+                        offset=-1+2*divider/lanes
+                        center=not directed and divider==lanes//2
+                        for start in range(0,math.ceil(length),14 if not center else 64):
+                            end=min(length,start+(4 if not center else 64))
+                            corners=[(ax+dx*d/length+nx*(offset+edge/w),az+dz*d/length+nz*(offset+edge/w))
+                                     for d,edge in ((start,-.075),(end,-.075),(end,.075),(start,.075))]
+                            for poly in pavement_faces(corners,field):
+                                vs=[(u,ground(u,v)+.064,v) for u,v in poly]
+                                for k in range(1,len(vs)-1):
+                                    face((vs[0],vs[k],vs[k+1]),(.85,.70,.36) if center else (.85,.85,.8),0.)
                 road_quads.append(((ax-nx,az-nz),(bx-nx,bz-nz),(bx+nx,bz+nz),(ax+nx,az+nz)))
             road_bounds={}
             for corners in road_quads:
                 if len(mesh)//7>=(246000 if local else 90000):break
                 for polygon in pavement_faces(corners,field):
-                    vertices=[(u,ground(u,v)+.095,v) for u,v in polygon]
+                    vertices=[(u,ground(u,v)+.031,v) for u,v in polygon]
                     for i in range(1,len(vertices)-1):
                         face((vertices[0],vertices[i],vertices[i+1]),(.27,.28,.28),.249)
                 if local:

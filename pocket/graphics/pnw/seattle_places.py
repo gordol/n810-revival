@@ -390,6 +390,13 @@ def overpasses():
     for road, (name,kind,points,width,_) in zip(freeway_data()['roads'],freeway_lines()):
         if road[2].get('bridge','no')!='no' and frozenset((points[0],points[-1])) not in existing:
             spans.append((name,kind,width,list(points),[],[]))
+    from pnw.regional_scenery import database_path
+    import sqlite3
+    with sqlite3.connect(database_path().resolve().as_uri()+'?mode=ro',uri=True) as db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='regional_bridges'").fetchone():
+            for name,kind,width,data in db.execute('SELECT name,kind,width,points FROM regional_bridges ORDER BY way'):
+                points=[tuple(p) for p in json.loads(data)]
+                spans.append((name,kind,width,points,[],[]))
     # Use the same approaches for mesh generation, ground pavement and traffic.
     # An approach dropped only by the deck builder leaves a hole in both meshes.
     ground=ground_freeway_nodes()

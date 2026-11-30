@@ -67,6 +67,13 @@ def add_regional_roads(region,folder,database):
     streets=folder/'regional-roads.pbf'
     subprocess.run(['osmium','tags-filter',region,'w/highway='+','.join(kinds),'-o',streets],check=True)
     with sqlite3.connect(database) as db:
+        # Replace only the road index when upgrading an installed pack.
+        db.execute('BEGIN IMMEDIATE')
+        for table in ('traffic_paths','traffic_cells','road_tiles','road_styles','regional_bridges'):
+            db.execute('DROP TABLE IF EXISTS '+table)
+        db.execute('CREATE TABLE regional_bridges(way INTEGER PRIMARY KEY,name TEXT,kind TEXT,width REAL,points TEXT)')
+        db.execute('CREATE TABLE road_styles(tx INTEGER,tz INTEGER,data BLOB,PRIMARY KEY(tx,tz)) WITHOUT ROWID')
+        styles=defaultdict(bytearray)
         known.update(r[0] for r in db.execute('SELECT way FROM airport_roads'))
         db.execute('CREATE TABLE traffic_paths(way INTEGER PRIMARY KEY, directions INTEGER, points BLOB)')
         db.execute('CREATE TABLE traffic_cells(tx INTEGER,tz INTEGER,way INTEGER)')
@@ -81,10 +88,19 @@ def add_regional_roads(region,folder,database):
                 if kind not in kinds:continue
                 width=2.9 if kind.endswith('_link') else WIDTHS[kind]
                 points=[location('sound',lat,lon) for lon,lat in row['geometry']['coordinates']]
+                if props.get('tunnel','no')!='no':continue
                 one=props.get('oneway')
                 reversed_way=one=='-1'
                 directed=reversed_way or one in ('yes','1','true') or (not one and
                          (kind=='motorway' or props.get('junction')=='roundabout'))
+                try:lanes=max(1,min(12,int(props.get('lanes',1 if directed else 2))))
+                except ValueError:lanes=1 if directed else 2
+                major=kind in ('primary','secondary','tertiary','trunk','motorway')
+                if major and props.get('lanes'):width=min(24.,lanes*1.8+.55)
+                bridge=props.get('bridge','no')!='no'
+                if bridge:
+                    db.execute('INSERT INTO regional_bridges VALUES(?,?,?,?,?)',
+                               (int(row['id'][1:]),props.get('name',''),kind,width,json.dumps(points)))
                 if kind in ('primary','secondary','tertiary','trunk','motorway','residential') and math.dist(points[0],points[-1])>100:
                     way=int(row['id'][1:])
                     ordered=list(reversed(points)) if reversed_way else points
@@ -95,20 +111,24 @@ def add_regional_roads(region,folder,database):
                              for j in range(math.floor(min(a[1],b[1])/512),math.floor(max(a[1],b[1])/512)+1)}
                     db.executemany('INSERT INTO traffic_cells VALUES(?,?,?)',((i,j,way) for i,j in covered))
                 ways+=1
+                if bridge:continue
                 for (x,z),(u,v) in zip(points,points[1:]):
                     steps=max(1,math.ceil(math.hypot(u-x,v-z)/48))
                     ax,az=round(10*x),round(10*z)
                     for i in range(1,steps+1):
                         bx,bz=round(10*(x+(u-x)*i/steps)),round(10*(z+(v-z)*i/steps))
                         if (ax,az)!=(bx,bz):
-                            tiles[(ax+bx)//10240,(az+bz)//10240].extend(SEGMENT.pack(ax,az,bx,bz,round(width*10)))
+                            cell=(ax+bx)//10240,(az+bz)//10240
+                            styles[cell].append((lanes if major else 0) | (16 if directed else 0))
+                            tiles[cell].extend(SEGMENT.pack(ax,az,bx,bz,round(width*10)))
                         ax,az=bx,bz
             if export.wait():raise SystemExit('Regional road export failed.')
         if not ways:raise SystemExit('No regional roads exported.')
         db.execute('CREATE INDEX traffic_tile ON traffic_cells(tx,tz)')
         db.execute('CREATE TABLE road_tiles(tx INTEGER,tz INTEGER,data BLOB,PRIMARY KEY(tx,tz)) WITHOUT ROWID')
         db.executemany('INSERT INTO road_tiles VALUES (?,?,?)',((x,z,zlib.compress(data,3)) for (x,z),data in tiles.items()))
-        db.execute('PRAGMA user_version=4')
+        db.executemany('INSERT INTO road_styles VALUES (?,?,?)',((x,z,zlib.compress(data,3)) for (x,z),data in styles.items()))
+        db.execute('PRAGMA user_version=10')
         print(f'Indexed {ways:,} additional mapped road ways in {len(tiles):,} tiles',flush=True)
 
 
@@ -149,7 +169,7 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 9):
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 10):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -160,6 +180,12 @@ def prepare(launch=False):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if ready():
             return
+        if target.is_file():
+            with sqlite3.connect(target) as db:version=db.execute('PRAGMA user_version').fetchone()[0]
+            if version==9 and shutil.which('osmium'):
+                with tempfile.TemporaryDirectory(dir=target.parent) as work:
+                    add_regional_roads(cached_region(),Path(work),target)
+                return
         install(target)
 
 
@@ -192,7 +218,7 @@ def install(target):
         add_airport_roads(region, folder, database)
         add_regional_roads(region,folder,database)
         add_woodland(region,folder,database)
-        with sqlite3.connect(database) as db:db.execute("PRAGMA user_version=9")
+        with sqlite3.connect(database) as db:db.execute("PRAGMA user_version=10")
         os.replace(database, target)
         print(f'Installed {target} ({dict(counts)})')
 
