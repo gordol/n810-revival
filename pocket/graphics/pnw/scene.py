@@ -724,12 +724,24 @@ class RainierView:
     def pace_name(self):return self.paces[self.pace_index][0]
 
     @property
-    def pace(self):return max(self.paces[self.pace_index][1],1.45 if self.run_toggle or self.shift_keys else 0.)
+    def pace(self):
+        sprint=(1.1 if self.wind_down else 2.0) if self.run_toggle or self.shift_keys else 0.
+        return max(self.paces[self.pace_index][1],sprint)
+
+    def jump(self):
+        if self.age-self.jump_at>=.7:self.jump_at=self.age
+
+    def jump_height(self):
+        t=self.age-self.jump_at
+        return max(0.,3.3*t-4.9*t*t) if 0<=t<.7 else 0.
 
     def __init__(self,host):
         self.host=host
         self.ski=self.climb=None
         self.quality=RiverQuality()
+        self.stamina=1.
+        self.wind_down=False
+        self.jump_at=-1.
         self.run_toggle=False
         self.shift_keys=set()
         self.pace_index=0
@@ -1262,6 +1274,7 @@ class RainierView:
             elif action=='pedal':self.bike.pedaling=not self.bike.pedaling
             elif action=='dismount':self.dismount_bike()
             elif action=='remount':self.remount_bike()
+            elif action=='jump':self.jump()
             elif action=='run':self.run_toggle=not self.run_toggle
             elif action=='ground-view':self.toggle_ground_view()
             elif self.ski:
@@ -1512,6 +1525,9 @@ class RainierView:
                 bay=self.hangar_bay()
                 if bay:self.start_outing(bay,self.camera)
                 return
+            if button==0 and self.on_city_foot() and not self.lens:
+                self.jump()
+                return
             if button==0:action='shutter' if self.lens else 'fish'
             elif button==1:action='book'
             else:action={2:'camera',3:'binoculars',10:'zoom'}.get(button)
@@ -1711,6 +1727,7 @@ class RainierView:
         if self.ski:return self.ski.controls(width,height)
         if self.climb:return self.climb.controls(width,height)
         buttons=sail_buttons+river_tools(width,height,self.lens,self.binoculars,self.zoom,self.regional)
+        if self.on_city_foot():buttons.append(('jump','Jump',(width-12,height-13,12,3)))
         buttons.append(('run','Walk' if self.run_toggle else 'Run',(width-12,height-10,12,3)))
         buttons.append(('ground-view','View (0)',(width-12,height-7,12,3)))
         if self.near_bike():buttons.append(('remount','Mount bike',(1,height-4,14,3)))
@@ -2219,6 +2236,9 @@ class RainierView:
         if self.camera!=camera or age-self.age>=1/20:
             step=math.dist(camera[:2],self.camera[:2]) if self.camera else 0.
             elapsed=age-self.age
+            sprinting=self.on_city_foot() and (self.run_toggle or self.shift_keys) and .01<step<4 and not arriving
+            self.stamina=max(0.,min(1.,self.stamina-step/85 if sprinting and not self.wind_down else self.stamina+max(0.,elapsed)/16))
+            self.wind_down=self.stamina<(.55 if self.wind_down else .01)
             if self.weather in (2,5):self.wet_walk_time+=max(0.,elapsed)
             if self.camera is None or self.road or self.glider or self.bike or step>=4. or arriving:
                 self.gait=FootGait(camera[2])
@@ -2281,7 +2301,7 @@ class RainierView:
             if self.outing in ferries.SERVICES and self.cabin_walk and self.cabin_walk.standing_spot:ground-=.27
         if self.glider:ground=self.glider.altitude
         if getattr(self,"ski",None):ground+=self.ski.lift
-        return x,ground-origin.y+1.25,z
+        return x,ground-origin.y+1.25+(self.jump_height() if self.on_city_foot() else 0.),z
 
     def draw_rainier(self,ctx):
         self.pixel_dirty=False
@@ -2814,7 +2834,7 @@ class RainierView:
         inside_shop=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z) and self.on_city_foot()
         if self.third_person and not (inside_shop or self.road or self.glider or self.lens or self.binoculars or self.shutter
                                       or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values())):
-            foot=ground(x,z)-origin.y
+            foot=ground(x,z)-origin.y+(self.jump_height() if self.on_city_foot() else 0.)
             if self.bike:poses=poses[:actor_limit-2]+[(13,x,foot,z,math.degrees(yaw),0.,0.)]
             poses=poses[:actor_limit-1]+[(0,x,foot+(.25 if self.bike else 0),z,math.degrees(yaw if self.bike else self.gait.heading),
                                12.5 if self.bike else self.gait.phase,2 if self.bike else 65538)]
