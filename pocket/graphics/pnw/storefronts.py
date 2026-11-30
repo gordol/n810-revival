@@ -89,7 +89,7 @@ def shopfront(kind,name,w,panel,detail):
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
            'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),
            'worship':(.37,.29,.24),'brewery':(.42,.27,.13),'cleaners':(.27,.35,.44),'garden':(.24,.36,.17)}
-    tone=tones[kind]
+    tone=(.0,.32,.21) if 'starbucks' in name.casefold() else tones[kind]
     def rect(l,b,r,t,d,color):
         panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
     rect(-w,.12,w,3.25,.08,(.73,.70,.63))
