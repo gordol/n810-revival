@@ -2967,7 +2967,7 @@ class RainierView:
                     ink.label(1,3,instruction,0xFFEDBF)
                 if self.road.actor_kind==9:
                     label='Traffic stop active' if self.road.stop_target is not None else 'Siren on' if self.road.siren else 'J: siren   K: stop car ahead'
-                    ink.label(1,4,label,0xFFEDBF)
+                    ink.label(1,6,label[:w-4],0xFFEDBF)
                 self.road.draw_minimap(ink,w-2,h-3)
                 if self.neighborhood and abs(self.road.speed)<12:
                     place=self.neighborhood.nearby(x,z)
