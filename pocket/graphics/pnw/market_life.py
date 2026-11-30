@@ -41,22 +41,19 @@ def plaza_walkers(age,ground):
     return rows
 
 def stroll(site_name,i,age,length):
-    """Walk a rounded lane at constant speed with stride timed to distance."""
+    """Walk between destinations and pause there before the return trip."""
     identity=shopper(site_name,i)
-    radius=.42+.08*(i%3)
-    bend=math.pi*radius
     speed=.86+.08*(identity%6)
-    t=(age*speed+identity*.31)%(2*(length+bend))
-    turnback=t>=length+bend
-    if turnback:t-=length+bend
-    if t<length:
-        dx,dz,heading=radius,t-length/2,0.
-    else:
-        angle=(t-length)/radius
-        dx,dz,heading=radius*math.cos(angle),length/2+radius*math.sin(angle),-angle
-    if turnback:dx,dz,heading=-dx,-dz,heading+math.pi
-    stature=.87+.016*((identity>>7)&15)
-    return dx,dz,heading,(age*speed*12/(1.10*stature)+i*3)%12,identity
+    travel=length/speed
+    visit=5.+identity%11
+    clock=(age+identity*.31)%(2*(travel+visit))
+    returning=clock>=travel+visit
+    if returning:clock-=travel+visit
+    distance=min(length,speed*clock)
+    along=distance-length/2
+    if returning:along=-along
+    phase=(distance*12/1.20)%12 if clock<travel else 12.5
+    return 0.,along,math.pi if returning else 0.,phase,identity
 
 def street_walkers(age,ground,x,z,wet_time=0.):
     """Local foot traffic on the boardwalk, in the alley and outside the bakery."""

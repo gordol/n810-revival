@@ -420,6 +420,9 @@ class OutingTests(unittest.TestCase):
                     if a[0]==7:continue
                     self.assertEqual(a[6],b[6])
                     dx,dz=b[1]-a[1],b[3]-a[3]
+                    if math.hypot(dx,dz)<1e-8:
+                        self.assertGreaterEqual(a[5],12.)
+                        continue
                     heading=math.radians(a[4])
                     self.assertGreater(dx*math.sin(heading)+dz*math.cos(heading),.008)
         self.assertFalse(street_walkers(0,ground,0,0))

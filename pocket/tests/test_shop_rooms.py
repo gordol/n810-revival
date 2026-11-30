@@ -32,7 +32,10 @@ class RoomTests(unittest.TestCase):
             def pose(t):return room.walker(t,lambda x,z:0.,outside)
             for frame in range(120):
                 t=frame/10.
-                _,x,_,z,yaw,*_=pose(t)
+                _,x,_,z,yaw,gait,_=pose(t)
                 _,x1,_,z1,*_=pose(t+.001)
+                if math.hypot(x1-x,z1-z)<1e-8:
+                    self.assertGreaterEqual(gait,12.)
+                    continue
                 tangent=math.atan2(x1-x,z1-z)
                 self.assertLess(abs(math.remainder(math.radians(yaw)-tangent,math.tau)),.01)

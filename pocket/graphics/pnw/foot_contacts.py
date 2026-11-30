@@ -19,11 +19,13 @@ def separate(x,z,height,people):
 class FootContacts:
     def __init__(self):
         self.people={}
+        self.phases={}
         self.age=None
 
     def update(self,poses,age,observer,height,layers,traffic,player):
         nearby={}
         dt=min(.25,max(0.,age-self.age)) if self.age is not None else 0.
+        phases={}
         self.age=age
         for i,pose in enumerate(poses):
             kind,x,y,z,yaw,gait,identity=pose
@@ -44,6 +46,15 @@ class FootContacts:
             # Keep authored floor offsets on stairs and raised stalls.
             if (x,z)!=(pose[1],pose[3]):
                 y+=height(x,z)-height(pose[1],pose[3])
+            phase=self.phases.get(key,gait if gait<12 else 0.)
+            if old and dt:
+                travel=math.hypot(x-old.x,z-old.z)
+                if travel<dt*.08:gait=12.5
+                elif travel<3:
+                    phase=(phase+travel*12/1.20)%12
+                    gait=phase
+            phases[key]=phase
             poses[i]=(kind,x,y,z,yaw,gait,identity)
             nearby[key]=Body(x,z,0.,0.,0.,0.,75.,.32,.32,elevation=y)
         self.people=nearby
+        self.phases=phases

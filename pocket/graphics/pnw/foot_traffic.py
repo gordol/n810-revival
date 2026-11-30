@@ -69,7 +69,7 @@ def actors(x,z,age,ground,path):
         distance=math.hypot(u-x,v-z)
         if distance>135:continue
         pose=12.5 if progress>=length else progress*12/1.35%12
-        walkers.append((distance,(0,u,ground(u,v)+.14,v,math.degrees(math.atan2(direction*dx,direction*dz)),pose,shopper('footway',way))))
+        walkers.append((distance,(0,u,ground(u,v),v,math.degrees(math.atan2(direction*dx,direction*dz)),pose,shopper('footway',way))))
     return [actor for _,actor in sorted(walkers)[:28]]
 
 
