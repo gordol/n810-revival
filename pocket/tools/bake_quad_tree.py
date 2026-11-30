@@ -77,6 +77,17 @@ def bake(gltf, binary, textures, flower, output):
     pixels = np.asarray(photo).astype(float)
     alpha = np.clip((pixels[:,:,0]-pixels[:,:,2]+36)/32,0,1)
     photo.putalpha(Image.fromarray((alpha*255).astype('u1')))
+    # A card is roughly a metre across. Place several small sprays on each
+    # twig so single flowers keep their scale when walked past at eye level.
+    spray = photo.resize((76,60), Image.Resampling.LANCZOS)
+    photo = Image.new('RGBA',(256,256))
+    for y in range(25,235,23):
+        for side in (-1,1):
+            reach = int(15 + .28*y)
+            spray_angle = side * rng.uniform(14,50)
+            cluster = spray.rotate(spray_angle,Image.Resampling.BICUBIC,expand=True)
+            cx = 127 + side * rng.uniform(.25,1.)*reach
+            photo.alpha_composite(cluster,(int(cx-cluster.width/2),int(y-cluster.height/2)))
     leaf = Image.open(textures/'jacaranda_tree_leaves_diff_1k.jpg').convert('RGBA')
     leaf.putalpha(Image.open(textures/'leaf-alpha.jpg').convert('L'))
     for name, surface in [('blossom',photo),('leaf',leaf)]:
