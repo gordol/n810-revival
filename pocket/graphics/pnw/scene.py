@@ -1849,10 +1849,17 @@ class RainierView:
                         self.shop_target=None
                         self.delivery=Delivery()
                         self.fish_counter=FishCounter()
+                    if self.outing=='agua-kayak':self.outing='kayak'
                     if self.outing=='hospital-helicopter':
                         self.outing='helicopter'
                     if self.outing in AIRCRAFT or self.outing in ('canoe','kayak','boat','helicopter',*coastal_sites.CRAFT):
                         self.glider=regional_vehicle(self.outing,world[0])
+                        if self.pending_outing=='agua-kayak':
+                            from pnw.terrain import location
+                            self.glider.x,self.glider.z=location('sound',47.65113,-122.31446)
+                            self.glider.inland=True
+                            self.glider.heading=math.pi
+                            self.glider.altitude=surface(world[0],self.glider.x,self.glider.z)-.52
                         if self.pending_outing=='hospital-helicopter':
                             pad=next(site for site in coastal_sites.sites() if site[1]=='Mary Bridge Heliport')
                             self.glider.coastal_target=pad
@@ -2673,6 +2680,15 @@ class RainierView:
             camera_z=z-pullback*math.cos(yaw)
             eye=max(target+7.,ground(camera_x,camera_z)-origin.y+1.2)
             pitch=math.atan2(eye-target-1.4,pullback)
+        if self.outing=='seaplane' and self.glider:
+            equipment=None
+            target=self.glider.altitude-origin.y
+            yaw=self.glider.heading
+            poses=poses[:actor_limit-1]+[(44,x,target,z,math.degrees(yaw),math.degrees(self.glider.elevation),math.degrees(self.glider.roll_angle))]
+            camera_x=x-18*math.sin(yaw)
+            camera_z=z-18*math.cos(yaw)
+            eye=target+6.
+            pitch=.22
         if self.outing in coastal_sites.CRAFT and self.glider:
             equipment=None
             pullback={'jet-ski':5.,'sailboat':17.,'yacht':19.}[self.outing]

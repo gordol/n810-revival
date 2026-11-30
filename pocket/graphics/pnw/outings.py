@@ -34,13 +34,13 @@ class Aircraft:
 
 TRAINER=Aircraft(32.,150.,25.,48./118.,95.,32.,1.,4.)
 RESEARCH_JET=Aircraft(65.,420.,50.,.60,135.,46.,4.,8.)
-AIRCRAFT={'plane':TRAINER,'thun':TRAINER,'jet':RESEARCH_JET,'hangar-jet':RESEARCH_JET}
+AIRCRAFT={'seaplane':TRAINER,'plane':TRAINER,'thun':TRAINER,'jet':RESEARCH_JET,'hangar-jet':RESEARCH_JET}
 
 HANGAR=location('sound',PLACES[0][1],PLACES[0][2])
 HANGAR=(HANGAR[0]+70.,HANGAR[1])
 BAYS={'thun':(-8.,'Trainer'),'hangar-jet':(8.,'Research jet')}
 AIR_SPORTS=('skydive','balloon','scuba')
-OUTINGS={'Mary Bridge rooftop approach':'hospital-helicopter','Helicopter at Thun Field':'helicopter','Thun Field hangar':'hangar','Skydive over Rainier':'skydive','Balloon over the Sound':'balloon','Plane from Rainier':'plane','Plane from Thun Field':'thun','Research jet from Rainier':'jet',
+OUTINGS={'Lake Union floatplane':'seaplane','Agua Verde kayak rental':'agua-kayak','Mary Bridge rooftop approach':'hospital-helicopter','Helicopter at Thun Field':'helicopter','Thun Field hangar':'hangar','Skydive over Rainier':'skydive','Balloon over the Sound':'balloon','Plane from Rainier':'plane','Plane from Thun Field':'thun','Research jet from Rainier':'jet',
          'Canoe on Commencement Bay':'canoe','Kayak on Commencement Bay':'kayak','Boat on Commencement Bay':'boat','Puget Sound kelp dive':'scuba','Hoh Rain Forest walk':'hoh','Bainbridge ferry':'ferry','Seattle Great Wheel':'wheel',
          'Pike Place Market':'market','Fish counter':'fishshop','Space Needle':'needle'}
 
@@ -609,13 +609,13 @@ class StreetRide:
 
 
 class ExploreMenu(HikeMenu):
-    groups={'Fly':('Thun Field hangar','Helicopter at Thun Field','Mary Bridge rooftop approach','Skydive over Rainier','Balloon over the Sound','Plane from Rainier','Plane from Thun Field','Research jet from Rainier','Hang glide','Paramotor'),
+    groups={'Fly':('Lake Union floatplane','Thun Field hangar','Helicopter at Thun Field','Mary Bridge rooftop approach','Skydive over Rainier','Balloon over the Sound','Plane from Rainier','Plane from Thun Field','Research jet from Rainier','Hang glide','Paramotor'),
             'Mountain sports':('Put on skis','Climb summit ice','Mountain bike loop'),
             'Ferries':(*ferries.TERMINAL_OUTINGS,*(service.label for service in ferries.SERVICES.values())),
             'Passenger rail':tuple(rail.RIDES),
             'City rides':tuple(k for k in ROAD_RIDES if k not in TRAIL_RIDES),
             'Trail and leisure rides':tuple(TRAIL_RIDES),
-            'On the water':(*WATER_RIDES,'Kayak on Commencement Bay','Canoe on Commencement Bay','Boat on Commencement Bay','Bainbridge ferry','Puget Sound kelp dive'),
+            'On the water':('Agua Verde kayak rental',*WATER_RIDES,'Kayak on Commencement Bay','Canoe on Commencement Bay','Boat on Commencement Bay','Bainbridge ferry','Puget Sound kelp dive'),
             'Market and waterfront':('Pike Place Market',*market_visit.DESTINATIONS),
             'Seattle':('Pike Place Market','Fish counter','Seattle Great Wheel','Space Needle'),
             'On foot':('Hoh Rain Forest walk','Local trails and activities')}
@@ -929,6 +929,14 @@ class SoundVehicle(HangGlider):
             self.speed=0.
             self.roll_state='parked'
             self.target_index=2
+
+        if kind=='seaplane':
+            self.x,self.z=location('sound',47.6294,-122.3387)
+            self.heading=.02
+            self.altitude=field.height(self.x,self.z)+.3
+            self.speed=0.
+            self.roll_state='parked'
+            self.target_index=3
 
     def board(self,pose):
         dx,_=BAYS[self.kind]
