@@ -704,11 +704,51 @@ static void research_cockpit(struct gpu_scene *s,const float *flight,int w,int h
  glRectf(-.10f,-.003f,-.05f,.003f);glRectf(.05f,-.003f,.10f,.003f);
 }
 /* Low driver-eye silhouettes leave the street and intersections visible. */
-static void street_cockpit(const float *ride,int w,int h){
+/* Screen-fixed glass, with blade lengths in isotropic screen units. */
+static void wet_windshield(int w,int h,int weather,float age){
+ if(weather!=2 && weather!=5 && weather!=6)return;
+ float aspect=(float)h/w,length=fminf(1.38f,.91f/aspect);
+ float period=weather==5?1.05f:weather==2?2.7f:3.8f;
+ float swing=weather==5?1.f:1.4f;
+ float phase=fmodf(age,period);
+ float sweep=.10f+1.73f*(.5f-.5f*cosf(6.283185f*fminf(phase/swing,1.f)));
+ glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+ glBegin(GL_QUADS);
+ int count=weather==5?240:weather==2?115:80;
+ for(int i=0;i<count;i++){
+  float life=1.6f+.13f*(i%13),clock=age/life+i*.38197f;
+  unsigned seed=(i+1u)*2654435761u+(unsigned)floorf(clock)*2246822519u;
+  seed^=seed>>16;seed*=0x85ebca6bu;seed^=seed>>13;
+  float x=(seed&65535)/32768.f-1.f,y=(seed>>16)/32768.f-1.f;
+  float elapsed=(clock-floorf(clock))*life;
+  int wiped=0;
+  for(int side=0;side<2;side++){
+   float dx=(x-(-.91f+.94f*side))/aspect,dy=y+.86f;
+   float angle=atan2f(dy,dx),r=hypotf(dx,dy)/length;
+   if(r<.21f || r>1.f || angle<.10f || angle>1.83f)continue;
+   float pass=acosf(fmaxf(-1.f,fminf(1.f,1.f-2.f*(angle-.10f)/1.73f)))*swing/6.283185f;
+   float since=fminf(fmodf(phase-pass+period,period),fmodf(phase-(swing-pass)+period,period));
+   if(since<elapsed){wiped=1;break;}
+  }
+  if(wiped)continue;
+  float radius=.0025f+.0009f*(i%4);
+  glColor4f(.78f,.86f,.92f,.44f);glVertex2f(x-radius*aspect,y);glVertex2f(x,y+radius);
+  glColor4f(.18f,.28f,.36f,.40f);glVertex2f(x+radius*aspect,y);glVertex2f(x,y-radius*1.6f);
+ }
+ glEnd();glDisable(GL_BLEND);
+ for(int side=0;side<2;side++){
+  glPushMatrix();glTranslatef(-.91f+.94f*side,-.86f,0);glScalef(aspect*length,length,1);
+  glRotatef(sweep*57.29578f,0,0,1);
+  glColor3f(.13f,.15f,.16f);glRectf(0,-.006f,.64f,.006f);
+  glColor3f(.045f,.055f,.06f);glRectf(.21f,-.010f,1.f,.010f);glPopMatrix();
+ }
+}
+static void street_cockpit(const float *ride,int w,int h,int weather,float age){
  glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(-1,1,1,-1,-1,1);
  glMatrixMode(GL_MODELVIEW);glLoadIdentity();glDisable(GL_TEXTURE_2D);
  glDisable(GL_DEPTH_TEST);glUseProgram(0);
  if(ride[0]==12.f){
+  wet_windshield(w,h,weather,age);
   glBegin(GL_QUAD_STRIP);
   for(int i=0;i<=48;i++){
    float x=(i-24)/24.f,rise=x*x;
@@ -746,9 +786,9 @@ static void street_cockpit(const float *ride,int w,int h){
   else glRectf(-.035f,-.10f,.035f,.025f);
  }
 }
-static void flight_equipment(struct gpu_scene *s,const float *flight,int w,int h){
+static void flight_equipment(struct gpu_scene *s,const float *flight,int w,int h,int weather,float age){
  if(flight[0]==15.f)return;
- if((flight[0]>=12.f && flight[0]<=14.f) || flight[0]==16.f){street_cockpit(flight,w,h);return;}
+ if((flight[0]>=12.f && flight[0]<=14.f) || flight[0]==16.f){street_cockpit(flight,w,h,weather,age);return;}
  if(flight[0]==9.f){research_cockpit(s,flight,w,h);instrument_panel(s,flight,w,h);return;}
  int powered=flight[0]>.5f;
  float aspect=(float)w/h;
@@ -1239,7 +1279,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glReadPixels(x,y,w,h,GL_RGB,GL_UNSIGNED_BYTE,photo);glPopClientAttrib();
  }
  /* Screen-space trail markers: three berries and a pointer to the next stop. */
- if(aircraft)flight_equipment(s,aircraft,w,h);
+ if(aircraft)flight_equipment(s,aircraft,w,h,weather,age);
  glLoadIdentity();glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,w,0,h,-1,1);
  glUseProgram(0);glDisable(GL_DEPTH_TEST);
  float radius=(w<h?w:h)*.044f;
