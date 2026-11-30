@@ -846,6 +846,24 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,0,0,.80f,.06f,.48f,.25f,.23f,.22f);
    }
    glPopMatrix();
+  }else if(kind==53){
+   market_body(0,2,0,14.f,7.f,93.f,.13f,.21f,.28f);
+   for(int deck=0;deck<7;deck++){
+    float length=78.f-deck*2.2f,width=13.5f-deck*.45f;
+    market_panel(0,8.f+3.f*deck,0,width,1.5f,length,.88f,.89f,.86f);
+    for(int side=-1;side<=1;side+=2)
+     market_panel(side*width,8.2f+3.f*deck,0,.08f,.57f,length*.94f,.18f,.29f,.33f);
+   }
+   market_body(0,31,-15,3.4f,4.8f,6.f,.28f,.34f,.39f);
+  }else if(kind==54){
+   for(int car=-1;car<=1;car++){
+    float along=car*19.f;
+    market_body(0,1.85f,along,1.43f,1.84f,9.35f,.73f,.75f,.72f);
+    for(int side=-1;side<=1;side+=2){
+     for(int j=-4;j<=4;j++)market_panel(side*1.43f,2.5f,along+j*1.8f,.025f,.47f,.68f,.15f,.26f,.31f);
+     market_panel(side*1.4f,1.15f,along,.03f,.19f,8.85f,.18f,.36f,.46f);
+    }
+   }
   }else if(kind==51){
    market_body(0,.35f,0,1.8f,.85f,1.4f,.77f,.75f,.67f);
    for(int n=0;n<80;n++){

@@ -629,6 +629,7 @@ class ExploreMenu(HikeMenu):
             'Mountain sports':('Put on skis','Climb summit ice','Mountain bike loop'),
             'Ferries':(*ferries.TERMINAL_OUTINGS,*(service.label for service in ferries.SERVICES.values())),
             'Passenger rail':tuple(rail.RIDES),
+            'Departure board':(),
             'City rides':tuple(k for k in ROAD_RIDES if k not in TRAIL_RIDES),
             'Trail and leisure rides':tuple(TRAIL_RIDES),
             'On the water':('Agua Verde kayak rental',*WATER_RIDES,'Kayak on Commencement Bay','Canoe on Commencement Bay','Boat on Commencement Bay','Bainbridge ferry','Puget Sound kelp dive'),
@@ -644,6 +645,9 @@ class ExploreMenu(HikeMenu):
     def lines(self,width):
         v=self.view
         if v.travel_job:return ('Preparing terrain…','Opening the offline elevation grid.')
+        if self.group=='Departure board':
+            from pnw.timetables import board
+            return ('Departure board','',*board(),'','Back')
         if self.group=='Credits':
             return ('Credits','','Seattle map data','© OpenStreetMap contributors',
                     'Open Database License (ODbL)','openstreetmap.org/copyright','','Back')

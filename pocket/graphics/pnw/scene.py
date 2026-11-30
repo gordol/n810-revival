@@ -2640,6 +2640,8 @@ class RainierView:
                 from pnw.port_work import actors as port_actors
                 reserved.extend(port_actors(x,z,self.age,lambda u,v:surface(field,u,v)))
                 reserved.extend(trains)
+                from pnw import timetables
+                reserved.extend(timetables.actors(x,z,ground))
                 if altitude<120:
                     from pnw.neighborhood_visits import actors as neighbors
                     if self.golf and math.dist((x,z),self.golf.origin)<145:
