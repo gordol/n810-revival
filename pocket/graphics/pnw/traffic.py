@@ -144,7 +144,7 @@ TRAFFIC_POOL=HOUSEHOLD_POOL+tuple(kind for kind,weight in SERVICE_TYPES for _ in
 
 # Game meshes in metres: half-length and maximum roof height.
 BODY_SIZE={5:(2.95,2.64),9:(2.33,1.61),10:(2.25,1.19),11:(5.83,3.44),
-           12:(7.89,4.1),14:(2.35,1.51),15:(2.27,1.80),17:(2.60,1.90),
+           12:(7.89,4.1),13:(.94,1.1),57:(.53,1.11),14:(2.35,1.51),15:(2.27,1.80),17:(2.60,1.90),
            18:(2.24,1.51),19:(1.02,1.),22:(2.04,1.54),23:(2.44,1.63),
            24:(2.61,1.95),25:(2.62,1.83),39:(1.1,1.25),40:(1.08,1.27),41:(1.78,1.52),42:(1.24,1.78),43:(.94,1.13)}
 
@@ -238,6 +238,30 @@ class Traffic:
                 return False
         return True
 
+    @staticmethod
+    def crossing_clearance(space,key,x,z,level,angle,speed,extent,clearance):
+        # Yield upstream of a crossing trajectory. Once a driver
+        # has committed, leave enough room for its tail to clear.
+        sn,cs=math.sin(angle),math.cos(angle)
+        ix,iz=math.floor(x/20),math.floor(z/20)
+        for u in range(ix-1,ix+2):
+            for v in range(iz-1,iz+2):
+                for other_key,other in space.get((u,v),{}).items():
+                    if other_key==key or abs(level-other.elevation)>2.7:continue
+                    os,oc=math.sin(other.heading),math.cos(other.heading)
+                    determinant=sn*oc-cs*os
+                    if abs(determinant)<.45:continue
+                    dx,dz=other.x-x,other.z-z
+                    ahead=(dx*oc-dz*os)/determinant
+                    approaching=(dx*cs-dz*sn)/determinant
+                    margin=extent+other.radius+1.
+                    if not margin-.2<ahead<22 or not -other.length-1<approaching<22:continue
+                    other_speed=math.hypot(other.vx,other.vz)
+                    committed=abs(approaching)<other.length+1.
+                    if committed or (other_speed>1 and approaching/other_speed+.25<ahead/max(1.,speed)):
+                        clearance=min(clearance,ahead-margin)
+        return clearance
+
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,walls=()):
         first_frame=self.last is None
         dt=min(.15,max(0.,age-self.last)) if self.last is not None else 0.
@@ -317,26 +341,7 @@ class Traffic:
                     if walls and key not in previous and not self.clear_approach(
                             route,at,home,direction,lane,radius,lane_height,walls):
                         continue
-                    # Yield upstream of a crossing trajectory. Once a driver
-                    # has committed, leave enough room for its tail to clear.
-                    sn,cs=math.sin(angle),math.cos(angle)
-                    ix,iz=math.floor(px/20),math.floor(pz/20)
-                    for u in range(ix-1,ix+2):
-                        for v in range(iz-1,iz+2):
-                            for other_key,other in space.get((u,v),{}).items():
-                                if other_key==key or abs(py-other.elevation)>2.7:continue
-                                os,oc=math.sin(other.heading),math.cos(other.heading)
-                                determinant=sn*oc-cs*os
-                                if abs(determinant)<.45:continue
-                                dx,dz=other.x-px,other.z-pz
-                                ahead=(dx*oc-dz*os)/determinant
-                                approaching=(dx*cs-dz*sn)/determinant
-                                margin=half_length(n+direction)+other.radius+1.
-                                if not margin-.2<ahead<22 or not -other.length-1<approaching<22:continue
-                                other_speed=math.hypot(other.vx,other.vz)
-                                committed=abs(approaching)<other.length+1.
-                                if committed or (other_speed>1 and approaching/other_speed+.25<ahead/max(1.,speed)):
-                                    clearance=min(clearance,ahead-margin)
+                    clearance=self.crossing_clearance(space,key,px,pz,py,angle,speed,half_length(n+direction),clearance)
                     for lx,lz,bearing,red,height in signals:
                         if abs(py-height)>2.5:continue
                         aligned=abs(math.cos(bearing-angle))>.707
@@ -456,8 +461,8 @@ class Traffic:
     def strike(self,road,previous,elevation=None,damage=True):
         sn,cs=math.sin(road.heading),math.cos(road.heading)
         player=Body(*previous,road.heading,road.speed*sn+road.slip*cs,road.speed*cs-road.slip*sn,
-                    road.spin,{11:10500.,12:18000.,5:2200.,17:2250.,18:1950.,19:260.}.get(road.actor_kind,1500.),
-                    BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0],.36 if road.actor_kind==19 else .95,road.damage)
+                    road.spin,{11:10500.,12:18000.,5:2200.,17:2250.,18:1950.,19:260.,13:90.,57:85.}.get(road.actor_kind,1500.),
+                    BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0],.36 if road.actor_kind in (13,19,57) else .95,road.damage)
         dx,dz=road.x-player.x,road.z-player.z
         steps=max(1,math.ceil(math.hypot(dx,dz)/.7))
         for _ in range(steps):

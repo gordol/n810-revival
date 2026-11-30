@@ -104,3 +104,16 @@ def mesh(x,z,ground,face,field=None):
         elif kind.startswith('bicycle') or kind=='scooter_rental':
             for dx in (-.38,.38):box(u+dx,v+.32,.06,.06,0,.73,steel)
             box(u,v+.32,.82,.065,.71,.07,steel)
+
+
+def fence_colliders(x,z,ground,obstacles):
+    for kind,u,v,*tail in nearby(x,z,550):
+        if kind!='fence':continue
+        line=list(zip([u,*tail[::2]],[v,*tail[1::2]]))
+        for a,b in zip(line,line[1:]):
+            n=max(1,math.ceil(math.dist(a,b)/3.))
+            for i in range(n):
+                start=tuple(a[k]+(b[k]-a[k])*i/n for k in (0,1))
+                end=tuple(a[k]+(b[k]-a[k])*(i+1)/n for k in (0,1))
+                lo,hi=sorted((ground(*start),ground(*end)))
+                obstacles.add_wall(*start,*end,lo,hi+2.)

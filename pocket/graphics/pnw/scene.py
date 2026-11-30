@@ -868,9 +868,13 @@ class RainierView:
         if self.outing in rail.RIDES.values():labels=('Exit','Next stop','Explore','Mute' if self.sound else 'Sound','Pause')
         if self.road:labels=('Exit','Stop' if self.road.cruise else 'Go','Explore','Pause','View (0)' if self.road.has_car_camera else 'Restart')
         if self.on_city_foot():
-            near=self.near_rental()
+            label='Enter car'
             climb=self.climb_target()
-            labels=(climb[2] if climb else 'Counter' if self.shop_counter() else ('Rent bike' if near.kind=='bicycle' else 'Rent scooter') if near else 'Enter car',*labels[1:])
+            rental=self.near_rental()
+            if climb:label=climb[2]
+            elif self.shop_counter():label='Counter'
+            elif rental:label='Rent bike' if rental.kind=='bicycle' else 'Rent scooter'
+            labels=(label,*labels[1:])
         width=self.host.window(self.name).w-2
         bounds=[0,width//6,width*3//7,width*4//7,width*3//4,width]
         footer=''.join(label.center(b-a)[:b-a] for label,a,b in zip(labels,bounds,bounds[1:]))
@@ -1755,6 +1759,7 @@ class RainierView:
         if self.vehicle_slip:
             sail_buttons=[] if self.vehicle_slip.unloading else [('sail-now','Board now',(0,4,13,3))]
         if self.road:
+            if self.road.kind in ('bicycle','scooter'):return sail_buttons
             options=(('repair','Repair'),('paint','Paint'),('tune','Factory tune' if self.road.tuned else 'Street tune'),
                      ('leave-shop','Done')) if self.road.at_shop() else (('leave-shop','Cancel shop'),) if self.road.shop_target else (('shop','Auto shop'),)
             buttons=[(action,label,(width-15,3*i,15,3)) for i,(action,label) in enumerate(options)]
@@ -2145,6 +2150,7 @@ class RainierView:
                 from pnw.seattle_places import BridgeRoads
                 from copy import copy
                 self.road.bridge_roads=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda x,z:surface(field,x,z))
+                self.road.bridge_roads.allow_paths=self.road.kind in ('bicycle','scooter')
             from pnw.inland_water import shore_stop
             def supported(u,v):
                 if self.vehicle_slip and self.vehicle_slip.floor(u,v) is not None:return True
@@ -2272,6 +2278,7 @@ class RainierView:
                 from pnw.seattle_places import BridgeRoads
                 from copy import copy
                 self.walk_bridges=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda u,v:surface(self.world[0],u,v))
+            self.walk_bridges.allow_paths=True
             from pnw.foot_contacts import separate
             owner.x,owner.z=separate(owner.x,owner.z,self.walk_height(owner.x,owner.z),self.foot_contacts.people.values())
             owner.x,owner.z=self.traffic.separate_walker(owner.x,owner.z,self.walk_height(owner.x,owner.z))
@@ -2340,6 +2347,8 @@ class RainierView:
             terrain=lambda px,pz:surface(self.world[0],px,pz)
             cx,cz=market_visit.site('overlook')
             if abs(x-cx)<=6 and -38<=z-cz<=20:return market_visit.deck_height(terrain,x,z)
+            room=self.neighborhood.room if self.neighborhood else None
+            if room and room.contains(x,z):return room.floor(terrain,x,z)+.025
             bed=floor_height(arcade_origin(),terrain,x,z)
             for walls in (self.street_walls,self.nearby_walls):
                 if walls:bed=walls.top_surface(walls.pavement,x,z,bed,bed+.24)
@@ -2606,15 +2615,15 @@ class RainierView:
                     rental=slot[0] in ('bicycle','scooter')
                     car=StreetRide(slot[0] if rental else 'car')
                     car.x,car.z,car.heading,car.chase_heading=u,v,0.,0.
-                    if rental:
-                        car.actor_kind=13 if car.kind=='bicycle' else 57
-                        car.paint=0
-                    else:
+                    if not rental:
                         car.actor_kind=vehicle_type(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2],household=True)
                         car.paint=vehicle_paint(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2])
                     car.garage_slot=slot
                     self.parked_cars.append(car)
                 self.nearby_walls=StreetObstacles(stand,len(stand)//7)
+                if not airborne:
+                    from pnw.street_furniture import fence_colliders
+                    fence_colliders(x,z,lambda u,v:surface(field,u,v),self.nearby_walls)
                 stand_ptr=stand.buffer_info()[0];self.stand_count=len(stand)//7
         if sound_region:center=((field.nx-1)*field.dx,(field.nz-1)*field.dz)
         if self.regional and self.outing in (None,'hoh'):
@@ -2758,7 +2767,7 @@ class RainierView:
                     py=terrain(parked.x,parked.z)
                     if parked.bridge_roads:py=parked.bridge_roads.sample(parked.x,parked.z,py)
                     stationary.append(Body(parked.x,parked.z,parked.heading,0,0,0,1500,
-                                           BODY_SIZE.get(parked.actor_kind,(2.2,1.45))[0],1.,elevation=py))
+                                           BODY_SIZE.get(parked.actor_kind,(2.2,1.45))[0],.32 if parked.kind in ('bicycle','scooter') else 1.,elevation=py))
                 pedestrian=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
                 signals=[]
                 from pnw.seattle_places import service_frontage
@@ -2951,14 +2960,15 @@ class RainierView:
                 blend=seat*seat*(3-2*seat)
                 px=outside[0]+(car.x-outside[0])*blend
                 pz=outside[1]+(car.z-outside[1])*blend
-                h=ground(px,pz)-origin.y-.40*blend
+                seat_drop=.40 if car.has_car_camera and car.actor_kind!=19 else 0.
+                sill_height=ground(px,pz)-origin.y-seat_drop*blend
                 poses=[p for p in poses if not (p[0]==0 and int(p[6])==65538)]
-                poses=poses[:actor_limit-1]+[(0,px,h,pz,math.degrees(car.heading),12*t if seat<.6 else 40.,2)]
+                poses=poses[:actor_limit-1]+[(0,px,sill_height,pz,math.degrees(car.heading),12*t if seat<.6 else 40.,2)]
                 # Hold a view outside the door while the driver steps across the sill.
                 yaw=car.heading
                 camera_x=car.x-4.2*math.sin(yaw)
                 camera_z=car.z-4.2*math.cos(yaw)
-                eye=max(h+2.55,ground(camera_x,camera_z)-origin.y+1.1)
+                eye=max(sill_height+2.55,ground(camera_x,camera_z)-origin.y+1.1)
                 pitch=.24
                 equipment=None
         if poses:

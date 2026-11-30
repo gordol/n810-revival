@@ -121,10 +121,13 @@ class StreetObstacles:
                 pass
             elif abs(bx-cx)+abs(bz-cz) >= .35 or abs(by-cy) <= .6:
                 continue
-            edge = (ax, az, bx-ax, bz-az, low, high)
-            for u in range(math.floor((min(ax,bx)-1.4)/16), math.floor((max(ax,bx)+1.4)/16)+1):
-                for v in range(math.floor((min(az,bz)-1.4)/16), math.floor((max(az,bz)+1.4)/16)+1):
-                    self.cells.setdefault((u,v), set()).add(edge)
+            self.add_wall(ax,az,bx,bz,low,high)
+
+    def add_wall(self,ax,az,bx,bz,low,high):
+        edge=(ax,az,bx-ax,bz-az,low,high)
+        for u in range(math.floor((min(ax,bx)-1.4)/16),math.floor((max(ax,bx)+1.4)/16)+1):
+            for v in range(math.floor((min(az,bz)-1.4)/16),math.floor((max(az,bz)+1.4)/16)+1):
+                self.cells.setdefault((u,v),set()).add(edge)
 
     def roof_height(self,x,z):
         return self.top_surface(self.roofs,x,z)

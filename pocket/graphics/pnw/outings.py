@@ -357,7 +357,7 @@ class StreetRide:
         from pnw.traffic import BODY_SIZE
         from pnw.vehicle_impact import Body,contact
         length=BODY_SIZE.get(self.actor_kind,(2.2,1.45))[0]
-        car=Body(*previous,self.heading,0.,0.,0.,1500.,length,.36 if self.actor_kind==19 else .95)
+        car=Body(*previous,self.heading,0.,0.,0.,1500.,length,.36 if self.actor_kind in (13,19,57) else .95)
         dx,dz=self.x-car.x,self.z-car.z
         distance=math.hypot(dx,dz)
         candidates=[p for p in people if abs(p.elevation-elevation)<1.8 and
@@ -411,7 +411,7 @@ class StreetRide:
         self.braking=False
         self.beam_setting=0
         self.slip=self.spin=self.damage=0.
-        self.actor_kind=fleet.get(kind,10) if self.kind=="sports-car" else 5
+        self.actor_kind=fleet.get(kind,10) if self.kind=="sports-car" else {'bicycle':13,'scooter':57}.get(self.kind,5)
         self.paint=0
         self.siren=False
         self.stop_target=None
