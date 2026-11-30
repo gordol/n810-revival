@@ -2284,7 +2284,7 @@ class RainierView:
             exposure=(.55 if self.weather==2 else 1.)*(.06 if shelter or indoors else 1.)
         cabin=bool(self.road and self.road.has_car_camera and self.road.actor_kind!=19)
         ambience=ctx.lib.pocket_scene_street_ambience
-        ambience.argtypes=[C.c_void_p,C.c_float,C.c_float,C.c_int,C.c_float,C.c_float,C.c_float]
+        ambience.argtypes=[C.c_void_p,C.c_float,C.c_float,C.c_int,C.c_float,C.c_float,C.c_float,C.c_float]
         ambience.restype=None
         period=1.05 if self.weather==5 else 2.7
         swing=1. if self.weather==5 else 1.4
@@ -2592,10 +2592,13 @@ class RainierView:
                         headlights(kind,px,road_y,pz,angle,grade,curve)
                     poses.append((kind,px,road_y+.06,pz,
                                   math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),1+index%4+32*int(distance>100)))
-        air_gain=air_pitch=0.
+        rail_gain=air_gain=air_pitch=0.
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=crossing_walkers
             if self.outing!='scuba':
+                from pnw.freight import nearby as freight_near
+                trains,rail_gain=freight_near(x,eye+origin.y,z,self.age,lambda u,v:surface(field,u,v))
+                reserved.extend(trains)
                 from pnw.airport_traffic import aircraft_near
                 flights=aircraft_near(x,z,self.age,lambda u,v:surface(field,u,v),self.airport_traffic,eye+origin.y)
                 reserved.extend(flights)
@@ -2635,7 +2638,7 @@ class RainierView:
                                   -1. if car.actor_kind==9 else 16*int(car.damage>.35),car.paint))
             poses=poses[:actor_limit-2-len(reserved)]+reserved
         ambience(ctx.handle,exposure,self.traffic_gain if self.on_city_foot() or self.road else 0.,
-                 cabin,swipe,air_gain*(.45 if cabin else 1.),air_pitch)
+                 cabin,swipe,air_gain*(.45 if cabin else 1.),air_pitch,rail_gain*(.55 if cabin else 1.))
         patrol=self.road or self.patrol_owner
         if sound_region and patrol and patrol.patrol and math.dist((x,z),patrol.patrol)<240:
             px,pz=patrol.patrol

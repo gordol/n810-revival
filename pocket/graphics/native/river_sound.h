@@ -38,6 +38,12 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
    signal+=.16f*sinf(phase)+.038f*sinf(2*phase)+(.18f+.32f*exhaust)*s->river_low;
    }
   }
+  if(s->rail_gain>.001f){
+   s->rail_phase=fmodf(s->rail_phase+1.f/22050.f,1.f);
+   float t=s->rail_phase;
+   float click=expf(-48.f*fmodf(t,.5f))+expf(-48.f*fmodf(t+.39f,.5f));
+   signal+=s->rail_gain*(.15f*sinf(6.283185f*37.f*t)+(.40f+.9f*click)*s->river_low+.09f*click*noise);
+  }
   if(s->flyby_gain>.001f){
    s->flyby_phase=fmodf(s->flyby_phase+s->flyby_hz*6.2831853f/22050.f,6.2831853f);
    signal+=s->flyby_gain*(.12f*sinf(s->flyby_phase)+.48f*s->river_low+.06f*noise);
@@ -149,11 +155,11 @@ int pocket_scene_ferry_sound(void *ptr,int enabled,float load){
                    23.f+load*13.f,0.f,0,0,0,0);
 }
 
-void pocket_scene_street_ambience(void *ptr,float rain,float traffic,int enclosed,float swipe,float flight_gain,float flight_hz){
+void pocket_scene_street_ambience(void *ptr,float rain,float traffic,int enclosed,float swipe,float flight_gain,float flight_hz,float rail_gain){
  struct gpu_scene *s=ptr;
  if(!s || !s->river_audio)return;
  SDL_LockAudioDevice(s->river_audio);
- s->flyby_gain=flight_gain;s->flyby_hz=flight_hz;
+ s->rail_gain=rail_gain;s->flyby_gain=flight_gain;s->flyby_hz=flight_hz;
  s->rain_exposure=rain;s->street_traffic=traffic;s->enclosed=enclosed;s->blade_swipe=swipe;
  SDL_UnlockAudioDevice(s->river_audio);
 }

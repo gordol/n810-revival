@@ -32,7 +32,7 @@ struct gpu_scene {
  int siren;
  int electric_drive,rotor;
  float engine_hz,engine_phase,engine_pitch,passing_gain,passing_phase,horn_phase,siren_phase,siren_cycle,horn_env,crash_env;
- float flyby_gain,flyby_hz,flyby_phase,rain_exposure,street_traffic,blade_swipe;int enclosed;
+ float rail_gain,rail_phase,flyby_gain,flyby_hz,flyby_phase,rain_exposure,street_traffic,blade_swipe;int enclosed;
  float river_level,animal_gain,wind_level,ski_level;
  struct river_bounds {float x,y,z,r;} *river_blocks;
  SDL_Texture *river_print;int print_w,print_h;

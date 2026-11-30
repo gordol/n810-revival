@@ -746,6 +746,22 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,0,0,.80f,.06f,.48f,.25f,.23f,.22f);
    }
    glPopMatrix();
+  }else if(kind==30 || kind==31){
+   static const float freight_colors[][3]={{.56f,.21f,.13f},{.25f,.39f,.43f},{.40f,.46f,.32f},{.56f,.49f,.37f},{.25f,.32f,.45f}};
+   market_panel(0,.63f,0,1.54f,.60f,9.f,.22f,.21f,.20f);
+   for(int side=-1;side<=1;side+=2)for(int axle=-1;axle<=1;axle+=2)
+    market_panel(side*1.12f,.18f,axle*6.f,.18f,.64f,1.55f,.13f,.14f,.14f);
+   if(kind==30){
+    market_panel(0,1.2f,-1.3f,1.27f,2.46f,6.6f,.70f,.31f,.12f);
+    market_panel(0,1.2f,5.9f,1.50f,2.91f,1.47f,.80f,.49f,.16f);
+    market_panel(0,3.f,7.4f,1.16f,.68f,.05f,.15f,.21f,.23f);
+    market_panel(0,3.83f,7.45f,.23f,.17f,.08f,1,.95f,.70f);
+    for(int j=0;j<7;j++)market_panel(0,2.f,-6.f+j*1.05f,1.3f,1.25f,.08f,.28f,.27f,.25f);
+   }else{
+    const float *c=freight_colors[(unsigned)p[6]%5];
+    market_panel(0,1.22f,0,1.22f,2.57f,6.1f,c[0],c[1],c[2]);
+    if((unsigned)p[6]%3)market_panel(0,3.81f,0,1.22f,2.57f,6.1f,c[2],c[0],c[1]);
+   }
   }else if(kind==29){
    market_panel(0,.22f,0,.66f,.58f,1.12f,.87f,.68f,.18f);
    market_panel(0,.80f,-.30f,.55f,.50f,.46f,.23f,.31f,.36f);

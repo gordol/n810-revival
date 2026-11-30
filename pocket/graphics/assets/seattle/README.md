@@ -179,3 +179,8 @@ King, Kitsap, Mason, Pierce, Snohomish and Thurston counties. It uses the U.S.
 Census Bureau's [2024 TIGER/Line area hydrography](https://www2.census.gov/geo/tiger/TIGER2024/AREAWATER/).
 To regenerate it, give pocket/tools/bake_sound_water.py the directory of county
 ZIPs named by three-digit county code and the output water.mask.zlib path.
+
+The game alignment in port-rail.json derives from OpenStreetMap contributors
+(ODbL). Filter the regional extract with osmium tags-filter for w/railway=rail,
+export it as GeoJSONSeq, and pipe it through pocket/tools/bake_port_tracks.py.
+The Seattle and Tacoma freight movements and dispatch intervals are illustrative.

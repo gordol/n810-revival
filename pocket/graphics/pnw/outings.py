@@ -237,6 +237,8 @@ def build_mesh(region,field,raw,aerial):
                 if t%50==0:strip(.65,t,min(length,t+15),(.94,.93,.80),.18)
         from pnw.seattle_places import sound_landmarks
         sound_landmarks(lambda x,z:surface(field,x,z),quad,box)
+        from pnw.freight import track_mesh
+        track_mesh(lambda x,z:surface(field,x,z),quad)
         rail.mesh(lambda x,z:surface(field,x,z),quad,box)
         from pnw.seattle_places import waterfront_piers
         waterfront_piers(lambda x,z:surface(field,x,z),quad)

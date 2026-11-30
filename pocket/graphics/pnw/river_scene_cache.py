@@ -158,7 +158,7 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
     """Keep one validated, atomically replaceable vertex buffer per region."""
     here=Path(__file__).resolve().parent
     graphics=here.parent
-    sources=('outings','terrain','scene','pike_market','market_visit','seattle_places','rail','forest_floor')
+    sources=('outings','terrain','scene','pike_market','market_visit','seattle_places','rail','freight','forest_floor')
     digest=hashlib.sha256(f'{sys.byteorder}/{region}/{textured}'.encode())
     digest.update(elevation)
     inputs=[here/(name+'.py') for name in sources]
