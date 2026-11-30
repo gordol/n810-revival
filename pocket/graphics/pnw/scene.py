@@ -928,7 +928,7 @@ class RainierView:
                 self.third_person=True
                 sn,cs=math.sin(road.heading),math.cos(road.heading)
                 length=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]
-                for side,along in ((1.7,0),(-1.7,0),(0,-length-.8),(0,length+.8),(0,0)):
+                for side,along in ((-1.7,0),(1.7,0),(0,-length-.8),(0,length+.8),(0,0)):
                     u,v=road.x+cs*side+sn*along,road.z-sn*side+cs*along
                     if self.walk_bridges and self.walk_bridges.deck is not None:
                         probe=copy(self.walk_bridges)
