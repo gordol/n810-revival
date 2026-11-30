@@ -19,7 +19,7 @@ from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understo
 from pnw import market_visit
 from pnw.traffic import BODY_SIZE,vehicle_type
 from pnw.locomotion import FootGait
-from pnw import ferries, rail
+from pnw import coastal_sites, ferries, rail
 from pnw.outings import AIRCRAFT,AIR_SPORTS,start_sport,HANGAR,BAYS,ExploreMenu,PauseMenu,regional_vehicle
 from pnw.hiking import HikeMenu, ReliefMap, bounds, region_field, summit_start
 from pnw.valley_map import ValleyMap
@@ -1849,7 +1849,7 @@ class RainierView:
                         self.shop_target=None
                         self.delivery=Delivery()
                         self.fish_counter=FishCounter()
-                    if self.outing in AIRCRAFT or self.outing in ('canoe','kayak','boat','helicopter'):
+                    if self.outing in AIRCRAFT or self.outing in ('canoe','kayak','boat','helicopter',*coastal_sites.CRAFT):
                         self.glider=regional_vehicle(self.outing,world[0])
                     elif self.outing=='hangar':
                         owner.x,owner.z=HANGAR[0],HANGAR[1]-45
@@ -2601,6 +2601,7 @@ class RainierView:
                 from pnw.port_work import actors as port_actors
                 reserved.extend(port_actors(x,z,self.age,lambda u,v:surface(field,u,v)))
                 reserved.extend(trains)
+                reserved.extend(coastal_sites.actors(x,z,self.age,lambda u,v:surface(field,u,v),(self.street_walls,self.nearby_walls)))
                 from pnw.airport_traffic import aircraft_near
                 flights=aircraft_near(x,z,self.age,lambda u,v:surface(field,u,v),self.airport_traffic,eye+origin.y)
                 reserved.extend(flights)
@@ -2663,6 +2664,15 @@ class RainierView:
             camera_z=z-pullback*math.cos(yaw)
             eye=max(target+7.,ground(camera_x,camera_z)-origin.y+1.2)
             pitch=math.atan2(eye-target-1.4,pullback)
+        if self.outing in coastal_sites.CRAFT and self.glider:
+            equipment=None
+            pullback={'jet-ski':5.,'sailboat':17.,'yacht':19.}[self.outing]
+            level=self.glider.altitude-origin.y
+            poses=poses[:actor_limit-1]+[(coastal_sites.CRAFT[self.outing],x,level,z,math.degrees(yaw),self.glider.bank*5.,-1)]
+            camera_x=x-pullback*math.sin(yaw)
+            camera_z=z-pullback*math.cos(yaw)
+            eye=level+pullback*.52
+            pitch=.34
         if self.road and self.road.overhead:
             equipment=None
             player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),int(self.road.braking)+64*int(self.weather in (2,5) and abs(self.road.speed)>4)+2.*int(daylight<.65 or bool(self.weather))+16*int(self.road.damage>.35)+32*int(self.road.actor_kind==19),self.road.paint)
@@ -2858,6 +2868,8 @@ class RainierView:
                     place=self.neighborhood.nearby(x,z)
                     if place:ink.label(1,2,place[:w-4],0xEEE8CC)
             if self.glider:self.glider.draw(ink,w-2,h-3)
+            if getattr(self.glider,'coastal_target',None):
+                ink.label(1,8,coastal_sites.navigation(self.glider.coastal_target,x,z)[:w-4],0xFFEDBF)
             if self.climb:self.climb.draw(ink,w-2,h-3)
             if self.ski:self.ski.draw(ink,w-2,h-3,*self.frame_camera,lambda px,pz:self.walk_height(px,pz)-origin.y)
             for action,label,box in self.walk_tools(w-2,h-3):

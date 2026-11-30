@@ -9,7 +9,7 @@ from collections import deque
 import random
 from struct import Struct
 
-from pnw import ferries, market_visit, rail
+from pnw import coastal_sites, ferries, market_visit, rail
 from pnw.terrain import GRIDS,elevations,layout,location,sound_aerial
 from pnw.hiking import HangGlider,HikeMenu
 
@@ -43,6 +43,10 @@ AIR_SPORTS=('skydive','balloon','scuba')
 OUTINGS={'Helicopter at Thun Field':'helicopter','Thun Field hangar':'hangar','Skydive over Rainier':'skydive','Balloon over the Sound':'balloon','Plane from Rainier':'plane','Plane from Thun Field':'thun','Research jet from Rainier':'jet',
          'Canoe on Commencement Bay':'canoe','Kayak on Commencement Bay':'kayak','Boat on Commencement Bay':'boat','Puget Sound kelp dive':'scuba','Hoh Rain Forest walk':'hoh','Bainbridge ferry':'ferry','Seattle Great Wheel':'wheel',
          'Pike Place Market':'market','Fish counter':'fishshop','Space Needle':'needle'}
+
+WATER_RIDES={'Motor yacht on Commencement Bay':'yacht','Sailboat on Commencement Bay':'sailboat',
+             'Jet ski on Commencement Bay':'jet-ski'}
+OUTINGS.update(WATER_RIDES)
 
 ROAD_RIDES={'Market delivery car':'car','Market motorcycle':'motorcycle','Market bicycle':'bicycle'}
 ROAD_RIDES.update({f'Tacoma {kind}':f'tacoma-{kind}' for kind in ('car','motorcycle','bicycle')})
@@ -607,7 +611,7 @@ class ExploreMenu(HikeMenu):
             'Ferries':(*ferries.TERMINAL_OUTINGS,*(service.label for service in ferries.SERVICES.values())),
             'Passenger rail':tuple(rail.RIDES),
             'City rides':tuple(ROAD_RIDES),
-            'On the water':('Kayak on Commencement Bay','Canoe on Commencement Bay','Boat on Commencement Bay','Bainbridge ferry','Puget Sound kelp dive'),
+            'On the water':(*WATER_RIDES,'Kayak on Commencement Bay','Canoe on Commencement Bay','Boat on Commencement Bay','Bainbridge ferry','Puget Sound kelp dive'),
             'Market and waterfront':('Pike Place Market',*market_visit.DESTINATIONS),
             'Seattle':('Pike Place Market','Fish counter','Seattle Great Wheel','Space Needle'),
             'On foot':('Hoh Rain Forest walk','Local trails and activities')}
@@ -676,6 +680,8 @@ class PauseMenu:
             if flight and self.view.outing in (*AIRCRAFT,'helicopter'):
                 rows+=('Radio: request departure','Radio: request landing')
             return (*rows,'Back')
+        if self.page=='Coastal navigation':
+            return ('Nearest helipad','Nearest hospital','Nearest police station','Nearest marina','Clear waypoint','Back')
         if self.page=='Places':
             road=self.view.road
             if road.at_shop():return ('Repair vehicle','Change paint','Toggle street tune','Back')
@@ -691,6 +697,7 @@ class PauseMenu:
         if getattr(self.view,'road',None):return ('Resume','Driving controls','Places',*sky,'Vehicle damage: '+('On' if self.view.vehicle_damage else 'Off'),'Controller')
         flight=self.view.outing in AIRCRAFT and self.view.glider
         rows=('Resume','Controller','Flight controls','Flight guide')
+        if self.view.outing in (*AIRCRAFT,'helicopter','boat',*coastal_sites.CRAFT):rows+=('Coastal navigation',)
         return rows+(('Leave aircraft',) if flight else ())+sky
 
     def lines(self,width):
@@ -755,6 +762,12 @@ class PauseMenu:
                          else ('look-speed',('Gentle','Standard','Quick')))
             context=self.view.app_context
             context.registry.set_setting(context.identifier,key,choices[(choices.index(context.preferences[key])+direction)%len(choices)])
+        elif self.page=='Coastal navigation' and label!='Back':
+            flight=self.view.glider
+            kind=label.split()[-1]
+            flight.coastal_target=None if label=='Clear waypoint' else coastal_sites.nearest(
+                'police' if kind=='station' else kind,flight.x,flight.z)
+            self.view.resume_game()
         elif label.startswith('Radio:'):
             v=self.view
             v.photo_hint=v.airport_traffic.request(v.glider.x,v.glider.z,v.age,label.endswith('landing'))
@@ -878,7 +891,7 @@ class SoundVehicle(HangGlider):
     def __init__(self,kind,field):
         from types import SimpleNamespace
         self.kind=kind
-        self.boat=kind=='boat'
+        self.boat=kind in ('boat',*coastal_sites.CRAFT)
         self.aircraft=AIRCRAFT.get(kind)
         self.stops=[(name,*location('sound',lat,lon)) for name,lat,lon in PLACES]
         from pnw.seattle_places import places
@@ -992,8 +1005,7 @@ class SoundVehicle(HangGlider):
             if t==1:self.roll_state='taxi'
             return x,z,yaw+math.remainder(self.heading-yaw,math.tau)*u,pitch*(1-u)+.03*u
         if self.roll_state=='taxi':
-            strip=self.runway_at(self.x,self.z)
-            if self.descending:
+            if self.descending and math.dist((self.x,self.z),HANGAR)>22.:
                 self.throttle=max(.85,self.throttle)
                 self.roll_state='parked'
             else:
@@ -1037,14 +1049,18 @@ class SoundVehicle(HangGlider):
             self.roll_rate+=(roll*self.roll_gain*math.radians(self.aircraft.roll_rate)-self.roll_rate)*smooth
             self.roll_angle=math.remainder(self.roll_angle+self.roll_rate*dt,math.tau)
         self.pitch+=(max(-1.,min(1.,pitch))-self.pitch)*smooth
-        cruise=(22. if self.fast else 10.) if self.boat else self.aircraft.approach+(self.aircraft.maximum-self.aircraft.approach)*self.throttle
+        cruise=({'sailboat':5.,'yacht':12.,'jet-ski':17.}.get(self.kind,10.)*(2.2 if self.fast else 1.)) if self.boat else self.aircraft.approach+(self.aircraft.maximum-self.aircraft.approach)*self.throttle
+        if self.kind=='sailboat':
+            # Sheltered bay breeze from the southwest; tacking makes headway upwind.
+            wind_angle=math.remainder(self.heading-math.radians(225),math.tau)
+            cruise*=min(1.,.06+1.55*math.sin(wind_angle*.5)**2+abs(math.sin(wind_angle))*.45)
         if self.descending and self.aircraft:self.gear_down=True
         if self.descending:cruise=0. if self.boat else self.aircraft.approach
         if not self.boat and not self.descending:
             cruise=max(12.,cruise-8.*(1.-self.throttle)-40.*math.sin(self.elevation)-3.*self.flaps)
         if self.aircraft is RESEARCH_JET and self.gear_down and not self.descending:cruise*=.88
         self.speed+=(cruise-self.speed)*(-math.expm1(-dt/(self.aircraft.spool_time if self.aircraft else 1.)))
-        if self.boat:self.heading+=self.bank*dt*.64
+        if self.boat:self.heading+=self.bank*dt*{'yacht':.31,'jet-ski':1.15,'sailboat':.40}.get(self.kind,.64)
         else:
             self.turn_aircraft(dt)
             self.bank=self.roll_angle/math.radians(55)
@@ -1099,8 +1115,8 @@ class SoundVehicle(HangGlider):
 
     def controls(self,w,h):
         if not self.menu and self.roll_state=='taxi' and self.runway_at(self.x,self.z):
-            return [('descend','Take off',(w-12,0,12,2))]
-        if not self.menu and self.boat:return [('wheel','Helm',(w-11,0,11,3))]
+            return [('descend','Take off',(w-12,0,12,2)),('pause','Pause',(w-11,3,11,3))]
+        if not self.menu and self.boat:return [('wheel','Helm',(w-11,0,11,3)),('pause','Navigation',(w-12,3,12,3))]
         if not self.menu and self.aircraft is RESEARCH_JET:
             return []
         if not self.menu:return [('wheel','Flight',(w-11,0,11,3)),('pause','Pause',(w-11,3,11,3))]

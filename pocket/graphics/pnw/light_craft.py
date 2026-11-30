@@ -50,7 +50,7 @@ class Helicopter(HangGlider):
 
     def controls(self,w,h):
         buttons=super().controls(w,h)
-        if not self.menu:buttons.append(('ground-view','View (0)',(w-12,h-5,12,3)))
+        if not self.menu:buttons.extend((('pause','Pause',(w-11,3,11,3)),('ground-view','View (0)',(w-12,h-5,12,3))))
         return buttons
 
     def wheel_items(self):

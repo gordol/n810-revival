@@ -184,3 +184,10 @@ The game alignment in port-rail.json derives from OpenStreetMap contributors
 (ODbL). Filter the regional extract with osmium tags-filter for w/railway=rail,
 export it as GeoJSONSeq, and pipe it through pocket/tools/bake_port_tracks.py.
 The Seattle and Tacoma freight movements and dispatch intervals are illustrative.
+
+The facility positions and example moorings in coastal-sites.json derive from
+OpenStreetMap contributors (ODbL). Export regional nwr/leisure=marina,
+nwr/aeroway=helipad, and nwr/amenity=hospital,police as one osmium GeoJSONSeq
+file and w/man_made=pier as another. Run pocket/tools/bake_coastal_sites.py with
+those two files and water.mask.zlib. Marina boats occupy illustrative berths
+along mapped piers. Vessel types and helipad markings are game artwork.

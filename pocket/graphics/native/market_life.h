@@ -624,6 +624,64 @@ static void market_tied_hair(unsigned style,const float *color,float gait){
  }
 }
 
+/* Common hull stations, from transom to stem. Beam and sheer vary by craft. */
+static void marina_craft(int kind,float heel,float paint){
+ int sail=kind==37,ski=kind==38;
+ float length=ski?1.55f:sail?4.8f:7.0f,beam=ski?.61f:sail?1.46f:2.10f;
+ float depth=ski?.40f:sail?.83f:1.15f;
+ static const float widths[]={.69f,.94f,1.f,.86f,.53f,.02f};
+ glRotatef(heel,0,0,1);
+ for(int j=0;j<5;j++){
+  for(int side=-1;side<=1;side+=2){
+   glBegin(GL_QUAD_STRIP);
+   for(int e=0;e<2;e++){
+    int k=j+e;
+    float z=(k*.4f-1.f)*length,w=widths[k]*beam*side;
+    float sheer=depth*(.82f+.22f*fabsf(k-2.f)/3.f);
+    glColor3f(.18f,.28f,.34f);glVertex3f(w*.43f,-depth*.38f,z);
+    glColor3f(ski?.86f:.83f,ski?.39f:.85f,ski?.09f:.88f);glVertex3f(w,sheer,z);
+   }
+   glEnd();
+  }
+  glBegin(GL_QUAD_STRIP);glColor3f(.65f,.58f,.46f);
+  for(int e=0;e<2;e++){
+   int k=j+e;float y=depth*(.82f+.22f*fabsf(k-2.f)/3.f);
+   for(int side=-1;side<=1;side+=2)glVertex3f(side*widths[k]*beam,y,(k*.4f-1.f)*length);
+  }
+  glEnd();
+ }
+ glColor3f(.35f,.42f,.46f);glBegin(GL_QUADS);
+ glVertex3f(-beam*.69f,depth*.97f,-length);glVertex3f(beam*.69f,depth*.97f,-length);
+ glVertex3f(beam*.30f,-depth*.38f,-length);glVertex3f(-beam*.30f,-depth*.38f,-length);glEnd();
+ if(ski){
+  if(paint<0){
+   market_body(0,1.08f,-.18f,.23f,.36f,.22f,.84f,.36f,.12f);
+   market_body(0,1.57f,-.12f,.15f,.19f,.15f,.62f,.43f,.32f);
+   for(int side=-1;side<=1;side+=2){
+    market_body(side*.28f,.56f,-.18f,.11f,.31f,.15f,.16f,.19f,.21f);
+    market_body(side*.21f,1.02f,.12f,.085f,.10f,.31f,.64f,.45f,.33f);
+   }
+  }
+  market_body(0,.48f,-.24f,.39f,.19f,.72f,.17f,.19f,.21f);
+  market_panel(0,.41f,.42f,.12f,.38f,.13f,.14f,.17f,.18f);
+  market_panel(0,.76f,.40f,.34f,.07f,.07f,.18f,.19f,.20f);
+ }else if(sail){
+  market_body(0,.78f,-.25f,1.03f,.47f,1.68f,.83f,.84f,.78f);
+  market_panel(0,.8f,.35f,.055f,9.f,.055f,.61f,.64f,.65f);
+  market_panel(0,1.87f,-1.3f,.05f,.09f,1.7f,.55f,.56f,.59f);
+  if(paint<0){ /* Sails set underway. Berth boats have a furled mainsail. */
+   glBegin(GL_TRIANGLES);glColor3f(.93f,.90f,.81f);
+   glVertex3f(0,9.5f,.31f);glVertex3f(1.65f,1.99f,-2.6f);glVertex3f(0,1.99f,.31f);
+   glColor3f(.86f,.85f,.76f);glVertex3f(0,8.8f,.47f);glVertex3f(0,1.28f,4.15f);glVertex3f(.97f,2.f,.70f);glEnd();
+  }else market_body(0,2.f,-1.3f,.16f,.16f,1.7f,.77f,.74f,.67f);
+ }else{
+  market_body(0,1.07f,-.45f,1.74f,.87f,3.55f,.86f,.89f,.88f);
+  market_body(0,1.79f,-.15f,1.42f,.63f,2.31f,.17f,.28f,.32f);
+  market_body(0,2.26f,-.29f,1.49f,.22f,2.37f,.90f,.91f,.87f);
+  market_panel(0,2.46f,-.52f,.05f,1.27f,.05f,.61f,.63f,.64f);
+ }
+}
+
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  float leash_hand[3]={0.f,0.f,0.f};
@@ -746,6 +804,16 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,0,0,.80f,.06f,.48f,.25f,.23f,.22f);
    }
    glPopMatrix();
+  }else if(kind==35){
+   market_panel(0,0,0,7.3f,.08f,7.3f,.27f,.30f,.31f);
+   for(int side=-1;side<=1;side+=2){
+    market_panel(side*1.65f,.08f,0,.37f,.018f,2.85f,.96f,.95f,.84f);
+    market_panel(side*6.9f,.08f,0,.15f,.018f,7.f,.91f,.77f,.28f);
+    market_panel(0,.08f,side*6.9f,7.f,.018f,.15f,.91f,.77f,.28f);
+   }
+   market_panel(0,.08f,0,1.63f,.018f,.36f,.96f,.95f,.84f);
+  }else if(kind>=36 && kind<=38){
+   marina_craft(kind,pose,p[6]);
   }else if(kind==32){
    market_panel(0,pose,0,1.64f,1.15f,5.9f,.74f,.45f,.14f);
    for(int side=-1;side<=1;side+=2)for(int end=-1;end<=1;end+=2)
