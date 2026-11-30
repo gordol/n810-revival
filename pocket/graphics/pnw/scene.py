@@ -17,7 +17,7 @@ from pnw.river_detail import RiverQuality, shade_tree
 from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spruce_sprays, trail_cover
 from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understory
 from pnw import market_visit
-from pnw.traffic import BODY_SIZE,vehicle_type
+from pnw.traffic import BODY_SIZE,vehicle_type,vehicle_paint
 from pnw.locomotion import FootGait
 from pnw import coastal_sites, ferries, rail
 from pnw.outings import AIRCRAFT,AIR_SPORTS,start_sport,HANGAR,BAYS,ExploreMenu,PauseMenu,regional_vehicle
@@ -972,7 +972,7 @@ class RainierView:
                 road.speed=body.vx*math.sin(body.heading)+body.vz*math.cos(body.heading)
                 road.spin,road.damage=body.spin,body.damage
                 road.actor_kind=vehicle_type(key[0]+key[2])
-                road.paint=1+(key[0]+key[2])%4
+                road.paint=vehicle_paint(key[0]+key[2])
                 road.overhead=True
                 self.road=road
                 road.alert_patrol(self.traffic.bodies.values())
@@ -2488,7 +2488,7 @@ class RainierView:
                     car=StreetRide('car')
                     car.x,car.z,car.heading,car.chase_heading=u,v,0.,0.
                     car.actor_kind=vehicle_type(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2],household=True)
-                    car.paint=(slot[0]+slot[2])%5
+                    car.paint=vehicle_paint(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2])
                     car.garage_slot=slot
                     self.parked_cars.append(car)
                 self.nearby_walls=StreetObstacles(stand,len(stand)//7)
@@ -2667,7 +2667,7 @@ class RainierView:
                         grade=(axle_height(px+sn,pz+cs)-axle_height(px-sn,pz-cs))*.5
                         headlights(kind,px,road_y,pz,angle,grade,curve)
                     poses.append((kind,px,road_y+.06,pz,
-                                  math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),1+index%4+32*int(distance>100)))
+                                  math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),vehicle_paint(index)+32*int(distance>100)))
         rail_gain=air_gain=air_pitch=0.
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=crossing_walkers

@@ -144,6 +144,14 @@ def vehicle_type(identity,household=False):
     pool=HOUSEHOLD_POOL if household else TRAFFIC_POOL
     return pool[(seed ^ (seed >> 16))%len(pool)]
 
+def vehicle_paint(identity):
+    # Stable fleet mix independent of the body-style draw.
+    seed=((identity ^ 0x83721b)*2654435761)&0xffffffff
+    ticket=(seed ^ (seed>>16))%100
+    return (2 if ticket<25 else 7 if ticket<45 else 6 if ticket<62 else
+            5 if ticket<75 else 1 if ticket<86 else 4 if ticket<92 else
+            9 if ticket<96 else 8)
+
 def half_length(identity):
     return BODY_SIZE[vehicle_type(identity)][0]
 

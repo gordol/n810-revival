@@ -23,6 +23,10 @@ static void market_panel(float x,float y,float z,float w,float h,float d,float r
 
 /* Cross sections run from tail to nose. Each has a sill, a shoulder and
  * an inset roof or hood, so the glazing follows the rake of the pillars. */
+static const GLfloat fleet_paint[][3]={
+ {.68f,.022f,.032f},{.14f,.27f,.41f},{.83f,.84f,.82f},{.12f,.15f,.18f},{.37f,.035f,.072f},
+ {.58f,.61f,.64f},{.28f,.30f,.32f},{.065f,.073f,.080f},{.17f,.26f,.22f},{.57f,.50f,.40f}
+};
 static void street_vehicle(int van,unsigned paint,int lamps){
  static const float coupe[][5]={
   {-2.18f,.78f,.76f,.82f,.70f},{-1.74f,.94f,.85f,.92f,.78f},
@@ -34,9 +38,9 @@ static void street_vehicle(int van,unsigned paint,int lamps){
   {-1.30f,.94f,1.19f,2.08f,.85f},{-.58f,.94f,1.19f,2.08f,.85f},
   {.46f,.93f,1.17f,2.02f,.82f},{1.18f,.90f,1.10f,1.26f,.80f},
   {1.75f,.88f,.99f,1.05f,.80f},{2.14f,.84f,.86f,.92f,.77f}};
- static const float colors[][3]={{.73f,.12f,.055f},{.23f,.36f,.45f},{.74f,.71f,.62f},{.16f,.22f,.26f},{.43f,.17f,.18f}};
+
  const float (*profile)[5]=van?delivery:coupe;
- const float *body=colors[van && !paint?2:paint%5];
+ const float *body=fleet_paint[van && !paint?2:paint%10];
  for(int i=0;i<7;i++)for(int side=-1;side<=1;side+=2){
   glBegin(GL_QUAD_STRIP);
   for(int edge=0;edge<4;edge++)for(int end=0;end<2;end++){
@@ -143,8 +147,7 @@ static void heavy_vehicle(int kind,int lamps){
 }
 
 static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,int lamps){
- static const GLfloat colors[][3]={{.68f,.022f,.032f},{.14f,.27f,.41f},{.74f,.69f,.57f},
-                                    {.12f,.15f,.18f},{.37f,.035f,.072f}};
+
  const GLfloat sun[]={-.45f,.85f,.35f,0}, ambient[]={.41f,.44f,.48f,1};
  const GLfloat sky[]={.92f,.88f,.82f,1}, shine[]={.76f,.79f,.84f,1}, dull[]={.06f,.06f,.06f,1};
  glPushAttrib(GL_ENABLE_BIT|GL_LIGHTING_BIT|GL_CURRENT_BIT);
@@ -163,7 +166,7 @@ static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,in
   int glossy=m==1||m==10||m==11||m==15||m==21;
   glMaterialfv(GL_FRONT_AND_BACK,GL_SPECULAR,glossy?shine:dull);
   glMaterialf(GL_FRONT_AND_BACK,GL_SHININESS,glossy?46.f:8.f);
-  if(m==10||m==11)glColor3fv(colors[paint%5]);
+  if(m==10||m==11)glColor3fv(fleet_paint[paint%10]);
   else if(m==1)glColor3f(.095f,.17f,.23f);
   else if(m==13)glColor3f(lamps&1?1.f:.65f,.025f,.025f);
   else if(m==12)glColor3f(.58f,.24f,.04f);

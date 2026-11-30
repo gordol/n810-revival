@@ -538,7 +538,7 @@ class StreetRide:
             self.spin=self.slip=self.damage=0.
             return 'Repaired'
         if action=='paint':
-            self.paint=(self.paint+1)%5
+            self.paint=(self.paint+1)%10
             return 'Paint changed'
         if action=='tune':
             self.tuned=not self.tuned
