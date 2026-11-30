@@ -778,6 +778,7 @@ class RainierView:
         self.tent=self.story=False
         self.weather=0
         self.time_mode=0
+        self.train_trip=None
         self.golf=None
         self.season=0
         self.trip_pose=None
@@ -1064,7 +1065,12 @@ class RainierView:
             return True
         if self.outing in rail.RIDES.values():
             if x<width//6:self.outing='station'
-            elif x<width*3//7:self.ride_time=rail.sample(self.outing,self.ride_time)[2]
+            elif x<width*3//7:
+                self.ride_time=rail.sample(self.outing,self.ride_time)[2]
+                if self.train_trip:
+                    stops,_=self.train_trip
+                    index=next(i for i,station in enumerate(rail.routes()[self.outing][2]) if station[0]==self.ride_time)
+                    self.train_trip=stops,stops[index]
             elif x<width*4//7:self.notebook=ExploreMenu(self)
             elif x<width*3//4:self.sound=not self.sound
             else:self.pause_game()
@@ -1225,6 +1231,13 @@ class RainierView:
                     self.destination=(lane,-4.6)
                     self.stair_goal=(lane,-12.)
                 self.trail.guiding=self.trail.free_look=self.cruise=False
+            elif action=='board-train':
+                from pnw.timetables import next_train
+                trip=next_train(*self.camera[:2])
+                if trip:
+                    _,key,k,stops=trip
+                    self.start_outing(key)
+                    self.train_trip=(stops,stops[k])
             elif action=='start-golf':
                 from pnw.practice_golf import Round
                 self.golf=Round(market_visit.site('golf'))
@@ -1708,6 +1721,12 @@ class RainierView:
                 buttons.append(('stairs-up',label,(1,height-4,15,3)))
                 if level>3:buttons.append(('stairs-down',f'Down to level {level-1}',(width-18,height-4,17,3)))
             return buttons
+        if self.on_city_foot() and self.camera:
+            from pnw.timetables import next_train,clock
+            service=next_train(*self.camera[:2])
+            if service:
+                departure,key,_,_=service
+                buttons.append(('board-train',f'{key.title()} {clock(departure)}',(1,height-10,19,3)))
         if self.outing in market_visit.STREETS and self.camera:
             from pnw.seattle_places import places
             if not (self.lens or self.binoculars):
@@ -1787,6 +1806,7 @@ class RainierView:
             if not connection():
                 self.travel_error='Install the drive pack with make scenic-highways'
                 return
+        self.train_trip=None
         self.stair_landing=landing
         self.vehicle_slip=None
         self.ferry_vehicle=self.arriving_vehicle=None
@@ -1866,6 +1886,9 @@ class RainierView:
                     owner.x=owner.z=owner.yaw=0.
                     owner.pitch=-.08
                     self.ride_time=getattr(self,'boarding_time',0.) if self.outing in ferries.SERVICES else 0.
+                    if self.train_trip and self.outing in rail.RIDES.values():
+                        from pnw.timetables import scheduled_ride_time
+                        self.ride_time=scheduled_ride_time(rail.routes()[self.outing][2],*self.train_trip)
                     self.boarding_time=0.
                     if self.outing in market_visit.STREETS:
                         from pnw.market_life import Delivery,FishCounter
@@ -1993,7 +2016,12 @@ class RainierView:
         if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()) and not self.notebook:
             from pnw.outings import ride_pose
             previous=ride_pose(self.outing,self.ride_time)
-            self.ride_time+=dt
+            if self.train_trip and self.outing in rail.RIDES.values():
+                from pnw.timetables import scheduled_ride_time
+                stops,elapsed=self.train_trip
+                self.train_trip=stops,elapsed+dt
+                self.ride_time=scheduled_ride_time(rail.routes()[self.outing][2],*self.train_trip)
+            else:self.ride_time+=dt
             current=ride_pose(self.outing,self.ride_time)
             if self.outing in ferries.SERVICES:
                 sailing=ferries.SERVICES[self.outing]

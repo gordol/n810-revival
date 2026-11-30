@@ -92,6 +92,18 @@ def aircraft_near(x,z,time,ground,traffic=None,player_y=None):
     actors=[]
     for i,(rx,rz,heading,length,width) in enumerate(circuits()):
         if math.hypot(rx-x,rz-z)>12000:continue
+        if i==2 and traffic is not None:
+            from datetime import datetime
+            from pnw.timetables import pacific,seconds
+            now=datetime.now(pacific())
+            phase=seconds(now)%1800
+            slot=now.date(),now.hour,now.minute//30
+            if not 6<=now.hour<22 or phase>=PATH[-1][0]:
+                traffic.flights.pop(i,None)
+                continue
+            if getattr(traffic,'central_slot',None)!=slot:
+                traffic.flights[i]=(time,phase,False)
+                traffic.central_slot=slot
         sn,cs=math.sin(heading),math.cos(heading)
         if traffic is None:clock,missed=time+i*91+52,False
         else:

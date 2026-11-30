@@ -51,6 +51,37 @@ def corridors():
             cells.setdefault((math.floor(x/1000),math.floor(z/1000)),set()).add(key)
     return cells
 
+def scheduled_ride_time(stations,stops,elapsed):
+    if elapsed>=stops[-1]:return stations[-1][0]
+    index=max(0,bisect_right(stops,elapsed)-1)
+    fraction=max(0.,elapsed-stops[index])/max(1,stops[index+1]-stops[index])
+    return stations[index][0]+fraction*(stations[index+1][0]-stations[index][0])
+
+@lru_cache(maxsize=1)
+def platforms():
+    from pnw.rail import routes
+    cells={}
+    for key,(points,_,stations,_) in routes().items():
+        for index,(_,_,_,i) in enumerate(stations[:-1]):
+            x,z=points[i]
+            cells.setdefault((math.floor(x/64),math.floor(z/64)),[]).append((x,z,key,index))
+    return cells
+
+def next_train(x,z,now=None):
+    now=now or datetime.now(pacific())
+    cx,cz=math.floor(x/64),math.floor(z/64)
+    nearby=[(math.hypot(u-x,v-z),key,k) for i in range(cx-1,cx+2) for j in range(cz-1,cz+2)
+            for u,v,key,k in platforms().get((i,j),()) if math.hypot(u-x,v-z)<32]
+    candidates=[]
+    for _,key,k in nearby:
+        for offset in range(-1,8):
+            trips=day_trips(key,(now.weekday()+offset)%7)
+            for start,stops in trips:
+                departure=start+stops[k]+offset*86400
+                if departure>=seconds(now):candidates.append((departure,key,k,stops))
+            if any(row[1:3]==(key,k) for row in candidates):break
+    return min(candidates,default=None)
+
 def actors(x,z,ground,now=None):
     from pnw.terrain import location
     from pnw.rail import routes,sample
@@ -66,9 +97,7 @@ def actors(x,z,ground,now=None):
             for start,stops in day_trips(key,(now.weekday()+offset)%7):
                 elapsed=t-start-offset*86400
                 if not 0<=elapsed<stops[-1]:continue
-                index=bisect_right(stops,elapsed)-1
-                f=(elapsed-stops[index])/max(1,stops[index+1]-stops[index])
-                ride=stations[index][0]+f*(stations[index+1][0]-stations[index][0])
+                ride=scheduled_ride_time(stations,stops,elapsed)
                 (u,v,yaw,_,_),_,_=sample(key,ride)
                 if math.hypot(x-u,z-v)<850:yield 54,u,ground(u,v)+.18,v,math.degrees(yaw),0,0
     # Illustrative seasonal Alaska sailing, with approach and departure along Elliott Bay.
@@ -77,11 +106,3 @@ def actors(x,z,ground,now=None):
         distance=max(0.,(7*3600-t)*1.8,(t-16*3600)*2.1)
         u,v=px-.78*distance,pz+.62*distance
         if math.hypot(x-u,z-v)<2300:yield 53,u,.15,v,129 if t<7*3600 else -51,0,0
-    # Half-hour passenger departures on the central Sea-Tac runway.
-    px,pz=location('sound',47.4618,-122.3100)
-    phase=t%1800
-    if 6<=now.hour<22 and phase<220 and math.hypot(x-px,z-pz)<11000:
-        distance=max(0.,phase-30)**1.7*.70
-        u,v=px+.28*distance,pz-.96*distance
-        if math.hypot(x-u,z-v)<7000:
-            yield 28,u,ground(px,pz)+2.8+max(0.,distance-1250)*.11,v,164,0,2
