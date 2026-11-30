@@ -136,7 +136,9 @@ def build_world(outing,*,require_cache=False,prepare=False):
     mesh=regional_mesh(region,raw,aerial is not None,lambda:build_mesh(region,field,raw,aerial),require_cache=require_cache,prepare=prepare)
     if prepare:return aerial is not None
     count=len(mesh)//7
-    return field,Vec(0,0,0),mesh,count,array('I',[0]),(),count,aerial
+    from pnw.park_wildlife import attach
+    indices,spans=attach(mesh) if region=='sound' else (array('I',[0]),())
+    return field,Vec(0,0,0),mesh,count,indices,spans,count,aerial
 
 def build_mesh(region,field,raw,aerial):
     mesh = terrain_grid_mesh(field, raw, aerial, region)

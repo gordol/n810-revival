@@ -68,6 +68,7 @@ class Neighborhood:
         self.cell=None
         self.doors=[]
         self.walkers=[]
+        self.wildlife=[]
         self.room=None
         self.places=[]
         self.signals=[]
@@ -167,11 +168,23 @@ class Neighborhood:
                 display=f'{name} · {label}' if label and label.casefold()!=name.casefold() else name
                 self.places.append((px/10,pz/10,display))
                 frontages.add(px/10,pz/10,name,category)
+        woods=[];trees=[];buildings={}
         for tx,tz in nearby:
             road_bounds=bounds_by_tile[tx,tz]
             for kind,blob in self.db.execute('SELECT model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):
                 if kind in ('place','sidewalk'):continue
                 row=json.loads(zlib.decompress(blob))
+                if kind=='woodland':woods.extend(row)
+                elif kind=='tree':trees.append((row[0]/10,row[1]/10))
+                elif kind in ('building','garage','house'):
+                    _,ring,cx,cz,*_=row
+                    if ring:
+                        xs,zs=zip(*ring)
+                        l,r=(cx+min(xs))/10,(cx+max(xs))/10
+                        b,t=(cz+min(zs))/10,(cz+max(zs))/10
+                        for i in range(math.floor((l-6)/128),math.floor((r+6)/128)+1):
+                            for j in range(math.floor((b-6)/128),math.floor((t+6)/128)+1):
+                                buildings.setdefault((i,j),[]).append((l,r,b,t))
                 if kind=='signal':
                     self.signals.append((row[0]/10,row[1]/10));continue
                 if len(mesh)//7>247000:continue
@@ -307,6 +320,17 @@ class Neighborhood:
                         boxes.get((math.floor(u/32),math.floor(v/32)),())):break
             else:
                 if abs(ground(*path[0])-ground(*path[-1]))<.6:self.walkers.append(door)
+        from pnw.park_wildlife import habitat_sites
+        from pnw.seattle_places import nearby_driving_segments
+        def blocked(px,pz,radius):
+            if any(l-radius<=px<=r+radius and b-radius<=pz<=t+radius for l,r,b,t in
+                   buildings.get((math.floor(px/128),math.floor(pz/128)),())):return True
+            segments=nearby_driving_segments(math.floor(px/32),math.floor(pz/32),1,False)
+            for ax,az,dx,dz,l2,w in segments:
+                f=max(0.,min(1.,((px-ax)*dx+(pz-az)*dz)/l2))
+                if math.hypot(px-ax-f*dx,pz-az-f*dz)<radius+w:return True
+            return False
+        self.wildlife=habitat_sites(woods,trees,blocked)
         return mesh
 
     def nearby(self,x,z):
