@@ -40,7 +40,7 @@ HANGAR=location('sound',PLACES[0][1],PLACES[0][2])
 HANGAR=(HANGAR[0]+70.,HANGAR[1])
 BAYS={'thun':(-8.,'Trainer'),'hangar-jet':(8.,'Research jet')}
 AIR_SPORTS=('skydive','balloon','scuba')
-OUTINGS={'Helicopter at Thun Field':'helicopter','Thun Field hangar':'hangar','Skydive over Rainier':'skydive','Balloon over the Sound':'balloon','Plane from Rainier':'plane','Plane from Thun Field':'thun','Research jet from Rainier':'jet',
+OUTINGS={'Mary Bridge rooftop approach':'hospital-helicopter','Helicopter at Thun Field':'helicopter','Thun Field hangar':'hangar','Skydive over Rainier':'skydive','Balloon over the Sound':'balloon','Plane from Rainier':'plane','Plane from Thun Field':'thun','Research jet from Rainier':'jet',
          'Canoe on Commencement Bay':'canoe','Kayak on Commencement Bay':'kayak','Boat on Commencement Bay':'boat','Puget Sound kelp dive':'scuba','Hoh Rain Forest walk':'hoh','Bainbridge ferry':'ferry','Seattle Great Wheel':'wheel',
          'Pike Place Market':'market','Fish counter':'fishshop','Space Needle':'needle'}
 
@@ -606,7 +606,7 @@ class StreetRide:
 
 
 class ExploreMenu(HikeMenu):
-    groups={'Fly':('Thun Field hangar','Helicopter at Thun Field','Skydive over Rainier','Balloon over the Sound','Plane from Rainier','Plane from Thun Field','Research jet from Rainier','Hang glide','Paramotor'),
+    groups={'Fly':('Thun Field hangar','Helicopter at Thun Field','Mary Bridge rooftop approach','Skydive over Rainier','Balloon over the Sound','Plane from Rainier','Plane from Thun Field','Research jet from Rainier','Hang glide','Paramotor'),
             'Mountain sports':('Put on skis','Climb summit ice','Mountain bike loop'),
             'Ferries':(*ferries.TERMINAL_OUTINGS,*(service.label for service in ferries.SERVICES.values())),
             'Passenger rail':tuple(rail.RIDES),

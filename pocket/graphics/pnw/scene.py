@@ -1849,8 +1849,17 @@ class RainierView:
                         self.shop_target=None
                         self.delivery=Delivery()
                         self.fish_counter=FishCounter()
+                    if self.outing=='hospital-helicopter':
+                        self.outing='helicopter'
                     if self.outing in AIRCRAFT or self.outing in ('canoe','kayak','boat','helicopter',*coastal_sites.CRAFT):
                         self.glider=regional_vehicle(self.outing,world[0])
+                        if self.pending_outing=='hospital-helicopter':
+                            pad=next(site for site in coastal_sites.sites() if site[1]=='Mary Bridge Heliport')
+                            self.glider.coastal_target=pad
+                            self.glider.x,self.glider.z=pad[2:4]
+                            self.glider.altitude=surface(world[0],*pad[2:4])+65.
+                            self.glider.clearance=65.
+                            self.glider.external=True
                     elif self.outing=='hangar':
                         owner.x,owner.z=HANGAR[0],HANGAR[1]-45
                         owner.pitch=-.055
