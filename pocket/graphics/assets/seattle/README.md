@@ -191,3 +191,28 @@ nwr/aeroway=helipad, and nwr/amenity=hospital,police as one osmium GeoJSONSeq
 file and w/man_made=pier as another. Run pocket/tools/bake_coastal_sites.py with
 those two files and water.mask.zlib. Marina boats occupy illustrative berths
 along mapped piers. Vessel types and helipad markings are game artwork.
+
+### Recreation and scenic highways
+
+Explore → Neighborhood visits opens the UW Quad, Agua Verde Paddle Club, the
+Ballard Locks, several troll sculptures, the game-day plaza and Jefferson Park
+practice golf. In golf, face the flag, tap **Backswing**, then **Strike** as
+the power rises. Walk to the ball for the next stroke. The wedge and putter
+buttons switch clubs. Agua Verde has a **Rent kayak** action by the launch.
+
+`make gui EXTRA="--outing olympic-drive"` prepares an optional offline scenery
+pack on its first run. `make scenic-highways` installs it separately. Set
+`WASHINGTON_PBF=/path/to/washington.osm.pbf` on either command to reuse a
+Washington extract. The builder uses the Washington extract from Geofabrik
+(© OpenStreetMap contributors, ODbL) and Mapzen Terrarium elevation tiles.
+It installs scenic-highways.sqlite next to the default regional pack. The
+renderer reads local road segments and elevation tiles as the player moves.
+The mountain outing starts on SR 410 near Greenwater. The Olympic outing
+starts on US 101 near Hama Hama on Hood Canal.
+
+The offline rail board repeats regular service from the week of November 30,
+2026, derived from the Sound Transit and Amtrak GTFS feeds linked above.
+Boarding at a station skips the wait for the next modeled trip. The original
+Explore rail outings remain available for immediate rides. Airline departures
+and summer cruise sailings follow illustrative local schedules. Holiday
+exceptions and live delays are outside this timetable.
