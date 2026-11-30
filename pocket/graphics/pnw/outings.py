@@ -1127,7 +1127,13 @@ class SoundVehicle(HangGlider):
         bearing=round(math.degrees(math.atan2(x-self.x,z-self.z)))%360
         distance=math.hypot(x-self.x,z-self.z)/1852
         if self.boat:
-            super().draw(ink,w,h)
+            ink.fill((.5,.6,15,3.4),0x203837DC)
+            ink.label(1,1,f'{self.speed/.514444:.1f} kt',0xFFF4DC)
+            ink.label(1,2,f'HDG {round(math.degrees(self.heading))%360:03d}°',0xFFF4DC)
+            if self.kind=='sailboat':ink.label(1,3,'Wind from SW',0xFFF4DC)
+            if self.menu:
+                for _,_,angle in self.wheel_items():ink.sector(w/2,h/2,self.radius(w,h),angle)
+            if getattr(self,'coastal_target',None):return
             ink.label(1,h-3,name,0xFFF4DC)
             ink.label(1,h-2,f'{distance:.1f} NM  {bearing:03d} deg',0xFFF4DC)
             return

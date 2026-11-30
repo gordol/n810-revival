@@ -813,6 +813,14 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    market_panel(0,.08f,0,1.63f,.018f,.36f,.96f,.95f,.84f);
   }else if(kind>=36 && kind<=38){
+   if(p[6]>=0){
+    /* The boat position is offset 3.5 metres from its mapped finger pier. */
+    market_panel(-3.5f,-.04f,0,.65f,.52f,5.6f,.46f,.39f,.30f);
+    for(int end=-1;end<=1;end+=2){
+     market_panel(-3.5f,-.65f,end*4.7f,.15f,1.55f,.15f,.30f,.28f,.25f);
+     market_panel(-2.81f,.05f,end*3.1f,.06f,.27f,.33f,.15f,.17f,.17f);
+    }
+   }
    marina_craft(kind,pose,p[6]);
   }else if(kind==32){
    market_panel(0,pose,0,1.64f,1.15f,5.9f,.74f,.45f,.14f);
