@@ -1856,9 +1856,9 @@ class RainierView:
                         self.glider=regional_vehicle(self.outing,world[0])
                         if self.pending_outing=='agua-kayak':
                             from pnw.terrain import location
-                            self.glider.x,self.glider.z=location('sound',47.65113,-122.31446)
+                            self.glider.x,self.glider.z=location('sound',47.651298,-122.314344)
                             self.glider.inland=True
-                            self.glider.heading=math.pi
+                            self.glider.heading=math.pi/2
                             self.glider.altitude=surface(world[0],self.glider.x,self.glider.z)-.52
                         if self.pending_outing=='hospital-helicopter':
                             pad=next(site for site in coastal_sites.sites() if site[1]=='Mary Bridge Heliport')

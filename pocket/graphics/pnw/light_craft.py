@@ -86,9 +86,9 @@ class PaddleCraft(HangGlider):
         z=max(south,min(north,self.z+dt*self.speed*math.cos(self.heading)))
         from pnw.inland_water import wet
         inland=getattr(self,'inland',False)
-        if wet(x,z) if inland else height(x,z)<=.01:
+        navigable=wet(x,z) if inland else height(x,z)<=.01
+        if navigable:
             self.x,self.z=x,z
-            if inland:self.altitude=height(x,z)-.52
         else:self.speed=0.
         return self.x,self.z,self.heading,.055
 
