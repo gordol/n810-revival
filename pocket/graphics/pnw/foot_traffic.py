@@ -25,7 +25,7 @@ def journey(path,way,points):
             end=route[-1]
             options=[]
             for other,kind,line in tile(path,math.floor(end[0]/512),math.floor(end[1]/512)):
-                if other in used or kind in ('crossing','rail'):continue
+                if other in used or kind in ('crossing','rail','cycleway'):continue
                 if line[-1]==end:line=line[::-1]
                 if line[0]==end:options.append((other,line))
             if not options:break
@@ -43,7 +43,7 @@ def actors(x,z,age,ground,path):
     for i in range(cx-1,cx+2):
         for j in range(cz-1,cz+2):
             for way,kind,points in tile(path,i,j):
-                if way%7 or kind in ('crossing','rail') or way in candidates:continue
+                if way%7 or kind in ('crossing','rail','cycleway') or way in candidates:continue
                 if min(math.hypot(u-x,v-z) for u,v in points)>210:continue
                 candidates[way]=points
     walkers=[]
@@ -90,6 +90,7 @@ def draw_paths(path,cells,x,z,ground,face,limit):
                 steps=max(1,math.ceil(length/12))
                 strips=((-1.45,1.45,.045,(.35,.32,.29)),(-.76,-.67,.13,(.52,.50,.46)),
                         (.67,.76,.13,(.52,.50,.46))) if kind=='rail' else ((-.85,.85,.085,(.63,.60,.55)),)
+                if kind=='cycleway':strips=((-1.65,1.65,.088,(.29,.32,.31)),)
                 for step in range(steps):
                     for l,r,h,color in strips:
                         quad=[(ax+dx*t/steps+nx*w,az+dz*t/steps+nz*w)

@@ -73,4 +73,4 @@ def bake_traffic(region,folder,database):
                     cells.update((math.floor((x+(u-x)*i/n)/512),math.floor((z+(v-z)*i/n)/512)) for i in range(n+1))
                 db.executemany('INSERT INTO traffic_cells VALUES(?,?,?)',((i,j,way) for i,j in cells))
         db.execute('CREATE INDEX traffic_tile ON traffic_cells(tx,tz)')
-        db.execute('PRAGMA user_version=13')
+        db.execute('PRAGMA user_version=14')
