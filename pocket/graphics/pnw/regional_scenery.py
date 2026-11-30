@@ -67,6 +67,7 @@ class Neighborhood:
         self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.cell=None
+        self.escapes=[]
         self.doors=[]
         from pnw.park_wildlife import Encounters
         self.encounters=Encounters()
@@ -88,6 +89,7 @@ class Neighborhood:
                           key=lambda door:math.hypot(door.x-x,door.z-z),default=None)
         if self.cell==cell and room==self.room:return None
         self.room=None
+        self.escapes=[]
         self.doors=[]
         self.cell=cell
         mesh=array('f');self.places=[];self.signals=[];self.parking={}
@@ -99,6 +101,9 @@ class Neighborhood:
         if abs(cell[0]-math.floor(-9702/512))<=1 and abs(cell[1]-math.floor(47670/512))<=1:
             from pnw.quad import lawn_mesh
             lawn_mesh(ground,face)
+        if not airborne:
+            from pnw.street_furniture import mesh as furniture_mesh
+            furniture_mesh(x,z,ground,face,field)
         services=service_signs(x,z,ground,face)
         from pnw.regional_roads import tile
         from pnw import carriageways
@@ -158,6 +163,10 @@ class Neighborhood:
                 for corners in json.loads(zlib.decompress(blob)):
                     if len(mesh)//7>=246000:break
                     pieces=carriageways.sidewalk([(u/10,v/10) for u,v in corners],path)
+                    for piece in pieces:
+                        for (a,b),(c,d) in zip(piece,piece[1:]+piece[:1]):
+                            ya,yb=ground(a,b),ground(c,d)
+                            face(((a,ya+.02,b),(c,yb+.02,d),(c,yb+.13,d),(a,ya+.02,b),(c,yb+.13,d),(a,ya+.13,b)),(.48,.47,.44),0.)
                     for polygon in (poly for piece in pieces for poly in pavement_faces(piece,field)):
                         verts=[(u,ground(u,v)+.13,v) for u,v in polygon]
                         for i in range(1,len(verts)-1):
@@ -319,6 +328,11 @@ class Neighborhood:
                 for a,b in zip(points,points[1:]+points[:1]):
                     av=(a[0],ground(*a)-1,a[1]);bv=(b[0],ground(*b)-1,b[1])
                     at=(a[0],top,a[1]);bt=(b[0],top,b[1])
+                    if not airborne and height>=5 and math.hypot(x-px,z-pz)<360 and len(mesh)//7<224000:
+                        for piece in carriageways.frontage_pavement(a,b,path):
+                            for polygon in pavement_faces(piece,field):
+                                vs=[(u,ground(u,v)+.122,v) for u,v in polygon]
+                                for i in range(1,len(vs)-1):face((vs[0],vs[i],vs[i+1]),(.67,.65,.60),.260)
                     material=.229 if height>28 else .228
                     if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
                     if self.room and doors and self.room in doors and self.room.edge==(a,b):
@@ -341,6 +355,10 @@ class Neighborhood:
                                for a,b in zip(points,points[1:]+points[:1]))%2
                     if inside:service_bay(points,curb,ground,face)
                 if roof:
+                    if not airborne and kind=='building' and not doors and (cx^cz)%7==0:
+                        from pnw.city_climbs import escape
+                        ladder=escape(points,ground,top,face)
+                        if ladder:self.escapes.append(ladder)
                     for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
         from pnw.park_wildlife import habitat_sites
         from pnw.seattle_places import nearby_driving_segments

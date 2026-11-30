@@ -183,26 +183,6 @@ def build(center,height,quad):
     wall(3.3,4.8,pad+1.12,pad+1.55,-35.8,(.08,.24,.22))
     lettering('CYCLE HIRE',3.38,pad+1.23,-35.82,.18,(.93,.89,.69))
     block(3.96,4.03,pad,pad+1.12,-35.82,-35.75,(.26,.28,.27))
-    for i in range(4):
-        u,v=3.15+i*.57,-36.9+i*.16
-        bike=i<2
-        radius=.32 if bike else .11
-        frame=(.18,.47,.34) if bike else (.83,.43,.13)
-        for axle in (u-.54,u+.54):
-            for k in range(20):
-                a,b=k*math.tau/20,(k+1)*math.tau/20
-                stroke(axle+radius*math.cos(a),pad+radius*(1+math.sin(a)),
-                       axle+radius*math.cos(b),pad+radius*(1+math.sin(b)),v,.026,(.11,.13,.14))
-        stroke(u-.54,pad+radius,u,pad+radius,v,.042,frame)
-        stroke(u,pad+radius,u+.48,pad+.81,v,.027,frame)
-        stroke(u+.54,pad+radius,u+.47,pad+1.04,v,.021,frame)
-        block(u+.44,u+.5,pad+1.02,pad+1.06,v-.21,v+.21,(.12,.14,.14))
-        if bike:
-            stroke(u-.54,pad+radius,u-.16,pad+.84,v,.025,frame)
-            stroke(u,pad+radius,u-.16,pad+.84,v,.025,frame)
-            stroke(u-.16,pad+.80,u+.48,pad+.81,v,.025,frame)
-            block(u-.28,u-.10,pad+.84,pad+.89,v-.075,v+.075,(.15,.13,.11))
-
     iron=(.16,.19,.18)
     trim=(.28,.34,.31)
     red=(.96,.075,.055)
@@ -487,11 +467,19 @@ def build(center,height,quad):
             if front:
                 span(u-r,u+r,4.15,6.03,.16,(.28,.36,.38),.244)
                 span(u-.04,u+.04,4.15,6.03,.18,sash)
+            # A level canopy at each entrance steps up the hill bay by bay.
+            def canopy(t,y,d):
+                px,_,pz=point(*facade(t,0.,d))
+                sx,sz=offset(center,*((8.5+u,-27.) if front else (8.5,-27.+u)))
+                return px,floor_height(center,height,sx,sz)+y,pz
+            def awning(a,b,low,high,d,color):
+                quad([canopy(a,low,d),canopy(b,low,d),canopy(b,high,d),canopy(a,high,d)],color,0.)
             for stripe in range(8):
                 a=(j+stripe/8)*width;b=a+width/8
                 cloth=(.89,.88,.75) if stripe%2 else (.10,.38,.32)
-                panel((facade(a,3.68,.13),facade(b,3.68,.13),facade(b,3.16,1.43),facade(a,3.16,1.43)),cloth)
-                span(a,b,2.94,3.16,1.43,cloth)
+                quad([canopy(a,3.70,.13),canopy(b,3.70,.13),canopy(b,3.46,1.43),canopy(a,3.46,1.43)],cloth,0.)
+                awning(a,b,3.30,3.49,1.43,(.08,.32,.30))
+                if j%4==0:awning(a,b,2.94,3.30,1.42,cloth)
     wall(8.5,27.,6.32,7.05,-27.22,stone)
     lettering('CORNER MARKET',12.25,6.40,-27.24,.52,sash)
     frontage_edge=None

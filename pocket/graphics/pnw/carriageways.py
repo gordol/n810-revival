@@ -92,3 +92,30 @@ def sidewalk(points,path):
         pieces=[fragment for piece in pieces for fragment in subtract(piece,road)]
         if not pieces:break
     return pieces
+
+
+def frontage_pavement(a,b,path):
+    """Join a commercial building to a nearby parallel road at its curb."""
+    from pnw.regional_roads import tile
+    dx,dz=b[0]-a[0],b[1]-a[1]
+    length=math.hypot(dx,dz)
+    if length<2:return
+    count=max(1,math.ceil(length/8))
+    for i in range(count):
+        middle=(i+.5)/count
+        x,z=a[0]+dx*middle,a[1]+dz*middle
+        chosen=None
+        for rx,rz,ex,ez,l2,width in tile(path,math.floor(x/512),math.floor(z/512)):
+            if l2<1 or abs(dx*ex+dz*ez)<.94*length*math.sqrt(l2):continue
+            t=((x-rx)*ex+(z-rz)*ez)/l2
+            if not 0<=t<=1:continue
+            u,v=rx+t*ex-x,rz+t*ez-z
+            distance=math.hypot(u,v)
+            gap=distance-width
+            if not .35<gap<7 or chosen and gap>=chosen[0]:continue
+            chosen=gap,u/distance,v/distance
+        if chosen:
+            gap,u,v=chosen
+            pts=[(a[0]+dx*k/count+u*w,a[1]+dz*k/count+v*w)
+                 for k,w in ((i,0),(i+1,0),(i+1,gap),(i,gap))]
+            yield from sidewalk(pts,path)
