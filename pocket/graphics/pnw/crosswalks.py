@@ -31,7 +31,29 @@ def nearby_crossings(x,z):
     return sorted(rows,key=lambda row:math.hypot(row[0]-x,row[1]-z))[:4]
 
 
-def pedestrian_trip(row,age,signals,ground):
+@lru_cache(maxsize=1)
+def junction_cells():
+    links={}
+    for city in ('seattle','tacoma'):
+        for _,kind,points,_,_ in street_lines(city):
+            if kind=='pedestrian':continue
+            for a,b in zip(points,points[1:]):
+                links.setdefault(a,set()).add(b)
+                links.setdefault(b,set()).add(a)
+    cells={}
+    for (x,z),neighbors in links.items():
+        if len(neighbors)>=3:
+            cells.setdefault((math.floor(x/32),math.floor(z/32)),[]).append((x,z))
+    return cells
+
+
+def midblock(x,z):
+    i,j=math.floor(x/32),math.floor(z/32)
+    return not any(math.hypot(x-u,z-v)<16 for a in range(i-1,i+2) for b in range(j-1,j+2)
+                   for u,v in junction_cells().get((a,b),()))
+
+
+def pedestrian_trip(row,age,signals,ground,fixtures=None):
     x,z,dx,dz,curb,identity=row
     bearing=math.atan2(dx,dz)
     level=ground(x,z)
@@ -50,6 +72,19 @@ def pedestrian_trip(row,age,signals,ground):
     speed=1.45+identity%5*.06
     duration=2*curb/speed
     start=2.
+    if fixtures is not None and (nearby or midblock(x,z)):
+        # A white walk icon opens every protected phase, even if no one arrives.
+        # The flashing hand gives walkers already on the stripes time to finish.
+        signal_time=clock%32
+        walk=1 if signal_time<5 else 2 if signal_time<16 and int(age*2)%2 else 0
+        for side in (-1,1):
+            px,pz=x+side*dz*(curb+.45),z-side*dx*(curb+.45)
+            if nearby:
+                yaw=math.degrees(math.atan2(-side*dz,side*dx))
+                fixtures.append((26,px,ground(px,pz),pz,yaw,walk,0))
+            else:
+                amber=t<start+duration and int(age*4)%2==0
+                fixtures.append((27,px,ground(px,pz),pz,math.degrees(bearing)+(180 if side<0 else 0),int(amber),0))
     if t>start+duration+1.5:return None,None
     sign=1 if (cycle+identity)%2 else -1
     travel=max(0.,min(2*curb,(t-start)*speed))

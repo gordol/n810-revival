@@ -2524,7 +2524,7 @@ class RainierView:
                     from pnw.crosswalks import nearby_crossings,pedestrian_trip
                     stops=[]
                     for crossing in nearby_crossings(x,z):
-                        walker,stop=pedestrian_trip(crossing,self.age,signals,terrain)
+                        walker,stop=pedestrian_trip(crossing,self.age,signals,terrain,crossing_walkers)
                         if walker:crossing_walkers.append(walker)
                         if stop:stops.append(stop)
                     signals.extend(stops)
