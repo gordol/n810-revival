@@ -162,7 +162,7 @@ class DesktopWindow(Window):
 def main():
     p=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     p.add_argument('--state',type=Path,default=Path.home()/'.local/state/current-world/graphics')
-    p.add_argument('--outing',choices=('colman-car','pier50-bicycle','tahlequah-ferry','ferry','bremerton-ferry','vashon-ferry','southworth-vashon','bremerton-fast','vashon-water-taxi','pickup','electric','motorbike','kayak','canoe','helicopter','hospital-helicopter','boat','yacht','sailboat','jet-ski','sounder','cascades','link','tline','jet','thun','hangar','scuba','market','bakery','gum','car','sports-car','scooter','motorcycle','bicycle','tacoma-car','tacoma-motorcycle','tacoma-bicycle'),help='Open directly at a regional destination or in a vehicle')
+    p.add_argument('--outing',choices=('colman-car','pier50-bicycle','tahlequah-ferry','ferry','bremerton-ferry','vashon-ferry','southworth-vashon','bremerton-fast','vashon-water-taxi','atv','dirt-bike','dune-buggy','golf-cart','moped','pickup','electric','motorbike','kayak','canoe','helicopter','hospital-helicopter','boat','yacht','sailboat','jet-ski','sounder','cascades','link','tline','jet','thun','hangar','scuba','market','bakery','gum','car','sports-car','scooter','motorcycle','bicycle','tacoma-car','tacoma-motorcycle','tacoma-bicycle'),help='Open directly at a regional destination or in a vehicle')
     p.add_argument('--explore',action='store_true',help='Open Rainier Walk and Northwest outings at startup')
     p.add_argument('--mobile-shell',action='store_true')
     p.add_argument('--ui-scale',type=int,choices=(1,2,3,4),default=2 if os.environ.get('POCKET_TERMUX')=='1' else 1,help='Scale desktop pixels and pointer targets together')

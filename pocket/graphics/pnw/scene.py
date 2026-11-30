@@ -2684,7 +2684,7 @@ class RainierView:
             pitch=.34
         if self.road and self.road.overhead:
             equipment=None
-            player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),int(self.road.braking)+64*int(self.weather in (2,5) and abs(self.road.speed)>4)+2.*int(daylight<.65 or bool(self.weather))+16*int(self.road.damage>.35)+32*int(self.road.actor_kind==19),self.road.paint)
+            player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),int(self.road.braking)+64*int(self.weather in (2,5) and abs(self.road.speed)>4)+2.*int(daylight<.65 or bool(self.weather))+16*int(self.road.damage>.35)+32*int(self.road.actor_kind in (19,39,40,41,42,43)),self.road.paint)
             if self.road.actor_kind==9:player=(*player[:5],self.age%1 if self.road.siren else -1.,player[6])
             poses=poses[:actor_limit-1]+[player]
             yaw=self.road.chase_heading
@@ -2721,7 +2721,7 @@ class RainierView:
             packed=[]
             for pose in poses:
                 slopes=(0.,0.)
-                if self.outing not in ferries.SERVICES and pose[0] in (5,9,10,11,12,14,17,18,19,15,22,23,24,25):
+                if self.outing not in ferries.SERVICES and pose[0] in (5,9,10,11,12,14,17,18,19,15,22,23,24,25,39,40,41,42,43):
                     px,py,pz=pose[1:4]
                     angle=math.radians(pose[4])
                     sn,cs=math.sin(angle),math.cos(angle)

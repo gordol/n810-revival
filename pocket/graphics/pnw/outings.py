@@ -50,6 +50,8 @@ OUTINGS.update(WATER_RIDES)
 
 ROAD_RIDES={'Market delivery car':'car','Market motorcycle':'motorcycle','Market bicycle':'bicycle'}
 ROAD_RIDES.update({f'Tacoma {kind}':f'tacoma-{kind}' for kind in ('car','motorcycle','bicycle')})
+TRAIL_RIDES={'ATV':'atv','Dirt bike':'dirt-bike','Dune buggy':'dune-buggy','Golf cart':'golf-cart','Moped':'moped'}
+ROAD_RIDES.update(TRAIL_RIDES)
 ROAD_RIDES.update({'Market rental scooter':'scooter','Pickup':'pickup','Electric':'electric','Motorbike':'motorbike','Sports car to Tacoma':'sports-car'})
 OUTINGS.update(ROAD_RIDES)
 OUTINGS.update(ferries.TERMINAL_OUTINGS)
@@ -355,7 +357,8 @@ class StreetRide:
         from pnw.seattle_places import delivery_route,street_lines,tacoma_corridor
         self.overhead=False
         self.kind=kind.removeprefix('tacoma-')
-        fleet={'pickup':17,'electric':18,'motorbike':19}
+        fleet={'pickup':17,'electric':18,'motorbike':19,'atv':39,'dirt-bike':40,'dune-buggy':41,'golf-cart':42,'moped':43}
+        self.overhead=kind in TRAIL_RIDES.values()
         if kind in fleet:self.kind='sports-car'
         self.assist=os.environ.get('POCKET_KID_MODE')=='1'
         self.route=(next(points for name,_,points,_,_ in street_lines('tacoma') if name=='Dock Street' and len(points)>=30)
@@ -451,7 +454,7 @@ class StreetRide:
         steer=max(-1.,min(1.,sticks[0]+self.drag[0]+('right' in self.keys)-('left' in self.keys)))
         pedal=max(-1.,min(1.,-sticks[1]+self.drag[1]+('up' in self.keys)-('down' in self.keys)))
         maximum={'car':12.,'motorcycle':16.,'bicycle':6.,'scooter':5.5,'sports-car':62.}[self.kind]
-        maximum={11:25.,12:29.,17:40.,18:51.,19:44.,9:58.}.get(self.actor_kind,maximum)
+        maximum={11:25.,12:29.,17:40.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
         if self.tuned:maximum*=1.12
         target=(pedal if pedal else float(self.cruise))*maximum*(1.-.60*self.damage)
         if self.assist:target=max(0.,min(5.,target))
@@ -479,7 +482,7 @@ class StreetRide:
             if self.leg==len(self.route):self.speed=0.;self.cruise=False
         else:
             wheelbase={'car':2.6,'motorcycle':1.45,'bicycle':1.1,'scooter':1.,'sports-car':2.65}[self.kind]
-            if self.actor_kind==19:wheelbase=1.45
+            wheelbase={19:1.45,39:1.25,40:1.44,41:2.1,42:1.65,43:1.2}.get(self.actor_kind,wheelbase)
             steer_angle=.48/(1.+abs(self.speed)*.075) if self.kind=='sports-car' else .48
             self.heading+=distance*math.tan(steer_angle*self.steer)*(1.-.22*self.wetness*min(1.,abs(self.speed)/16.))/wheelbase+self.spin*dt
             self.spin*=math.exp(-1.8*dt)
@@ -610,7 +613,8 @@ class ExploreMenu(HikeMenu):
             'Mountain sports':('Put on skis','Climb summit ice','Mountain bike loop'),
             'Ferries':(*ferries.TERMINAL_OUTINGS,*(service.label for service in ferries.SERVICES.values())),
             'Passenger rail':tuple(rail.RIDES),
-            'City rides':tuple(ROAD_RIDES),
+            'City rides':tuple(k for k in ROAD_RIDES if k not in TRAIL_RIDES),
+            'Trail and leisure rides':tuple(TRAIL_RIDES),
             'On the water':(*WATER_RIDES,'Kayak on Commencement Bay','Canoe on Commencement Bay','Boat on Commencement Bay','Bainbridge ferry','Puget Sound kelp dive'),
             'Market and waterfront':('Pike Place Market',*market_visit.DESTINATIONS),
             'Seattle':('Pike Place Market','Fish counter','Seattle Great Wheel','Space Needle'),
