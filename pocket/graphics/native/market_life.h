@@ -904,6 +904,14 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     float a=b*.898f;
     if((int)pose!=2)market_body(2.f*cosf(a),4.35f+.4f*sinf(a*3),2.f*sinf(a),2.15f,1.39f,1.95f,
        pose==3?.97f:pose==1?.70f:.29f,pose==3?.75f:pose==1?.37f:.48f,pose==3?.82f:.18f);
+    if((int)pose==3){
+     for(int k=0;k<8;k++){
+      float petal=k*2.40f+b;
+      float offset=.52f+.13f*k;
+      market_body(2.f*cosf(a)+offset*cosf(petal),4.50f+.82f*sinf(petal*1.3f),
+                  2.f*sinf(a)+offset*sinf(petal),.52f,.36f,.57f,.95f,.80f+.08f*cosf(petal),.84f);
+     }
+    }
    }
   }else if(kind==46){
    float r=p[6]?.52f:.46f,g=p[6]?.51f:.31f,b=p[6]?.48f:.18f;
@@ -919,6 +927,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    market_body(0,.56f,0,.43f,.58f,.43f,.48f,.32f,.18f);
    for(int i=0;i<2;i++)market_body(0,.30f+i*.49f,0,.45f,.04f,.45f,.23f,.24f,.23f);
   }else if(kind==48){
+   glTranslatef(pose*.5f,0,0);glScalef(pose/7.f,1,1);
    market_panel(0,1.1f,0,3.5f,1.1f,.24f,.20f,.28f,.25f);
    for(int i=-3;i<=3;i++)market_panel(i,1.1f,.27f,.08f,1.1f,.07f,.38f,.43f,.37f);
   }else if(kind==44){

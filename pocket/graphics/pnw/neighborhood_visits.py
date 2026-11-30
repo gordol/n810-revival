@@ -9,7 +9,7 @@ VISITS={
     'ballard-troll':('Frankie Feetsplinters',47.668523,-122.392556),
     'lincoln-troll':('Bruun Idun at Lincoln Park',47.531112,-122.399945),
     'fremont-troll':('Fremont Troll',47.651048,-122.347234),
-    'locks':('Ballard Locks',47.66471,-122.39763),
+    'locks':('Ballard Locks',47.66582,-122.39710),
     'drawbridge':('Ballard Bridge',47.6591,-122.3763),
     'alki':('Alki Beach promenade',47.5792,-122.4102),
     'taproom':('Holy Mountain taproom',47.679898,-122.355549),
@@ -17,6 +17,17 @@ VISITS={
     'oyster-saloon':('Hama Hama Oyster Saloon',47.542571,-123.040671),
     'golf':('Jefferson Park practice golf',47.57070,-122.3070),
 }
+
+@lru_cache(maxsize=1)
+def lock_leaves():
+    from pnw.terrain import location
+    # Hinge coordinates, measured leaf lengths and closed bearings from OSM.
+    pairs=((47.666126,-122.398340,13.62,85.0),(47.665915,-122.398461,14.51,-44.5),
+           (47.665769,-122.396912,14.02,85.9),(47.665546,-122.397043,15.47,-45.4),
+           (47.665501,-122.397189,4.71,82.4),(47.665424,-122.397232,5.56,-45.3),
+           (47.665566,-122.397806,5.27,-45.1),(47.665645,-122.397761,5.17,86.5),
+           (47.665131,-122.395319,14.26,-45.7),(47.665340,-122.395204,13.30,84.6))
+    return tuple((*location('sound',lat,lon),length,yaw) for lat,lon,length,yaw in pairs)
 
 @lru_cache(maxsize=1)
 def cells():
@@ -54,7 +65,11 @@ def actors(x,z,age,season,ground,game_day=False):
                         yield actor(51,n*2.8,0,n*83)
                         yield actor(55,n*5-4,8,n*4)
                 if site=='locks':
-                    for side in (-1,1):yield actor(48,side*3.3,0,side*18)
+                    for index,(hx,hz,length,yaw) in enumerate(lock_leaves()):
+                        phase=(age/120+index//2*.5)%1
+                        opening=max(0.,min(1.,min(phase-.1,.45-phase)*12))
+                        yaw+=(1 if yaw>0 else -1)*60*opening
+                        yield 48,hx,ground(hx,hz),hz,yaw,length,0
                 count={'uw':9,'gameday':32 if game_day else 3,'alki':5,'agua':3,'taproom':2}.get(site,0)
                 for n in range(count):
                     phase=age*.19+n*2.4
