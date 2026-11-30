@@ -200,7 +200,9 @@ class Neighborhood:
                     continue
                 if kind in ('tree','woodland'):
                     positions=[(row[0]/10,row[1]/10)] if kind=='tree' else row
+                    from pnw.quad import TREE_KEYS
                     for px,pz in positions:
+                        if kind=='tree' and (row[0],row[1]) in TREE_KEYS:continue
                         if len(mesh)//7>246000:break
                         if kind=='woodland':
                             from pnw.seattle_places import on_road
@@ -232,10 +234,12 @@ class Neighborhood:
                                 branch=(px+r*.85*math.cos(a),y+h*(.68+.035*(i%3)),pz+r*.85*math.sin(a))
                                 face(((px-.12,y+h*.31,pz),(px+.12,y+h*.31,pz),branch,
                                       (px,y+h*.31,pz-.12),(px,y+h*.31,pz+.12),branch),bark,0.)
-                            if i%2==0:
-                                e=(px+.22*math.cos(a),y,pz+.22*math.sin(a))
-                                f=(px+.22*math.cos(b),y,pz+.22*math.sin(b))
-                                face((e,f,(px,y+h*.4,pz)),(.30,.22,.15),0.)
+                            base=y-.18
+                            e=(px+.27*math.cos(a),base,pz+.27*math.sin(a))
+                            f=(px+.27*math.cos(b),base,pz+.27*math.sin(b))
+                            top=(px+.12*math.cos(a),y+h*.48,pz+.12*math.sin(a))
+                            end=(px+.12*math.cos(b),y+h*.48,pz+.12*math.sin(b))
+                            face((e,f,end,e,end,top),bark,0.)
                     continue
                 height,ring,cx,cz,roof,*metadata=row
                 px,pz=cx/10,cz/10

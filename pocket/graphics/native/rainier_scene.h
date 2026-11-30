@@ -448,6 +448,7 @@ static void river_hiker_band(float bottom,float top,float base,float rim,float r
 }
 
 #include "fleet_surface.h"
+#include "quad_tree.h"
 #include "market_life.h"
 
 /* Pilot-relative equipment pass. The central view stays open for navigation. */

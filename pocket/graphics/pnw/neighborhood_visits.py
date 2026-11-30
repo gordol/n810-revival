@@ -52,9 +52,10 @@ def actors(x,z,age,season,ground,game_day=False):
                 def actor(kind,dx,dz,angle=0,phase=0,flags=0):
                     return kind,u+dx,ground(u+dx,v+dz),v+dz,angle,phase,flags
                 if site=='uw':
-                    for row in (-1,1):
-                        for n in range(-4,5):
-                            yield actor(45,n*7,row*(7+abs(n)*.35),n*57,season)
+                    from pnw.quad import TREES
+                    for n,(tx,tz) in enumerate(TREES):
+                        px,pz=tx/10,tz/10
+                        yield 45,px,ground(px,pz)-.12,pz,n*137,season,0
                 if site.endswith('troll'):
                     yield actor(46,0,0,180,0,int(site=='fremont-troll'))
                 if site=='taproom':

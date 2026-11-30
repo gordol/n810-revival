@@ -1800,6 +1800,7 @@ class RainierView:
             self.zoom=1.
 
     def start_outing(self,outing,landing=None):
+        if outing=="uw":self.season=3
         self.stair_goal=None
         if outing in ('olympic-drive','mountain-drive','oyster-saloon'):
             from pnw.scenic_highways import connection
@@ -2422,6 +2423,7 @@ class RainierView:
                 from pnw.pike_market import offset
                 from pathlib import Path
                 self.uploaded_vehicle_slots=set()
+                self.uploaded_quad=False
                 water_mask=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle/water.mask.zlib').read_bytes())
                 upload=ctx.lib.pocket_scene_sound_water
                 upload.argtypes=[C.c_void_p,C.c_char_p,C.c_uint]
@@ -2797,6 +2799,10 @@ class RainierView:
             if sound_region and hasattr(self,'uploaded_vehicle_slots'):
                 from pnw.fleet_meshes import upload_visible
                 upload_visible(ctx,poses,self.uploaded_vehicle_slots)
+                if not self.uploaded_quad and any(pose[0]==45 for pose in poses):
+                    from pnw.quad import upload_tree
+                    upload_tree(ctx)
+                    self.uploaded_quad=True
             actor_count=len(poses)
             packed=[]
             for pose in poses:

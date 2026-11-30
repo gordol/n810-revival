@@ -911,22 +911,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   }else if(kind==50){
    market_body(0,.05f,0,.055f,.055f,.055f,.99f,.98f,.94f);
   }else if(kind==45){
-   market_panel(0,1.45f,0,.24f,1.45f,.23f,.30f,.22f,.18f);
-   for(int b=0;b<7;b++){
-    glPushMatrix();glRotatef(b*51.f,0,1,0);glTranslatef(.88f,3.1f,0);glRotatef(-44,0,0,1);
-    market_body(0,0,0,.17f,1.58f,.16f,.33f,.24f,.19f);glPopMatrix();
-    float a=b*.898f;
-    if((int)pose!=2)market_body(2.f*cosf(a),4.35f+.4f*sinf(a*3),2.f*sinf(a),2.15f,1.39f,1.95f,
-       pose==3?.97f:pose==1?.70f:.29f,pose==3?.75f:pose==1?.37f:.48f,pose==3?.82f:.18f);
-    if((int)pose==3){
-     for(int k=0;k<8;k++){
-      float petal=k*2.40f+b;
-      float offset=.52f+.13f*k;
-      market_body(2.f*cosf(a)+offset*cosf(petal),4.50f+.82f*sinf(petal*1.3f),
-                  2.f*sinf(a)+offset*sinf(petal),.52f,.36f,.57f,.95f,.80f+.08f*cosf(petal),.84f);
-     }
-    }
-   }
+   draw_quad_tree(s,(int)pose);
   }else if(kind==46){
    float r=p[6]?.52f:.46f,g=p[6]?.51f:.31f,b=p[6]?.48f:.18f;
    market_body(0,1.9f,0,1.18f,1.63f,.89f,r,g,b);

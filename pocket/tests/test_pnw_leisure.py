@@ -18,7 +18,7 @@ class LeisureTests(unittest.TestCase):
         self.assertEqual(list(neighborhood_visits.actors(0,0,0,3,unexpected)),[])
         x,z=market_visit.site('uw')
         nearby=list(neighborhood_visits.actors(x,z,42,3,lambda x,z:0))
-        self.assertEqual(sum(p[0]==45 for p in nearby),18)
+        self.assertEqual(sum(p[0]==45 for p in nearby),28)
         self.assertTrue(all(p[5]==3 for p in nearby if p[0]==45))
 
     def test_kayak_launch_on_water(self):
