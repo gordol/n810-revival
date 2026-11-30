@@ -2634,7 +2634,8 @@ class RainierView:
                         bearing=math.atan2(nz,-nx)
                         red=(int(self.age+int(lx/90)+int(lz/90))%32)>=16
                         signals.append((lx,lz,bearing,red,terrain(lx,lz)))
-                        poses.append((16,u+nx*.7,terrain(u,v),v+nz*.7,math.degrees(bearing),float(red),0))
+                        pole_x,pole_z=u+nx*.7,v+nz*.7
+                        poses.append((16,pole_x,terrain(pole_x,pole_z),pole_z,math.degrees(bearing),float(red),0))
                 if altitude<80:
                     from pnw.crosswalks import nearby_crossings,pedestrian_trip
                     stops=[]

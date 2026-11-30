@@ -1074,14 +1074,14 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    glPushMatrix();glTranslatef(.15f,1.9f,-4.72f);glRotatef(pose*2,1,0,0);
    market_panel(0,0,0,.035f,.72f,.075f,.19f,.20f,.21f);glPopMatrix();
   }else if(kind==26 || kind==27){
-   market_panel(0,1.27f,0,.042f,1.27f,.042f,.39f,.40f,.40f);
-   market_panel(0,2.46f,0,.24f,.25f,.10f,.12f,.13f,.13f);
+   market_panel(0,-.05f,0,.048f,2.52f,.042f,.39f,.40f,.40f);
+   market_panel(0,2.24f,0,.24f,.46f,.10f,.12f,.13f,.13f);
    if(kind==26 && pose!=2.f){
     static const char *walk[]={"0001100","0001100","0011000","0111100","1010010","0011000","0100100","1000010"};
     static const char *hand[]={"0010100","0110110","0111110","0111110","1111110","0111110","0011100","0011100"};
     const char **icon=pose==1.f?walk:hand;
     for(int r=0;r<8;r++)for(int c=0;c<7;c++)if(icon[r][c]=='1')
-     market_panel((c-3)*.043f,2.46f+(3.5f-r)*.043f,.112f,.021f,.021f,.003f,
+     market_panel((c-3)*.043f,2.46f+(3.f-r)*.043f,.112f,.021f,.021f,.003f,
                   1.f,pose==1.f?.98f:.38f,pose==1.f?.90f:.035f);
    }else if(kind==27){
     glPushMatrix();glTranslatef(0,2.84f,0);glRotatef(45,0,0,1);
@@ -1090,11 +1090,11 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
      market_panel(side*.12f,2.46f,.112f,.077f,.053f,.01f,pose>.5f?1.f:.28f,pose>.5f?.58f:.19f,.025f);
    }
   }else if(kind==16){
-   market_panel(0,1.8f,0,.08f,1.8f,.08f,.38f,.40f,.39f);
+   market_panel(0,-.05f,0,.08f,3.45f,.08f,.38f,.40f,.39f);
    for(int face=0;face<4;face++){
     glRotatef(90.f,0,1,0);
     int red=(face%2)==(pose>.5f);
-    market_panel(0,3.35f,.12f,.18f,.45f,.09f,.14f,.15f,.15f);
+    market_panel(0,3.04f,.12f,.18f,.76f,.09f,.14f,.15f,.15f);
     market_panel(0,3.61f,.23f,.105f,.11f,.02f,red?.96f:.18f,.055f,.04f);
     market_panel(0,3.10f,.23f,.105f,.11f,.02f,.04f,red?.16f:.92f,.09f);
    }
