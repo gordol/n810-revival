@@ -868,7 +868,7 @@ class RainierView:
         if self.outing in rail.RIDES.values():labels=('Exit','Next stop','Explore','Mute' if self.sound else 'Sound','Pause')
         if self.road:labels=('Exit','Stop' if self.road.cruise else 'Go','Explore','Pause','View (0)' if self.road.has_car_camera else 'Restart')
         if self.on_city_foot():
-            label='Enter car'
+            label='Action'
             climb=self.climb_target()
             rental=self.near_rental()
             if climb:label=climb[2]
