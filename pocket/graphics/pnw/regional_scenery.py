@@ -98,6 +98,8 @@ class Neighborhood:
                       for dz in range(-radius,radius+1)),
                      key=lambda ij:math.hypot(x-(ij[0]+.5)*512,z-(ij[1]+.5)*512))
         nearby=[ij for ij in cells if max(abs(ij[0]-cell[0]),abs(ij[1]-cell[1]))<=1]
+        if not airborne:
+            street_name_signs(nearby,ground,face)
         bounds_by_tile={}
         path=database_path().resolve()
         # Give every nearby street priority over buildings and distant pavement.
@@ -310,6 +312,53 @@ class Neighborhood:
     def nearby(self,x,z):
         distance,name=min(((math.hypot(x-u,z-v),label) for u,v,label in self.places),default=(math.inf,''))
         return name if distance<32 else ''
+
+
+@lru_cache(maxsize=1)
+def named_intersections():
+    from pnw.seattle_places import street_lines
+    nodes={}
+    for city in ('seattle','tacoma'):
+        for name,kind,points,width,_ in street_lines(city):
+            if not name or kind in ('pedestrian','motorway','motorway_link'):continue
+            for a,b in zip(points,points[1:]):
+                length=math.dist(a,b)
+                if length<.1:continue
+                axis=((b[0]-a[0])/length,(b[1]-a[1])/length,width)
+                for point in (a,b):nodes.setdefault(point,{})[name]=axis
+    tiles={}
+    for (x,z),roads in nodes.items():
+        if len(roads)<2 or '2nd Avenue' in roads:continue
+        first,*others=sorted(roads)
+        dx,dz,w=roads[first]
+        second=max(others,key=lambda name:abs(dx*roads[name][1]-dz*roads[name][0]))
+        ex,ez,v=roads[second]
+        det=dx*ez-dz*ex
+        if abs(det)<.65:continue
+        # Intersect the two curb offsets to place the pole outside both lanes.
+        px=x+((v+.7)*dx-(w+.7)*ex)/det
+        pz=z+((v+.7)*dz-(w+.7)*ez)/det
+        cell=math.floor(px/512),math.floor(pz/512)
+        tiles.setdefault(cell,[]).append((px,pz,((first,dx,dz),(second,ex,ez))))
+    return tiles
+
+
+def street_name_signs(cells,ground,face):
+    from pnw.market_visit import lettering
+    for cell in cells:
+        for x,z,blades in named_intersections().get(cell,())[:3]:
+            base=ground(x,z)
+            for level,(name,dx,dz) in enumerate(blades):
+                def panel(vertices,color):
+                    a,b,c,d=[(x+dx*t+dz*n,base+y,z+dz*t-dx*n) for t,y,n in vertices]
+                    face((a,b,c,a,c,d),color,0.)
+                panel(((-.035,0,0),(.035,0,0),(.035,3.3,0),(-.035,3.3,0)),(.46,.48,.47))
+                bottom=2.55+.38*level
+                panel(((-1.05,bottom,0),(1.05,bottom,0),(1.05,bottom+.35,0),(-1.05,bottom+.35,0)),(.04,.24,.16))
+                for side in (1,-1):
+                    def front(vertices,color):
+                        panel([(side*t,y,side*n) for t,y,n in vertices],color)
+                    lettering(name,-.99,bottom+.07,.012,.22,front,(.96,.96,.90),board_width=1.98)
 
 
 def service_signs(x,z,ground,face):
