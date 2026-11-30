@@ -6,7 +6,8 @@ from pnw.vehicle_impact import Body,contact
 
 
 def clear_lane(car,length,now,dt,ground,traffic,walls):
-    if getattr(car,'garage_slot',None) or car.bridge_roads and car.bridge_roads.deck is not None:return None
+    bridges=getattr(car,'bridge_roads',None)
+    if getattr(car,'garage_slot',None) or bridges and bridges.deck is not None:return None
     job=getattr(car,'recovery',None)
     if job is None:
         if now-getattr(car,'parked_at',now)<25:return None
@@ -19,7 +20,7 @@ def clear_lane(car,length,now,dt,ground,traffic,walls):
         ahead=car.x+sn*(length+9),car.z+cs*(length+9)
         curb,(nx,nz)=service_frontage(ahead)
         goal=curb[0]-1.05*nx,curb[1]-1.05*nz
-        if goal==ahead or math.dist(goal,ahead)>14 or abs(ground(*goal)-y)>4:return None
+        if curb==ahead or math.dist(goal,ahead)>14 or abs(ground(*goal)-y)>4:return None
         car.recovery=(now,(car.x,car.z),goal)
         job=car.recovery
     start,origin,goal=job

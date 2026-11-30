@@ -2682,6 +2682,11 @@ class RainierView:
                 from pnw.road_recovery import clear_lane
                 walls=[w for w in (self.street_walls,self.nearby_walls) if w]
                 elapsed=min(.15,max(0.,self.age-self.traffic.last)) if self.traffic.last is not None else 0.
+                for wreck in self.traffic.wrecks.values():
+                    if math.hypot(wreck.vx,wreck.vz)>.15 or abs(wreck.elevation-terrain(wreck.x,wreck.z))>1.:continue
+                    attendant=clear_lane(wreck,wreck.length,self.age,elapsed,terrain,self.traffic.bodies.values(),walls)
+                    if attendant:crossing_walkers.append(attendant)
+                    if getattr(wreck,'recovery',None):wreck.elevation=terrain(wreck.x,wreck.z)
                 for parked in self.parked_cars:
                     if math.hypot(parked.x-x,parked.z-z)>radius:continue
                     if hasattr(parked,'parked_at'):

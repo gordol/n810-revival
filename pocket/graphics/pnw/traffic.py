@@ -469,6 +469,8 @@ class Traffic:
                 old_damage=body.damage
                 impact=collide(player,body)
                 if not damage:body.damage=old_damage
+                body.parked_at=self.last or 0.
+                body.recovery=None
                 self.wrecks[key]=body
                 self.bodies.pop(key,None)
                 road.x,road.z=player.x,player.z
