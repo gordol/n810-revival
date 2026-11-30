@@ -79,7 +79,7 @@ class Neighborhood:
 
     def close(self):self.db.close()
 
-    def update(self,x,z,ground,airborne=False,field=None,on_foot=False):
+    def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None):
         cell=(math.floor(x/512),math.floor(z/512),airborne)
         # Keep the room resident until the walker has left its storefront.
         room=None
@@ -109,6 +109,18 @@ class Neighborhood:
                       for dz in range(-radius,radius+1)),
                      key=lambda ij:math.hypot(x-(ij[0]+.5)*512,z-(ij[1]+.5)*512))
         nearby=[ij for ij in cells if max(abs(ij[0]-cell[0]),abs(ij[1]-cell[1]))<=1]
+        if bridges:
+            from pnw.seattle_places import bridge_mesh
+            ids=set().union(*(bridges.regional_tiles.get(key,()) for key in cells))
+            def deck_quad(points,color,material=0.):
+                a,b,c,d=points
+                face((a,b,c,a,c,d),color,material)
+            def pier(x,z,y,w,d,h,color,rotation):
+                c,s=rotation
+                ring=[(x+c*u-s*v,z+s*u+c*v) for u,v in ((-w/2,-d/2),(w/2,-d/2),(w/2,d/2),(-w/2,d/2))]
+                for (a,b),(e,f) in zip(ring,ring[1:]+ring[:1]):
+                    deck_quad(((a,y,b),(e,y,f),(e,y+h,f),(a,y+h,b)),color)
+            bridge_mesh(ground,deck_quad,pier,[span for i in sorted(ids) for span in bridges.regional_spans[i]])
         bounds_by_tile={}
         path=database_path().resolve()
         # Give every nearby street priority over buildings and distant pavement.

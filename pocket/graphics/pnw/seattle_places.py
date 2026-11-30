@@ -373,8 +373,8 @@ def streets(height,quad,field=None):
         lettering(name,x-.97,y+2.60,z-.012,.23,quad,(.92,.92,.84),board_width=1.94)
 
 
-@lru_cache(maxsize=1)
-def overpasses():
+@lru_cache(maxsize=2)
+def overpasses(include_region=True):
     import json
     from pnw.terrain import location
     source=Path(__file__).resolve().parents[1]/'assets/seattle/overpasses.json'
@@ -393,7 +393,7 @@ def overpasses():
     from pnw.regional_scenery import database_path
     import sqlite3
     with sqlite3.connect(database_path().resolve().as_uri()+'?mode=ro',uri=True) as db:
-        if db.execute("SELECT 1 FROM sqlite_master WHERE name='regional_bridges'").fetchone():
+        if include_region and db.execute("SELECT 1 FROM sqlite_master WHERE name='regional_bridges'").fetchone():
             for name,kind,width,data in db.execute('SELECT name,kind,width,points FROM regional_bridges ORDER BY way'):
                 points=[tuple(p) for p in json.loads(data)]
                 spans.append((name,kind,width,points,[],[]))
@@ -417,13 +417,13 @@ def ground_freeway_nodes():
             if road[2].get('bridge','no')=='no' for point in line[2]}
 
 
-def bridge_spans(height):
+def bridge_spans(height,include_region=True):
     # OSM divides one physical deck into ways. Shared endpoints must meet at
     # exactly one height even when their sampled terrain and grades differ.
     ground_joins=ground_freeway_nodes()
     endpoints={}
     records=[]
-    for bridge,(_,kind,half,points,before,after) in enumerate(overpasses()):
+    for bridge,(_,kind,half,points,before,after) in enumerate(overpasses(include_region)):
         distances=[0.]
         for a,b in zip(points,points[1:]):
             distances.append(distances[-1]+math.dist(a,b))
@@ -489,9 +489,16 @@ class BridgeRoads:
     def __init__(self,height):
         self.height=height
         self.cells={}
+        self.regional_tiles={}
+        self.regional_spans={}
+        bundled=len(overpasses(False))
         terminals={}
         for span in bridge_spans(height):
             bridge,kind,w,(x,z),(u,v),length,y,grade=span
+            if bridge>=bundled:
+                self.regional_spans.setdefault(bridge,[]).append(span)
+                cell=(math.floor((x+u)/1024),math.floor((z+v)/1024))
+                self.regional_tiles.setdefault(cell,set()).add(bridge)
             if kind=='footway':continue
             ends=terminals.setdefault(bridge,[(x,z,y),None])
             ends[1]=(u,v,y+length*grade)
@@ -575,9 +582,9 @@ class BridgeRoads:
         return best[-1] if best else ground
 
 
-def bridge_mesh(height,quad,box):
+def bridge_mesh(height,quad,box,spans=None):
     from itertools import groupby
-    spans=list(bridge_spans(height))
+    if spans is None:spans=list(bridge_spans(height,False))
     neighboring={}
     for span in spans:
         bridge,_,w,a,b,_,_,_=span

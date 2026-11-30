@@ -2067,7 +2067,8 @@ class RainierView:
             field=self.world[0]
             if self.road.bridge_roads is None:
                 from pnw.seattle_places import BridgeRoads
-                self.road.bridge_roads=BridgeRoads(lambda x,z:surface(field,x,z))
+                from copy import copy
+                self.road.bridge_roads=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda x,z:surface(field,x,z))
             from pnw.inland_water import shore_stop
             def supported(u,v):
                 if self.vehicle_slip and self.vehicle_slip.floor(u,v) is not None:return True
@@ -2193,7 +2194,8 @@ class RainierView:
         if self.on_city_foot():
             if self.walk_bridges is None:
                 from pnw.seattle_places import BridgeRoads
-                self.walk_bridges=BridgeRoads(lambda u,v:surface(self.world[0],u,v))
+                from copy import copy
+                self.walk_bridges=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda u,v:surface(self.world[0],u,v))
             if self.camera and not arriving and math.dist(self.camera[:2],(owner.x,owner.z))<8:
                 from pnw.vehicle_impact import walk_past_obstacles
                 layers=[w for w in (self.street_walls,self.nearby_walls) if w]
@@ -2490,7 +2492,10 @@ class RainierView:
             from pnw.vehicle_impact import StreetObstacles
             if self.upload:self.street_walls=StreetObstacles(data,terrain_count)
             airborne=self.outing in (*AIRCRAFT,'helicopter') and self.glider and self.glider.clearance>30
-            stand=self.neighborhood.update(x,z,lambda px,pz:surface(field,px,pz),bool(airborne),field,self.on_city_foot())
+            if self.traffic_bridges is None:
+                from pnw.seattle_places import BridgeRoads
+                self.traffic_bridges=BridgeRoads(lambda u,v:surface(field,u,v))
+            stand=self.neighborhood.update(x,z,lambda px,pz:surface(field,px,pz),bool(airborne),field,self.on_city_foot(),self.traffic_bridges)
             if stand is not None:
                 from pnw.outings import StreetRide
                 slots=self.neighborhood.parking
