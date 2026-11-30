@@ -2179,7 +2179,10 @@ class RainierView:
                 ground=bottom+(base+lookout.DECK-bottom)*step/14
         if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):
             from pnw.outings import ride_pose
-            if self.outing in ferries.SERVICES:ground=self.cabin_walk.rise if self.cabin_walk else 0.
+            if self.outing in ferries.SERVICES:
+                load=abs(ferries.SERVICES[self.outing].wake(self.ride_time))
+                ground=(self.cabin_walk.rise if self.cabin_walk else 0.)+.005*load*math.sin(self.ride_time*35.)
+
             ground+=ride_pose(self.outing,self.ride_time)[4]
             if self.outing in ferries.SERVICES and self.cabin_walk and self.cabin_walk.standing_spot:ground-=.27
         if self.glider:ground=self.glider.altitude
@@ -2282,7 +2285,8 @@ class RainierView:
         ambience.argtypes=[C.c_void_p,C.c_float,C.c_float,C.c_int,C.c_float]
         ambience.restype=None
         period=1.05 if self.weather==5 else 2.7
-        swipe=abs(math.sin(self.age*math.tau/period)) if self.age%period<(1. if self.weather==5 else 1.4) else 0.
+        swing=1. if self.weather==5 else 1.4
+        swipe=abs(math.sin(math.tau*(self.age%period)/swing)) if self.age%period<swing else 0.
         ambience(ctx.handle,exposure,getattr(self,'traffic_gain',0.) if self.on_city_foot() or self.road else 0.,cabin,swipe)
         self.cue=0
         draw.argtypes=[C.c_void_p]+[C.c_int]*4+[C.c_void_p,C.c_uint,C.c_uint,C.c_void_p,

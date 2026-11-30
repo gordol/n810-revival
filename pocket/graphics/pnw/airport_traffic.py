@@ -11,7 +11,7 @@ def circuits():
 
 # Time, fraction of runway travelled, lateral offset in runway lengths, altitude
 # in runway lengths. The final taxi returns to the apron before the loop repeats.
-PATH=((0,.10,.075,0),(12,.10,.075,0),(26,.04,.070,0),(36,.03,0,0),
+PATH=((0,.10,.075,0),(12,.10,.075,0),(26,.025,.058,0),(33,.018,.006,0),(36,.03,0,0),
       (42,.03,0,0),(54,.17,0,0),(71,.65,0,0),(87,1.12,0,.055),
       (120,2.10,.12,.22),(154,2.20,.95,.31),(195,.55,1.25,.33),
       (237,-1.25,1.18,.28),(267,-1.85,.52,.18),(294,-1.38,0,.11),
@@ -39,7 +39,7 @@ def sample(time):
 
 def aircraft_near(x,z,time,ground):
     actors=[]
-    for i,(rx,rz,heading,length,width) in enumerate(circuits()):
+    for i,(rx,rz,heading,length,_) in enumerate(circuits()):
         if math.hypot(rx-x,rz-z)>12000:continue
         clock=time+i*91+52
         forward,side,altitude=sample(clock)
@@ -49,9 +49,18 @@ def aircraft_near(x,z,time,ground):
         pz=rz+length*(forward*cs-side*sn)
         if math.hypot(px-x,pz-z)>6000:continue
         dx,dz=lateral-side,ahead-forward
-        yaw=heading+math.atan2(dx,dz) if abs(dx)+abs(dz)>1e-7 else heading
+        if abs(dx)+abs(dz)>1e-7:yaw=heading+math.atan2(dx,dz)
+        else:yaw=heading+(math.pi if clock%PATH[-1][0]<12 else 0.)
+
         pitch=math.degrees(math.atan2(climb-altitude,max(.0001,math.hypot(dx,dz))))
-        y=ground(px,pz)+altitude*length
+        bed=ground(px,pz)
+        if altitude:
+            # A circuit holds height relative to the airfield. Blend out local
+            # taxiway relief after liftoff and back into it during the flare.
+            field=ground(rx,rz)
+            blend=min(1.,altitude*length/40.)
+            y=max(bed,bed+(field-bed)*blend+altitude*length)
+        else:y=bed
         gear=altitude*length<55
         flags=2*int(i>=2)+int(clock%1.3<.09)+4*int(gear)
         actors.append((28,px,y,pz,math.degrees(yaw),pitch,flags))
