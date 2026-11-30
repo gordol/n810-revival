@@ -936,6 +936,7 @@ class RainierView:
                 road.speed=road.spin=road.slip=0.
                 from copy import copy
                 self.walk_bridges=copy(road.bridge_roads)
+                road.recovery=None
                 road.parked_at=self.age
                 self.parked_cars.append(road)
                 self.patrol_owner=road if road.patrol else None
@@ -976,6 +977,7 @@ class RainierView:
                 if slot is not None:
                     self.garage_taken.add(slot)
                     parked.garage_slot=None
+                parked.recovery=None
                 self.road=parked
                 self.parked_cars.remove(parked)
             else:
@@ -2667,8 +2669,15 @@ class RainierView:
                 def lane_height(u,v,heading,deck=None):
                     return self.traffic_bridges.lane_height(u,v,heading,terrain(u,v),deck)
                 stationary=list(self.foot_contacts.people.values())
+                from pnw.road_recovery import clear_lane
+                walls=[w for w in (self.street_walls,self.nearby_walls) if w]
+                elapsed=min(.15,max(0.,self.age-self.traffic.last)) if self.traffic.last is not None else 0.
                 for parked in self.parked_cars:
                     if math.hypot(parked.x-x,parked.z-z)>radius:continue
+                    if hasattr(parked,'parked_at'):
+                        attendant=clear_lane(parked,BODY_SIZE.get(parked.actor_kind,(2.2,1.45))[0],
+                                             self.age,elapsed,terrain,self.traffic.bodies.values(),walls)
+                        if attendant:crossing_walkers.append(attendant)
                     py=terrain(parked.x,parked.z)
                     if parked.bridge_roads:py=parked.bridge_roads.sample(parked.x,parked.z,py)
                     stationary.append(Body(parked.x,parked.z,parked.heading,0,0,0,1500,
