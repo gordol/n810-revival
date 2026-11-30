@@ -16,7 +16,7 @@ import zlib
 from bake_region import build
 from bake_woodland import add_woodland
 
-SOURCE = 'https://download.geofabrik.de/north-america/us/washington-latest.osm.pbf'
+from washington_source import cached_state,SOURCE
 BOUNDS = '-123.30,46.70,-121.50,48.15'
 
 
@@ -125,11 +125,8 @@ def cached_region():
             print(f'Reusing cached OpenStreetMap extract from {region}', flush=True)
             return region
         with tempfile.TemporaryDirectory(dir=cache) as work:
-            state = Path(work) / 'washington.osm.pbf'
+            state = cached_state()
             clipped = Path(work) / 'region.osm.pbf'
-            print('Downloading Washington OpenStreetMap source for the regional cache', flush=True)
-            subprocess.run(['curl', '--fail', '--location', '--retry', '3', '--output',
-                            state, source], check=True)
             subprocess.run(['osmium', 'extract', '-b', BOUNDS, state, '-o', clipped], check=True)
             os.replace(clipped, region)
     return region
@@ -199,4 +196,10 @@ def install(target):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--launch', action='store_true', help='reuse an installed pack containing regional roads and woodland')
-    prepare(parser.parse_args().launch)
+    parser.add_argument('--scenic',action='store_true',help='also prepare Olympic and mountain highways')
+    parser.add_argument('--scenic-only',action='store_true',help='prepare highways with the bundled city pack')
+    args=parser.parse_args()
+    if not args.scenic_only:prepare(args.launch)
+    if args.scenic or args.scenic_only:
+        from prepare_scenic_highways import prepare_highways
+        prepare_highways()

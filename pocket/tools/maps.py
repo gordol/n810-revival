@@ -7,6 +7,7 @@ import gzip
 import hashlib
 import json
 import marshal
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -157,7 +158,21 @@ def main(argv=None):
     if args.action=='download':
         if source.is_file() and not url:print('Using existing input: '+str(source));return
         if not url:parser.error('Set --url for the chosen OSM extract; no region is downloaded implicitly')
-        download(url,source)
+        if __package__:from .washington_source import SOURCE,cached_state
+        else:from washington_source import SOURCE,cached_state
+        if url==(os.environ.get('POCKET_WASHINGTON_PBF_URL') or SOURCE):
+            receipt=source.with_suffix(source.suffix+'.source.json')
+            known=source.is_file() and receipt.is_file() and json.loads(receipt.read_text()).get('url')==url
+            if not source.is_file() or known:
+                shared=cached_state(source=url,existing=source if known else None)
+                if not source.is_file():
+                    source.parent.mkdir(parents=True,exist_ok=True)
+                    try:source.symlink_to(shared)
+                    except FileExistsError:pass
+                    with source.open('rb') as stream:
+                        digest=hashlib.file_digest(stream,'sha256').hexdigest()
+                    write_json(receipt,{'url':url,'sha256':digest})
+        else:download(url,source)
         if url.startswith('https://download.geofabrik.de/') and url.endswith('.osm.pbf'):download(url.removesuffix('.osm.pbf').removesuffix('-latest')+'.poly',source.with_suffix('.poly'))
         return
     if args.action in ('terrain','elevation','plan'):

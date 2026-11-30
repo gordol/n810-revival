@@ -11,7 +11,8 @@ import sys
 import tempfile
 from urllib.request import urlopen
 import zlib
-from prepare_region import SOURCE
+from washington_source import cached_state
+import bake_region  # Set up the graphics import path for standalone invocation.
 from pnw import scenic_highways as scenic
 from pnw.terrain import location,layout
 
@@ -56,22 +57,20 @@ def build(db,lines,tile_image):
             db.execute('INSERT INTO elevations VALUES(?,?,?)',(i,j,zlib.compress(grid.tobytes())))
     return count
 
-def main():
+def prepare_highways(state=None):
     import fcntl
     from functools import lru_cache
     from PIL import Image
-    p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--state',type=Path)
-    a=p.parse_args()
     target=scenic.path()
     target.parent.mkdir(parents=True,exist_ok=True)
     with (target.parent/'scenic-highways.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        if target.is_file():return
+        if target.is_file():
+            print(f'Using installed scenic highways from {target}')
+            return
         with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
             work=Path(tmp)
-            state=a.state or work/'washington.pbf'
-            if not a.state:subprocess.run(['curl','-fL','--retry','3','-o',state,SOURCE],check=True)
+            state=state or cached_state()
             ways=work/'ways.osm.pbf'
             subprocess.run(['osmium','tags-filter',state,'w/ref=US 101,US 12,WA 8,SR 8,WA 410,SR 410,WA 123,SR 123,WA 706,SR 706','-o',ways],check=True)
             @lru_cache(maxsize=24)
@@ -84,4 +83,8 @@ def main():
                 if export.wait():raise ValueError('Highway export failed')
             database.replace(target)
             print(f'Installed {count:,} road segments at {target}')
-if __name__=='__main__':main()
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--state',type=Path)
+    a=p.parse_args()
+    prepare_highways(a.state)
