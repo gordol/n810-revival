@@ -299,11 +299,12 @@ static void market_person_draw(struct posed_person *model,int kind,float pose,co
  glUniform3fv(glGetUniformLocation(model->program,"hairColor"),1,market_hair_swatch(identity));
  int shopper=kind==0 && anchors;
  float mass=((int)market_choice(identity,10,101)-34)/54.f;
+ if(mass>0.f)mass*=.42f;
  if(shopper)anchors[0][0]-=.080f*mass; /* Both baked grips are the left hand. */
  glUniform4f(glGetUniformLocation(model->program,"shape"),shopper?mass:0.f,
              shopper?((int)market_choice(identity,14,101)-38)/63.f:0.f,
              shopper?((int)market_choice(identity,15,101)-31)/62.f:0.f,
-             shopper?((int)market_choice(identity,16,101)-46)/67.f:0.f);
+             shopper?((int)market_choice(identity,16,101)-46)/96.f:0.f);
  glUniform1i(glGetUniformLocation(model->program,"glasses"),shopper?market_choice(identity,17,6):0);
  glUniform1i(glGetUniformLocation(model->program,"wristwatch"),shopper && market_choice(identity,19,4)==0);
  glUniform1i(glGetUniformLocation(model->program,"necklace"),shopper?market_choice(identity,18,5)%3:0);

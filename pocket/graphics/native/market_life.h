@@ -771,7 +771,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    unsigned identity=(unsigned)p[6],seed=identity&32767u;
    const float *coat=market_dyes[market_choice(seed,2,20)];
    float size=kind==1?.96f+.025f*seed:.87f+.016f*((seed>>7)&15u);
-   float width=kind==1?1.02f:.89f+.028f*market_choice(seed,11,9);
+   float width=kind==1?1.02f:.89f+.022f*market_choice(seed,11,9);
    glScalef(width,size,size);
    if(kind==0 && pose>=20.f){
     float lift=sinf((pose-20.f)*.5235988f);
