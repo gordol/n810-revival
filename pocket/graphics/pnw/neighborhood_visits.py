@@ -50,7 +50,9 @@ def actors(x,z,age,season,ground,game_day=False):
                     for n in range(3):yield actor(47,1.1*n,0)
                 if site=='drawbridge':yield actor(52,0,0,3)
                 if site=='oyster-saloon':
-                    for n in range(3):yield actor(51,n*2.8,0,n*83)
+                    for n in range(3):
+                        yield actor(51,n*2.8,0,n*83)
+                        yield actor(55,n*5-4,8,n*4)
                 if site=='locks':
                     for side in (-1,1):yield actor(48,side*3.3,0,side*18)
                 count={'uw':9,'gameday':32 if game_day else 3,'alki':5,'agua':3,'taproom':2}.get(site,0)

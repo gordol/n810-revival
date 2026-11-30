@@ -846,6 +846,16 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,0,0,.80f,.06f,.48f,.25f,.23f,.22f);
    }
    glPopMatrix();
+  }else if(kind==55){
+   /* Timber A-frame oyster picnic shelters with a table and paired benches. */
+   for(int side=-1;side<=1;side+=2){
+    glPushMatrix();glTranslatef(side*1.10f,1.65f,0);glRotatef(side*34.f,0,0,1);
+    market_panel(0,-1.95f,0,.10f,3.9f,2.22f,.47f,.36f,.25f);
+    glPopMatrix();
+    market_panel(side*.83f,.45f,0,.22f,.12f,1.67f,.57f,.42f,.27f);
+   }
+   market_panel(0,.78f,0,.55f,.12f,1.76f,.61f,.44f,.28f);
+   for(int end=-1;end<=1;end+=2)market_panel(0,0,end*1.20f,.14f,.78f,.16f,.35f,.27f,.19f);
   }else if(kind==53){
    market_body(0,2,0,14.f,7.f,93.f,.13f,.21f,.28f);
    for(int deck=0;deck<7;deck++){

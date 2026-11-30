@@ -8,7 +8,7 @@ import sqlite3
 import sys
 import zlib
 
-LIMITS=(-202000,50000,-48000,116000)
+LIMITS=(-202000,76000,-60000,116000)
 STEP=256
 TILE=4096
 STARTS={'olympic-drive':('US 101 · Hood Canal',47.54262,-123.04227),
@@ -77,10 +77,28 @@ def mesh(x,z,field,ground,face):
             shade=min(.12,abs(pts[0][1]-pts[2][1])/900)
             color=(.17,.30+shade,.19) if max(p[1] for p in pts)>1 else (.13,.29,.32)
             face(tuple(pts[n] for n in (0,1,2,2,1,3)),color,.197)
-    for a,b,u,v,ref in nearby(x,z):
+    road_segments=list(nearby(x,z))
+    for a,b,u,v,ref in road_segments:
         if not outside((a+u)/2,(b+v)/2):continue
         length=math.hypot(u-a,v-b)
         dx,dz=(v-b)/length,(a-u)/length
-        for l,r,lift,color in ((-4.6,4.6,.17,(.27,.28,.28)),(-.08,.08,.21,(.86,.66,.22))):
+        for l,r,lift,color in ((-4.6,4.6,.17,(.27,.28,.28)),(-.08,.08,.21,(.86,.66,.22)),(-4.25,-4.14,.21,(.85,.83,.74)),(4.14,4.25,.21,(.85,.83,.74))):
             points=[(m+dx*w,ground(m+dx*w,n+dz*w)+lift,n+dz*w) for m,n,w in ((a,b,l),(u,v,l),(u,v,r),(a,b,r))]
             face(tuple(points[n] for n in (0,1,2,0,2,3)),color,.249)
+    # Low roadside vegetation outside the detailed county inventory. Keep
+    # sight lines and pavement clear, and avoid placing conifers on water.
+    for i in range(math.floor(x/64)-7,math.floor(x/64)+8):
+        for j in range(math.floor(z/64)-7,math.floor(z/64)+8):
+            seed=(i*73856093 ^ j*19349663)&0xffffffff
+            px,pz=i*64+seed%61,j*64+(seed>>9)%61
+            if not outside(px,pz) or ground(px,pz)<8 or seed%6==0:continue
+            if any(min(a,u)-10<=px<=max(a,u)+10 and min(b,v)-10<=pz<=max(b,v)+10
+                   for a,b,u,v,_ in road_segments):continue
+            y=ground(px,pz)
+            h=6+seed%13
+            for layer in range(2):
+                radius=h*(.21-.06*layer)
+                base=y+1+layer*h*.34
+                ring=[(px+dx*radius,base,pz+dz*radius) for dx,dz in ((-1,0),(0,1),(1,0),(0,-1))]
+                tip=(px,y+h*(.74+layer*.26),pz)
+                for n in range(4):face((ring[n],ring[(n+1)%4],tip),(.12,.23+.02*n,.16),.512)
