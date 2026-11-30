@@ -101,6 +101,7 @@ class Neighborhood:
             lawn_mesh(ground,face)
         services=service_signs(x,z,ground,face)
         from pnw.regional_roads import tile
+        from pnw import carriageways
         from pnw.seattle_places import pavement_faces
         radius=3 if airborne else 1
         cells=sorted(((cell[0]+dx,cell[1]+dz) for dx in range(-radius,radius+1)
@@ -137,7 +138,8 @@ class Neighborhood:
             for (blob,) in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='sidewalk'",(tx,tz)):
                 for corners in json.loads(zlib.decompress(blob)):
                     if len(mesh)//7>=246000:break
-                    for polygon in pavement_faces([(u/10,v/10) for u,v in corners],field):
+                    pieces=carriageways.sidewalk([(u/10,v/10) for u,v in corners],path)
+                    for polygon in (poly for piece in pieces for poly in pavement_faces(piece,field)):
                         verts=[(u,ground(u,v)+.13,v) for u,v in polygon]
                         for i in range(1,len(verts)-1):
                             face((verts[0],verts[i],verts[i+1]),(.68,.66,.61),.260)
@@ -207,10 +209,7 @@ class Neighborhood:
                     for px,pz in positions:
                         if kind=='tree' and (row[0],row[1]) in TREE_KEYS:continue
                         if len(mesh)//7>246000:break
-                        if kind=='woodland':
-                            from pnw.seattle_places import on_road
-                            if on_road(px,pz) or any(l<=px<=r and b<=pz<=t for l,r,b,t in
-                                    road_bounds.get((math.floor(px/32),math.floor(pz/32)),())):continue
+                        if carriageways.contains(px,pz,path):continue
                         seed=(int(px*10)*73+int(pz*10)*19)&255
                         y=ground(px,pz)
                         r=1.7+seed/110

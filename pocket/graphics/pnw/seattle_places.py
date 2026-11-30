@@ -241,6 +241,9 @@ def pavement_faces(points,field):
     return faces
 
 def streets(height,quad,field=None):
+    from pnw import carriageways
+    from pnw.regional_scenery import database_path
+    path=database_path().resolve()
     def pavement(points,color,material,lift):
         for face in pavement_faces(points,field):
             vertices=[(x,height(x,z)+lift,z) for x,z in face]
@@ -281,7 +284,8 @@ def streets(height,quad,field=None):
                 for d,w in ((t,left),(end,left),(end,right),(t,right)):
                     px,pz=offset_point(d,w)
                     corners.append((px,pz))
-                pavement(corners,color,.249 if left==-half and right==half else material,lift)
+                pieces=carriageways.sidewalk(corners,path) if material==.260 else [corners]
+                for piece in pieces:pavement(piece,color,.249 if left==-half and right==half else material,lift)
             for t in range(0,math.ceil(length),16):
                 end=min(length,t+16)
                 if kind in ('motorway','motorway_link','connector'):
@@ -686,12 +690,15 @@ def roadside_trees(height,quad):
                 crossings=sum((az>z)!=(bz>z) and x<ax+(bx-ax)*(z-az)/(bz-az)
                               for (ax,az),(bx,bz) in zip(points,points[1:]))
                 if crossings%2:positions.append((x,z))
+    from pnw.carriageways import contains
+    from pnw.regional_scenery import database_path
+    path=database_path().resolve()
     for x,z in positions:
-        if on_road(x,z):continue
+        if on_road(x,z) or contains(x,z,path):continue
         # Ground cover follows mapped tree stands and avoids the carriageways.
         for _ in range(2):
             gx,gz=x+rng.uniform(-3,3),z+rng.uniform(-3,3)
-            if on_road(gx,gz):continue
+            if on_road(gx,gz) or contains(gx,gz,path):continue
             gy=height(gx,gz)
             for blade in range(3):
                 a=blade*2.4+rng.random();dx,dz=.32*math.cos(a),.32*math.sin(a)
