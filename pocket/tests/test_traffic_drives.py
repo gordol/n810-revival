@@ -126,3 +126,24 @@ class TrafficDriveTests(unittest.TestCase):
                         expected = roads.lane_height(x,z,math.atan2(dx,dz),0.,deck)
                         self.assertLess(abs(sampled-expected),.5,
                                         (highway,eastward,begin+t,deck,roads.deck))
+
+    def test_crosswalk_trip_uses_stopped_phase_and_finishes_at_opposite_curb(self):
+        from pnw.crosswalks import pedestrian_trip
+        ground=lambda x,z:0.
+        row=(0.,0.,0.,1.,8.55,32)
+        for bearing,go in ((0.,16.),(math.pi/2,0.)):
+            signals=[(0.,0.,bearing,True,0.)]
+            start,stop=pedestrian_trip(row,go,signals,ground)
+            self.assertIsNotNone(stop)
+            end,_=pedestrian_trip(row,go+2+17.1/(1.45+32%5*.06)+.2,signals,ground)
+            self.assertAlmostEqual(abs(start[1]-end[1]),17.1)
+            self.assertEqual(start[3],end[3])
+            self.assertIsNone(pedestrian_trip(row,go+16,signals,ground)[0])
+
+    def test_marine_fog_is_local_intermittent_and_low(self):
+        from pnw.weather import marine_fog,shoreline_banks
+        x,z,_=shoreline_banks()[0]
+        self.assertGreater(marine_fog(x,z,0,0,1),.8)
+        self.assertLess(marine_fog(x,z,0,165*math.pi,1),.01)
+        for point in ((x,z,250,0,1),(x,z,0,0,0),(x+60000,z,0,0,3)):
+            self.assertEqual(marine_fog(*point),0.)
