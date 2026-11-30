@@ -717,6 +717,34 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,0,0,.80f,.06f,.48f,.25f,.23f,.22f);
    }
    glPopMatrix();
+  }else if(kind==28){
+   int jet=(int)p[6]>=2;
+   glRotatef(-pose,1,0,0);
+   float size=jet?1.f:.32f;
+   glScalef(size,size,size);
+   glTranslatef(0,2.35f,0);
+   /* Taper the pressure hull at the nose and tail and sweep each lifting surface. */
+   const float stations[][2]={{-16,.13f},{-12,.95f},{-7,1.68f},{9,1.68f},{13,1.35f},{16,.22f}};
+   for(int j=0;j<5;j++){
+    glBegin(GL_QUAD_STRIP);
+    for(int k=0;k<=18;k++){
+     float a=k*.349066f;
+     float shade=.78f+.12f*cosf(a);
+     glColor3f(shade,shade,shade+.04f);
+     for(int n=j;n<=j+1;n++)glVertex3f(stations[n][1]*sinf(a),stations[n][1]*cosf(a),stations[n][0]);
+    }glEnd();
+   }
+   for(int side=-1;side<=1;side+=2){
+    glColor3f(.72f,.75f,.77f);glBegin(GL_QUADS);
+    glVertex3f(0,0,4);glVertex3f(side*15,1,-4);glVertex3f(side*15,1,-5.5f);glVertex3f(0,0,-3);
+    glVertex3f(0,1,-9);glVertex3f(side*5.6f,1.6f,-13);glVertex3f(side*5.6f,1.6f,-14.2f);glVertex3f(0,1,-13);
+    glEnd();
+    if(jet)market_body(side*5.3f,-.85f,1.2f,.82f,.82f,2.2f,.34f,.39f,.44f);
+    market_body(side*15,1,-4.5f,.17f,.12f,.2f,side<0?1.f:.04f,side>0?1.f:.05f,.05f);
+   }
+   glColor3f(.18f,.30f,.47f);glBegin(GL_TRIANGLES);glVertex3f(0,1,-8);glVertex3f(0,6,-14);glVertex3f(0,1,-14);glEnd();
+   market_body(0,.66f,13.3f,.94f,.38f,.63f,.12f,.18f,.24f);
+   if((int)p[6]&1)market_body(0,1.8f,-1,.19f,.16f,.2f,1,.12f,.08f);
   }else if(kind==21){
    /* Match the drivable loading bridge, including its street-end grade. */
    float length=pose,rise=p[6];

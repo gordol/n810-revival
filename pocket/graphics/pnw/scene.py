@@ -2548,6 +2548,9 @@ class RainierView:
                                   math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),1+index%4+32*int(distance>100)))
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=crossing_walkers
+            if self.outing!='scuba':
+                from pnw.airport_traffic import aircraft_near
+                reserved.extend(aircraft_near(x,z,self.age,lambda u,v:surface(field,u,v)))
             if self.neighborhood and self.neighborhood.room:
                 reserved.append(self.neighborhood.room.walker(self.age,ground))
             if self.outing!='scuba' and self.neighborhood and altitude<80:
