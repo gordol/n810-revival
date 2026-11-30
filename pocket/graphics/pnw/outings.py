@@ -366,6 +366,8 @@ class StreetRide:
         self.chase_heading=self.heading
         self.bridge_roads=None
         self.speed=self.steer=0.
+        self.suspension=0.
+        self.suspension_rate=0.
         self.wetness=0.
         self.braking=False
         self.beam_setting=0

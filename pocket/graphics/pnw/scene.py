@@ -1995,7 +1995,19 @@ class RainierView:
             if self.road.bridge_roads is None:
                 from pnw.seattle_places import BridgeRoads
                 self.road.bridge_roads=BridgeRoads(lambda x,z:surface(field,x,z))
-            self.road.bridge_roads.sample(owner.x,owner.z,surface(field,owner.x,owner.z),update=True)
+            road.bridge_roads.sample(owner.x,owner.z,surface(field,owner.x,owner.z),update=True)
+            axle=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]*.71
+            sn,cs=math.sin(road.heading),math.cos(road.heading)
+            front=road.bridge_roads.joint_offset(road.x+axle*sn,road.z+axle*cs)
+            rear=road.bridge_roads.joint_offset(road.x-axle*sn,road.z-axle*cs)
+            target=(front-rear)/(2*axle)
+            # Exact critically damped spring, stable across long mobile frames.
+            decay=math.exp(-13*dt)
+            delta=road.suspension-target
+            rate=road.suspension_rate+13*delta
+            road.suspension=target+(delta+rate*dt)*decay
+            road.suspension_rate=(road.suspension_rate-13*rate*dt)*decay
+            owner.pitch-=road.suspension
         if self.vehicle_slip and self.road and not self.travel_job:
             slip=self.vehicle_slip
             along,across=slip.offsets(self.road.x,self.road.z)
@@ -2648,7 +2660,8 @@ class RainierView:
                     angle=math.radians(pose[4])
                     sn,cs=math.sin(angle),math.cos(angle)
                     heights=[]
-                    for d in (-1.,1.):
+                    axle=BODY_SIZE.get(pose[0],(2.2,1.45))[0]*.71
+                    for d in (-axle,axle):
                         u,v=px+d*sn,pz+d*cs
                         bed=surface(field,u,v)
                         # Continue the surface under this axle only when it is
@@ -2657,7 +2670,8 @@ class RainierView:
                         slip_floor=self.vehicle_slip.floor(u,v) if self.vehicle_slip else None
                         heights.append(slip_floor if slip_floor is not None and abs(slip_floor-py)<4.
                                        else min((bed,deck),key=lambda h:abs(h-py)))
-                    grade=(heights[1]-heights[0])*.5
+                    grade=(heights[1]-heights[0])/(2*axle)
+                    if self.road and (px,pz)==(x,z):grade+=self.road.suspension
                     slopes=(grade*sn,grade*cs)
                 if pose[0]==8 and self.outing in ferries.SERVICES:
                     slopes=(ferries.SERVICES[self.outing].wake(self.ride_time),0.)

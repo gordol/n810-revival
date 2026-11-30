@@ -497,6 +497,18 @@ class BridgeRoads:
         self.deck=None
         self.last_height=None
 
+    def joint_offset(self,x,z):
+        """Small expansion seam at either abutment of the occupied bridge."""
+        if self.deck is None:return 0.
+        for bridge,_,width,(ax,az),(bx,bz),length,_,_ in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+            if bridge!=self.deck:continue
+            dx,dz=(bx-ax)/length,(bz-az)/length
+            for u,v in self.entries.get(bridge,()):
+                if abs((x-u)*dz-(z-v)*dx)>width:continue
+                gap=abs((x-u)*dx+(z-v)*dz)
+                if gap<.65:return .045*(1.-gap/.65)
+        return 0.
+
     def overhead(self,x,z,height):
         for _,_,width,(ax,az),(bx,bz),length,y,grade in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
             dx,dz=(bx-ax)/length,(bz-az)/length
