@@ -138,7 +138,13 @@ class TrafficDriveTests(unittest.TestCase):
             end,_=pedestrian_trip(row,go+2+17.1/(1.45+32%5*.06)+.2,signals,ground)
             self.assertAlmostEqual(abs(start[1]-end[1]),17.1)
             self.assertEqual(start[3],end[3])
-            self.assertIsNone(pedestrian_trip(row,go+16,signals,ground)[0])
+            departed,stop=pedestrian_trip(row,go+16,signals,ground)
+            self.assertEqual(departed[6],start[6])
+            self.assertGreater(departed[3],end[3])
+            self.assertIsNone(stop)
+            before,_=pedestrian_trip(row,go+63.99,signals,ground)
+            after,_=pedestrian_trip(row,go+64.01,signals,ground)
+            self.assertLess(math.dist(before[1:4],after[1:4]),.05)
 
     def test_marine_fog_is_local_intermittent_and_low(self):
         from pnw.weather import marine_fog,shoreline_banks

@@ -85,13 +85,24 @@ def pedestrian_trip(row,age,signals,ground,fixtures=None,raining=False):
             else:
                 amber=t<start+duration and int(age*4)%2==0
                 fixtures.append((27,px,ground(px,pz),pz,math.degrees(bearing)+(180 if side<0 else 0),int(amber),0))
-    if t>start+duration+1.5:return None,None
+
     sign=1 if (cycle+identity)%2 else -1
     travel=max(0.,min(2*curb,(t-start)*speed))
     side=(travel-curb)*sign
     px,pz=x+dz*side,z-dx*side
     yaw=math.degrees(math.atan2(sign*dz,-sign*dx))
     pose=travel*12/1.1%12 if 0<travel<2*curb else 12.5
+    # Keep the same person on the receiving sidewalk between protected phases.
+    # Walk to a destination, pause, then approach the curb for the return trip.
+    elapsed=t-start-duration-1.5
+    if elapsed>0:
+        remaining=period-t
+        distance=min(17.+identity%9,elapsed*speed,remaining*speed)
+        px+=dx*distance
+        pz+=dz*distance
+        returning=remaining*speed<=distance
+        yaw=math.degrees(bearing)+(180 if returning else 0)
+        pose=(distance*(-1 if returning else 1)*12/1.1)%12 if distance<17.+identity%9 else 12.5
     walker=(0,px,ground(px,pz)+.13,pz,yaw,pose,identity)
     # Reserve the crossing while a pedestrian waits and walks. Approaching
     # traffic on this street can brake before the first step off the curb.
