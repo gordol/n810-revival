@@ -68,7 +68,6 @@ class Neighborhood:
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.cell=None
         self.doors=[]
-        self.walkers=[]
         from pnw.park_wildlife import Encounters
         self.encounters=Encounters()
         self.wildlife=[]
@@ -121,7 +120,6 @@ class Neighborhood:
                 for (a,b),(e,f) in zip(ring,ring[1:]+ring[:1]):
                     deck_quad(((a,y,b),(e,y,f),(e,y+h,f),(a,y+h,b)),color)
             bridge_mesh(ground,deck_quad,pier,[span for i in sorted(ids) for span in bridges.regional_spans[i]])
-        bounds_by_tile={}
         path=database_path().resolve()
         # Give every nearby street priority over buildings and distant pavement.
         for tx,tz in nearby+[ij for ij in cells if ij not in nearby]:
@@ -149,20 +147,12 @@ class Neighborhood:
                                 for k in range(1,len(vs)-1):
                                     face((vs[0],vs[k],vs[k+1]),(.85,.70,.36) if center else (.85,.85,.8),0.)
                 road_quads.append(((ax-nx,az-nz),(bx-nx,bz-nz),(bx+nx,bz+nz),(ax+nx,az+nz)))
-            road_bounds={}
             for corners in road_quads:
                 if len(mesh)//7>=(246000 if local else 90000):break
                 for polygon in pavement_faces(corners,field):
                     vertices=[(u,ground(u,v)+.031,v) for u,v in polygon]
                     for i in range(1,len(vertices)-1):
                         face((vertices[0],vertices[i],vertices[i+1]),(.27,.28,.28),.249)
-                if local:
-                    xs,zs=zip(*corners)
-                    bounds=min(xs)-2,max(xs)+2,min(zs)-2,max(zs)+2
-                    for i in range(math.floor(bounds[0]/32),math.floor(bounds[1]/32)+1):
-                        for j in range(math.floor(bounds[2]/32),math.floor(bounds[3]/32)+1):
-                            road_bounds.setdefault((i,j),[]).append(bounds)
-            if local:bounds_by_tile[tx,tz]=road_bounds
         for tx,tz in nearby:
             for (blob,) in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='sidewalk'",(tx,tz)):
                 for corners in json.loads(zlib.decompress(blob)):
@@ -209,7 +199,6 @@ class Neighborhood:
                 frontages.add(px/10,pz/10,name,category)
         woods=[];trees=[];buildings={}
         for tx,tz in nearby:
-            road_bounds=bounds_by_tile[tx,tz]
             for kind,blob in self.db.execute('SELECT model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):
                 if kind in ('place','sidewalk'):continue
                 row=json.loads(zlib.decompress(blob))
@@ -351,18 +340,6 @@ class Neighborhood:
                     if inside:service_bay(points,curb,ground,face)
                 if roof:
                     for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
-        # Short walks along business frontages only where there is room off-road.
-        from pnw.seattle_places import on_road
-        self.walkers=[]
-        for door in self.doors:
-            if (round(door.x)*73+round(door.z)*19)%4:continue
-            path=[door.point(s,-1.65) for s in (-1.25,0.,1.25)]
-            for u,v in path:
-                boxes=bounds_by_tile.get((math.floor(u/512),math.floor(v/512)),{})
-                if on_road(u,v) or any(l<=u<=r and b<=v<=t for l,r,b,t in
-                        boxes.get((math.floor(u/32),math.floor(v/32)),())):break
-            else:
-                if abs(ground(*path[0])-ground(*path[-1]))<.6:self.walkers.append(door)
         from pnw.park_wildlife import habitat_sites
         from pnw.seattle_places import nearby_driving_segments
         def blocked(px,pz,radius):

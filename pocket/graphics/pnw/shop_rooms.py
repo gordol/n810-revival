@@ -78,11 +78,22 @@ class Room:
                     panel((hub,(center+.31*math.cos(a),.53+.31*math.sin(a),3.46),
                            (center+.31*math.cos(b),.53+.31*math.sin(b),3.46),hub),(.14,.23,.28))
         elif self.kind in ('market','hardware','retail','health','garden'):
+            colors=((.66,.25,.17),(.85,.68,.25),(.36,.49,.28),(.38,.49,.56),(.72,.55,.37))
+            def carton(l,r,b,t,d,color):
+                wall(l,r,b,t,d,color)
+                panel(((l,t,d),(r,t,d),(r,t,d+.18),(l,t,d+.18)),tuple(min(1.,v*1.15) for v in color))
+                panel(((r,b,d),(r,b,d+.18),(r,t,d+.18),(r,t,d)),tuple(v*.76 for v in color))
+                wall(l+.03,r-.03,b+.06,b+.10,d-.002,(.9,.85,.71))
             for h in (1.45,1.96,2.47):
                 wall(-w+.24,w-.24,h,h+.09,4.00,(.45,.32,.23))
-                for i in range(max(1,int(w*2)-1)):
-                    l=-w+.4+i
-                    wall(l,l+.45,h+.09,h+.33,4.04,(.40+i%2*.20,.39,.25))
+                count=max(1,int((2*w-.7)/.34))
+                for i in range(count):
+                    l=-w+.30+i*.34
+                    carton(l,l+.25,h+.09,h+.28+.045*(i%3),3.94,colors[(i//3+round(h*4))%len(colors)])
+            if self.kind=='market':
+                for i in range(max(1,int((2*w-.7)/.55))):
+                    l=-w+.30+i*.55
+                    carton(l,l+.45,1.05,1.21,3.52,colors[(i//2)%len(colors)])
 
     def walker(self,age,ground,outside=False):
         from pnw.market_life import stroll
