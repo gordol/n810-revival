@@ -264,6 +264,9 @@ class Neighborhood:
                 px,pz=cx/10,cz/10
                 if len(ring)>250:continue
                 points=[(px+a/10,pz+b/10) for a,b in ring]
+                from pnw.pike_market import occupies_arcade
+                from pnw.seattle_places import arcade_origin
+                if occupies_arcade(points,arcade_origin()):continue
                 if kind!='garage':
                     # Preserve room for the ordinary building after adding signs.
                     start=len(mesh)

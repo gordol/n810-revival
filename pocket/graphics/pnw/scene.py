@@ -1891,7 +1891,7 @@ class RainierView:
                         from pnw.timetables import scheduled_ride_time
                         self.ride_time=scheduled_ride_time(rail.routes()[self.outing][2],*self.train_trip)
                     self.boarding_time=0.
-                    if self.outing in market_visit.STREETS:
+                    if self.outing not in market_visit.FLOORS:
                         from pnw.market_life import Delivery,FishCounter
                         self.shop_target=None
                         self.delivery=Delivery()
@@ -2225,7 +2225,7 @@ class RainierView:
         if self.on_city_foot() and self.walk_bridges and self.walk_bridges.deck is not None:
             bed=surface(self.world[0],x,z)
             return self.walk_bridges.sample(x,z,bed)
-        if self.outing in market_visit.STREETS:
+        if (self.on_city_foot() or self.road or self.outing in market_visit.STREETS):
             from pnw.pike_market import floor_height
             from pnw.seattle_places import arcade_origin
             terrain=lambda px,pz:surface(self.world[0],px,pz)
@@ -2544,7 +2544,7 @@ class RainierView:
         actor_count=0
         poses=[]
         ground=self.walk_height
-        if self.outing in market_visit.STREETS and not self.needle_deck:
+        if sound_region and self.outing not in market_visit.FLOORS and not self.needle_deck and hasattr(self,'fish_counter'):
             from pnw.market_life import plaza_walkers,street_walkers
             from pnw.seattle_places import places
             if math.dist((x,z),places()['Pike Place Fish Market'])<120:

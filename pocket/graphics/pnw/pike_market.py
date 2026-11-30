@@ -17,6 +17,21 @@ def offset(center,right,forward):
 # tessellated on a two-metre grid; interpolate the same diagonal as quad().
 FLOORS=((-10,10,-54,-9),(-35,65,-9,-1),(-28,57,-1,9))
 
+def occupies_arcade(points,center):
+    """Reserve the authored walkable approach and arcade against generic buildings."""
+    from pnw.carriageways import subtract
+    ring=[(C*(x-center[0])-S*(z-center[1]),S*(x-center[0])+C*(z-center[1])) for x,z in points]
+    if all(u < -35 for u,v in ring) or all(u > 65 for u,v in ring):return False
+    if all(v < -54 for u,v in ring) or all(v > 9 for u,v in ring):return False
+    from pnw.regional_scenery import roof_faces
+    for tri in roof_faces(ring):
+        def area(poly):
+            return abs(sum(a*d-b*c for (a,b),(c,d) in zip(poly,poly[1:]+poly[:1])))*.5
+        for l,r,f,b in FLOORS:
+            pieces=subtract(tri,((l,f),(r,f),(r,b),(l,b)))
+            if area(tri)-sum(map(area,pieces))>.1:return True
+    return False
+
 def floor_vertex(center,height,u,v):
     raw=height(*offset(center,u,v))
     # The arcade counters stand on one continuous raised slab. Its entrance meets the sloping
