@@ -2222,6 +2222,11 @@ class RainierView:
                   (4 if self.road.actor_kind==18 else int(self.road.kind in ('sports-car','car','motorcycle')))+2*int(self.road.siren),getattr(self,'traffic_gain',0.),(-round(100*self.traffic.impact) if self.traffic.impact else self.traffic.horn))
             self.traffic.impact=0.
             self.traffic.horn=False
+        elif self.outing in ferries.SERVICES:
+            load=abs(ferries.SERVICES[self.outing].wake(self.ride_time))
+            sound=ctx.lib.pocket_scene_ferry_sound
+            sound.argtypes=[C.c_void_p,C.c_int,C.c_float]
+            sound(ctx.handle,self.sound and not paused,load)
         elif self.glider and self.outing=='helicopter':
             sound=ctx.lib.pocket_scene_rotor_sound
             sound.argtypes=[C.c_void_p,C.c_int,C.c_float,C.c_int]

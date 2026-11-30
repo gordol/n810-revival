@@ -60,15 +60,25 @@ class Sailing:
         half=self.crossing+DOCK_TIME
         phase=time%(2*half)
         elapsed=phase%half-DOCK_TIME
-        strength=max(0.,min(1.,elapsed/3.,(self.crossing-elapsed)/3.))
+        strength=max(0.,min(1.,elapsed/self.maneuver_time,(self.crossing-elapsed)/self.maneuver_time))
         return -strength if phase>=half and not self.fast else strength
+
+    @property
+    def maneuver_time(self):
+        return min(18.,self.crossing*.15)
 
     def pose(self,time):
         half=self.crossing+DOCK_TIME
         phase=time%(2*half)
         reverse=phase>=half
         seconds=max(0.,phase%half-DOCK_TIME)
-        distance=(self.crossing-seconds if reverse else seconds)*self.speed
+        # Integrate the same acceleration profile used for wake and engine load.
+        ramp=self.maneuver_time
+        if seconds<ramp:integral=seconds**2/(2*ramp)
+        elif seconds>self.crossing-ramp:integral=self.crossing-ramp-(self.crossing-seconds)**2/(2*ramp)
+        else:integral=seconds-ramp*.5
+        fraction=min(1.,max(0.,integral/(self.crossing-ramp)))
+        distance=(1.-fraction if reverse else fraction)*self.crossing*self.speed
         for a,b,length in self.legs:
             if distance<=length:break
             if b==self.path[-1]:

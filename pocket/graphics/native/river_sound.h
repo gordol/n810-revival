@@ -133,3 +133,8 @@ int pocket_scene_road_sound(void *ptr,int enabled,float speed,int motor,float pa
 int pocket_scene_rotor_sound(void *ptr,int enabled,float airspeed,int climbing){
  return walk_sound(ptr,enabled,0,0.f,0,0.f,fminf(.45f,.08f+fabsf(airspeed)*.008f),0.f,0,climbing?23.f:21.f,0.f,0,0,0,1);
 }
+
+int pocket_scene_ferry_sound(void *ptr,int enabled,float load){
+ return walk_sound(ptr,enabled,0,.08f+load*.12f,0,0.f,load*.08f,0.f,0,
+                   23.f+load*13.f,0.f,0,0,0,0);
+}
