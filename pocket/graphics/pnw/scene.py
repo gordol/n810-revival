@@ -2572,7 +2572,8 @@ class RainierView:
                             # clears them, including after the car signal changes.
                             if walker:stops.append((walker[1],walker[3],stop[2],None,stop[4]))
                     signals.extend(stops)
-                cars=self.traffic.update(x,z,self.age,radius,self.road,lane_height,stationary,pedestrian,signals,ground(x,z) if self.road else None)
+                cars=self.traffic.update(x,z,self.age,radius,self.road,lane_height,stationary,pedestrian,signals,ground(x,z) if self.road else None,
+                                         (12.,17.5,2.,(12.+self.age/30.)%24.)[self.time_mode])
                 for distance,px,pz,angle,index,braking,turn,road_y,curve,speed in cars[:max(0,actor_limit-2-len(poses))]:
                     self.traffic_gain=max(self.traffic_gain,1./(1.+distance/12.)**2)
                     lamps=int(braking)+2*int(daylight<.65 or bool(self.weather))

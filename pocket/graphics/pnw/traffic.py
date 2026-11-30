@@ -169,6 +169,20 @@ def beam_pattern(kind,setting,heading,steer):
     return spread,heading+swivel
 
 
+@lru_cache(maxsize=1)
+def commute_centers():
+    return tuple((*location('sound',lat,lon),radius) for lat,lon,radius in (
+        (47.608,-122.332,6400),(47.252,-122.441,4700),(47.614,-122.201,3500),
+        (47.445,-122.296,2600)))
+
+
+def demand(x,z,hour):
+    urban=max(max(0.,1.-math.hypot(x-cx,z-cz)/radius) for cx,cz,radius in commute_centers())
+    peak=max(0.,1.-abs(hour-8.)/2.5,1.-abs(hour-17.)/3.)
+    overnight=max(0.,1.-min(abs(hour-2.),24.-abs(hour-2.))/4.)
+    return (1.-.65*overnight)*(1.+urban*peak)
+
+
 class Traffic:
     def __init__(self):
         self.cars={}
@@ -181,7 +195,7 @@ class Traffic:
         self.taken={}
         self.impact=0.
 
-    def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None):
+    def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.):
         first_frame=self.last is None
         dt=min(.15,max(0.,age-self.last)) if self.last is not None else 0.
         self.last=age
@@ -223,6 +237,7 @@ class Traffic:
             for lane,pace in enumerate((24.,29.) if direction<2 else (12.,)):
                 home=(1.8,-1.8)[lane]
                 gap=69.+lane*11 if direction<2 else 156.
+                gap*=.5
                 shift=age*pace+(direction%4096)*32+lane*48
                 ids={n for i in indices for n in range(math.ceil((spans[i][4]-shift)/gap),
                                                          math.floor((ends[i]-shift)/gap)+1)}
@@ -238,7 +253,11 @@ class Traffic:
                     px,pz,angle=point(route,at,lateral)
                     distance=math.hypot(x-px,z-pz)
                     if distance>radius+30:continue
-                    if not first_frame and key not in previous and distance<42:continue
+                    if key not in previous:
+                        density=demand(px,pz,hour)
+                        threshold=density-1. if n%2 else density
+                        draw=((n*2654435761 ^ direction*2246822519 ^ lane*3266489917)&65535)/65536.
+                        if draw>=threshold or (not first_frame and distance<42):continue
                     clearance=leader-at-half_length(n+direction)-1.
                     obstacle=driver or pedestrian
                     py=lane_height(px,pz,angle,spans[bisect_left(ends,at)][6]) if lane_height else 0.
