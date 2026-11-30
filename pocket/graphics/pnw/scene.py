@@ -2282,12 +2282,11 @@ class RainierView:
             exposure=(.55 if self.weather==2 else 1.)*(.06 if shelter or indoors else 1.)
         cabin=bool(self.road and self.road.has_car_camera and self.road.actor_kind!=19)
         ambience=ctx.lib.pocket_scene_street_ambience
-        ambience.argtypes=[C.c_void_p,C.c_float,C.c_float,C.c_int,C.c_float]
+        ambience.argtypes=[C.c_void_p,C.c_float,C.c_float,C.c_int,C.c_float,C.c_float,C.c_float]
         ambience.restype=None
         period=1.05 if self.weather==5 else 2.7
         swing=1. if self.weather==5 else 1.4
         swipe=abs(math.sin(math.tau*(self.age%period)/swing)) if self.age%period<swing else 0.
-        ambience(ctx.handle,exposure,getattr(self,'traffic_gain',0.) if self.on_city_foot() or self.road else 0.,cabin,swipe)
         self.cue=0
         draw.argtypes=[C.c_void_p]+[C.c_int]*4+[C.c_void_p,C.c_uint,C.c_uint,C.c_void_p,
                        C.c_uint,C.POINTER(AnimalDraw),C.c_uint]+[C.c_float]*6+[C.c_int,C.c_float,C.c_int,C.c_int,C.c_void_p,C.POINTER(C.c_float),C.c_uint,C.POINTER(C.c_float),C.POINTER(C.c_float),C.c_int,C.c_void_p,C.c_int,C.c_float,C.c_int,C.c_int,C.c_int,C.c_float,C.c_float,C.c_float,C.c_float,C.c_float,C.c_void_p,C.c_uint,C.c_uint,C.c_uint,C.c_uint,C.POINTER(C.c_float),C.POINTER(C.c_float),C.c_uint]
@@ -2586,11 +2585,31 @@ class RainierView:
                         headlights(kind,px,road_y,pz,angle,grade,curve)
                     poses.append((kind,px,road_y+.06,pz,
                                   math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),1+index%4+32*int(distance>100)))
+        air_gain=air_pitch=0.
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=crossing_walkers
             if self.outing!='scuba':
                 from pnw.airport_traffic import aircraft_near
-                reserved.extend(aircraft_near(x,z,self.age,lambda u,v:surface(field,u,v)))
+                flights=aircraft_near(x,z,self.age,lambda u,v:surface(field,u,v))
+                reserved.extend(flights)
+                previous=getattr(self,'aircraft_ranges',{})
+                ranges={}
+                for craft in flights:
+                    if craft[0]!=28:continue
+                    _,px,py,pz,heading,_,flags=craft
+                    # Identify the circuit by the runway order, even at adjacent
+                    # Sea-Tac thresholds where the nearest aircraft can change.
+                    key=flags>>3
+                    distance=math.dist((x,eye+origin.y,z),(px,py,pz))
+                    ranges[key]=(self.age,distance)
+                    last,old=previous.get(key,(self.age,distance))
+                    radial=(distance-old)/(self.age-last) if .001<self.age-last<1. else 0.
+                    jet=flags&2
+                    gain=(.66 if jet else .42)/(1.+distance/(160. if jet else 75.))**2
+                    if gain>air_gain:
+                        air_gain=gain
+                        air_pitch=(83. if jet else 49.)*343./(343.+max(-130.,min(130.,radial)))
+                self.aircraft_ranges=ranges
             if self.neighborhood and self.neighborhood.room:
                 reserved.append(self.neighborhood.room.walker(self.age,ground))
             if self.outing!='scuba' and self.neighborhood and altitude<80:
@@ -2606,6 +2625,8 @@ class RainierView:
                     reserved.append((car.actor_kind,car.x,y+.05,car.z,math.degrees(car.heading),
                                   -1. if car.actor_kind==9 else 16*int(car.damage>.35),car.paint))
             poses=poses[:actor_limit-2-len(reserved)]+reserved
+        ambience(ctx.handle,exposure,self.traffic_gain if self.on_city_foot() or self.road else 0.,
+                 cabin,swipe,air_gain*(.45 if cabin else 1.),air_pitch)
         patrol=self.road or self.patrol_owner
         if sound_region and patrol and patrol.patrol and math.dist((x,z),patrol.patrol)<240:
             px,pz=patrol.patrol
