@@ -2196,12 +2196,12 @@ class RainierView:
                 from pnw.seattle_places import BridgeRoads
                 from copy import copy
                 self.walk_bridges=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda u,v:surface(self.world[0],u,v))
-            if self.camera and not arriving and math.dist(self.camera[:2],(owner.x,owner.z))<8:
+            owner.x,owner.z=self.traffic.separate_walker(owner.x,owner.z,self.walk_height(owner.x,owner.z))
+            if self.camera and not arriving:
                 from pnw.vehicle_impact import walk_past_obstacles
                 layers=[w for w in (self.street_walls,self.nearby_walls) if w]
                 owner.x,owner.z=walk_past_obstacles(self.camera[:2],(owner.x,owner.z),self.walk_height,layers)
             self.walk_bridges.sample(owner.x,owner.z,surface(self.world[0],owner.x,owner.z),update=True)
-            owner.x,owner.z=self.traffic.separate_walker(owner.x,owner.z,self.walk_height(owner.x,owner.z))
         if self.outing in ferries.SERVICES:
             sailing=ferries.SERVICES[self.outing]
             hull=sailing.pose(self.ride_time)
@@ -2247,7 +2247,10 @@ class RainierView:
             terrain=lambda px,pz:surface(self.world[0],px,pz)
             cx,cz=market_visit.site('overlook')
             if abs(x-cx)<=6 and -38<=z-cz<=20:return market_visit.deck_height(terrain,x,z)
-            return floor_height(arcade_origin(),terrain,x,z)
+            bed=floor_height(arcade_origin(),terrain,x,z)
+            for walls in (self.street_walls,self.nearby_walls):
+                if walls:bed=walls.top_surface(walls.pavement,x,z,bed,bed+.24)
+            return bed
         for slot in sorted(self.flight_surfaces):
             patch=self.flight_surfaces[slot]
             west,east,south,north=bounds(patch)

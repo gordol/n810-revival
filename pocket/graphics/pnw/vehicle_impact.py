@@ -95,13 +95,15 @@ class StreetObstacles:
         from pnw.homes import ROOF_MATERIAL
         self.cells = {}
         self.roofs = {}
+        self.pavement = {}
         for i in range(0, vertices * 7, 21):
             ax, ay, az = mesh[i:i+3]
             bx, by, bz = mesh[i+7:i+10]
             cx, cy, cz = mesh[i+14:i+17]
             low, high = min(ay, by, cy), max(ay, by, cy)
             # Flat hard surfaces include roof decks on both authored and paged meshes.
-            if (high-low < .005 and mesh[i+6]==0) or abs(mesh[i+6]-ROOF_MATERIAL)<1e-7:
+            paved=round(mesh[i+6],3) in (.249,.260,.521)
+            if paved or (high-low < .005 and mesh[i+6]==0) or abs(mesh[i+6]-ROOF_MATERIAL)<1e-7:
                 dx,dz=bx-ax,bz-az
                 ex,ez=cx-ax,cz-az
                 det=dx*ez-dz*ex
@@ -109,7 +111,7 @@ class StreetObstacles:
                     triangle=(ax,az,dx,dz,ex,ez,det,ay,by-ay,cy-ay)
                     for u in range(math.floor(min(ax,bx,cx)/32),math.floor(max(ax,bx,cx)/32)+1):
                         for v in range(math.floor(min(az,bz,cz)/32),math.floor(max(az,bz,cz)/32)+1):
-                            self.roofs.setdefault((u,v),[]).append(triangle)
+                            (self.pavement if paved else self.roofs).setdefault((u,v),[]).append(triangle)
             if high-low < .65:
                 continue
             # Each wall quad has a vertical edge. Also accept tapered trunks.
@@ -125,11 +127,17 @@ class StreetObstacles:
                     self.cells.setdefault((u,v), set()).add(edge)
 
     def roof_height(self,x,z):
-        top=-math.inf
-        for ax,az,dx,dz,ex,ez,det,h,du,dv in self.roofs.get((math.floor(x/32),math.floor(z/32)),()):
+        return self.top_surface(self.roofs,x,z)
+
+    @staticmethod
+    def top_surface(index,x,z,bed=-math.inf,ceiling=math.inf):
+        top=bed
+        for ax,az,dx,dz,ex,ez,det,h,du,dv in index.get((math.floor(x/32),math.floor(z/32)),()):
             u=((x-ax)*ez-(z-az)*ex)/det
             v=(dx*(z-az)-dz*(x-ax))/det
-            if min(u,v)>=-1e-7 and u+v<=1.0000001:top=max(top,h+du*u+dv*v)
+            if min(u,v)>=-1e-7 and u+v<=1.0000001:
+                height=h+du*u+dv*v
+                if height<=ceiling:top=max(top,height)
         return top
 
     def contact(self, x, z, y, radius):
