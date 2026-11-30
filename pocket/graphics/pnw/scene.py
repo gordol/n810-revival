@@ -774,6 +774,7 @@ class RainierView:
         from pnw.airport_traffic import RunwayTraffic
         self.airport_traffic=RunwayTraffic()
         self.parked_cars=[]
+        self.door_transition=None
         self.garage_taken=set()
         self.street_walls=self.nearby_walls=None
         self.traffic_bridges=None
@@ -927,6 +928,7 @@ class RainierView:
         return True
 
     def change_car(self):
+        if self.door_transition and self.age-self.door_transition[0]<.85:return True
         if self.road:
             road=self.road
             if road.has_car_camera:
@@ -949,7 +951,10 @@ class RainierView:
                         probe=copy(self.walk_bridges)
                         probe.sample(u,v,surface(self.world[0],u,v),True)
                         if probe.deck is None:continue
+                    if (u,v)!=(road.x,road.z) and any(w and w.contact(u,v,self.walk_height(u,v)+.65,.32)
+                                                     for w in (self.street_walls,self.nearby_walls)):continue
                     self.trip_pose=(u,v,math.atan2(road.x-u,road.z-v),.08)
+                    self.door_transition=(self.age,road,(u,v),False)
                     break
             self.road=None
         elif self.camera and self.on_city_foot():
@@ -992,6 +997,9 @@ class RainierView:
                 road.overhead=True
                 self.road=road
                 road.alert_patrol(self.traffic.bodies.values())
+            if self.road:
+                self.door_transition=(self.age,self.road,(x,z),True)
+                self.road.speed=self.road.spin=self.road.slip=0.
             if self.road and patrol and patrol is not self.road and patrol.patrol:
                 self.road.patrol,self.road.patrol_heading=patrol.patrol,patrol.patrol_heading
                 self.road.pursuit=patrol.pursuit
@@ -1821,6 +1829,7 @@ class RainierView:
             self.zoom=1.
 
     def start_outing(self,outing,landing=None):
+        self.door_transition=None
         if outing=="uw":self.season=3
         self.stair_goal=None
         if outing in ('olympic-drive','mountain-drive','oyster-saloon'):
@@ -2058,7 +2067,8 @@ class RainierView:
             old=(road.x,road.z)
             road.wetness={2:.55,5:1.,6:.85}.get(self.weather,0.)
             previous_damage=road.damage
-            owner.x,owner.z,owner.yaw,owner.pitch=road.advance(dt,self.pad_sticks)
+            entering=self.door_transition and self.door_transition[3] and self.age-self.door_transition[0]<.85
+            owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks)
             if not road.assist:
                 self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage)
                 if self.traffic.impact>.65:road.alert_patrol(self.traffic.bodies.values())
@@ -2865,6 +2875,25 @@ class RainierView:
             camera_z=z-4.2*math.cos(yaw)
             eye=max(foot+2.35,ground(camera_x,camera_z)-origin.y+1.1)
             pitch=math.atan2(eye-foot-1.,5.2)
+        if self.door_transition:
+            start,car,outside,entering=self.door_transition
+            t=min(1.,max(0.,(self.age-start)/.85))
+            if t>=1:self.door_transition=None
+            else:
+                seat=t if entering else 1-t
+                blend=seat*seat*(3-2*seat)
+                px=outside[0]+(car.x-outside[0])*blend
+                pz=outside[1]+(car.z-outside[1])*blend
+                h=ground(px,pz)-origin.y-.40*blend
+                poses=[p for p in poses if not (p[0]==0 and int(p[6])==65538)]
+                poses=poses[:actor_limit-1]+[(0,px,h,pz,math.degrees(car.heading),12*t if seat<.6 else 40.,2)]
+                # Hold a view outside the door while the driver steps across the sill.
+                yaw=car.heading
+                camera_x=car.x-4.2*math.sin(yaw)
+                camera_z=car.z-4.2*math.cos(yaw)
+                eye=max(h+2.55,ground(camera_x,camera_z)-origin.y+1.1)
+                pitch=.24
+                equipment=None
         if poses:
             if sound_region and hasattr(self,'uploaded_vehicle_slots'):
                 from pnw.fleet_meshes import upload_visible
