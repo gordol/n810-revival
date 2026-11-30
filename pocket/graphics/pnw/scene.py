@@ -2068,6 +2068,20 @@ class RainierView:
             if self.road.bridge_roads is None:
                 from pnw.seattle_places import BridgeRoads
                 self.road.bridge_roads=BridgeRoads(lambda x,z:surface(field,x,z))
+            from pnw.inland_water import shore_stop
+            def supported(u,v):
+                if self.vehicle_slip and self.vehicle_slip.floor(u,v) is not None:return True
+                bed=surface(field,u,v)
+                if road.bridge_roads.sample(u,v,bed)>bed+.01:return True
+                # The 32 m shoreline mask can overlap mapped quay roads and bridge approaches.
+                from pnw.carriageways import contains
+                from pnw.regional_scenery import database_path
+                return contains(u,v,database_path().resolve())
+            shore=shore_stop(old,(owner.x,owner.z),supported)
+            if shore is not None:
+                road.x,road.z=owner.x,owner.z=shore
+                road.speed=road.slip=road.spin=0.
+                road.cruise=False
             road.bridge_roads.sample(owner.x,owner.z,surface(field,owner.x,owner.z),update=True)
             axle=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]*.71
             sn,cs=math.sin(road.heading),math.cos(road.heading)
