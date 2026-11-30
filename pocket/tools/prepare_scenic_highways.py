@@ -12,7 +12,7 @@ import tempfile
 from urllib.request import urlopen
 import zlib
 from washington_source import cached_state
-import bake_region  # Set up the graphics import path for standalone invocation.
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
 from pnw import scenic_highways as scenic
 from pnw.terrain import location,layout
 

@@ -1,12 +1,33 @@
 """Persistent statewide source shared by map and scenery builders."""
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 
 SOURCE = 'https://download.geofabrik.de/north-america/us/washington-latest.osm.pbf'
+MAP_DATA = Path(__file__).resolve().parents[1] / 'data'
+
+
+def saved_map_source(url):
+    """Find a completed pre-cache maps download, including a configured path."""
+    selected = MAP_DATA / 'map-area.json'
+    source = MAP_DATA / 'downloads/region.osm.pbf'
+    try:
+        if selected.is_file():
+            source = Path(json.loads(selected.read_text()).get('source', source))
+        receipt = json.loads(source.with_suffix(source.suffix + '.source.json').read_text())
+        if receipt.get('url') == url and source.is_file():
+            with source.open('rb') as stream:
+                if hashlib.file_digest(stream,'sha256').hexdigest() == receipt.get('sha256'):
+                    return source
+    except (OSError, TypeError, ValueError):
+        pass
+    return None
+
+
 def cached_state(source=None, existing=None):
     """Retain the statewide source independently of derived pack versions."""
     supplied=os.environ.get('WASHINGTON_PBF')
@@ -25,9 +46,10 @@ def cached_state(source=None, existing=None):
         if target.is_file():
             print(f'Reusing statewide OpenStreetMap source from {target}',flush=True)
             return target
+        if existing is None:existing=saved_map_source(source)
         if existing is not None and existing.is_file():
             # The caller has verified the source receipt matches this URL.
-            try:os.link(existing,target)
+            try:os.link(existing.resolve(),target)
             except OSError:
                 shutil.copyfile(existing,partial)
                 partial.replace(target)

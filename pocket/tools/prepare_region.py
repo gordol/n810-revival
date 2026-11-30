@@ -117,6 +117,10 @@ def cached_region():
     cache = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache')
     cache = cache / 'pocket/rainier-walk'
     cache.mkdir(parents=True, exist_ok=True)
+    if os.environ.get('WASHINGTON_PBF'):
+        supplied = cached_state()
+        stat = supplied.stat()
+        source = f'{supplied} {stat.st_size} {stat.st_mtime_ns}'
     key = hashlib.sha256(f'{source} {BOUNDS}'.encode()).hexdigest()[:16]
     region = cache / f'puget-sound-{key}.osm.pbf'
     with (cache / f'{key}.lock').open('a') as lock:
