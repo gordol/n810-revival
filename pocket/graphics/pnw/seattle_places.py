@@ -504,7 +504,7 @@ class BridgeRoads:
             if bridge!=self.deck:continue
             dx,dz=(bx-ax)/length,(bz-az)/length
             for u,v in self.entries.get(bridge,()):
-                if abs((x-u)*dz-(z-v)*dx)>width:continue
+                if (u,v) not in ((ax,az),(bx,bz)) or abs((x-u)*dz-(z-v)*dx)>width:continue
                 gap=abs((x-u)*dx+(z-v)*dz)
                 if gap<.65:return .045*(1.-gap/.65)
         return 0.

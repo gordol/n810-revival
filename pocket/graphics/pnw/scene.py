@@ -2618,7 +2618,9 @@ class RainierView:
                     reserved.append(d.walker(self.age,ground,outside=True))
             for car in sorted(self.parked_cars,key=lambda car:math.hypot(car.x-x,car.z-z))[:8]:
                 if math.hypot(car.x-x,car.z-z)<350:
-                    y=ground(car.x,car.z)
+                    # A parked car keeps its own deck while the observer walks
+                    # above or below it. Garage floors are set by the garage.
+                    y=ground(car.x,car.z) if getattr(car,'garage_slot',None) else surface(field,car.x,car.z)
                     if car.bridge_roads:y=car.bridge_roads.sample(car.x,car.z,y)
                     settling=max(0.,self.age-getattr(car,'parked_at',-10.))
                     if settling<1.5:y+=.018*math.exp(-3*settling)*math.sin(11*settling)
