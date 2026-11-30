@@ -71,8 +71,7 @@ def actors(x,z,age,season,ground,game_day=False):
                         opening=max(0.,min(1.,min(phase-.1,.45-phase)*12))
                         yaw+=(1 if yaw>0 else -1)*60*opening
                         yield 48,hx,ground(hx,hz),hz,yaw,length,0
-                count={'uw':9,'gameday':32 if game_day else 3,'alki':5,'agua':3,'taproom':2}.get(site,0)
-                for n in range(count):
-                    phase=age*.19+n*2.4
-                    a,b=(n%6-2.5)*2.7+2*math.sin(phase),(n//6-2)*3.1+3*math.cos(phase)
-                    yield actor(0,a,b,math.degrees(math.atan2(2*math.cos(phase),-3*math.sin(phase))),(age*2+n)%6.28,identity(site,n))
+                # Everyday walkers use the region's mapped pedestrian paths.
+                if site=='gameday' and game_day:
+                    for n in range(32):
+                        yield actor(0,(n%8-3.5)*1.4,(n//8-2)*1.6,15+n%4*20,12.5,identity(site,n))

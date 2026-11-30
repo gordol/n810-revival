@@ -2704,6 +2704,9 @@ class RainierView:
                         bx,bz,lift=self.golf.position(self.age)
                         gx,gz=self.golf.flag
                         reserved.extend(((49,gx,ground(gx,gz),gz,0,0,0),(50,bx,ground(bx,bz)+lift,bz,0,0,0)))
+                    from pnw.foot_traffic import actors as foot_trips
+                    from pnw.regional_scenery import database_path
+                    reserved.extend(foot_trips(x,z,self.age,ground,database_path().resolve()))
                     reserved.extend(neighbors(x,z,self.age,self.season,ground,self.outing=='gameday'))
                 reserved.extend(coastal_sites.actors(x,z,self.age,lambda u,v:surface(field,u,v),(self.street_walls,self.nearby_walls)))
                 from pnw.airport_traffic import aircraft_near

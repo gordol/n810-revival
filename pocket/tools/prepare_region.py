@@ -15,6 +15,7 @@ import zlib
 
 from bake_region import build
 from bake_woodland import add_woodland
+from bake_footways import add_footways
 
 from washington_source import cached_state,SOURCE
 BOUNDS = '-123.30,46.70,-121.50,48.15'
@@ -169,7 +170,7 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 10):
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 11):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -182,9 +183,11 @@ def prepare(launch=False):
             return
         if target.is_file():
             with sqlite3.connect(target) as db:version=db.execute('PRAGMA user_version').fetchone()[0]
-            if version==9 and shutil.which('osmium'):
+            if version in (9,10) and shutil.which('osmium'):
                 with tempfile.TemporaryDirectory(dir=target.parent) as work:
-                    add_regional_roads(cached_region(),Path(work),target)
+                    region=cached_region()
+                    if version==9:add_regional_roads(region,Path(work),target)
+                    add_footways(region,Path(work),target)
                 return
         install(target)
 
@@ -218,7 +221,7 @@ def install(target):
         add_airport_roads(region, folder, database)
         add_regional_roads(region,folder,database)
         add_woodland(region,folder,database)
-        with sqlite3.connect(database) as db:db.execute("PRAGMA user_version=10")
+        add_footways(region,folder,database)
         os.replace(database, target)
         print(f'Installed {target} ({dict(counts)})')
 
