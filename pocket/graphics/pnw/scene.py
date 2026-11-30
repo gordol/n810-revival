@@ -769,6 +769,8 @@ class RainierView:
         self.landing_sound=False
         from pnw.traffic import Traffic
         self.traffic=Traffic()
+        from pnw.foot_contacts import FootContacts
+        self.foot_contacts=FootContacts()
         from pnw.airport_traffic import RunwayTraffic
         self.airport_traffic=RunwayTraffic()
         self.parked_cars=[]
@@ -2059,6 +2061,9 @@ class RainierView:
                 self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage)
                 if self.traffic.impact>.65:road.alert_patrol(self.traffic.bodies.values())
                 owner.x,owner.z=road.x,road.z
+            if self.foot_contacts.people:
+                road.stop_for_walkers(old,self.walk_height(*old),self.foot_contacts.people.values())
+                owner.x,owner.z=road.x,road.z
             if road.patrol:
                 from pnw.vehicle_impact import Body,collide
                 px,pz=road.patrol
@@ -2213,6 +2218,8 @@ class RainierView:
                 from pnw.seattle_places import BridgeRoads
                 from copy import copy
                 self.walk_bridges=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda u,v:surface(self.world[0],u,v))
+            from pnw.foot_contacts import separate
+            owner.x,owner.z=separate(owner.x,owner.z,self.walk_height(owner.x,owner.z),self.foot_contacts.people.values())
             owner.x,owner.z=self.traffic.separate_walker(owner.x,owner.z,self.walk_height(owner.x,owner.z))
             if self.camera and not arriving:
                 from pnw.vehicle_impact import walk_past_obstacles
@@ -2659,7 +2666,7 @@ class RainierView:
                 if self.traffic_bridges is None:self.traffic_bridges=BridgeRoads(terrain)
                 def lane_height(u,v,heading,deck=None):
                     return self.traffic_bridges.lane_height(u,v,heading,terrain(u,v),deck)
-                stationary=[]
+                stationary=list(self.foot_contacts.people.values())
                 for parked in self.parked_cars:
                     if math.hypot(parked.x-x,parked.z-z)>radius:continue
                     py=terrain(parked.x,parked.z)
@@ -2772,6 +2779,12 @@ class RainierView:
             protected=len(poses) if self.outing in ferries.SERVICES else 0
             reserved=reserved[:max(0,actor_limit-2-protected)]
             poses=poses[:actor_limit-2-len(reserved)]+reserved
+        if sound_region and self.outing not in (*ferries.SERVICES,*market_visit.FLOORS):
+            from pnw.vehicle_impact import Body
+            walker=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
+            layers=[w for w in (self.street_walls,self.nearby_walls) if w]
+            self.foot_contacts.update(poses,self.age,(x,z),ground,layers,self.traffic,walker)
+        else:self.foot_contacts.people.clear()
         ambience(ctx.handle,exposure,self.traffic_gain if self.on_city_foot() or self.road else 0.,
                  cabin,swipe,air_gain*(.45 if cabin else 1.),air_pitch,rail_gain*(.55 if cabin else 1.))
         patrol=self.road or self.patrol_owner

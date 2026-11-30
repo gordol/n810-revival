@@ -70,6 +70,18 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertFalse(any(key[0]<2 for key in sim.cars))
         self.assertTrue(all(speed>1 for _,speed,_ in sim.cars.values()))
 
+    def test_car_cannot_skip_a_walker_between_frames(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        car=StreetRide('sports-car')
+        car.x,car.z,car.heading,car.speed=0.,10.,0.,30.
+        walker=Body(0.,5.,0.,0.,0.,0.,75.,.32,.32,elevation=4.)
+        car.stop_for_walkers((0.,0.),12.,[walker])
+        self.assertEqual(car.z,10.)
+        car.stop_for_walkers((0.,0.),4.,[walker])
+        self.assertLess(car.z,5.)
+        self.assertEqual(car.speed,0.)
+
     def test_each_drivable_deck_joins_at_grade_or_touches_ground(self):
         def ground(x,z):
             return 12*math.sin(x/370)+15*math.cos(z/550)

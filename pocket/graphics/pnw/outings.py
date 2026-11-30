@@ -353,6 +353,26 @@ def terrain_grid_mesh(field, raw, aerial, region):
 
 class StreetRide:
     """First-person street ride with an optional flower delivery at the market."""
+    def stop_for_walkers(self,previous,elevation,people):
+        from pnw.traffic import BODY_SIZE
+        from pnw.vehicle_impact import Body,contact
+        length=BODY_SIZE.get(self.actor_kind,(2.2,1.45))[0]
+        car=Body(*previous,self.heading,0.,0.,0.,1500.,length,.36 if self.actor_kind==19 else .95)
+        dx,dz=self.x-car.x,self.z-car.z
+        distance=math.hypot(dx,dz)
+        candidates=[p for p in people if abs(p.elevation-elevation)<1.8 and
+                    math.hypot(p.x-car.x,p.z-car.z)<length+distance+1.5]
+        if not candidates:return
+        steps=max(1,math.ceil(distance/.35))
+        for step in range(1,steps+1):
+            car.x=previous[0]+dx*step/steps
+            car.z=previous[1]+dz*step/steps
+            if any(contact(car,p) for p in candidates):
+                self.x=previous[0]+dx*(step-1)/steps
+                self.z=previous[1]+dz*(step-1)/steps
+                self.speed=self.slip=self.spin=0.
+                return
+
     def __init__(self,kind):
         import os
         from pnw.seattle_places import delivery_route,street_lines,tacoma_corridor
