@@ -2475,17 +2475,20 @@ class RainierView:
                     poses.append(sailing.actor(px+reach*math.sin(angle),pz+reach*math.cos(angle),angle))
         headlamps=[]
         lights_on=daylight<.65 or bool(self.weather)
-        def headlights(kind,px,py,pz,angle,grade):
+        def headlights(kind,px,py,pz,angle,grade,steer,setting=0):
+            from pnw.traffic import beam_pattern
+            spread,aim=beam_pattern(kind,setting,angle,steer)
             half_length,height=BODY_SIZE.get(kind,(2.2,1.45))
             sn,cs=math.sin(angle),math.cos(angle)
             front=half_length*.93
             headlamps.extend((px+sn*front-origin.x,py-origin.y+min(1.2,height*.46)+grade*front,
-                              pz+cs*front-origin.z,0. if kind==19 else .68,sn,cs,grade,0.))
+                              pz+cs*front-origin.z,0. if kind==19 else .68,math.sin(aim),math.cos(aim),grade,spread))
         if lights_on and self.road and self.road.kind not in ('bicycle','scooter'):
             angle=self.road.heading
             sn,cs=math.sin(angle),math.cos(angle)
             grade=(ground(x+sn,z+cs)-ground(x-sn,z-cs))*.5
-            headlights(self.road.actor_kind,x,ground(x,z),z,angle,grade)
+            headlights(self.road.actor_kind,x,ground(x,z),z,angle,grade,
+                       .48*self.road.steer/(1.+abs(self.road.speed)*.075),self.road.beam_setting)
         crossing_walkers=[]
         actor_limit=96
         self.traffic_gain=0.
@@ -2526,7 +2529,7 @@ class RainierView:
                         if stop:stops.append(stop)
                     signals.extend(stops)
                 cars=self.traffic.update(x,z,self.age,radius,self.road,lane_height,stationary,pedestrian,signals,ground(x,z) if self.road else None)
-                for distance,px,pz,angle,index,braking,turn,road_y in cars[:max(0,actor_limit-2-len(poses))]:
+                for distance,px,pz,angle,index,braking,turn,road_y,curve in cars[:max(0,actor_limit-2-len(poses))]:
                     self.traffic_gain=max(self.traffic_gain,1./(1.+distance/12.)**2)
                     lamps=int(braking)+2*int(daylight<.65 or bool(self.weather))
                     if turn==2:lamps+=16
@@ -2540,7 +2543,7 @@ class RainierView:
                             deck=lane_height(u,v,angle,None)
                             return min((bed,deck),key=lambda h:abs(h-road_y))
                         grade=(axle_height(px+sn,pz+cs)-axle_height(px-sn,pz-cs))*.5
-                        headlights(kind,px,road_y,pz,angle,grade)
+                        headlights(kind,px,road_y,pz,angle,grade,curve)
                     poses.append((kind,px,road_y+.06,pz,
                                   math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),1+index%4+32*int(distance>100)))
         if sound_region and self.outing not in market_visit.FLOORS:

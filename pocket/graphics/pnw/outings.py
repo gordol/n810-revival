@@ -364,6 +364,7 @@ class StreetRide:
         self.chase_heading=self.heading
         self.bridge_roads=None
         self.speed=self.steer=0.
+        self.beam_setting=0
         self.slip=self.spin=self.damage=0.
         self.actor_kind=fleet.get(kind,10) if self.kind=="sports-car" else 5
         self.paint=0
@@ -666,7 +667,11 @@ class PauseMenu:
             road=self.view.road
             if road.at_shop():return ('Repair vehicle','Change paint','Toggle street tune','Back')
             return ('Nearest repair shop',*(name for _,_,name in self.destinations),'Clear destination','Back')
-        if self.page=='Driving controls':return ('Resume','Back')
+        if self.page=='Driving controls':
+            from pnw.traffic import BEAM_PATTERNS
+            road=self.view.road
+            if road.has_car_camera:return ('Beam spread: '+BEAM_PATTERNS[road.beam_setting],'Resume','Back')
+            return ('Resume','Back')
         if self.page=='Flight guide':
             return ('Next page','Back')
         sky=('Weather: '+WEATHER[getattr(self.view,'weather',0)],'Season: '+SEASONS[getattr(self.view,'season',0)])
@@ -751,6 +756,9 @@ class PauseMenu:
             context=self.view.app_context
             value=choices[(choices.index(context.preferences[key])+direction)%len(choices)]
             context.registry.set_setting(context.identifier,key,value)
+        elif label.startswith('Beam spread:'):
+            from pnw.traffic import BEAM_PATTERNS
+            self.view.road.beam_setting=(self.view.road.beam_setting+direction)%len(BEAM_PATTERNS)
         elif label.startswith('Vehicle damage:'):
             self.view.vehicle_damage=not self.view.vehicle_damage
         elif label.startswith('Weather:'):

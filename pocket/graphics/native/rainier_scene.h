@@ -46,7 +46,7 @@ static GLuint rainier_program(void){
   "vec4 source=headlights[2*i],aim=headlights[2*i+1];vec3 d=pos-source.xyz;"
   "float along=dot(d.xz,aim.xy);if(along<=0. || along>68.)continue;"
   "float across=dot(d.xz,vec2(aim.y,-aim.x));float height=d.y-aim.z*along;"
-  "float width=.48+.24*along;float side=1.-smoothstep(.22,1.,abs(abs(across)-source.w)/width);"
+  "float width=.48+aim.w*along;float side=1.-smoothstep(.22,1.,abs(abs(across)-source.w)/width);"
   "float cutoff=1.-smoothstep(-.015*along,.18+.012*along,height);"
   "float lower=smoothstep(-1.8-.24*along,-.95-.16*along,height);"
   "light+=side*cutoff*lower*smoothstep(0.,2.,along)*(1.-smoothstep(36.,68.,along))/(1.+.00065*along*along);}"

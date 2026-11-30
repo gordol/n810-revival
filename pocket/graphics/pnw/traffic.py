@@ -157,6 +157,18 @@ def point(route,at,lane):
         lane=max(-outer,min(outer,lane+outer-1.8))
     return x+dx*(at-start)+dz*lane,z+dz*(at-start)-dx*lane,math.atan2(dx,dz)
 
+ADAPTIVE_LIGHTS=(10,18,23)
+BEAM_PATTERNS=('Factory','Narrow','Wide')
+
+
+def beam_pattern(kind,setting,heading,steer):
+    spread={19:.17,10:.21,11:.29,12:.29,15:.27,23:.29,24:.28}.get(kind,.24)
+    if setting==1:spread*=.76
+    elif setting==2:spread*=1.30
+    swivel=max(-.24,min(.24,steer)) if kind in ADAPTIVE_LIGHTS else 0.
+    return spread,heading+swivel
+
+
 class Traffic:
     def __init__(self):
         self.cars={}
@@ -191,7 +203,7 @@ class Traffic:
             body.coast(dt)
             reserve(key,body)
             identity=key[0]+key[2]
-            visible.append((math.hypot(x-body.x,z-body.z),body.x,body.z,body.heading,identity,True,2,body.elevation))
+            visible.append((math.hypot(x-body.x,z-body.z),body.x,body.z,body.heading,identity,True,2,body.elevation,0.))
         for key,(at,_,_) in self.cars.items():
             offset=self.offsets.get(key,(1.8,-1.8)[key[1]])
             for side,center in enumerate((1.8,-1.8)):
@@ -292,8 +304,12 @@ class Traffic:
                     if key in previous:space.get(cell(previous[key]),{}).pop(key,None)
                     reserve(key,body)
                     self.bodies[key]=body
+                    curve=0.
+                    if kind in ADAPTIVE_LIGHTS and distance<85 and speed>1.:
+                        _,_,ahead=point(route,min(ends[-1],at+8.),lateral)
+                        curve=math.remainder(ahead-angle,math.tau)*.5
                     visible.append((distance,px,pz,angle,n+direction,speed<pace-2,
-                                    (1 if home<0 else -1) if 0<abs(lateral+home)<3.6 else 0,body.elevation))
+                                    (1 if home<0 else -1) if 0<abs(lateral+home)<3.6 else 0,body.elevation,curve))
         self.offsets=offsets
         self.cars=active
         if driver and getattr(driver,"stop_target",None) not in active:driver.stop_target=None
