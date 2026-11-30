@@ -754,6 +754,8 @@ class RainierView:
         self.landing_sound=False
         from pnw.traffic import Traffic
         self.traffic=Traffic()
+        from pnw.airport_traffic import RunwayTraffic
+        self.airport_traffic=RunwayTraffic()
         self.parked_cars=[]
         self.garage_taken=set()
         self.street_walls=self.nearby_walls=None
@@ -2594,7 +2596,7 @@ class RainierView:
             reserved=crossing_walkers
             if self.outing!='scuba':
                 from pnw.airport_traffic import aircraft_near
-                flights=aircraft_near(x,z,self.age,lambda u,v:surface(field,u,v))
+                flights=aircraft_near(x,z,self.age,lambda u,v:surface(field,u,v),self.airport_traffic,eye+origin.y)
                 reserved.extend(flights)
                 previous=getattr(self,'aircraft_ranges',{})
                 ranges={}

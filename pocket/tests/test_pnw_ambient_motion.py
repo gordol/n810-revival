@@ -25,6 +25,17 @@ class MotionTests(unittest.TestCase):
             actors=airport_traffic.aircraft_near(x,z,0,lambda *_:23.)
             self.assertTrue(any(kind==28 and y>=23 for kind,_,y,*_ in actors))
 
+    def test_occupied_runway_delays_departure_and_diverts_final(self):
+        traffic=airport_traffic.RunwayTraffic()
+        traffic.flights[0]=(0.,31.,False)
+        self.assertEqual(traffic.advance(0,5.,True),(33.,False))
+        self.assertEqual(traffic.advance(0,10.,True),(33.,False))
+        self.assertEqual(traffic.advance(0,12.,False),(35.,False))
+        traffic.flights[0]=(0.,324.,False)
+        self.assertEqual(traffic.advance(0,1.,True),(0.,True))
+        self.assertEqual(airport_traffic.sample(0,airport_traffic.MISSED),airport_traffic.sample(325))
+        self.assertEqual(traffic.advance(0,41.,False),(87.,False))
+
     def test_ferry_approach_slows_before_layover(self):
         for sailing in ferries.SERVICES.values():
             end=sailing.crossing+ferries.DOCK_TIME

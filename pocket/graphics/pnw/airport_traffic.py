@@ -19,11 +19,35 @@ PATH=((0,.10,.075,0),(12,.10,.075,0),(26,.025,.058,0),(33,.018,.006,0),(36,.03,0
       (381,.76,.065,0),(439,.12,.075,0),(445,.10,.075,0))
 
 
-def sample(time):
-    t=time%PATH[-1][0]
-    i=next(i for i in range(len(PATH)-1) if t<PATH[i+1][0])
-    a,b=PATH[i:i+2]
-    before,after=PATH[max(0,i-1)],PATH[min(len(PATH)-1,i+2)]
+# A missed approach climbs over the runway and rejoins the departure leg.
+MISSED=((0,-.28,0,.027),(8,-.04,0,.030),(23,.50,0,.045),(40,1.12,0,.055))
+
+
+class RunwayTraffic:
+    def __init__(self):
+        self.flights={}
+
+    def advance(self,index,now,occupied):
+        last,clock,missed=self.flights.get(index,(now,now+index*91+52,False))
+        elapsed=max(0.,now-last)
+        phase=clock%445
+        if missed:
+            clock+=elapsed
+            if clock>=40:clock,missed=87+clock-40,False
+        elif occupied and phase<=33 and phase+elapsed>=33:
+            clock+=33-phase
+        elif occupied and 294<=phase<=325 and phase+elapsed>=325:
+            clock,missed=phase+elapsed-325,True
+        else:clock+=elapsed
+        self.flights[index]=(now,clock,missed)
+        return clock,missed
+
+
+def sample(time,path=PATH):
+    t=time%path[-1][0] if path is PATH else min(time,path[-1][0]-.000001)
+    i=next(i for i in range(len(path)-1) if t<path[i+1][0])
+    a,b=path[i:i+2]
+    before,after=path[max(0,i-1)],path[min(len(path)-1,i+2)]
     span=b[0]-a[0]
     f=(t-a[0])/span
     def tangent(slope,current):
@@ -37,14 +61,20 @@ def sample(time):
     return values
 
 
-def aircraft_near(x,z,time,ground):
+def aircraft_near(x,z,time,ground,traffic=None,player_y=None):
     actors=[]
-    for i,(rx,rz,heading,length,_) in enumerate(circuits()):
+    for i,(rx,rz,heading,length,width) in enumerate(circuits()):
         if math.hypot(rx-x,rz-z)>12000:continue
-        clock=time+i*91+52
-        forward,side,altitude=sample(clock)
-        ahead,lateral,climb=sample(clock+.2)
         sn,cs=math.sin(heading),math.cos(heading)
+        if traffic is None:clock,missed=time+i*91+52,False
+        else:
+            u,v=x-rx,z-rz
+            occupied=(-10<u*sn+v*cs<length+10 and abs(u*cs-v*sn)<width*.5+3
+                      and player_y is not None and abs(player_y-ground(x,z))<15)
+            clock,missed=traffic.advance(i,time,occupied)
+        path=MISSED if missed else PATH
+        forward,side,altitude=sample(clock,path)
+        ahead,lateral,climb=sample(clock+.2,path)
         px=rx+length*(forward*sn+side*cs)
         pz=rz+length*(forward*cs-side*sn)
         if math.hypot(px-x,pz-z)>6000:continue
@@ -64,11 +94,11 @@ def aircraft_near(x,z,time,ground):
         gear=altitude*length<55
         bank=0
         if altitude>.025:
-            later,offset,_=sample(clock+1.)
+            later,offset,_=sample(clock+1.,path)
             heading_change=math.remainder(math.atan2(offset-lateral,later-ahead)-math.atan2(dx,dz),math.tau)
             speed=length*math.hypot(dx,dz)/.2
             bank=round(max(-28.,min(28.,math.degrees(math.atan(speed*heading_change/(.5*9.81))))))
-        flags=((bank+32)<<6)+(i<<3)+2*int(i>=2)+int(clock%1.3<.09)+4*int(gear)
+        flags=((bank+32)<<6)+(i<<3)+2*int(i>=2)+int((time+i*.3)%1.3<.09)+4*int(gear)
         actors.append((28,px,y,pz,math.degrees(yaw),pitch,flags))
         # A baggage tractor runs a short apron loop behind the jet stands.
         if i==3:
