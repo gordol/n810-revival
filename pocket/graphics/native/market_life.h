@@ -742,25 +742,30 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   int kind=(int)p[0];
   float pose=p[5];
   glPushMatrix();glTranslatef(p[1],p[2],p[3]);
-  if(kind<=1){
-   glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT);
+  if(kind<=1 && pose!=40.f){
+   glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT|GL_LIGHTING_BIT);
+   glShadeModel(GL_SMOOTH);
    glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
    glBegin(GL_TRIANGLE_FAN);glColor4f(.09f,.08f,.07f,.38f);glVertex3f(0,.012f,0);
    glColor4f(.10f,.09f,.08f,0);
-   for(int k=0;k<=24;k++){float a=k*.2617994f;glVertex3f(.39f*cosf(a),.012f,.41f*sinf(a));}
+   for(int k=0;k<=24;k++){float a=k*.2617994f;float x=.39f*cosf(a),z=.41f*sinf(a);glVertex3f(x,.012f+x*p[7]+z*p[8],z);}
    glEnd();glPopAttrib();
   }
   glRotatef(p[4],0,1,0);
   if(kind==5 || kind==9 || (kind>=10 && kind<=12) || kind==14 || kind==17 || kind==18 || kind==19 || kind==15 || ((kind>=22 && kind<=25)||(kind>=39 && kind<=43))){
    /* Rotate a rigid chassis on its longitudinal grade. */
    float yaw=p[4]*.017453293f;
-   float grade=fminf(.28f,fmaxf(-.28f,kind==12?p[7]:p[7]*sinf(yaw)+p[8]*cosf(yaw)));
+   float grade=fminf(.85f,fmaxf(-.85f,kind==12?p[7]:p[7]*sinf(yaw)+p[8]*cosf(yaw)));
    glRotatef(-atanf(grade)*57.29578f,1,0,0);
-   glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT);
+   if(kind!=12)glRotatef(atanf(p[7]*cosf(yaw)-p[8]*sinf(yaw))*57.29578f,0,0,1);
+   float width=kind==19?.40f:kind==11||kind==12?1.35f:1.05f;
+   float length=kind==19?1.12f:kind==11?5.7f:kind==12?7.8f:kind==5?2.9f:2.3f;
+   glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT|GL_LIGHTING_BIT);
+   glShadeModel(GL_SMOOTH);
    glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
    glBegin(GL_TRIANGLE_FAN);glColor4f(.025f,.026f,.032f,.65f);glVertex3f(0,.025f,0);
    glColor4f(.04f,.04f,.045f,0);
-   for(int j=0;j<=28;j++){float a=j*.2243995f;glVertex3f(1.38f*cosf(a),.025f,2.7f*sinf(a));}
+   for(int j=0;j<=28;j++){float a=j*.2243995f;glVertex3f(width*cosf(a),.025f,length*sinf(a));}
    glEnd();glPopAttrib();
    if((kind==19 || (kind>=39 && kind<=43)) && ((int)pose&32)){
     unsigned seed=((int)pose&128)?2u:2u*((unsigned)p[6]%32u)+4u;

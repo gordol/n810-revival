@@ -320,7 +320,7 @@ static GLuint rainier_program(void){
   "vec4 tile=texture2D(groundDetail,pos.xz*.47);float near=1.-smoothstep(40.,220.,distanceToEye);"
   "float green=smoothstep(.0,.061,col.g-max(col.b,col.r*.92));"
   "if(regional==0){col*=1.+(tile.a-.50)*.74*near;}"
-  "else{float grass=dot(tile.rgb,vec3(.27,.63,.10));col*=1.+(grass-.44)*green*near*.9;}"
+  "else{float grass=dot(tile.rgb,vec3(.27,.63,.10));float grain=mix((tile.a-.50)*.72,(grass-.44)*.9,green);col*=1.+grain*near;}"
   "vec2 delta=pos.xz-vec2(-9702.,47670.);"
   "if(regional==2 && abs(delta.x)<100. && abs(delta.y)<100.){"
   "vec2 axis=vec2(.647,.762);vec2 local=vec2(dot(delta,axis),dot(delta,vec2(-axis.y,axis.x)));"

@@ -2876,18 +2876,17 @@ class RainierView:
                     px,py,pz=pose[1:4]
                     angle=math.radians(pose[4])
                     sn,cs=math.sin(angle),math.cos(angle)
-                    heights=[]
                     axle=BODY_SIZE.get(pose[0],(2.2,1.45))[0]*.71
                     samples=(-6.2,2.7,6.55) if pose[0]==12 else (-axle,axle)
-                    for d in samples:
-                        u,v=px+d*sn,pz+d*cs
+                    def wheel_height(u,v):
                         bed=surface(field,u,v)
                         # Continue the surface under this axle only when it is
                         # close to the vehicle's actual elevation.
                         deck=self.traffic_bridges.lane_height(u,v,angle,bed) if self.traffic_bridges else bed
                         slip_floor=self.vehicle_slip.floor(u,v) if self.vehicle_slip else None
-                        heights.append(slip_floor if slip_floor is not None and abs(slip_floor-py)<4.
+                        return (slip_floor if slip_floor is not None and abs(slip_floor-py)<4.
                                        else min((bed,deck),key=lambda h:abs(h-py)))
+                    heights=[wheel_height(px+d*sn,pz+d*cs) for d in samples]
                     grade=(heights[-1]-heights[-2])/(samples[-1]-samples[-2])
                     if self.road and (px,pz)==(x,z):grade+=self.road.suspension
                     if pose[0]==12:
@@ -2895,7 +2894,13 @@ class RainierView:
                         slopes=(grade,trailer_grade-grade)
                         # Place the fifth wheel on its sampled contact plane.
                         pose=(*pose[:2],heights[1]-samples[1]*grade+.06,*pose[3:])
-                    else:slopes=(grade*sn,grade*cs)
+                    else:
+                        cross=(wheel_height(px+.8*cs,pz-.8*sn)-wheel_height(px-.8*cs,pz+.8*sn))/1.6
+                        slopes=(grade*sn+cross*cs,grade*cs-cross*sn)
+                        pose=(*pose[:2],max(py,sum(heights)*.5+.045),*pose[3:])
+                elif pose[0] in (0,1) and sound_region and self.outing not in (*ferries.SERVICES,*market_visit.FLOORS):
+                    px,pz=pose[1],pose[3]
+                    slopes=(ground(px+.5,pz)-ground(px-.5,pz),ground(px,pz+.5)-ground(px,pz-.5))
                 if pose[0]==8 and self.outing in ferries.SERVICES:
                     slopes=(ferries.SERVICES[self.outing].wake(self.ride_time),0.)
                 packed.extend((*pose,*slopes))
