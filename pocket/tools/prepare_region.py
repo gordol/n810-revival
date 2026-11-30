@@ -16,6 +16,7 @@ import zlib
 from bake_region import build
 from bake_woodland import add_woodland
 from bake_footways import add_footways
+from bake_traffic import bake_traffic
 
 from washington_source import cached_state,SOURCE
 BOUNDS = '-123.30,46.70,-121.50,48.15'
@@ -76,8 +77,6 @@ def add_regional_roads(region,folder,database):
         db.execute('CREATE TABLE road_styles(tx INTEGER,tz INTEGER,data BLOB,PRIMARY KEY(tx,tz)) WITHOUT ROWID')
         styles=defaultdict(bytearray)
         known.update(r[0] for r in db.execute('SELECT way FROM airport_roads'))
-        db.execute('CREATE TABLE traffic_paths(way INTEGER PRIMARY KEY, directions INTEGER, points BLOB)')
-        db.execute('CREATE TABLE traffic_cells(tx INTEGER,tz INTEGER,way INTEGER)')
         tiles=defaultdict(bytearray)
         ways=0
         with subprocess.Popen(['osmium','export',streets,'-f','geojsonseq','--add-unique-id=type_id'],stdout=subprocess.PIPE) as export:
@@ -102,15 +101,6 @@ def add_regional_roads(region,folder,database):
                 if bridge:
                     db.execute('INSERT INTO regional_bridges VALUES(?,?,?,?,?)',
                                (int(row['id'][1:]),props.get('name',''),kind,width,json.dumps(points)))
-                if kind in ('primary','secondary','tertiary','trunk','motorway','residential') and math.dist(points[0],points[-1])>100:
-                    way=int(row['id'][1:])
-                    ordered=list(reversed(points)) if reversed_way else points
-                    blob=json.dumps([(round(x,1),round(z,1)) for x,z in ordered],separators=(',',':')).encode()
-                    db.execute('INSERT INTO traffic_paths VALUES(?,?,?)',(way,1 if directed else 2,zlib.compress(blob)))
-                    covered={(i,j) for a,b in zip(points,points[1:])
-                             for i in range(math.floor(min(a[0],b[0])/512),math.floor(max(a[0],b[0])/512)+1)
-                             for j in range(math.floor(min(a[1],b[1])/512),math.floor(max(a[1],b[1])/512)+1)}
-                    db.executemany('INSERT INTO traffic_cells VALUES(?,?,?)',((i,j,way) for i,j in covered))
                 ways+=1
                 if bridge:continue
                 for (x,z),(u,v) in zip(points,points[1:]):
@@ -125,7 +115,6 @@ def add_regional_roads(region,folder,database):
                         ax,az=bx,bz
             if export.wait():raise SystemExit('Regional road export failed.')
         if not ways:raise SystemExit('No regional roads exported.')
-        db.execute('CREATE INDEX traffic_tile ON traffic_cells(tx,tz)')
         db.execute('CREATE TABLE road_tiles(tx INTEGER,tz INTEGER,data BLOB,PRIMARY KEY(tx,tz)) WITHOUT ROWID')
         db.executemany('INSERT INTO road_tiles VALUES (?,?,?)',((x,z,zlib.compress(data,3)) for (x,z),data in tiles.items()))
         db.executemany('INSERT INTO road_styles VALUES (?,?,?)',((x,z,zlib.compress(data,3)) for (x,z),data in styles.items()))
@@ -170,7 +159,7 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 12):
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 13):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -183,11 +172,12 @@ def prepare(launch=False):
             return
         if target.is_file():
             with sqlite3.connect(target) as db:version=db.execute('PRAGMA user_version').fetchone()[0]
-            if version in (9,10,11) and shutil.which('osmium'):
+            if version in (9,10,11,12) and shutil.which('osmium'):
                 with tempfile.TemporaryDirectory(dir=target.parent) as work:
                     region=cached_region()
                     if version==9:add_regional_roads(region,Path(work),target)
-                    add_footways(region,Path(work),target)
+                    if version<12:add_footways(region,Path(work),target)
+                    bake_traffic(region,Path(work),target)
                 return
         install(target)
 
@@ -222,6 +212,7 @@ def install(target):
         add_regional_roads(region,folder,database)
         add_woodland(region,folder,database)
         add_footways(region,folder,database)
+        bake_traffic(region,folder,database)
         os.replace(database, target)
         print(f'Installed {target} ({dict(counts)})')
 

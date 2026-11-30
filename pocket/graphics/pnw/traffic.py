@@ -73,20 +73,23 @@ def routes():
                 else:path.extend(extension[1:])
                 if k=='motorway':break
         if sum(math.dist(a,b) for a,b in zip(path,path[1:]))>250:extras.append(path)
-    for city in ('seattle','tacoma','airports'):
-        for _,kind,points,_,_ in street_lines(city):
-            if kind in ('primary','secondary','tertiary') and math.dist(points[0],points[-1])>100:
-                extras.append(points)
-    return [make_route(points,highways=True) for points in (pavement_path(south),pavement_path(north),*extras)]
+    return [make_route(points,highways=True) for points in (pavement_path(south),pavement_path(north),*extras,*local_streets())]
 
 
-def make_route(points,highways=False):
+@lru_cache(maxsize=1)
+def local_streets():
+    return [points for city in ('seattle','tacoma','airports')
+            for _,kind,points,_,_ in street_lines(city)
+            if kind in ('primary','secondary','tertiary') and math.dist(points[0],points[-1])>100]
+
+
+def make_route(points,highways=False,lane_count=0):
     profiles=highway_geometry()[1] if highways else {}
     spans=[];ends=[];cells={};start=0.
     for a,b in zip(points,points[1:]):
         length=math.dist(a,b)
         if length<.01:continue
-        profile=profiles.get((tuple(a),tuple(b)),(0,None)) if profiles else (0,None)
+        profile=profiles.get((tuple(a),tuple(b)),(0,None)) if profiles else (lane_count,None)
         spans.append((*a,(b[0]-a[0])/length,(b[1]-a[1])/length,start,*profile))
         for i in range(math.floor(min(a[0],b[0])/256),math.floor(max(a[0],b[0])/256)+1):
             for j in range(math.floor(min(a[1],b[1])/256),math.floor(max(a[1],b[1])/256)+1):
@@ -99,7 +102,16 @@ def make_route(points,highways=False):
 def mapped_paths(way,directions,blob):
     import json,zlib
     points=json.loads(zlib.decompress(blob))
-    return [make_route(points if i==0 else points[::-1]) for i in range(directions)]
+    count=directions&3
+    lanes=directions>>2 if count==1 else 0
+    return [make_route(points if i==0 else points[::-1],lane_count=lanes) for i in range(count)]
+
+
+@lru_cache(maxsize=4)
+def includes_city_streets(path):
+    import sqlite3
+    with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True) as db:
+        return db.execute('PRAGMA user_version').fetchone()[0]>=13
 
 
 @lru_cache(maxsize=96)
@@ -203,7 +215,7 @@ class Traffic:
         self.taken={}
         self.impact=0.
 
-    def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.):
+    def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,walls=()):
         first_frame=self.last is None
         dt=min(.15,max(0.,age-self.last)) if self.last is not None else 0.
         self.last=age
@@ -234,8 +246,9 @@ class Traffic:
                           for cz in range(math.floor((z-radius)/256),math.floor((z+radius)/256)+1)]
         directions={d for cell in nearby for d in road_cells().get(cell,())}
         from pnw.regional_scenery import database_path
-        network={d:routes()[d] for d in directions}
         path=database_path().resolve()
+        end=len(routes())-len(local_streets()) if includes_city_streets(path) else len(routes())
+        network={d:routes()[d] for d in directions if d<end}
         for i,j in {(cx//2,cz//2) for cx,cz in nearby}:
             network.update(traffic_tile(path,i,j))
         for direction,route in sorted(network.items()):
@@ -324,6 +337,14 @@ class Traffic:
                     body.elevation=lane_height(px,pz,angle,deck) if lane_height else py
                     blocked_by_traffic=any(abs(body.elevation-other.elevation)<2.7 and contact(body,other) for u in range(cx-1,cx+2)
                         for v in range(cz-1,cz+2) for k,other in space.get((u,v),{}).items() if k!=key)
+                    if walls and not blocked_by_traffic:
+                        # Check the leading edge at each step. A new body also
+                        # needs a clear footprint before it can enter the scene.
+                        sn,cs=math.sin(angle),math.cos(angle)
+                        front=body.length-body.radius
+                        probes=body.discs() if key not in previous else ((px+sn*front,pz+cs*front),)
+                        blocked_by_traffic=any(layer.contact(u,v,body.elevation+.75,body.radius)
+                                               for u,v in probes for layer in walls)
                     if blocked_by_traffic:
                         if key not in previous:
                             del active[key]
