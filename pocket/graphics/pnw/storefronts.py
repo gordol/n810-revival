@@ -14,7 +14,11 @@ def style(category):
         if value=='laundry':return 'laundry'
         if value=='dry_cleaning':return 'cleaners'
         if value in ('garden_centre','florist'):return 'garden'
-    if value in ('restaurant','fast_food','cafe','coffee_shop','bakery','pastry','bar','pub'):
+    for kind,values in (('restaurant',('restaurant','fast_food')),('bakery',('bakery','pastry')),
+                        ('bar',('bar','pub')),('gallery',('gallery','art')),('museum',('museum',)),
+                        ('cinema',('cinema','theatre'))):
+        if value in values:return kind
+    if value in ('coffee_shop','cafe'):
         return 'cafe'
     if value in ('grocery','supermarket','convenience','greengrocer','grocery_store'):
         return 'market'
@@ -84,12 +88,18 @@ class Frontages:
                 shopfront(kind,name,width,panel,detail)
 
 
-def shopfront(kind,name,w,panel,detail):
-    tones={'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
+def fascia(kind,name):
+    tones={'museum':(.30,.32,.34),'gallery':(.40,.39,.36),'cinema':(.50,.14,.18),'restaurant':(.48,.24,.14),'bar':(.17,.28,.21),'bakery':(.51,.32,.18),'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
            'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),
            'worship':(.37,.29,.24),'brewery':(.42,.27,.13),'cleaners':(.27,.35,.44),'garden':(.24,.36,.17)}
-    tone=(.0,.32,.21) if 'starbucks' in name.casefold() else tones[kind]
+    brands={'starbucks':(.0,.32,.21),'mcdonald':(.68,.09,.08),'subway':(.0,.39,.24),
+            'walgreens':(.64,.11,.15),'whole foods':(.07,.32,.20),'chase bank':(.06,.29,.52)}
+    return next((color for brand,color in brands.items() if brand in name.casefold()),tones[kind])
+
+
+def shopfront(kind,name,w,panel,detail):
+    tone=fascia(kind,name)
     def rect(l,b,r,t,d,color):
         panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
     rect(-w,.12,w,3.25,.08,(.73,.70,.63))
@@ -105,7 +115,7 @@ def shopfront(kind,name,w,panel,detail):
     rect(-.37,.47,.37,2.23,.15,(.25,.38,.40))
     rect(.26,.94,.30,1.3,.18,(.75,.75,.67))
     rect(-w,2.52,w,3.25,.18,tone)
-    if kind in ('cafe','market'):
+    if kind in ('cafe','market','bakery','restaurant'):
         for i in range(8):
             l=-w+i*w/4;r=l+w/4
             panel(((l,2.55,.17),(r,2.55,.17),(r,2.28,.98),(l,2.28,.98)),
@@ -116,6 +126,13 @@ def shopfront(kind,name,w,panel,detail):
                 r=l+(w-.72)/3-.03
                 rect(l,.42,r,.80,.24,(.47,.32,.17))
                 rect(l+.02,.79,r-.02,.91,.23,color)
+    elif kind in ('gallery','museum','cinema'):
+        for side in (-1,1):
+            mid=side*(w+.5)/2
+            rect(mid-.42,.78,mid+.42,1.90,.16,(.83,.78,.66))
+            rect(mid-.36,.84,mid+.36,1.84,.17,tone)
+            rect(mid-.27,1.12,mid+.20,1.64,.18,(.59,.40,.22))
+        if kind=='cinema':rect(-w,2.35,w,2.54,.45,(.90,.72,.42))
     elif kind=='worship':
         for side in (-1,1):
             mid=side*(w+.5)/2

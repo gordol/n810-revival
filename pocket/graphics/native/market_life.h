@@ -1100,6 +1100,11 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,3.61f,.23f,.105f,.11f,.02f,red?.96f:.18f,.055f,.04f);
     market_panel(0,3.10f,.23f,.105f,.11f,.02f,.04f,red?.16f:.92f,.09f);
    }
+  }else if(kind==57){
+   market_panel(0,.10f,0,.085f,.035f,.40f,.18f,.48f,.40f);
+   market_panel(0,.59f,.37f,.023f,.49f,.023f,.48f,.52f,.50f);
+   market_panel(0,1.08f,.37f,.19f,.025f,.026f,.13f,.15f,.14f);
+   for(int end=-1;end<=1;end+=2)market_body(0,.11f,end*.40f,.043f,.11f,.11f,.10f,.11f,.10f);
   }else if(kind==13){
    trail_bike();
   }else if(kind==9 && s->vehicle_mesh[6]){

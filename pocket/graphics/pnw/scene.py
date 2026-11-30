@@ -773,6 +773,10 @@ class RainierView:
         self.foot_contacts=FootContacts()
         from pnw.airport_traffic import RunwayTraffic
         self.airport_traffic=RunwayTraffic()
+        self.roof_level=self.climb_trip=None
+        self.city_tools_open=False
+        self.wallet=20
+        self.food_order=None
         self.parked_cars=[]
         self.door_transition=None
         self.garage_taken=set()
@@ -864,7 +868,9 @@ class RainierView:
         if self.outing in rail.RIDES.values():labels=('Exit','Next stop','Explore','Mute' if self.sound else 'Sound','Pause')
         if self.road:labels=('Exit','Stop' if self.road.cruise else 'Go','Explore','Pause','View (0)' if self.road.has_car_camera else 'Restart')
         if self.on_city_foot():
-            labels=('Enter car',*labels[1:])
+            near=self.near_rental()
+            climb=self.climb_target()
+            labels=(climb[2] if climb else 'Counter' if self.shop_counter() else ('Rent bike' if near.kind=='bicycle' else 'Rent scooter') if near else 'Enter car',*labels[1:])
         width=self.host.window(self.name).w-2
         bounds=[0,width//6,width*3//7,width*4//7,width*3//4,width]
         footer=''.join(label.center(b-a)[:b-a] for label,a,b in zip(labels,bounds,bounds[1:]))
@@ -927,11 +933,44 @@ class RainierView:
         self.pixel_dirty=True
         return True
 
+    def climb_target(self):
+        if not self.camera or not self.neighborhood:return None
+        for base,top in self.neighborhood.escapes:
+            start,end=(top,base) if self.roof_level is not None else (base,top)
+            if math.dist(self.camera[:2],start[:2])<1.6:return start,end,'Ladder'
+        if self.roof_level is None:
+            from pnw.city_climbs import vault
+            trip=vault(*self.camera[:3],lambda u,v:surface(self.world[0],u,v))
+            if trip:return *trip,'Vault'
+        return None
+
+    def shop_counter(self):
+        room=self.neighborhood.room if self.neighborhood else None
+        return room if room and self.camera and room.contains(*self.camera[:2]) else None
+
+    def near_rental(self):
+        if not self.camera:return None
+        return min((c for c in self.parked_cars if c.kind in ('bicycle','scooter') and math.dist(self.camera[:2],(c.x,c.z))<2.),
+                   key=lambda c:math.dist(self.camera[:2],(c.x,c.z)),default=None)
+
     def change_car(self):
+        if self.climb_trip:return True
+        if not self.road and self.on_city_foot():
+            target=self.climb_target()
+            if target:
+                start,end,kind=target
+                self.climb_trip=(self.age,start,end,kind)
+                self.destination=None
+                return True
+        if self.roof_level is not None:return False
+        if not self.road and self.on_city_foot() and self.shop_counter():
+            from pnw.shop_counter import CounterMenu
+            self.notebook=CounterMenu(self,self.shop_counter());self.pixel_dirty=True
+            return True
         if self.door_transition and self.age-self.door_transition[0]<.85:return True
         if self.road:
             road=self.road
-            if road.has_car_camera:
+            if road.has_car_camera or road.kind in ('bicycle','scooter'):
                 road.cancel_input()
                 road.cruise=road.siren=False
                 road.stop_target=None
@@ -977,7 +1016,8 @@ class RainierView:
             elif min(distance,parked_dist)>5.:
                 self.photo_hint='Move closer to a vehicle'
                 self.hint_until=self.age+2.
-            elif parked_dist<=distance:
+            elif parked_dist<=distance or self.near_rental():
+                parked=self.near_rental() or parked
                 slot=getattr(parked,'garage_slot',None)
                 if slot is not None:
                     self.garage_taken.add(slot)
@@ -1238,7 +1278,8 @@ class RainierView:
             if self.glider and self.glider.menu:
                 if self.glider.wheel_choice(x,y,width,height)!=action:continue
             elif not hit(box,x,y):continue
-            if action.startswith('board:'):
+            if action=='city-tools':self.city_tools_open=not self.city_tools_open
+            elif action.startswith('board:'):
                 _,key,end=action.split(':')
                 self.select_ferry(key,int(end))
             elif action=='ferry-seat':self.ferry_seat()
@@ -1268,8 +1309,6 @@ class RainierView:
             elif action=='golf-club' and self.golf:self.golf.club=1-self.golf.club
             elif action=='golf-swing' and self.golf:self.golf.swing(self.age,self.camera[2])
             elif action=='agua-rental':self.start_outing('agua-kayak')
-            elif action in ('rent-bike','rent-scooter'):
-                self.start_outing('bicycle' if action=='rent-bike' else 'scooter')
             elif action=='needle_lift':
                 from pnw.seattle_places import places
                 nx,nz=places()['Space Needle']
@@ -1538,14 +1577,15 @@ class RainierView:
                 if bay:self.start_outing(bay,self.camera)
                 return
             if button==0 and self.on_city_foot() and not self.lens:
-                self.jump()
+                if self.near_rental() or self.shop_counter() or self.climb_target():self.change_car()
+                else:self.jump()
                 return
             if button==0:action='shutter' if self.lens else 'fish'
             elif button==1:action='book'
             else:action={2:'camera',3:'binoculars',10:'zoom'}.get(button)
             if not action:return
             window=self.host.window(self.name)
-            available={tool for tool,_,_ in self.walk_tools(window.w-2,window.h-3)}
+            available={tool for tool,_,_ in self.walk_tools(window.w-2,window.h-3,True)}
             if button==1 and 'keep' in available:action='keep'
             if action in available:
                 self.field_action(action)
@@ -1706,7 +1746,7 @@ class RainierView:
                 if math.hypot(x-HANGAR[0]-dx,z-HANGAR[1])<8:return kind
         return None
 
-    def walk_tools(self,width,height):
+    def walk_tools(self,width,height,all_controls=False):
         sail_buttons=[]
         for index,(key,end) in enumerate(self.dock_services()):
             sailing=ferries.SERVICES[key]
@@ -1742,6 +1782,10 @@ class RainierView:
         if self.on_city_foot():buttons.append(('jump','Jump',(width-12,height-13,12,3)))
         buttons.append(('run','Walk' if self.run_toggle else 'Run',(width-12,height-10,12,3)))
         buttons.append(('ground-view','View (0)',(width-12,height-7,12,3)))
+        if self.on_city_foot() and not (self.lens or self.binoculars):
+            if not (all_controls or self.city_tools_open):
+                buttons=[b for b in buttons if b[0] not in ('book','binoculars','ground-view','jump')]
+            buttons.append(('city-tools','Close tools' if self.city_tools_open else 'Tools',(width-13,0,13,2)))
         if self.near_bike():buttons.append(('remount','Mount bike',(1,height-4,14,3)))
         if self.outing in market_visit.FLOORS:
             level=int(self.outing[-1])
@@ -1759,7 +1803,7 @@ class RainierView:
         if self.outing in market_visit.STREETS and self.camera:
             from pnw.seattle_places import places
             if not (self.lens or self.binoculars):
-                from pnw.pike_market import rental_site,offset
+                from pnw.pike_market import offset
                 from pnw.seattle_places import arcade_origin
                 if math.dist(self.camera[:2],offset(arcade_origin(),-8,5.5))<7:
                     buttons.append(('stairs-market','DownUnder stairs',(1,height-4,18,3)))
@@ -1771,9 +1815,6 @@ class RainierView:
                                         ('golf-swing','Backswing' if self.golf.charge is None else 'Strike',(1,height-4,12,3))))
                 if math.dist(self.camera[:2],market_visit.site('agua'))<35:
                     buttons.append(('agua-rental','Rent kayak',(1,height-4,14,3)))
-                if math.dist(self.camera[:2],rental_site(arcade_origin()))<9:
-                    buttons.extend((('rent-bike','Rent bike',(1,height-4,12,3)),
-                                    ('rent-scooter','Rent scooter',(width-16,height-4,15,3))))
             nx,nz=places()['Space Needle']
             near_needle=math.hypot(self.camera[0]-nx,self.camera[1]-nz)<35
         else:near_needle=False
@@ -1829,6 +1870,7 @@ class RainierView:
             self.zoom=1.
 
     def start_outing(self,outing,landing=None):
+        self.roof_level=self.climb_trip=None
         self.door_transition=None
         if outing=="uw":self.season=3
         self.stair_goal=None
@@ -2233,11 +2275,23 @@ class RainierView:
             from pnw.foot_contacts import separate
             owner.x,owner.z=separate(owner.x,owner.z,self.walk_height(owner.x,owner.z),self.foot_contacts.people.values())
             owner.x,owner.z=self.traffic.separate_walker(owner.x,owner.z,self.walk_height(owner.x,owner.z))
-            if self.camera and not arriving:
+            if self.camera and not arriving and self.roof_level is None and not self.climb_trip:
                 from pnw.vehicle_impact import walk_past_obstacles
                 layers=[w for w in (self.street_walls,self.nearby_walls) if w]
                 owner.x,owner.z=walk_past_obstacles(self.camera[:2],(owner.x,owner.z),self.walk_height,layers)
             self.walk_bridges.sample(owner.x,owner.z,surface(self.world[0],owner.x,owner.z),update=True)
+        if self.climb_trip:
+            started,a,b,kind=self.climb_trip
+            duration=1.2 if kind=='Vault' else max(1.2,abs(a[2]-b[2])/2.)
+            t=min(1.,max(0.,(self.age-started)/duration))
+            owner.x,owner.z=(a[i]+(b[i]-a[i])*t for i in (0,1))
+            self.roof_level=a[2]+(b[2]-a[2])*t+(2.1*math.sin(t*math.pi) if kind=='Vault' else 0.)
+            if t>=1:
+                self.climb_trip=None
+                self.roof_level=b[2] if kind=='Ladder' and b[2]>a[2] else None
+        elif self.roof_level is not None and self.nearby_walls and self.camera:
+            top=self.nearby_walls.roof_height(owner.x,owner.z)
+            if abs(top-self.roof_level)>.35:owner.x,owner.z=self.camera[:2]
         if self.outing in ferries.SERVICES:
             sailing=ferries.SERVICES[self.outing]
             hull=sailing.pose(self.ride_time)
@@ -2318,6 +2372,7 @@ class RainierView:
 
             ground+=ride_pose(self.outing,self.ride_time)[4]
             if self.outing in ferries.SERVICES and self.cabin_walk and self.cabin_walk.standing_spot:ground-=.27
+        if getattr(self,"roof_level",None) is not None:ground=self.roof_level
         if self.glider:ground=self.glider.altitude
         if getattr(self,"ski",None):ground+=self.ski.lift
         return x,ground-origin.y+1.25+(self.jump_height() if self.on_city_foot() else 0.),z
@@ -2540,16 +2595,23 @@ class RainierView:
             stand=self.neighborhood.update(x,z,lambda px,pz:surface(field,px,pz),bool(airborne),field,self.on_city_foot(),self.traffic_bridges)
             if stand is not None:
                 from pnw.outings import StreetRide
-                slots=self.neighborhood.parking
+                from pnw.street_furniture import hire_points
+                slots=dict(self.neighborhood.parking)
+                for vehicle,u,v in hire_points(x,z,800):slots[vehicle,u,v]=u,v
                 self.parked_cars[:]=[car for car in self.parked_cars if getattr(car,'garage_slot',None) is None
                                      or car.garage_slot in slots]
                 occupied={getattr(car,'garage_slot',None) for car in self.parked_cars}
                 for slot,(u,v) in slots.items():
                     if slot in occupied or slot in self.garage_taken:continue
-                    car=StreetRide('car')
+                    rental=slot[0] in ('bicycle','scooter')
+                    car=StreetRide(slot[0] if rental else 'car')
                     car.x,car.z,car.heading,car.chase_heading=u,v,0.,0.
-                    car.actor_kind=vehicle_type(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2],household=True)
-                    car.paint=vehicle_paint(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2])
+                    if rental:
+                        car.actor_kind=13 if car.kind=='bicycle' else 57
+                        car.paint=0
+                    else:
+                        car.actor_kind=vehicle_type(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2],household=True)
+                        car.paint=vehicle_paint(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2])
                     car.garage_slot=slot
                     self.parked_cars.append(car)
                 self.nearby_walls=StreetObstacles(stand,len(stand)//7)
@@ -2867,7 +2929,7 @@ class RainierView:
         inside_shop=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z) and self.on_city_foot()
         if self.third_person and not (inside_shop or self.road or self.glider or self.lens or self.binoculars or self.shutter
                                       or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values())):
-            foot=ground(x,z)-origin.y+(self.jump_height() if self.on_city_foot() else 0.)
+            foot=(self.roof_level if self.roof_level is not None else ground(x,z))-origin.y+(self.jump_height() if self.on_city_foot() else 0.)
             if self.bike:poses=poses[:actor_limit-2]+[(13,x,foot,z,math.degrees(yaw),0.,0.)]
             poses=poses[:actor_limit-1]+[(0,x,foot,z,math.degrees(yaw if self.bike else self.gait.heading),
                                40. if self.bike else self.gait.phase,2 if self.bike else 65538)]
@@ -3094,6 +3156,9 @@ class RainierView:
                         for i in range(4):ink.fill((bx+.7+i*.3,by+bh/2-.6+i*.12,.32,1.2-i*.24),0xD3EDD5FF)
             if self.age<self.hint_until and self.photo_hint:
                 ink.label(1,5,self.photo_hint[:w-2],0xFFF6DA)
+            elif self.food_order and (self.road or self.on_city_foot()):
+                name,u,v=self.food_order
+                ink.label(1,5,f'Deliver to {name} · {round(math.hypot(x-u,z-v))} m'[:w-3],0xFFF6DA)
             elif (self.lens or self.binoculars) and self.focus_key:
                 from pnw.wildlife_models import NAMES
                 subject=next(s for s in spotting if s[0]==self.focus_key)

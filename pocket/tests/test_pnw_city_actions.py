@@ -1,0 +1,58 @@
+from pathlib import Path
+import math
+import sys
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+root=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(root/'graphics'),str(root/'shell'),str(root/'shell/apps/landscape-lab')]
+from pnw.city_climbs import escape,vault
+from pnw.road_recovery import clear_lane
+from pnw.shop_counter import CounterMenu
+from pnw.shop_rooms import Room
+from pnw.storefronts import style
+from pnw.vehicle_impact import Body
+
+
+class CityActionTests(unittest.TestCase):
+    def test_delivery_is_paid_once_and_meals_cost_the_listed_price(self):
+        origin=Room('Cafe','cafe',0,0,1,0,2,(),0)
+        end=Room('Gallery','gallery',27,0,1,0,2,(),0)
+        v=SimpleNamespace(neighborhood=SimpleNamespace(doors=[origin,end]),wallet=20,food_order=None,age=1)
+        def choose(room,prefix):
+            menu=CounterMenu(v,room)
+            menu.tap_xy(0,next(i for i,row in enumerate(menu.lines(80)) if row.startswith(prefix)))
+        choose(origin,'Coffee')
+        self.assertEqual(v.wallet,17)
+        choose(origin,'Deliver lunch')
+        self.assertEqual(v.food_order,(end.name,end.x,end.z))
+        self.assertNotIn('Hand over order',CounterMenu(v,origin).lines(80))
+        choose(end,'Hand over order')
+        self.assertEqual(v.wallet,25)
+        self.assertNotIn('Hand over order',CounterMenu(v,end).lines(80))
+
+    def test_ladder_and_vault_land_on_opposite_sides(self):
+        base,top=escape([(0,0),(12,0),(12,8),(0,8)],lambda x,z:0,8,lambda *args:None)
+        self.assertLess(base[1],0)
+        self.assertGreater(top[1],0)
+        self.assertEqual(top[2],8)
+        with patch('pnw.city_climbs.fence_segments',return_value=[((0,0),(10,0))]):
+            self.assertIsNone(vault(5,1,0,lambda x,z:0))
+            self.assertLess(vault(5,1,math.pi,lambda x,z:0)[1][1],0)
+
+    def test_obstructing_car_moves_only_when_traffic_needs_the_lane(self):
+        car=Body(0,0,0,0,0,0,1500,2,.95)
+        car.parked_at=0
+        driver=Body(0,-7,0,0,0,0,1500,2,.95)
+        with patch('pnw.road_recovery.service_frontage',return_value=((4.,12.),(1.,0.))):
+            def tick(t,traffic):return clear_lane(car,2,t,.1,lambda x,z:0,traffic,())
+            self.assertIsNone(tick(26,[]))
+            self.assertIsNotNone(tick(27,[driver]))
+            for n in range(150):tick(27+n*.1,[driver])
+            self.assertLess(math.dist((car.x,car.z),(2.95,12.)),.15)
+            self.assertIsNone(car.recovery)
+
+    def test_public_venues_get_distinct_interiors(self):
+        categories=('amenity=pub','amenity=restaurant','shop=bakery','tourism=museum','tourism=gallery','amenity=cinema')
+        self.assertEqual(len(set(map(style,categories))),len(categories))

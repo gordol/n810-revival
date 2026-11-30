@@ -64,7 +64,8 @@ class Room:
             wall(l,r,-.15,.86,0,(.46,.45,.41))
             wall(l,l+.055,.86,2.55,0,(.26,.29,.27))
             wall(r-.055,r,.86,2.55,0,(.26,.29,.27))
-        wall(-w,w,2.55,3.28,0,(.32,.31,.27))
+        from pnw.storefronts import fascia
+        wall(-w,w,2.55,3.28,0,fascia(self.kind,self.name))
         from pnw.market_visit import lettering
         lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
         wall(-w+.15,w-.15,0,1.05,3.48,(.43,.44,.41))
@@ -77,6 +78,23 @@ class Room:
                     hub=(center,.53,3.46)
                     panel((hub,(center+.31*math.cos(a),.53+.31*math.sin(a),3.46),
                            (center+.31*math.cos(b),.53+.31*math.sin(b),3.46),hub),(.14,.23,.28))
+        elif self.kind in ('restaurant','cafe','bakery','bar','brewery'):
+            wall(-w+.3,w-.3,1.55,2.65,4.16,(.13,.20,.16))
+            from pnw.shop_counter import MENUS
+            for i,(meal,price) in enumerate(MENUS[self.kind]):
+                lettering(f'{meal.upper()}  {price}',-w+.45,2.28-.33*i,4.14,.18,panel,(.93,.89,.72),board_width=2*w-.9)
+            for side in (-1,1):
+                mid=side*(w-.62)
+                panel(((mid-.40,.76,1.5),(mid+.40,.76,1.5),(mid+.40,.76,2.15),(mid-.40,.76,2.15)),(.52,.35,.22))
+                wall(mid-.10,mid+.10,0,.76,1.82,(.28,.28,.27))
+        elif self.kind in ('gallery','museum','cinema'):
+            for i in range(1 if self.kind=='cinema' else 3):
+                mid=0 if self.kind=='cinema' else (i-1)*w*.61
+                half=w*.72 if self.kind=='cinema' else w*.22
+                wall(mid-half,mid+half,1.24,2.73,4.16,(.23,.21,.19))
+                wall(mid-half+.06,mid+half-.06,1.30,2.67,4.13,(.80,.78,.72))
+                if self.kind!='cinema':
+                    wall(mid-half*.56,mid+half*.54,1.54,2.46,4.10,((.47,.24,.19),(.26,.41,.38),(.48,.38,.19))[i])
         elif self.kind in ('market','hardware','retail','health','garden'):
             colors=((.66,.25,.17),(.85,.68,.25),(.36,.49,.28),(.38,.49,.56),(.72,.55,.37))
             def carton(l,r,b,t,d,color):
