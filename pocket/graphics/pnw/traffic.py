@@ -214,6 +214,29 @@ class Traffic:
         self.wrecks={}
         self.taken={}
         self.impact=0.
+        self.wall_tiles=()
+        self.lane_clear={}
+
+    def clear_approach(self,route,at,home,direction,lane,radius,lane_height,walls):
+        """Cache wall clearance along each lane before admitting a new driver."""
+        spans,ends,_=route
+        first=int(at//24)
+        last=min(int(ends[-1]//24),first+math.ceil((2*radius+64)/24))
+        for block in range(first,last+1):
+            cache_key=direction,lane,block
+            if cache_key not in self.lane_clear:
+                clear=True
+                for step in range(24):
+                    pos=min(ends[-1],24*block+step)
+                    u,v,angle_at=point(route,pos,home)
+                    level=lane_height(u,v,angle_at,spans[bisect_left(ends,pos)][6]) if lane_height else 0.
+                    if any(w.contact(u,v,level+.75,1.35) for w in walls):
+                        clear=False
+                        break
+                self.lane_clear[cache_key]=clear
+            if not self.lane_clear[cache_key]:
+                return False
+        return True
 
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,walls=()):
         first_frame=self.last is None
@@ -221,6 +244,9 @@ class Traffic:
         self.last=age
         visible=[];active={};offsets={}
         occupied={}
+        if tuple(walls)!=self.wall_tiles:
+            self.wall_tiles=tuple(walls)
+            self.lane_clear.clear()
         previous=self.bodies
         space={}
         def cell(body):return math.floor(body.x/20),math.floor(body.z/20)
@@ -288,6 +314,29 @@ class Traffic:
                     clearance=leader-at-half_length(n+direction)-1.
                     obstacle=driver or pedestrian
                     py=lane_height(px,pz,angle,spans[bisect_left(ends,at)][6]) if lane_height else 0.
+                    if walls and key not in previous and not self.clear_approach(
+                            route,at,home,direction,lane,radius,lane_height,walls):
+                        continue
+                    # Yield upstream of a crossing trajectory. Once a driver
+                    # has committed, leave enough room for its tail to clear.
+                    sn,cs=math.sin(angle),math.cos(angle)
+                    ix,iz=math.floor(px/20),math.floor(pz/20)
+                    for u in range(ix-1,ix+2):
+                        for v in range(iz-1,iz+2):
+                            for other_key,other in space.get((u,v),{}).items():
+                                if other_key==key or abs(py-other.elevation)>2.7:continue
+                                os,oc=math.sin(other.heading),math.cos(other.heading)
+                                determinant=sn*oc-cs*os
+                                if abs(determinant)<.45:continue
+                                dx,dz=other.x-px,other.z-pz
+                                ahead=(dx*oc-dz*os)/determinant
+                                approaching=(dx*cs-dz*sn)/determinant
+                                margin=half_length(n+direction)+other.radius+1.
+                                if not margin-.2<ahead<22 or not -other.length-1<approaching<22:continue
+                                other_speed=math.hypot(other.vx,other.vz)
+                                committed=abs(approaching)<other.length+1.
+                                if committed or (other_speed>1 and approaching/other_speed+.25<ahead/max(1.,speed)):
+                                    clearance=min(clearance,ahead-margin)
                     for lx,lz,bearing,red,height in signals:
                         if abs(py-height)>2.5:continue
                         aligned=abs(math.cos(bearing-angle))>.707
