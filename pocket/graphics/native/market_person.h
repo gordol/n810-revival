@@ -66,7 +66,7 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
  if(model->program)return 0;
  const char *vs="#version 120\n"
   "uniform float blend,face,skinTile;uniform int outfit,pantCut;uniform vec4 shape;varying vec3 body,uv;varying float light;"
-  "uniform int player;uniform vec4 motion;uniform vec2 toes;uniform float nod;uniform vec3 ankle[2];"
+  "uniform int seated,player;uniform vec4 motion;uniform vec2 toes;uniform float nod;uniform vec3 ankle[2];"
   "vec2 swivel(vec2 p,float a){return vec2(cos(a)*p.x+sin(a)*p.y,cos(a)*p.y-sin(a)*p.x);}"
   "void main(){vec3 pos=mix(gl_Vertex.xyz,gl_MultiTexCoord1.xyz,blend)*.0001;"
   "pos.x*=1.+face*smoothstep(1.37,1.54,pos.y);"
@@ -84,6 +84,11 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "float neck=smoothstep(1.36,1.54,body.y);float twist=motion.w*neck;"
   "pos.yz=vec2(1.44,0.)+swivel(pos.yz-vec2(1.44,0.),-nod*neck);n.yz=swivel(n.yz,-nod*neck);"
   "pos.xz=swivel(pos.xz,twist);n.xz=swivel(n.xz,twist+toe*foot);}"
+  "if(seated!=0){float limb=1.-smoothstep(.76,.90,body.y);"
+  "float knee=1.-smoothstep(.02,.47,abs(body.y-.46));"
+  "float arm=smoothstep(.14,.22,abs(body.x))*smoothstep(.58,.76,body.y)*(1.-smoothstep(.85,1.38,body.y));"
+  "pos.z+=.40*knee*limb+.45*arm+.13*smoothstep(.86,1.45,body.y);"
+  "pos.y+=.31*limb+.32*arm;pos.x+=sign(body.x)*.12*limb;}"
   // Measure on the same standing key for every pose, then apply the offset
   // to both skin and clothes. Keep shoes planted and the face undistorted.
   "float y=body.y*(skinTile==5.?1.06:1.),x=body.x+.018;"
@@ -215,7 +220,8 @@ static void market_person_draw(struct posed_person *model,int kind,float pose,co
     catch starts from its own resting stance; pose 18 settles from a stride. */
  unsigned a,b;
  float weight;
- if(pose>=20.f){
+ int seated=pose==40.f;
+ if(seated){a=b=12;weight=0.f;}else if(pose>=20.f){
   float phase=fmodf(pose-20.f,12.f);a=16+(unsigned)phase;b=16+((unsigned)phase+1)%12;weight=phase-floorf(phase);
  }else if(pose<12.f){
   a=(unsigned)pose;b=(a+1)%12;weight=pose-a;
@@ -258,6 +264,7 @@ static void market_person_draw(struct posed_person *model,int kind,float pose,co
    z=point[2]+(cosf(motion[2])-1)*reach;opacity=.52f*fmaxf(0.f,1.f-point[1]/.22f);
    ankles[leg][0]=x;ankles[leg][2]=z;
   }
+  if(seated)continue;
   glBegin(GL_TRIANGLE_FAN);glColor4f(.07f,.06f,.05f,opacity);glVertex3f(x,.006f,z);
   glColor4f(.08f,.07f,.06f,0.f);
   for(int j=0;j<=20;j++){float angle=j*.3141593f;
@@ -284,6 +291,7 @@ static void market_person_draw(struct posed_person *model,int kind,float pose,co
  }
  glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,model->atlas);
  glUseProgram(model->program);
+ glUniform1i(glGetUniformLocation(model->program,"seated"),seated);
  glUniform1i(glGetUniformLocation(model->program,"player"),motion!=NULL);
  if(motion){
   glUniform4fv(glGetUniformLocation(model->program,"motion"),1,motion);

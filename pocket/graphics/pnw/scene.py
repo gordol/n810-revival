@@ -2815,7 +2815,7 @@ class RainierView:
             pitch=.34
         if self.road and self.road.overhead:
             equipment=None
-            player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),int(self.road.braking)+64*int(self.weather in (2,5) and abs(self.road.speed)>4)+2.*int(daylight<.65 or bool(self.weather))+16*int(self.road.damage>.35)+32*int(self.road.actor_kind in (19,39,40,41,42,43)),self.road.paint)
+            player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),int(self.road.braking)+64*int(self.weather in (2,5) and abs(self.road.speed)>4)+2.*int(daylight<.65 or bool(self.weather))+16*int(self.road.damage>.35)+160*int(self.road.actor_kind in (19,39,40,41,42,43)),self.road.paint)
             if self.road.actor_kind==9:player=(*player[:5],self.age%1 if self.road.siren else -1.,player[6])
             poses=poses[:actor_limit-1]+[player]
             yaw=self.road.chase_heading
@@ -2836,8 +2836,8 @@ class RainierView:
                                       or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values())):
             foot=ground(x,z)-origin.y+(self.jump_height() if self.on_city_foot() else 0.)
             if self.bike:poses=poses[:actor_limit-2]+[(13,x,foot,z,math.degrees(yaw),0.,0.)]
-            poses=poses[:actor_limit-1]+[(0,x,foot+(.25 if self.bike else 0),z,math.degrees(yaw if self.bike else self.gait.heading),
-                               12.5 if self.bike else self.gait.phase,2 if self.bike else 65538)]
+            poses=poses[:actor_limit-1]+[(0,x,foot,z,math.degrees(yaw if self.bike else self.gait.heading),
+                               40. if self.bike else self.gait.phase,2 if self.bike else 65538)]
             motion=ctx.lib.pocket_scene_avatar_motion
             motion.argtypes=[C.c_void_p]+[C.c_float]*7
             motion.restype=None
@@ -2896,6 +2896,7 @@ class RainierView:
                              self.neighborhood.encounters.alerts,moving)
         needed=set(range(min(2,len(hikers)//3)))
         if actor_count:needed.update(int(p[6])%2 if p[0]==0 else 0 for p in poses if p[0]<=1)
+        if any(p[0] in (19,39,40,41,42,43) and int(p[5])&32 for p in poses):needed.add(0)
         if needed-self.person_slots:
             from pathlib import Path
             upload=ctx.lib.pocket_scene_market_person

@@ -707,7 +707,7 @@ static void marina_craft(int kind,float heel,float paint){
  }
 }
 
-static void leisure_ride(int kind,int occupied){
+static void leisure_ride(int kind){
  int bike=kind==40||kind==43,cart=kind==42,buggy=kind==41;
  float axle=cart?.82f:buggy?1.05f:bike?.70f:.62f;
  float half=bike?.18f:buggy?.82f:cart?.58f:.51f;
@@ -731,14 +731,7 @@ static void leisure_ride(int kind,int occupied){
   market_panel(0,1.08f,.48f,.32f,.045f,.05f,.16f,.16f,.16f);
   if(kind==43)market_body(0,.67f,.52f,.23f,.35f,.12f,.30f,.64f,.69f);
  }
- if(occupied){
-  market_body(0,1.05f,-.16f,.22f,.32f,.16f,.16f,.32f,.48f);
-  market_body(0,1.49f,-.11f,.15f,.18f,.15f,.49f,.36f,.25f);
-  for(int side=-1;side<=1;side+=2){
-   market_body(side*.23f,.99f,.09f,.078f,.09f,.29f,.48f,.35f,.25f);
-   market_body(side*.18f,.56f,-.01f,.10f,.26f,.17f,.17f,.21f,.28f);
-  }
- }
+
 }
 
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age){
@@ -769,6 +762,15 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    glColor4f(.04f,.04f,.045f,0);
    for(int j=0;j<=28;j++){float a=j*.2243995f;glVertex3f(1.38f*cosf(a),.025f,2.7f*sinf(a));}
    glEnd();glPopAttrib();
+   if((kind==19 || (kind>=39 && kind<=43)) && ((int)pose&32)){
+    unsigned seed=((int)pose&128)?2u:2u*((unsigned)p[6]%32u)+4u;
+    float anchors[2][3]={{0}};
+    glPushMatrix();glTranslatef(0,kind==42?-.15f:-.03f,-.16f);
+    glScalef(.89f+.022f*market_choice(seed,11,9),.87f,.87f);
+    market_person_draw(&s->people[0],0,40.f,market_dyes[market_choice(seed,2,20)],
+                       ((int)((seed>>2)&15u)-7)*.009f,seed,anchors,NULL);
+    glPopMatrix();
+   }
   }
   if(kind<=1){
    unsigned identity=(unsigned)p[6],seed=identity&32767u;
@@ -776,7 +778,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    float size=kind==1?.96f+.025f*seed:.87f+.016f*((seed>>7)&15u);
    float width=kind==1?1.02f:.89f+.022f*market_choice(seed,11,9);
    glScalef(width,size,size);
-   if(kind==0 && pose>=20.f){
+   if(kind==0 && pose>=20.f && pose<40.f){
     float lift=sinf((pose-20.f)*.5235988f);
     glTranslatef(0,.085f*lift*lift,0);
     glRotatef(8.f,1,0,0);
@@ -849,14 +851,6 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    else street_vehicle(kind==5,paint%32,(int)pose);
    if(kind==12 && s->fleet_program){
     glUseProgram(s->fleet_program);glUniform1f(s->trailer_grade,0.f);glUseProgram(0);
-   }
-   if(kind==19 && ((int)pose&32)){
-    market_body(0,1.14f,-.14f,.19f,.33f,.15f,.12f,.16f,.20f);
-    market_body(0,1.57f,-.07f,.14f,.16f,.15f,.17f,.20f,.22f);
-    for(int side=-1;side<=1;side+=2){
-     market_body(side*.20f,.72f,-.19f,.10f,.19f,.21f,.13f,.16f,.20f);
-     market_body(side*.20f,1.10f,.14f,.08f,.10f,.27f,.14f,.18f,.21f);
-    }
    }
    if((int)pose&16 && kind<11){
     glTranslatef(.07f,.70f,1.6f);glRotatef(-17.f,1,0,0);
@@ -946,7 +940,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    glTranslatef(0,1.88f,3.75f);glRotatef(age*1210.f,0,0,1);
    market_body(0,0,0,.12f,1.23f,.07f,.23f,.23f,.21f);
   }else if(kind>=39 && kind<=43){
-   leisure_ride(kind,((int)pose&32)!=0);
+   leisure_ride(kind);
   }else if(kind==35){
    market_panel(0,0,0,7.3f,.08f,7.3f,.27f,.30f,.31f);
    for(int side=-1;side<=1;side+=2){
