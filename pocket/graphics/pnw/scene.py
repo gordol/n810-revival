@@ -2650,6 +2650,11 @@ class RainierView:
                 ctx.check(upload(ctx.handle,slot,mesh,len(mesh)))
                 del mesh
                 self.person_slots.add(slot)
+        from pnw.weather import marine_fog
+        fog=ctx.lib.pocket_scene_marine_fog
+        fog.argtypes=[C.c_void_p,C.c_float]
+        fog.restype=None
+        fog(ctx.handle,marine_fog(camera_x,camera_z,eye+origin.y,self.age,self.weather) if sound_region else 0.)
         beams=ctx.lib.pocket_scene_headlamps
         beams.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.c_uint]
         beams.restype=None

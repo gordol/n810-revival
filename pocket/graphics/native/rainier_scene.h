@@ -6,6 +6,10 @@ void pocket_scene_headlamps(void *ptr,const float *sources,unsigned count){
  if(s->headlamp_count)memcpy(s->headlamps,sources,s->headlamp_count*sizeof(s->headlamps[0]));
 }
 
+void pocket_scene_marine_fog(void *ptr,float amount){
+ ((struct gpu_scene *)ptr)->marine_fog=amount;
+}
+
 static GLuint rainier_program(void){
  const char *vs="#version 120\n"
   "varying vec3 pos,relativePos;varying vec4 tint;varying float distanceToEye;"
@@ -33,6 +37,8 @@ static GLuint rainier_program(void){
   "col+=vec3(.79,.86,1.)*light*step(.975,seed)*(1.-smoothstep(.08,.38,daylight))*smoothstep(.01,.18,alt);"
   "vec2 p=dir.xz/max(.075,alt)*2.1+vec2(waterTime*.013,waterTime*.002);"
   "float n=.57*noise(p)+.30*noise(2.1*p)+.13*noise(4.4*p);"
+  "if(weatherKind==1 || weatherKind==3 || weatherKind==4)n=.64*noise(p*vec2(.38,1.6))+.36*n;"
+  "if(weatherKind==2 || weatherKind==5)n=.55*n+.45*noise(p*.62+vec2(4.,waterTime*.008));"
   "float cloud=smoothstep(.52-.15*overcast,.78-.12*overcast,n)*smoothstep(.015,.14,alt);"
   "col=mix(col,mix(vec3(.13,.16,.22),vec3(.87,.88,.86),daylight),cloud);return mix(col,horizon()*(.77+.14*n),.85*overcast*overcast);}"
   "uniform int headlampCount;uniform vec4 headlights[8];"
@@ -1046,7 +1052,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  int sheltered=weather&8;weather&=7;
  const float clouds[]={0.f,.45f,.73f,.96f,.89f,1.f,.84f,0.f};
  const float haze[]={.000008f,.00018f,.00013f,.000045f,.0019f,.00055f,.00036f,.000008f};
- glUniform1f(glGetUniformLocation(s->rainier_program,"overcast"),clouds[weather]);
+ glUniform1f(glGetUniformLocation(s->rainier_program,"overcast"),fminf(1.f,clouds[weather]+.20f*s->marine_fog));
  glUniform1i(glGetUniformLocation(s->rainier_program,"weatherKind"),weather);
  glUniform1f(glGetUniformLocation(s->rainier_program,"waterTime"),age);
  glBegin(GL_TRIANGLE_STRIP);glVertex2f(-1,-1);glVertex2f(1,-1);glVertex2f(-1,1);glVertex2f(1,1);glEnd();
@@ -1065,7 +1071,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
  GLint blend=glGetUniformLocation(s->rainier_program,"poseBlend");
- glUniform1f(glGetUniformLocation(s->rainier_program,"hazeDensity"),(lens<0?haze[weather]:.00042f+haze[weather]*3.f));
+ glUniform1f(glGetUniformLocation(s->rainier_program,"hazeDensity"),(lens<0?haze[weather]:.00042f+haze[weather]*3.f)+.0016f*s->marine_fog);
  glUniform1i(glGetUniformLocation(s->rainier_program,"camp"),camp&3);
  glUniform4f(glGetUniformLocation(s->rainier_program,"supplies"),(camp>>2)&1,(camp>>3)&1,(camp>>4)&1,(camp>>5)&1);
  glUniform1i(glGetUniformLocation(s->rainier_program,"season"),season);

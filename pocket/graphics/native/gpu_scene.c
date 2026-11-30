@@ -38,7 +38,7 @@ struct gpu_scene {
  struct posed_person {GLuint program,mesh,atlas;unsigned nv,ni,skin_tile;float sole[28][2][3],attachments[28][2][3];} people[2];
  GLuint flight_photo[111],flight_mesh[111];GLsizei flight_count[111];GLfloat flight_areas[111][3];
  float avatar_motion[7];
- float headlamps[4][8];int headlamp_count;
+ float marine_fog;float headlamps[4][8];int headlamp_count;
  float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish;
  GLuint vehicle_mesh[14];unsigned vehicle_groups[14][29];
  GLuint snack_mesh[2]; GLsizei snack_count[2];
