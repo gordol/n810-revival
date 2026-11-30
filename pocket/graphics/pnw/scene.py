@@ -2598,6 +2598,8 @@ class RainierView:
             if self.outing!='scuba':
                 from pnw.freight import nearby as freight_near
                 trains,rail_gain=freight_near(x,eye+origin.y,z,self.age,lambda u,v:surface(field,u,v))
+                from pnw.port_work import actors as port_actors
+                reserved.extend(port_actors(x,z,self.age,lambda u,v:surface(field,u,v)))
                 reserved.extend(trains)
                 from pnw.airport_traffic import aircraft_near
                 flights=aircraft_near(x,z,self.age,lambda u,v:surface(field,u,v),self.airport_traffic,eye+origin.y)
@@ -2636,6 +2638,7 @@ class RainierView:
                     if settling<1.5:y+=.018*math.exp(-3*settling)*math.sin(11*settling)
                     reserved.append((car.actor_kind,car.x,y+.05,car.z,math.degrees(car.heading),
                                   -1. if car.actor_kind==9 else 16*int(car.damage>.35),car.paint))
+            reserved=reserved[:actor_limit-2]
             poses=poses[:actor_limit-2-len(reserved)]+reserved
         ambience(ctx.handle,exposure,self.traffic_gain if self.on_city_foot() or self.road else 0.,
                  cabin,swipe,air_gain*(.45 if cabin else 1.),air_pitch,rail_gain*(.55 if cabin else 1.))

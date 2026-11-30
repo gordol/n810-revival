@@ -757,7 +757,8 @@ def sound_landmarks(height,quad,box):
             box(x,z,y,w,d,h,tone,.229)
             y+=h
     # Quayside gantries, moored container ships and stacks at working terminals.
-    for lat,lon,heading in ((47.5805,-122.3499,-.16),(47.2700,-122.4087,.77)):
+    from pnw.port_work import BERTHS
+    for lat,lon,heading in BERTHS:
         x,z=location('sound',lat,lon);c,s=math.cos(heading),math.sin(heading)
         y=height(x,z)
         def dock(u,v,lift,w,d,h,color):
@@ -767,7 +768,7 @@ def sound_landmarks(height,quad,box):
                 for offset in (-7,7):dock(u,v+offset,0,2,2,41,(.78,.35,.15))
             dock(0,v,32,31,16,4,(.69,.28,.12))
             dock(-18,v,39,72,3,3,(.85,.42,.15))
-            dock(-39,v,27,1,1,12,(.32,.33,.33))
+            if v:dock(-39,v,27,1,1,12,(.32,.33,.33))
         dock(-55,0,-2,28,170,8,(.18,.24,.29))
         dock(-55,-61,6,23,17,14,(.83,.83,.76))
         for u in (-60,-51,37,46,55):
