@@ -41,6 +41,7 @@ struct gpu_scene {
  float avatar_motion[7];
  float marine_fog;float headlamps[4][8];int headlamp_count;
  float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish,trailer_grade;
+ GLuint ground_maps[2];
  GLuint quad_tree,quad_textures[2];unsigned quad_wood,quad_cards;
  GLuint vehicle_mesh[14];unsigned vehicle_groups[14][29];
  GLuint snack_mesh[2]; GLsizei snack_count[2];
@@ -582,6 +583,7 @@ void pocket_scene_rainier_release(void *ptr){
  memset(s->flight_count,0,sizeof s->flight_count);memset(s->flight_areas,0,sizeof s->flight_areas);
  glDeleteProgram(s->fleet_program);s->fleet_program=0;
  glDeleteTextures(1,&s->sound_water);s->sound_water=0;
+ glDeleteTextures(2,s->ground_maps);memset(s->ground_maps,0,sizeof(s->ground_maps));
  glDeleteBuffers(1,&s->quad_tree);s->quad_tree=0;
  glDeleteTextures(2,s->quad_textures);memset(s->quad_textures,0,sizeof(s->quad_textures));
  glDeleteTextures(1,&s->market_materials);s->market_materials=0;

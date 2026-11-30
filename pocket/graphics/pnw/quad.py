@@ -28,3 +28,20 @@ TREES=(
     (-96632,476708),(-96580,476764),(-96518,476821),(-96433,476903),
 )
 TREE_KEYS=frozenset(TREES)
+
+
+def lawn_mesh(ground,face):
+    # Lay the material on the same elevation samples used to ground the trunks.
+    # Subdivide to follow the DEM through the sloping court.
+    def vertex(along,across):
+        across-=.09*along
+        x=-9702+.647*along-.762*across
+        z=47670+.762*along+.647*across
+        return x,ground(x,z)+.075,z
+    previous=None
+    for across in range(-28,29,4):
+        row=[vertex(along,across) for along in range(-76,77,4)]
+        if previous:
+            for a,b,c,d in zip(previous,previous[1:],row,row[1:]):
+                face((a,c,b,b,c,d),(.23,.36,.16),.521)
+        previous=row

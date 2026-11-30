@@ -2417,6 +2417,12 @@ class RainierView:
         upload_shade=self.upload
         sound_region=self.outing is not None and self.outing!='hoh'
         if self.upload:
+            from pnw.quad import ASSETS
+            upload_ground=ctx.lib.pocket_scene_ground_map
+            upload_ground.argtypes=[C.c_void_p,C.c_uint,C.c_char_p,C.c_uint]
+            for slot,name in enumerate(('ground','quad-ground') if sound_region else ('ground',)):
+                pixels=zlib.decompress((ASSETS/(name+'.rgba.zlib')).read_bytes())
+                ctx.check(upload_ground(ctx.handle,slot,pixels,len(pixels)))
             lamps=None
             if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
                 from pnw.seattle_places import arcade_origin

@@ -51,7 +51,7 @@ static GLuint rainier_program(void){
   "float lower=smoothstep(-1.8-.24*along,-.95-.16*along,height);"
   "light+=side*cutoff*lower*smoothstep(0.,2.,along)*(1.-smoothstep(36.,68.,along))/(1.+.00065*along*along);}"
   "return light*vec3(1.,.95,.83)*(.10+surfaceColor*1.55);}"
-  "uniform sampler2D marketMaterials;uniform vec3 marketLamps[4];uniform int marketNear;"
+  "uniform sampler2D groundDetail,quadGround;uniform sampler2D marketMaterials;uniform vec3 marketLamps[4];uniform int marketNear;"
   "vec3 lampGlow(vec3 ray,float depth){vec3 glow=vec3(0.);"
   "for(int i=0;i<4;i++){vec3 d=marketLamps[i]-waterEye;float t=dot(d,ray);"
   "if(t>.2 && t<min(depth+.32,45.)){vec3 miss=d-ray*t;float r=length(miss);"
@@ -314,6 +314,25 @@ static GLuint rainier_program(void){
   "rock*=1.+.31*grit+.17*flecks;"
   "snow+=vec3(.021*ripple+.033*grain+.045*(seams-.5)+.040*flecks);"
   "col=mix(col,mix(rock,snow,smoothstep(.78,.94,retention)),smoothstep(2350.,2750.,elev));}"
+  // Keep aerial colours at long range and preserve snow, water and paved streets.
+  "bool earth=abs(tint.a-.521)<.0001 || tint.a>.979 || (regional==2 && tint.a>=.1969 && tint.a<=.2191);"
+  "if(animal==0 && earth && !waterSurface && distanceToEye<220. && pos.y+originY<2000.){"
+  "vec4 tile=texture2D(groundDetail,pos.xz*.47);float near=1.-smoothstep(40.,220.,distanceToEye);"
+  "float green=smoothstep(.0,.061,col.g-max(col.b,col.r*.92));"
+  "if(regional==0){col*=1.+(tile.a-.50)*.74*near;}"
+  "else{float grass=dot(tile.rgb,vec3(.27,.63,.10));col*=1.+(grass-.44)*green*near*.9;}"
+  "vec2 delta=pos.xz-vec2(-9702.,47670.);"
+  "if(regional==2 && abs(delta.x)<100. && abs(delta.y)<100.){"
+  "vec2 axis=vec2(.647,.762);vec2 local=vec2(dot(delta,axis),dot(delta,vec2(-axis.y,axis.x)));"
+  "float lawn=(1.-smoothstep(74.,80.,abs(local.x)))*(1.-smoothstep(26.,32.,abs(local.y+.09*local.x)));"
+  "vec2 mask=texture2D(quadGround,(delta+128.)/256.).rg;"
+  "vec3 turf=mix(vec3(.15,.25,.105),vec3(.36,.46,.23),smoothstep(.14,.62,tile.g))*(.94+.12*noise(pos.xz*.17));"
+  "vec2 bricks=local*vec2(4.,8.);bricks.x+=.5*mod(floor(bricks.y),2.);"
+  "vec2 seam=abs(fract(bricks)-.5);vec2 aa=max(fwidth(bricks),vec2(.012));"
+  "vec2 mortar=smoothstep(vec2(.465)-aa,vec2(.49)+aa,seam);"
+  "vec3 clay=mix(vec3(.46,.29,.22),vec3(.55,.36,.28),noise(floor(bricks)));"
+  "clay=mix(clay,vec3(.57,.48,.40),max(mortar.x,mortar.y)*(1.-smoothstep(.2,.95,max(aa.x,aa.y))));"
+  "col=mix(col,mix(turf,clay*(.90+.18*tile.a),smoothstep(.36,.64,mask.r))*(1.-mask.g*.34),lawn);}}"
   "col*=mix(vec3(1.),vec3(.52,.63,.72),castShade);"
   "float haze=1.-exp(-distanceToEye*hazeDensity);vec3 lit=col*mix(vec3(.24,.32,.47),vec3(1.),daylight);"
   // Nearby pendant and counter lamps illuminate surfaces in the covered arcade.
@@ -508,21 +527,28 @@ int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsi
  s->flight_areas[slot][0]=x;s->flight_areas[slot][1]=z;s->flight_areas[slot][2]=width*.5f;
  return 0;
 }
-int pocket_scene_market_materials(void *ptr,const unsigned char *pixels,unsigned bytes){
- struct gpu_scene *s=ptr;
- if(!s||!pixels||bytes!=512u*512u*4u)return -1;
- if(s->market_materials)return 0;
+static int upload_surface(GLuint *texture,const unsigned char *pixels,unsigned bytes){
+ if(!pixels||bytes!=512u*512u*4u)return -1;
+ if(*texture)return 0;
  glPushAttrib(GL_TEXTURE_BIT);glActiveTexture(GL_TEXTURE2);
  glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
  glPixelStorei(GL_UNPACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
  glPixelStorei(GL_UNPACK_SKIP_ROWS,0);glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
- glGenTextures(1,&s->market_materials);glBindTexture(GL_TEXTURE_2D,s->market_materials);
+ glGenTextures(1,texture);glBindTexture(GL_TEXTURE_2D,*texture);
  glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,512,512,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
  glGenerateMipmap(GL_TEXTURE_2D);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
  GLint w;glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&w);
  glPopClientAttrib();glPopAttrib();
- if(w!=512){glDeleteTextures(1,&s->market_materials);s->market_materials=0;return -1;}
+ if(w!=512){glDeleteTextures(1,texture);*texture=0;return -1;}
  return 0;
+}
+int pocket_scene_market_materials(void *ptr,const unsigned char *pixels,unsigned bytes){
+ struct gpu_scene *s=ptr;
+ return s?upload_surface(&s->market_materials,pixels,bytes):-1;
+}
+int pocket_scene_ground_map(void *ptr,unsigned slot,const unsigned char *pixels,unsigned bytes){
+ struct gpu_scene *s=ptr;
+ return s && slot<2?upload_surface(&s->ground_maps[slot],pixels,bytes):-1;
 }
 int pocket_scene_sound_water(void *ptr,const unsigned char *pixels,unsigned bytes){
  struct gpu_scene *s=ptr;
@@ -1096,6 +1122,10 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   wake_gain=fabsf(p[7]);break;
  }
  glUniform1f(glGetUniformLocation(s->rainier_program,"wakeGain"),wake_gain);
+ glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,s->ground_maps[0]);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"groundDetail"),4);
+ glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_2D,s->ground_maps[1]);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"quadGround"),5);
  glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,s->market_materials);
  glUniform1i(glGetUniformLocation(s->rainier_program,"marketMaterials"),2);
  glActiveTexture(GL_TEXTURE0);

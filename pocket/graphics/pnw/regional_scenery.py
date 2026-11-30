@@ -96,6 +96,9 @@ class Neighborhood:
         if field is not None:
             from pnw import scenic_highways
             scenic_highways.mesh(x,z,field,ground,face)
+        if abs(cell[0]-math.floor(-9702/512))<=1 and abs(cell[1]-math.floor(47670/512))<=1:
+            from pnw.quad import lawn_mesh
+            lawn_mesh(ground,face)
         services=service_signs(x,z,ground,face)
         from pnw.regional_roads import tile
         from pnw.seattle_places import pavement_faces
