@@ -52,9 +52,11 @@ class Encounters:
     def __init__(self,rng=None):
         self.rng=rng or random.Random()
         self.nearby={}
+        self.alerts={}
 
     def approach(self,sites,x,z,daylight):
         self.nearby={k:v for k,v in self.nearby.items() if math.hypot(x-k[0],z-k[1])<340}
+        self.alerts={k:v for k,v in self.alerts.items() if k in self.nearby}
         active=[]
         for deer_cover,cx,cz,seed in sites:
             key=(cx,cz)
@@ -74,7 +76,7 @@ class Encounters:
         return active
 
 
-def animals(sites,spans,age,x,z,ground):
+def animals(sites,spans,age,x,z,ground,alerts=None,vehicles=()):
     from pnw.scene import AnimalDraw
     visible=[]
     for kind,cx,cz,seed in sites:
@@ -84,10 +86,38 @@ def animals(sites,spans,age,x,z,ground):
         px=cx+3.4*math.sin(phase)
         pz=cz+2.1*math.cos(phase)
         yaw=math.degrees(math.atan2(2.1*math.sin(phase),3.4*math.cos(phase)))
+        lift=0.
+        if alerts is not None and kind in (0,3):
+            key=(cx,cz)
+            threat=min(((math.hypot(vx-cx,vz-cz),vx,vz) for vx,vy,vz in vehicles
+                        if abs(vy-ground(cx,cz))<4),default=(math.inf,0,0))
+            gap,vx,vz=threat
+            if key not in alerts and gap<(24 if kind==0 else 14):
+                alerts[key]=(age,px,pz,(cx-vx)/max(.01,gap),(cz-vz)/max(.01,gap))
+            if key in alerts:
+                start,ox,oz,dx,dz=alerts[key][:5]
+                elapsed=age-start
+                pause=1.2 if kind==0 else .08
+                advance=max(0.,min(1.,(elapsed-pause)/1.6))
+                # Remain inside the checked habitat envelope while on the ground.
+                end_x,end_z=cx+3.9*dx,cz+3.9*dz
+                px,pz=ox+(end_x-ox)*advance,oz+(end_z-oz)*advance
+                yaw=math.degrees(math.atan2(-dz,dx))+(180 if elapsed<pause else 0)
+                if kind==3:lift=3.1*advance
+                if gap>32 and elapsed>4:
+                    since=alerts[key][5] if len(alerts[key])>5 else age
+                    alerts[key]=(start,ox,oz,dx,dz,since)
+                    blend=min(1.,(age-since)/2.)
+                    px+=(cx+3.4*math.sin(phase)-px)*blend
+                    pz+=(cz+2.1*math.cos(phase)-pz)*blend
+                    lift*=1.-blend
+                    if blend>=1:del alerts[key]
+                elif len(alerts[key])>5:alerts[key]=alerts[key][:5]
         first,stride,frames,index,count=spans[kind]
         cycle=(age*(2.4 if kind==0 else 4.2)+seed%frames)%frames
+        if alerts and (cx,cz) in alerts and kind==0 and (elapsed<pause or advance>=1):cycle=0.
         f=int(cycle)
         visible.append((distance,AnimalDraw(first+f*stride,first+(f+1)%frames*stride,index,count,stride,
-                        cycle-f,px,ground(px,pz),pz,yaw,.32,0.,0.)))
+                        cycle-f,px,ground(px,pz)+lift,pz,yaw,.32,0.,0.)))
     draws=[d for _,d in sorted(visible,key=lambda pair:pair[0])[:8]]
     return (AnimalDraw*len(draws))(*draws)
