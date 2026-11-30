@@ -29,7 +29,13 @@ class TrafficDriveTests(unittest.TestCase):
         # Keep the same actor IDs through discharge so despawning cannot pass.
         x,z = location('sound',47.6058,-122.3292)
         route = traffic.routes()[0]
-        gate = distance_on_route(route,x,z)
+        approach = distance_on_route(route,x,z)
+        # Place the two-lane queue on the freeway after the one-lane ramp.
+        gate = next(start+180 for _,_,_,_,start,lanes,_ in route[0]
+                    if start>approach and lanes>=2 and
+                    all(route[0][traffic.bisect_left(route[1],start+d)][5]>=2
+                        for d in range(0,200,5)))
+        x,z,_ = traffic.point(route,gate,0)
         gx,gz,bearing = traffic.point(route,gate,1.8)
         roads = BridgeRoads(lambda x,z:0.)
         def lane_height(x,z,yaw,deck):
@@ -54,6 +60,15 @@ class TrafficDriveTests(unittest.TestCase):
                     waiting = {k for k in waiting if sim.cars[k][0]<gate+15}
                     if not waiting:break
         self.assertFalse(waiting, f'Vehicles still upstream after release: {waiting}')
+
+    def test_downtown_access_leg_does_not_spawn_opposing_freeway_traffic(self):
+        x,z=location('sound',47.6088,-122.3403)
+        sim=traffic.Traffic()
+        for tick in range(801):
+            sim.update(x,z,tick*.15,135,hour=17.)
+        self.assertGreater(len(sim.cars),0)
+        self.assertFalse(any(key[0]<2 for key in sim.cars))
+        self.assertTrue(all(speed>1 for _,speed,_ in sim.cars.values()))
 
     def test_each_drivable_deck_joins_at_grade_or_touches_ground(self):
         def ground(x,z):

@@ -251,12 +251,16 @@ class Traffic:
                                                          math.floor((ends[i]-shift)/gap)+1)}
                 ids.update(key[2] for key in self.cars if key[:2]==(direction,lane))
                 leader=math.inf
-                for n in sorted(ids,reverse=True):
+                for n in sorted(ids,key=lambda n:self.cars.get((direction,lane,n),(n*gap+shift,))[0],reverse=True):
                     key=(direction,lane,n)
                     if key in self.wrecks or key in self.taken:continue
                     at,speed,blocked=self.cars.get(key,(n*gap+shift,pace,False))
                     if not 0<=at<=ends[-1]:continue
-                    if lane and key not in previous and spans[bisect_left(ends,at)][5]==1:continue
+                    lane_count=spans[bisect_left(ends,at)][5]
+                    # The itinerary includes local access streets. Their own
+                    # traffic routes already serve those blocks.
+                    if direction<2 and not lane_count:continue
+                    if lane and key not in previous and lane_count==1:continue
                     lateral=self.offsets.get(key,home)
                     px,pz,angle=point(route,at,lateral)
                     distance=math.hypot(x-px,z-pz)
@@ -265,7 +269,9 @@ class Traffic:
                         density=demand(px,pz,hour)
                         threshold=density-1. if n%2 else density
                         draw=((n*2654435761 ^ direction*2246822519 ^ lane*3266489917)&65535)/65536.
-                        if draw>=threshold or (not first_frame and distance<42):continue
+                        if draw>=threshold:continue
+                        if not first_frame and distance<radius and (distance<42 or at>pace*dt+.01):
+                            continue
                     clearance=leader-at-half_length(n+direction)-1.
                     obstacle=driver or pedestrian
                     py=lane_height(px,pz,angle,spans[bisect_left(ends,at)][6]) if lane_height else 0.
@@ -307,7 +313,6 @@ class Traffic:
                     at+=max(0.,min(clearance,dt*speed))
                     stopped=clearance<5
                     if obstacle and stopped and not blocked and distance<14:self.horn=True
-                    leader=at-half_length(n+direction)
                     active[key]=(at,speed,stopped)
                     px,pz,angle=point(route,at,lateral)
                     identity=n+direction
@@ -329,6 +334,7 @@ class Traffic:
                         offsets[key]=self.offsets.get(key,home)
                         body.vx=body.vz=speed=0.
                     if key in previous:space.get(cell(previous[key]),{}).pop(key,None)
+                    leader=active[key][0]-half_length(identity)
                     reserve(key,body)
                     self.bodies[key]=body
                     curve=0.
