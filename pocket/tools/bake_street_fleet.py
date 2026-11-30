@@ -91,6 +91,15 @@ PROFILES={
 }
 
 
+def panel(points,material):
+    mesh=bpy.data.meshes.new('Trim')
+    mesh.from_pydata(points,[],[tuple(range(len(points)))])
+    mesh.update()
+    obj=bpy.data.objects.new('Trim',mesh)
+    bpy.context.collection.objects.link(obj)
+    obj['group']=material
+
+
 def passenger(name):
     length,w,roof,rear,roof_back,roof_front,glass_front=PROFILES[name]
     utility=name in ('crossover','three-row-suv','wagon')
@@ -108,8 +117,22 @@ def passenger(name):
     wheels([-length*.63,length*.62],w+.06,radius,set())
     for side in (-1,1):
         # Side glass, door breaks and a continuous rocker under the doors.
-        for z in (-.23,roof_back+.28):
-            box((side*.89*w,(roof+sill)/2,z),(.055,roof-sill,.10),RUBBER)
+        # Pillars meet the roof edge and the glass shoulder along its taper.
+        for bottom,top,width,material in ((rear+.08,roof_back+.05,.095,PAINT),
+                                         (-.24,-.25,.082,RUBBER),
+                                         (glass_front-.03,roof_front-.025,.078,PAINT)):
+            panel([(side*x*w,y,z+d) for x,y,z,d in
+                   ((.924,sill+.025,bottom,-width),(.924,sill+.025,bottom,width),
+                    (.82,roof-.029,top,width),(.82,roof-.029,top,-width))],material)
+        for axle in (-length*.63,length*.62):
+            for j in range(14):
+                a,b=j*math.pi/14,(j+1)*math.pi/14
+                panel([(side*(w+.008),radius+r*math.sin(t),axle+r*math.cos(t))
+                       for t,r in ((a,radius+.035),(b,radius+.035),(b,radius+.066),(a,radius+.066))],RUBBER)
+        for end,material in ((1,HEAD),(-1,TAIL)):
+            # Wrap the lamp lens into the fender at the front and rear corners.
+            panel([(side*xx*w,sill+yy,end*(length-zz)) for xx,yy,zz in
+                   ((.79,-.32,-.002),(.966,-.28,.24),(.966,-.19,.24),(.79,-.21,-.002))],material)
         for z in (roof_back+.28,-.09):
             box((side*(w+.008),sill-.14,z),(.032,.045,.15),CHROME)
             box((side*(w+.002),sill-.34,z-.13),(.014,.37,.013),RUBBER,.004)
@@ -287,4 +310,6 @@ def export(name):
     (OUTPUT/(name+'.zlib')).write_bytes(zlib.compress(blob,9))
 
 
-for vehicle in ('tractor-trailer','transit-bus','delivery-van','sedan','crossover','patrol','pickup','electric','motorbike','hatchback','wagon','three-row-suv','minivan'):bake(vehicle)
+import sys
+vehicles=('tractor-trailer','transit-bus','delivery-van','sedan','crossover','patrol','pickup','electric','motorbike','hatchback','wagon','three-row-suv','minivan')
+for vehicle in (sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else vehicles):bake(vehicle)
