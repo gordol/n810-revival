@@ -36,11 +36,17 @@ def actors(x,z,age,ground):
         def place(kind,u,h,v,yaw,pose,color):
             result.append((kind,cx+c*u-s*v,base+h,cz+s*u+c*v,
                            math.degrees(yaw-rotation),pose,color))
-        u,h,lane,v,yaw,owner=quay_cycle(age+53*i)
+        seconds=age+53*i
+        u,h,lane,v,yaw,owner=quay_cycle(seconds)
         place(32,u,h,0,0,39.-h,0)
         place(33,lane,.12,v,yaw,0,i)
         if owner=='truck':place(34,lane,2.,v,yaw,0,i)
         elif owner=='crane':place(34,u,h-2.60,0,0,0,i)
         elif owner=='ship':place(34,-51.,11.,0,0,0,i)
-        else:place(34,32.,1.1,60.,math.pi,0,i)
+        else:
+            # A yard hoist lifts clear of the trailer before the tractor departs.
+            t=seconds%120.
+            across=ease((t-88.)/12.)
+            bottom=2.+6.*ease((t-82.)/6.)-2.9*ease((t-100.)/7.)
+            place(34,32.+14.*across,bottom,60.-6.*across,math.pi,0,i)
     return result
