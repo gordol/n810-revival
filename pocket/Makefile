@@ -43,6 +43,13 @@ $(MAC_GUI_BOOTSTRAP): requirements-graphics-macos.txt Makefile
 gui explore jet: export SDL_RENDER_DRIVER ?= opengl
 endif
 
+.PHONY: scenic-highways
+scenic-highways: regional-scenery-launch
+	$(PYTHON) tools/prepare_scenic_highways.py $(if $(WASHINGTON_PBF),--state "$(WASHINGTON_PBF)")
+ifneq ($(filter olympic-drive mountain-drive oyster-saloon,$(EXTRA)),)
+gui mobile: scenic-highways
+endif
+
 .PHONY: regional-scenery
 regional-scenery:
 	$(PYTHON) tools/prepare_region.py

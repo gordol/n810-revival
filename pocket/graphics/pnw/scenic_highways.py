@@ -1,0 +1,86 @@
+"""Offline Olympic Peninsula and Cascades extension in Sound world coordinates."""
+from array import array
+from functools import lru_cache
+import math
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import zlib
+
+LIMITS=(-202000,50000,-48000,116000)
+STEP=256
+TILE=4096
+STARTS={'olympic-drive':('US 101 · Hood Canal',47.54262,-123.04227),
+        'mountain-drive':('SR 410 · Greenwater',47.1532,-121.6512)}
+
+def path():
+    return Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local/share')/'pocket/rainier-walk/scenic-highways.sqlite'
+
+@lru_cache(maxsize=1)
+def connection():
+    target=path()
+    return sqlite3.connect(target.resolve().as_uri()+'?mode=ro',uri=True,check_same_thread=False) if target.is_file() else None
+
+@lru_cache(maxsize=64)
+def heights(i,j):
+    db=connection()
+    row=db.execute('SELECT samples FROM elevations WHERE i=? AND j=?',(i,j)).fetchone() if db else None
+    if row:
+        grid=array('h')
+        grid.frombytes(zlib.decompress(row[0]))
+        if sys.byteorder!='little':grid.byteswap()
+        return grid
+
+def height(x,z):
+    i,j=math.floor(x/TILE),math.floor(z/TILE)
+    grid=heights(i,j)
+    if grid is None:return 0.
+    fx,fz=(x-i*TILE)/STEP,(z-j*TILE)/STEP
+    a,b=int(fx),int(fz)
+    u,v=fx-a,fz-b
+    k=b*17+a
+    l,r,t,s=(max(0,grid[k+n]) for n in (0,1,17,18))
+    return l+(r-l)*u+(t-l)*v if u+v<=1 else s+(t-s)*(1-u)+(r-s)*(1-v)
+
+@lru_cache(maxsize=128)
+def segments(i,j):
+    db=connection()
+    return tuple(db.execute('SELECT x,z,u,v,ref FROM roads WHERE i=? AND j=?',(i,j))) if db else ()
+
+def nearby(x,z):
+    i,j=math.floor(x/512),math.floor(z/512)
+    return (row for a in range(i-1,i+2) for b in range(j-1,j+2) for row in segments(a,b))
+
+def start(key):
+    from pnw.terrain import location
+    _,lat,lon=STARTS[key]
+    x,z=location('sound',lat,lon)
+    rows=list(nearby(x,z))
+    if not rows:raise ValueError('Prepare scenic highways with make scenic-highways')
+    a,b,u,v,_=min(rows,key=lambda r:math.hypot(x-(r[0]+r[2])/2,z-(r[1]+r[3])/2))
+    return (a,b),(u,v)
+
+def mesh(x,z,field,ground,face):
+    if not connection():return
+    west,south=field.origin.x,field.origin.z
+    east,north=west+(field.nx-1)*field.dx,south+(field.nz-1)*field.dz
+    def outside(u,v):return u<west or u>east or v<south or v>north
+    if not outside(x-2300,z-2300) and not outside(x+2300,z+2300):return
+    cx,cz=math.floor(x/STEP),math.floor(z/STEP)
+    for i in range(cx-9,cx+10):
+        for j in range(cz-9,cz+10):
+            a,b=i*STEP,j*STEP
+            corners=((a,b),(a+STEP,b),(a,b+STEP),(a+STEP,b+STEP))
+            if not any(outside(*p) for p in corners):continue
+            pts=[(u,ground(u,v)-.04,v) for u,v in corners]
+            shade=min(.12,abs(pts[0][1]-pts[2][1])/900)
+            color=(.17,.30+shade,.19) if max(p[1] for p in pts)>1 else (.13,.29,.32)
+            face(tuple(pts[n] for n in (0,1,2,2,1,3)),color,.197)
+    for a,b,u,v,ref in nearby(x,z):
+        if not outside((a+u)/2,(b+v)/2):continue
+        length=math.hypot(u-a,v-b)
+        dx,dz=(v-b)/length,(a-u)/length
+        for l,r,lift,color in ((-4.6,4.6,.17,(.27,.28,.28)),(-.08,.08,.21,(.86,.66,.22))):
+            points=[(m+dx*w,ground(m+dx*w,n+dz*w)+lift,n+dz*w) for m,n,w in ((a,b,l),(u,v,l),(u,v,r),(a,b,r))]
+            face(tuple(points[n] for n in (0,1,2,0,2,3)),color,.249)

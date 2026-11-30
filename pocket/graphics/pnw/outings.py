@@ -50,7 +50,8 @@ OUTINGS.update(WATER_RIDES)
 
 ROAD_RIDES={'Market delivery car':'car','Market motorcycle':'motorcycle','Market bicycle':'bicycle'}
 ROAD_RIDES.update({f'Tacoma {kind}':f'tacoma-{kind}' for kind in ('car','motorcycle','bicycle')})
-TRAIL_RIDES={'ATV':'atv','Dirt bike':'dirt-bike','Dune buggy':'dune-buggy','Golf cart':'golf-cart','Moped':'moped'}
+from pnw.scenic_highways import STARTS as SCENIC_DRIVES
+TRAIL_RIDES={**{row[0]:key for key,row in SCENIC_DRIVES.items()},'ATV':'atv','Dirt bike':'dirt-bike','Dune buggy':'dune-buggy','Golf cart':'golf-cart','Moped':'moped'}
 ROAD_RIDES.update(TRAIL_RIDES)
 ROAD_RIDES.update({'Market rental scooter':'scooter','Pickup':'pickup','Electric':'electric','Motorbike':'motorbike','Sports car to Tacoma':'sports-car'})
 OUTINGS.update(ROAD_RIDES)
@@ -359,7 +360,8 @@ class StreetRide:
         self.kind=kind.removeprefix('tacoma-')
         fleet={'pickup':17,'electric':18,'motorbike':19,'atv':39,'dirt-bike':40,'dune-buggy':41,'golf-cart':42,'moped':43}
         self.overhead=kind in TRAIL_RIDES.values()
-        if kind in fleet:self.kind='sports-car'
+        self.scenic=SCENIC_DRIVES.get(kind)
+        if kind in fleet or self.scenic:self.kind='sports-car'
         self.assist=os.environ.get('POCKET_KID_MODE')=='1'
         self.route=(next(points for name,_,points,_,_ in street_lines('tacoma') if name=='Dock Street' and len(points)>=30)
                     if kind.startswith('tacoma-') else delivery_route())
@@ -369,6 +371,14 @@ class StreetRide:
             self.road_names=tuple(name for name,_,points,_,_ in lines for _point in points[1:])
         elif self.kind in ('bicycle','scooter') and not kind.startswith('tacoma-'):
             self.route=self.route[2:]
+        if self.scenic:
+            from pnw.scenic_highways import start
+            self.route=start(kind)
+            self.assist=False
+        if kind=='golf-cart':
+            gx,gz=market_visit.site('golf')
+            self.route=((gx-5,gz-10),(gx-5,gz+25))
+            self.assist=False
         self.x,self.z=self.route[0]
         self.leg=1
         self.heading=self.bearing(self.route[1])
@@ -395,7 +405,7 @@ class StreetRide:
         self.drag=(0.,0.)
         self.menu=False
         self.patrol=None
-        if self.kind=='sports-car' and not self.assist:
+        if self.kind=='sports-car' and not self.assist and not self.scenic:
             # A fictional encounter at the start of the southbound freeway.
             freeway=next(points for _,kind,points,_,_ in tacoma_corridor() if kind=='freeway')
             x,z=freeway[0]
@@ -491,7 +501,7 @@ class StreetRide:
             self.x=x+self.slip*dt*math.cos(self.heading)
             self.z=z-self.slip*dt*math.sin(self.heading)
             self.slip*=math.exp(-2.4*dt)
-        if self.kind=='sports-car' and not self.assist:
+        if self.kind=='sports-car' and not self.assist and not self.scenic:
             from bisect import bisect_right
             from pnw.seattle_places import corridor_position,corridor_path
             position=corridor_position(self.x,self.z)
@@ -539,6 +549,8 @@ class StreetRide:
         return self.shop_target and abs(self.speed)<.8 and math.dist((self.x,self.z),self.shop_target[1])<=35.
 
     def drive_guidance(self):
+        if self.scenic and not (self.shop_target or self.poi_target):
+            return (self.x,self.z),self.scenic[0],0.
         from pnw.seattle_places import corridor_milestones,corridor_position
         here=(self.x,self.z)
         if self.shop_target or self.poi_target:
@@ -572,6 +584,9 @@ class StreetRide:
             for x,z,dx,dz,_,_ in segments:
                 roads.extend((*project(x,z),*project(x+dx,z+dz)))
         add(nearby_driving_segments(cx,cz,reach,False))
+        if self.scenic:
+            from pnw.scenic_highways import nearby
+            for a,b,u,v,_ in nearby(self.x,self.z):roads.extend((*project(a,b),*project(u,v)))
         ordinary=len(roads)//4
         if self.shop_target or self.poi_target:
             for a,b in zip(self.shop_route,self.shop_route[1:]):
@@ -588,6 +603,7 @@ class StreetRide:
         ink.label(1,(y0-ink.y)/16-1,label+' · '+units,0xFFCB68)
 
     def hint(self):
+        if self.scenic:return f'{self.scenic[0]} · {mph(self.speed)}'
         if self.kind=='sports-car':
             if self.delivered:return 'Arrived · Dock Street, Tacoma'
             if self.patrol and self.pursuit=='following':

@@ -14,6 +14,7 @@ VISITS={
     'alki':('Alki Beach promenade',47.5792,-122.4102),
     'taproom':('Holy Mountain taproom',47.679898,-122.355549),
     'gameday':('Seahawks game day plaza',47.59778,-122.33211),
+    'oyster-saloon':('Hama Hama Oyster Saloon',47.542571,-123.040671),
     'golf':('Jefferson Park practice golf',47.57070,-122.3070),
 }
 
@@ -47,6 +48,9 @@ def actors(x,z,age,season,ground,game_day=False):
                     yield actor(46,0,0,180,0,int(site=='fremont-troll'))
                 if site=='taproom':
                     for n in range(3):yield actor(47,1.1*n,0)
+                if site=='drawbridge':yield actor(52,0,0,3)
+                if site=='oyster-saloon':
+                    for n in range(3):yield actor(51,n*2.8,0,n*83)
                 if site=='locks':
                     for side in (-1,1):yield actor(48,side*3.3,0,side*18)
                 count={'uw':9,'gameday':32 if game_day else 3,'alki':5,'agua':3,'taproom':2}.get(site,0)

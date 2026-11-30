@@ -846,6 +846,23 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,0,0,.80f,.06f,.48f,.25f,.23f,.22f);
    }
    glPopMatrix();
+  }else if(kind==51){
+   market_body(0,.35f,0,1.8f,.85f,1.4f,.77f,.75f,.67f);
+   for(int n=0;n<80;n++){
+    float a=n*2.4f,r=sqrtf((n+.5f)/80.f);
+    market_body(1.72f*r*cosf(a),.36f+.84f*sqrtf(1-r*r),1.34f*r*sinf(a),.13f,.055f,.09f,.88f,.86f,.80f);
+   }
+  }else if(kind==52){
+   for(int side=-1;side<=1;side+=2){
+    glPushMatrix();glTranslatef(side*9.f,12.f,0);
+    market_panel(0,0,0,.24f,.24f,35.f,.27f,.35f,.33f);
+    market_panel(0,6,0,.24f,.24f,35.f,.28f,.36f,.34f);
+    for(int j=0;j<10;j++){
+     glPushMatrix();glTranslatef(0,3.f,j*7.f-31.5f);glRotatef(j%2?49.f:-49.f,1,0,0);
+     market_panel(0,0,0,.16f,4.6f,.16f,.32f,.41f,.38f);glPopMatrix();
+    }
+    glPopMatrix();
+   }
   }else if(kind==49){
    market_panel(0,1.f,0,.025f,1.f,.025f,.92f,.88f,.78f);
    market_panel(.22f,1.86f,0,.22f,.15f,.014f,.88f,.20f,.14f);

@@ -35,6 +35,9 @@ from vegetation import ground_color, noise
 
 def surface(field,x,z):
     """Height on the two actual rendered triangles in this DEM cell."""
+    if field.nx==241 and field.nz==289 and (abs(x)>120*field.dx or abs(z)>144*field.dz):
+        from pnw.scenic_highways import connection,height
+        if connection():return height(x,z)
     inset=getattr(field,'inset',None)
     if inset and (inset.origin.x<=x<=inset.origin.x+(inset.nx-1)*inset.dx and
                   inset.origin.z<=z<=inset.origin.z+(inset.nz-1)*inset.dz):
@@ -1779,6 +1782,11 @@ class RainierView:
 
     def start_outing(self,outing,landing=None):
         self.stair_goal=None
+        if outing in ('olympic-drive','mountain-drive','oyster-saloon'):
+            from pnw.scenic_highways import connection
+            if not connection():
+                self.travel_error='Install the drive pack with make scenic-highways'
+                return
         self.stair_landing=landing
         self.vehicle_slip=None
         self.ferry_vehicle=self.arriving_vehicle=None
@@ -2104,6 +2112,11 @@ class RainierView:
         self.last_tick=now
         if not (self.glider and self.outing in AIRCRAFT):
             west,east,south,north=bounds(self.world[0])
+            if self.world[0].nx==241 and self.world[0].nz==289:
+                from pnw.scenic_highways import connection,LIMITS
+                if connection():
+                    west,east=min(west,LIMITS[0]),max(east,LIMITS[1])
+                    south,north=min(south,LIMITS[2]),max(north,LIMITS[3])
             owner.x=max(west,min(east,owner.x));owner.z=max(south,min(north,owner.z))
         if self.outing=='needle' and self.needle_deck:
             from pnw.seattle_places import places

@@ -93,6 +93,9 @@ class Neighborhood:
         mesh=array('f');self.places=[];self.signals=[];self.parking={}
         def face(vertices,color,material):
             for px,py,pz in vertices:mesh.extend((px,py,pz,*color,material))
+        if field is not None:
+            from pnw import scenic_highways
+            scenic_highways.mesh(x,z,field,ground,face)
         services=service_signs(x,z,ground,face)
         from pnw.regional_roads import tile
         from pnw.seattle_places import pavement_faces
