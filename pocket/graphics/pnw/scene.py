@@ -2486,6 +2486,7 @@ class RainierView:
             sn,cs=math.sin(angle),math.cos(angle)
             grade=(ground(x+sn,z+cs)-ground(x-sn,z-cs))*.5
             headlights(self.road.actor_kind,x,ground(x,z),z,angle,grade)
+        crossing_walkers=[]
         actor_limit=96
         self.traffic_gain=0.
         if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
@@ -2516,6 +2517,14 @@ class RainierView:
                         red=(int(self.age+int(lx/90)+int(lz/90))%32)>=16
                         signals.append((lx,lz,bearing,red,terrain(lx,lz)))
                         poses.append((16,u+nx*.7,terrain(u,v),v+nz*.7,math.degrees(bearing),float(red),0))
+                if altitude<80:
+                    from pnw.crosswalks import nearby_crossings,pedestrian_trip
+                    stops=[]
+                    for crossing in nearby_crossings(x,z):
+                        walker,stop=pedestrian_trip(crossing,self.age,signals,terrain)
+                        if walker:crossing_walkers.append(walker)
+                        if stop:stops.append(stop)
+                    signals.extend(stops)
                 cars=self.traffic.update(x,z,self.age,radius,self.road,lane_height,stationary,pedestrian,signals,ground(x,z) if self.road else None)
                 for distance,px,pz,angle,index,braking,turn,road_y in cars[:max(0,actor_limit-2-len(poses))]:
                     self.traffic_gain=max(self.traffic_gain,1./(1.+distance/12.)**2)
@@ -2535,7 +2544,7 @@ class RainierView:
                     poses.append((kind,px,road_y+.06,pz,
                                   math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),1+index%4+32*int(distance>100)))
         if sound_region and self.outing not in market_visit.FLOORS:
-            reserved=[]
+            reserved=crossing_walkers
             if self.neighborhood and self.neighborhood.room:
                 reserved.append(self.neighborhood.room.walker(self.age,ground))
             if self.outing!='scuba' and self.neighborhood and altitude<80:

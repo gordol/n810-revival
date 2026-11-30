@@ -233,7 +233,7 @@ class Traffic:
                     for lx,lz,bearing,red,height in signals:
                         if abs(py-height)>2.5:continue
                         aligned=abs(math.cos(bearing-angle))>.707
-                        if aligned!=red:continue
+                        if not (aligned if red is None else aligned==red):continue
                         dx,dz=lx-px,lz-pz
                         along=dx*math.sin(angle)+dz*math.cos(angle)
                         across=dx*math.cos(angle)-dz*math.sin(angle)
