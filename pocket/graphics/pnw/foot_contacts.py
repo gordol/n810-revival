@@ -47,7 +47,7 @@ class FootContacts:
             if (x,z)!=(pose[1],pose[3]):
                 y+=height(x,z)-height(pose[1],pose[3])
             phase=self.phases.get(key,gait if gait<12 else 0.)
-            if old and dt:
+            if old and dt and (gait < 12 or gait == 12.5):
                 travel=math.hypot(x-old.x,z-old.z)
                 if travel<dt*.08:gait=12.5
                 elif travel<3:
