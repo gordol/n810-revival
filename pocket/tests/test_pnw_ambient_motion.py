@@ -27,6 +27,7 @@ class MotionTests(unittest.TestCase):
 
     def test_occupied_runway_delays_departure_and_diverts_final(self):
         traffic=airport_traffic.RunwayTraffic()
+        self.assertEqual(traffic.advance(0,0.,True),(33.,False))
         traffic.flights[0]=(0.,31.,False)
         self.assertEqual(traffic.advance(0,5.,True),(33.,False))
         self.assertEqual(traffic.advance(0,10.,True),(33.,False))

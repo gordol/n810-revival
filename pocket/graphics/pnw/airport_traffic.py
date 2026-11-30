@@ -28,7 +28,12 @@ class RunwayTraffic:
         self.flights={}
 
     def advance(self,index,now,occupied):
-        last,clock,missed=self.flights.get(index,(now,now+index*91+52,False))
+        if index in self.flights:
+            last,clock,missed=self.flights[index]
+        else:
+            last,clock,missed=now,(now+index*91+52)%PATH[-1][0],False
+            if occupied and 33<=clock<71:clock=33.
+            elif occupied and 325<=clock<365:clock,missed=clock-325,True
         elapsed=max(0.,now-last)
         phase=clock%445
         if missed:
