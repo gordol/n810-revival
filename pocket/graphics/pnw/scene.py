@@ -2473,6 +2473,19 @@ class RainierView:
                     angle=sailing.landside(end)[2]+math.pi
                     reach=17 if sailing.fast else sailing.half_length-2
                     poses.append(sailing.actor(px+reach*math.sin(angle),pz+reach*math.cos(angle),angle))
+        headlamps=[]
+        lights_on=daylight<.65 or bool(self.weather)
+        def headlights(kind,px,py,pz,angle,grade):
+            half_length,height=BODY_SIZE.get(kind,(2.2,1.45))
+            sn,cs=math.sin(angle),math.cos(angle)
+            front=half_length*.93
+            headlamps.extend((px+sn*front-origin.x,py-origin.y+min(1.2,height*.46)+grade*front,
+                              pz+cs*front-origin.z,0. if kind==19 else .68,sn,cs,grade,0.))
+        if lights_on and self.road and self.road.kind not in ('bicycle','scooter'):
+            angle=self.road.heading
+            sn,cs=math.sin(angle),math.cos(angle)
+            grade=(ground(x+sn,z+cs)-ground(x-sn,z-cs))*.5
+            headlights(self.road.actor_kind,x,ground(x,z),z,angle,grade)
         actor_limit=96
         self.traffic_gain=0.
         if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
@@ -2510,6 +2523,15 @@ class RainierView:
                     if turn==2:lamps+=16
                     if (self.age+index*.17)% .78<.39:lamps+=12 if turn==2 else 4 if turn<0 else 8 if turn>0 else 0
                     kind=vehicle_type(index)
+                    if lights_on and distance<85 and len(headlamps)<32:
+                        sn,cs=math.sin(angle),math.cos(angle)
+                        # Sample on the same level as this car at stacked junctions.
+                        def axle_height(u,v):
+                            bed=terrain(u,v)
+                            deck=lane_height(u,v,angle,None)
+                            return min((bed,deck),key=lambda h:abs(h-road_y))
+                        grade=(axle_height(px+sn,pz+cs)-axle_height(px-sn,pz-cs))*.5
+                        headlights(kind,px,road_y,pz,angle,grade)
                     poses.append((kind,px,road_y+.06,pz,
                                   math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),1+index%4+32*int(distance>100)))
         if sound_region and self.outing not in market_visit.FLOORS:
@@ -2619,6 +2641,10 @@ class RainierView:
                 ctx.check(upload(ctx.handle,slot,mesh,len(mesh)))
                 del mesh
                 self.person_slots.add(slot)
+        beams=ctx.lib.pocket_scene_headlamps
+        beams.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.c_uint]
+        beams.restype=None
+        beams(ctx.handle,(C.c_float*len(headlamps))(*headlamps),len(headlamps)//8)
         result=draw(ctx.handle,*rect,data.buffer_info()[0] if self.upload else None,self.counts[0],terrain_count if high or self.regional else base_count,
                        indices.buffer_info()[0] if self.upload else None,self.counts[1],commands,len(commands),
                        camera_x,eye,camera_z,yaw,pitch,self.age,mask,direction,self.trail.fed,high,
