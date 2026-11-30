@@ -756,7 +756,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_body(side*.65f,.24f,.73f-j*1.30f,.15f,.24f,.24f,.08f,.08f,.09f);
   }else if(kind==28){
    int jet=(int)p[6]&2;
-   glRotatef(-pose,1,0,0);
+   glRotatef(-pose,1,0,0);glRotatef(((int)p[6]>>6)-32,0,0,1);
    float size=jet?1.f:.32f;
    glScalef(size,size,size);
    glTranslatef(0,2.35f,0);
@@ -787,6 +787,12 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
      market_body(wx,-1.98f,wz,.24f,.37f,.37f,.09f,.10f,.11f);
     }
    }
+   if(!jet){
+    glPushMatrix();glTranslatef(0,0,16.15f);glRotatef(fmodf(age*1640.f,360.f),0,0,1);
+    market_panel(0,-3.4f,0,.16f,6.8f,.10f,.15f,.16f,.17f);glPopMatrix();
+   }
+   if((int)p[6]&4)for(int side=-1;side<=1;side+=2)
+    market_body(side*2.8f,.2f,3.6f,.21f,.12f,.2f,1.f,.96f,.83f);
    market_body(0,.66f,13.3f,.94f,.38f,.63f,.12f,.18f,.24f);
    if((int)p[6]&1)market_body(0,1.8f,-1,.19f,.16f,.2f,1,.12f,.08f);
   }else if(kind==21){

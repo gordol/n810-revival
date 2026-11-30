@@ -62,7 +62,13 @@ def aircraft_near(x,z,time,ground):
             y=max(bed,bed+(field-bed)*blend+altitude*length)
         else:y=bed
         gear=altitude*length<55
-        flags=(i<<3)+2*int(i>=2)+int(clock%1.3<.09)+4*int(gear)
+        bank=0
+        if altitude>.025:
+            later,offset,_=sample(clock+1.)
+            heading_change=math.remainder(math.atan2(offset-lateral,later-ahead)-math.atan2(dx,dz),math.tau)
+            speed=length*math.hypot(dx,dz)/.2
+            bank=round(max(-28.,min(28.,math.degrees(math.atan(speed*heading_change/(.5*9.81))))))
+        flags=((bank+32)<<6)+(i<<3)+2*int(i>=2)+int(clock%1.3<.09)+4*int(gear)
         actors.append((28,px,y,pz,math.degrees(yaw),pitch,flags))
         # A baggage tractor runs a short apron loop behind the jet stands.
         if i==3:

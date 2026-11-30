@@ -2599,7 +2599,7 @@ class RainierView:
                     _,px,py,pz,heading,_,flags=craft
                     # Identify the circuit by the runway order, even at adjacent
                     # Sea-Tac thresholds where the nearest aircraft can change.
-                    key=flags>>3
+                    key=(flags>>3)&7
                     distance=math.dist((x,eye+origin.y,z),(px,py,pz))
                     ranges[key]=(self.age,distance)
                     last,old=previous.get(key,(self.age,distance))
