@@ -497,6 +497,14 @@ class BridgeRoads:
         self.deck=None
         self.last_height=None
 
+    def overhead(self,x,z,height):
+        for _,_,width,(ax,az),(bx,bz),length,y,grade in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+            dx,dz=(bx-ax)/length,(bz-az)/length
+            along=(x-ax)*dx+(z-az)*dz
+            if 0<=along<=length and abs((x-ax)*dz-(z-az)*dx)<width and y+along*grade>height+1:
+                return True
+        return False
+
     def lane_height(self,x,z,heading,ground,deck=None):
         if deck==-1:return ground
         # A vehicle on a crossing street stays below the elevated lanes.

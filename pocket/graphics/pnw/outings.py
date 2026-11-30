@@ -366,6 +366,8 @@ class StreetRide:
         self.chase_heading=self.heading
         self.bridge_roads=None
         self.speed=self.steer=0.
+        self.wetness=0.
+        self.braking=False
         self.beam_setting=0
         self.slip=self.spin=self.damage=0.
         self.actor_kind=fleet.get(kind,10) if self.kind=="sports-car" else 5
@@ -448,6 +450,9 @@ class StreetRide:
         else:target=max(-2.5,target)
         change=(target-self.speed)*(-math.expm1(-dt*(3 if target==0 else 1.4)))
         if self.kind=='sports-car':change=max(-11*dt,min(({11:2.,12:1.5,17:4.,18:9.}.get(self.actor_kind,7.))*(1.3 if self.tuned else 1.)*dt,change))
+        self.braking=pedal<-.1 and self.speed>.5
+        if change<0 and self.speed>0 and self.wetness:
+            change=max(change,-dt*(11.-4.*self.wetness))
         self.speed+=change
         self.steer+=(steer-self.steer)*(-math.expm1(-dt*6))
         distance=self.speed*dt
@@ -468,7 +473,7 @@ class StreetRide:
             wheelbase={'car':2.6,'motorcycle':1.45,'bicycle':1.1,'scooter':1.,'sports-car':2.65}[self.kind]
             if self.actor_kind==19:wheelbase=1.45
             steer_angle=.48/(1.+abs(self.speed)*.075) if self.kind=='sports-car' else .48
-            self.heading+=distance*math.tan(steer_angle*self.steer)/wheelbase+self.spin*dt
+            self.heading+=distance*math.tan(steer_angle*self.steer)*(1.-.22*self.wetness*min(1.,abs(self.speed)/16.))/wheelbase+self.spin*dt
             self.spin*=math.exp(-1.8*dt)
             x=self.x+distance*math.sin(self.heading)
             z=self.z+distance*math.cos(self.heading)

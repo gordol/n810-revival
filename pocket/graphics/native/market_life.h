@@ -624,7 +624,7 @@ static void market_tied_hair(unsigned style,const float *color,float gait){
  }
 }
 
-static void market_people(struct gpu_scene *s,const float *actors,unsigned count){
+static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  float leash_hand[3]={0.f,0.f,0.f};
  for(unsigned i=0;i<count;i++){
@@ -698,6 +698,29 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    if((int)pose&16){
     glRotatef(4.f,0,0,1);
     glScalef(1.02f,.94f,.91f);
+   }
+   if(weather==2 || weather==5){
+    float rear=kind==12?8.f:kind==11?5.6f:kind==5?2.8f:2.15f;
+    glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT);
+    glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
+    for(int side=-1;side<=1;side+=2){
+     if((int)pose&1){
+      glBegin(GL_TRIANGLE_FAN);glColor4f(.95f,.03f,.018f,.49f);glVertex3f(side*.78f,.075f,-rear-.35f);
+      glColor4f(.64f,.025f,.015f,0.f);
+      for(int k=0;k<=16;k++){float a=k*.392699f;glVertex3f(side*.78f+.34f*cosf(a),.075f,-rear-.55f+1.25f*sinf(a));}
+      glEnd();
+     }
+     if((int)pose&64){
+      for(int k=0;k<9;k++){
+       float t=fmodf(age*1.8f+k*.271f,1.f),cx=side*(.79f+.50f*t),cz=-rear-2.6f*t,r=.09f+.48f*t;
+       glBegin(GL_TRIANGLE_FAN);glColor4f(.74f,.79f,.82f,.22f*(1.f-t));glVertex3f(cx,.12f+.53f*t,cz);
+       glColor4f(.79f,.83f,.86f,0.f);
+       for(int j=0;j<=10;j++){float a=j*.62832f;glVertex3f(cx+r*cosf(a),.12f+.53f*t+r*sinf(a),cz);}
+       glEnd();
+      }
+     }
+    }
+    glPopAttrib();
    }
    unsigned slot=(kind>=22 && kind<=25)?10+(unsigned)(kind-22):kind==5?1:kind==11?2:kind==12?3:kind==14?4:kind==17?7:kind==18?8:kind==19?9:kind==15?5:0;
    unsigned paint=(unsigned)p[6];

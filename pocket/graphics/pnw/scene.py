@@ -1962,6 +1962,7 @@ class RainierView:
         if self.road and not self.notebook:
             road=self.road
             old=(road.x,road.z)
+            road.wetness={2:.55,5:1.,6:.85}.get(self.weather,0.)
             previous_damage=road.damage
             owner.x,owner.z,owner.yaw,owner.pitch=road.advance(dt,self.pad_sticks)
             if not road.assist:
@@ -2254,6 +2255,18 @@ class RainierView:
             sound=ctx.lib.pocket_scene_river_sound
             sound.argtypes=[C.c_void_p,C.c_int,C.c_int,C.c_float,C.c_int,C.c_float]
             sound(ctx.handle,self.sound and not paused,self.cue,river_gain(x,z,site()[1]),voice,gain)
+        exposure=0.
+        if self.weather in (2,5) and self.outing and self.outing not in (*market_visit.FLOORS,'scuba'):
+            shelter=self.traffic_bridges and self.traffic_bridges.overhead(x,z,eye+origin.y)
+            indoors=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z)
+            exposure=(.55 if self.weather==2 else 1.)*(.06 if shelter or indoors else 1.)
+        cabin=bool(self.road and self.road.has_car_camera and self.road.actor_kind!=19)
+        ambience=ctx.lib.pocket_scene_street_ambience
+        ambience.argtypes=[C.c_void_p,C.c_float,C.c_float,C.c_int,C.c_float]
+        ambience.restype=None
+        period=1.05 if self.weather==5 else 2.7
+        swipe=abs(math.sin(self.age*math.tau/period)) if self.age%period<(1. if self.weather==5 else 1.4) else 0.
+        ambience(ctx.handle,exposure,getattr(self,'traffic_gain',0.) if self.on_city_foot() or self.road else 0.,cabin,swipe)
         self.cue=0
         draw.argtypes=[C.c_void_p]+[C.c_int]*4+[C.c_void_p,C.c_uint,C.c_uint,C.c_void_p,
                        C.c_uint,C.POINTER(AnimalDraw),C.c_uint]+[C.c_float]*6+[C.c_int,C.c_float,C.c_int,C.c_int,C.c_void_p,C.POINTER(C.c_float),C.c_uint,C.POINTER(C.c_float),C.POINTER(C.c_float),C.c_int,C.c_void_p,C.c_int,C.c_float,C.c_int,C.c_int,C.c_int,C.c_float,C.c_float,C.c_float,C.c_float,C.c_float,C.c_void_p,C.c_uint,C.c_uint,C.c_uint,C.c_uint,C.POINTER(C.c_float),C.POINTER(C.c_float),C.c_uint]
@@ -2534,9 +2547,10 @@ class RainierView:
                         if stop:stops.append(stop)
                     signals.extend(stops)
                 cars=self.traffic.update(x,z,self.age,radius,self.road,lane_height,stationary,pedestrian,signals,ground(x,z) if self.road else None)
-                for distance,px,pz,angle,index,braking,turn,road_y,curve in cars[:max(0,actor_limit-2-len(poses))]:
+                for distance,px,pz,angle,index,braking,turn,road_y,curve,speed in cars[:max(0,actor_limit-2-len(poses))]:
                     self.traffic_gain=max(self.traffic_gain,1./(1.+distance/12.)**2)
                     lamps=int(braking)+2*int(daylight<.65 or bool(self.weather))
+                    if self.weather in (2,5) and distance<100 and speed>4:lamps+=64
                     if turn==2:lamps+=16
                     if (self.age+index*.17)% .78<.39:lamps+=12 if turn==2 else 4 if turn<0 else 8 if turn>0 else 0
                     kind=vehicle_type(index)
@@ -2592,7 +2606,7 @@ class RainierView:
             pitch=math.atan2(eye-target-1.4,pullback)
         if self.road and self.road.overhead:
             equipment=None
-            player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),2.*int(daylight<.65 or bool(self.weather))+16*int(self.road.damage>.35)+32*int(self.road.actor_kind==19),self.road.paint)
+            player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),int(self.road.braking)+64*int(self.weather in (2,5) and abs(self.road.speed)>4)+2.*int(daylight<.65 or bool(self.weather))+16*int(self.road.damage>.35)+32*int(self.road.actor_kind==19),self.road.paint)
             if self.road.actor_kind==9:player=(*player[:5],self.age%1 if self.road.siren else -1.,player[6])
             poses=poses[:actor_limit-1]+[player]
             yaw=self.road.chase_heading

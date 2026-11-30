@@ -203,7 +203,7 @@ class Traffic:
             body.coast(dt)
             reserve(key,body)
             identity=key[0]+key[2]
-            visible.append((math.hypot(x-body.x,z-body.z),body.x,body.z,body.heading,identity,True,2,body.elevation,0.))
+            visible.append((math.hypot(x-body.x,z-body.z),body.x,body.z,body.heading,identity,True,2,body.elevation,0.,math.hypot(body.vx,body.vz)))
         for key,(at,_,_) in self.cars.items():
             offset=self.offsets.get(key,(1.8,-1.8)[key[1]])
             for side,center in enumerate((1.8,-1.8)):
@@ -309,7 +309,7 @@ class Traffic:
                         _,_,ahead=point(route,min(ends[-1],at+8.),lateral)
                         curve=math.remainder(ahead-angle,math.tau)*.5
                     visible.append((distance,px,pz,angle,n+direction,speed<pace-2,
-                                    (1 if home<0 else -1) if 0<abs(lateral+home)<3.6 else 0,body.elevation,curve))
+                                    (1 if home<0 else -1) if 0<abs(lateral+home)<3.6 else 0,body.elevation,curve,speed))
         self.offsets=offsets
         self.cars=active
         if driver and getattr(driver,"stop_target",None) not in active:driver.stop_target=None

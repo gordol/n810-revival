@@ -1214,7 +1214,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    glUseProgram(s->fleet_program);glUniform1f(glGetUniformLocation(s->fleet_program,"day"),daylight);
    glUseProgram(0);
   }
-  market_people(s,market,market_count);
+  market_people(s,market,market_count,weather,age);
  }
  glPopAttrib();
  /* Blend the river over opaque bed, fish and banks. Depth testing leaves
