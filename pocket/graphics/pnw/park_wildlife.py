@@ -2,6 +2,7 @@
 from array import array
 from functools import lru_cache
 import math
+import random
 
 SPECIES=(('columbia_black_tailed_deer',1.48),('raccoon',.78),('squirrel',.45),('american_crow',.45))
 
@@ -33,23 +34,52 @@ def habitat_sites(woods,trees,blocked):
     for (i,j),(street,forest) in groups.items():
         seed=(i*73856093 ^ j*19349663)&0xffffffff
         points=sorted(set(forest or street))
-        if len(points)<(3 if forest else 10) or seed%4:continue
+        if len(points)<(3 if forest else 10):continue
         x,z=points[(seed//13)%len(points)]
         reach=4.
         # The whole movement envelope must fit between streets and buildings.
         if blocked(x,z,reach+2.):continue
-        kind=(seed//4)%6
-        kind=0 if kind<3 and (forest or len(points)>=18) else 1+kind%3
-        sites.append((kind,x,z,seed))
+        sites.append((bool(forest or len(points)>=18),x,z,seed))
     return sites
 
 
-def animals(sites,spans,age,daylight,x,z,ground):
+def deer_chance(daylight):
+    twilight=max(0.,1.-abs(daylight-.43)/.40)
+    return .045+.22*twilight
+
+
+class Encounters:
+    def __init__(self,rng=None):
+        self.rng=rng or random.Random()
+        self.nearby={}
+
+    def approach(self,sites,x,z,daylight):
+        self.nearby={k:v for k,v in self.nearby.items() if math.hypot(x-k[0],z-k[1])<340}
+        active=[]
+        for deer_cover,cx,cz,seed in sites:
+            key=(cx,cz)
+            if math.hypot(x-cx,z-cz)>230:continue
+            if key not in self.nearby:
+                roll=self.rng.random()
+                deer=deer_chance(daylight) if deer_cover else 0.
+                raccoon=.13 if daylight<.55 else .016
+                if roll<deer:kind=0
+                elif roll<deer+raccoon:kind=1
+                elif roll<deer+raccoon+.12:kind=2
+                elif roll<deer+raccoon+.23:kind=3
+                else:kind=None
+                self.nearby[key]=kind
+            kind=self.nearby[key]
+            if kind is not None:active.append((kind,cx,cz,seed))
+        return active
+
+
+def animals(sites,spans,age,x,z,ground):
     from pnw.scene import AnimalDraw
     visible=[]
     for kind,cx,cz,seed in sites:
         distance=math.hypot(cx-x,cz-z)
-        if distance>170 or (kind==1 and daylight>.68):continue
+        if distance>170:continue
         phase=(age+seed%190)*(.11 if kind==0 else .22)
         px=cx+3.4*math.sin(phase)
         pz=cz+2.1*math.cos(phase)

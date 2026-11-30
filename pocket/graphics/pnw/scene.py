@@ -2643,7 +2643,8 @@ class RainierView:
             market=(C.c_float*len(packed))(*packed)
         if sound_region and spans and self.neighborhood and self.outing not in market_visit.FLOORS:
             from pnw.park_wildlife import animals
-            commands=animals(self.neighborhood.wildlife,spans,self.age,daylight,x,z,lambda u,v:surface(field,u,v)-origin.y)
+            sightings=self.neighborhood.encounters.approach(self.neighborhood.wildlife,x,z,daylight)
+            commands=animals(sightings,spans,self.age,x,z,lambda u,v:surface(field,u,v)-origin.y)
         needed=set(range(min(2,len(hikers)//3)))
         if actor_count:needed.update(int(p[6])%2 if p[0]==0 else 0 for p in poses if p[0]<=1)
         if needed-self.person_slots:

@@ -68,6 +68,8 @@ class Neighborhood:
         self.cell=None
         self.doors=[]
         self.walkers=[]
+        from pnw.park_wildlife import Encounters
+        self.encounters=Encounters()
         self.wildlife=[]
         self.room=None
         self.places=[]
