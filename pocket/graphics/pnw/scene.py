@@ -915,6 +915,7 @@ class RainierView:
                 road.speed=road.spin=road.slip=0.
                 from copy import copy
                 self.walk_bridges=copy(road.bridge_roads)
+                road.parked_at=self.age
                 self.parked_cars.append(road)
                 self.patrol_owner=road if road.patrol else None
                 self.third_person=True
@@ -2270,6 +2271,7 @@ class RainierView:
             sound=ctx.lib.pocket_scene_river_sound
             sound.argtypes=[C.c_void_p,C.c_int,C.c_int,C.c_float,C.c_int,C.c_float]
             sound(ctx.handle,self.sound and not paused,self.cue,river_gain(x,z,site()[1]),voice,gain)
+        shelter=False
         exposure=0.
         if self.weather in (2,5) and self.outing and self.outing not in (*market_visit.FLOORS,'scuba'):
             shelter=self.traffic_bridges and self.traffic_bridges.overhead(x,z,eye+origin.y)
@@ -2595,6 +2597,8 @@ class RainierView:
                 if math.hypot(car.x-x,car.z-z)<350:
                     y=ground(car.x,car.z)
                     if car.bridge_roads:y=car.bridge_roads.sample(car.x,car.z,y)
+                    settling=max(0.,self.age-getattr(car,'parked_at',-10.))
+                    if settling<1.5:y+=.018*math.exp(-3*settling)*math.sin(11*settling)
                     reserved.append((car.actor_kind,car.x,y+.05,car.z,math.degrees(car.heading),
                                   -1. if car.actor_kind==9 else 16*int(car.damage>.35),car.paint))
             poses=poses[:actor_limit-2-len(reserved)]+reserved
@@ -2664,7 +2668,8 @@ class RainierView:
                     sn,cs=math.sin(angle),math.cos(angle)
                     heights=[]
                     axle=BODY_SIZE.get(pose[0],(2.2,1.45))[0]*.71
-                    for d in (-axle,axle):
+                    samples=(-6.2,2.7,6.55) if pose[0]==12 else (-axle,axle)
+                    for d in samples:
                         u,v=px+d*sn,pz+d*cs
                         bed=surface(field,u,v)
                         # Continue the surface under this axle only when it is
@@ -2673,9 +2678,14 @@ class RainierView:
                         slip_floor=self.vehicle_slip.floor(u,v) if self.vehicle_slip else None
                         heights.append(slip_floor if slip_floor is not None and abs(slip_floor-py)<4.
                                        else min((bed,deck),key=lambda h:abs(h-py)))
-                    grade=(heights[1]-heights[0])/(2*axle)
+                    grade=(heights[-1]-heights[-2])/(samples[-1]-samples[-2])
                     if self.road and (px,pz)==(x,z):grade+=self.road.suspension
-                    slopes=(grade*sn,grade*cs)
+                    if pose[0]==12:
+                        trailer_grade=(heights[1]-heights[0])/(samples[1]-samples[0])
+                        slopes=(grade,trailer_grade-grade)
+                        # Place the fifth wheel on its sampled contact plane.
+                        pose=(*pose[:2],heights[1]-samples[1]*grade+.06,*pose[3:])
+                    else:slopes=(grade*sn,grade*cs)
                 if pose[0]==8 and self.outing in ferries.SERVICES:
                     slopes=(ferries.SERVICES[self.outing].wake(self.ride_time),0.)
                 packed.extend((*pose,*slopes))
@@ -2711,7 +2721,7 @@ class RainierView:
         result=draw(ctx.handle,*rect,data.buffer_info()[0] if self.upload else None,self.counts[0],terrain_count if high or self.regional else base_count,
                        indices.buffer_info()[0] if self.upload else None,self.counts[1],commands,len(commands),
                        camera_x,eye,camera_z,yaw,pitch,self.age,mask,direction,self.trail.fed,high,
-                       C.addressof(C.c_ubyte.from_buffer(shadows)) if upload_shade and shadows is not None else None,hikers_buffer,len(hikers)//3,marker,ripple,-2 if sound_region else -1 if self.regional else int(self.lens or self.binoculars),pixels,photo_index,focal, ((1+int(self.story) if self.tent else 0)+4*self.supplies+32*int(self.camp_built)) if not self.regional else 0,self.season,self.weather+(8 if inside_shop else 0),origin.y,daylight,sun_angle,*center,stand_ptr,self.stand_count if self.regional else 0,0 if self.regional else 6*(len(channel().rows)-1),omit_first,omit_end,equipment,market,actor_count)
+                       C.addressof(C.c_ubyte.from_buffer(shadows)) if upload_shade and shadows is not None else None,hikers_buffer,len(hikers)//3,marker,ripple,-2 if sound_region else -1 if self.regional else int(self.lens or self.binoculars),pixels,photo_index,focal, ((1+int(self.story) if self.tent else 0)+4*self.supplies+32*int(self.camp_built)) if not self.regional else 0,self.season,self.weather+(8 if inside_shop or shelter else 0),origin.y,daylight,sun_angle,*center,stand_ptr,self.stand_count if self.regional else 0,0 if self.regional else 6*(len(channel().rows)-1),omit_first,omit_end,equipment,market,actor_count)
         self.context=ctx
         if result==-2 and high and self.quality.auto:
             self.release()

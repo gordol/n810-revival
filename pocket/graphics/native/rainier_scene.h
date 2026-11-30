@@ -246,7 +246,7 @@ static GLuint rainier_program(void){
   "if(wakeGain>0.){vec2 d=pos.xz-wakeFrame.xy;float astern=-dot(d,wakeFrame.zw);"
   "float crosswake=abs(dot(d,vec2(wakeFrame.w,-wakeFrame.z)));"
   "float trail=smoothstep(-2.,2.,astern)*(1.-smoothstep(20.,75.,astern));"
-  "float ridge=(crosswake-2.-max(astern,0.)*.23)/(1.1+.025*max(0.,astern));"
+  "float ridge=(crosswake-2.-max(astern,0.)*(.08+.15*wakeGain))/(1.1+.025*max(0.,astern));"
   "float churn=exp(-crosswake*.42)*exp(-max(astern,0.)*.08);"
   "float foam=trail*(.40*exp(-ridge*ridge)+.53*churn)*wakeGain;"
   "col=mix(col,vec3(.76,.85,.83),foam*(.45+.55*noise(pos.xz*.85+waterTime*.65)));}}"
@@ -1208,7 +1208,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(market_count){
   if(!s->fleet_program){
    s->fleet_program=fleet_surface_program();
-   if(s->fleet_program)s->fleet_finish=glGetUniformLocation(s->fleet_program,"finish");
+   if(s->fleet_program){s->fleet_finish=glGetUniformLocation(s->fleet_program,"finish");
+    s->trailer_grade=glGetUniformLocation(s->fleet_program,"trailerGrade");}
   }
   if(s->fleet_program){
    glUseProgram(s->fleet_program);glUniform1f(glGetUniformLocation(s->fleet_program,"day"),daylight);

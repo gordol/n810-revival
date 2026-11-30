@@ -2,9 +2,9 @@
 static GLuint fleet_surface_program(void){
  const char *vertex="#version 120\n"
   "varying vec3 at,eye,normal,up;varying vec4 base;"
-  "void main(){at=gl_Vertex.xyz;eye=(gl_ModelViewMatrix*gl_Vertex).xyz;"
+  "uniform float trailerGrade;void main(){vec4 vertex=gl_Vertex;vertex.y+=min(0.,vertex.z-2.7)*trailerGrade;at=vertex.xyz;eye=(gl_ModelViewMatrix*vertex).xyz;"
   "up=normalize(gl_ModelViewMatrix[1].xyz);normal=gl_NormalMatrix*gl_Normal;"
-  "base=gl_Color;gl_Position=ftransform();}";
+  "base=gl_Color;gl_Position=gl_ModelViewProjectionMatrix*vertex;}";
  const char *fragment="#version 120\n"
   "varying vec3 at,eye,normal,up;varying vec4 base;uniform int finish;uniform float day;"
   "void main(){bool ship=finish<0;vec3 n=ship?normalize(cross(dFdx(eye),dFdy(eye))):normalize(normal);"

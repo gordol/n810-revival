@@ -40,7 +40,7 @@ struct gpu_scene {
  GLuint flight_photo[111],flight_mesh[111];GLsizei flight_count[111];GLfloat flight_areas[111][3];
  float avatar_motion[7];
  float marine_fog;float headlamps[4][8];int headlamp_count;
- float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish;
+ float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish,trailer_grade;
  GLuint vehicle_mesh[14];unsigned vehicle_groups[14][29];
  GLuint snack_mesh[2]; GLsizei snack_count[2];
  GLuint cockpit_panel;float cockpit_speed,cockpit_altitude,cockpit_look_yaw,cockpit_look_pitch;

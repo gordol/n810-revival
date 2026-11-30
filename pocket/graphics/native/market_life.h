@@ -644,7 +644,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   if(kind==5 || kind==9 || (kind>=10 && kind<=12) || kind==14 || kind==17 || kind==18 || kind==19 || kind==15 || (kind>=22 && kind<=25)){
    /* Rotate a rigid chassis on its longitudinal grade. */
    float yaw=p[4]*.017453293f;
-   float grade=fminf(.28f,fmaxf(-.28f,p[7]*sinf(yaw)+p[8]*cosf(yaw)));
+   float grade=fminf(.28f,fmaxf(-.28f,kind==12?p[7]:p[7]*sinf(yaw)+p[8]*cosf(yaw)));
    glRotatef(-atanf(grade)*57.29578f,1,0,0);
    glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT);
    glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
@@ -724,9 +724,15 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    unsigned slot=(kind>=22 && kind<=25)?10+(unsigned)(kind-22):kind==5?1:kind==11?2:kind==12?3:kind==14?4:kind==17?7:kind==18?8:kind==19?9:kind==15?5:0;
    unsigned paint=(unsigned)p[6];
-   if((paint<32 || kind>=17) && s->vehicle_mesh[slot])detailed_vehicle(s,slot,paint%32,(int)pose);
+   if(kind==12 && s->fleet_program){
+    glUseProgram(s->fleet_program);glUniform1f(s->trailer_grade,fmaxf(-.45f,fminf(.45f,p[8])));glUseProgram(0);
+   }
+   if((paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])detailed_vehicle(s,slot,paint%32,(int)pose);
    else if(kind==11 || kind==12)heavy_vehicle(kind,(int)pose);
    else street_vehicle(kind==5,paint%32,(int)pose);
+   if(kind==12 && s->fleet_program){
+    glUseProgram(s->fleet_program);glUniform1f(s->trailer_grade,0.f);glUseProgram(0);
+   }
    if(kind==19 && ((int)pose&32)){
     market_body(0,1.14f,-.14f,.19f,.33f,.15f,.12f,.16f,.20f);
     market_body(0,1.57f,-.07f,.14f,.16f,.15f,.17f,.20f,.22f);
