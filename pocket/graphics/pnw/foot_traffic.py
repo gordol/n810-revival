@@ -25,7 +25,7 @@ def journey(path,way,points):
             end=route[-1]
             options=[]
             for other,kind,line in tile(path,math.floor(end[0]/512),math.floor(end[1]/512)):
-                if other in used or kind=='crossing':continue
+                if other in used or kind in ('crossing','rail'):continue
                 if line[-1]==end:line=line[::-1]
                 if line[0]==end:options.append((other,line))
             if not options:break
@@ -43,7 +43,7 @@ def actors(x,z,age,ground,path):
     for i in range(cx-1,cx+2):
         for j in range(cz-1,cz+2):
             for way,kind,points in tile(path,i,j):
-                if way%7 or kind=='crossing' or way in candidates:continue
+                if way%7 or kind in ('crossing','rail') or way in candidates:continue
                 if min(math.hypot(u-x,v-z) for u,v in points)>210:continue
                 candidates[way]=points
     walkers=[]
@@ -71,3 +71,32 @@ def actors(x,z,age,ground,path):
         pose=12.5 if progress>=length else progress*12/1.35%12
         walkers.append((distance,(0,u,ground(u,v)+.14,v,math.degrees(math.atan2(direction*dx,direction*dz)),pose,shopper('footway',way))))
     return [actor for _,actor in sorted(walkers)[:28]]
+
+
+def draw_paths(path,cells,x,z,ground,face,limit):
+    """Draw local mapped paths and ground-level tracks within the tile budget."""
+    from pnw.carriageways import sidewalk
+    used=set()
+    for tx,tz in cells:
+        for way,kind,line in tile(path,tx,tz):
+            if way in used or kind in ('crossing','sidewalk'):continue
+            used.add(way)
+            for (ax,az),(bx,bz) in zip(line,line[1:]):
+                if x<min(ax,bx)-460 or x>max(ax,bx)+460 or z<min(az,bz)-460 or z>max(az,bz)+460:continue
+                dx,dz=bx-ax,bz-az
+                length=math.hypot(dx,dz)
+                if length<.1:continue
+                nx,nz=dz/length,-dx/length
+                steps=max(1,math.ceil(length/12))
+                strips=((-1.45,1.45,.045,(.35,.32,.29)),(-.76,-.67,.13,(.52,.50,.46)),
+                        (.67,.76,.13,(.52,.50,.46))) if kind=='rail' else ((-.85,.85,.085,(.63,.60,.55)),)
+                for step in range(steps):
+                    for l,r,h,color in strips:
+                        quad=[(ax+dx*t/steps+nx*w,az+dz*t/steps+nz*w)
+                              for t,w in ((step,l),(step+1,l),(step+1,r),(step,r))]
+                        for poly in ([quad] if kind=='rail' else sidewalk(quad,path)):
+                            vs=[(u,ground(u,v)+h,v) for u,v in poly]
+                            for i in range(1,len(vs)-1):
+                                if limit<3:return
+                                face((vs[0],vs[i],vs[i+1]),color,.249 if kind=='rail' else .260)
+                                limit-=3

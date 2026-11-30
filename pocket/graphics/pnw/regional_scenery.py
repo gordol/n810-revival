@@ -163,6 +163,8 @@ class Neighborhood:
                         for i in range(1,len(verts)-1):
                             face((verts[0],verts[i],verts[i+1]),(.68,.66,.61),.260)
         if not airborne:
+            from pnw.foot_traffic import draw_paths
+            draw_paths(path,nearby,x,z,ground,face,min(12000,246000-len(mesh)//7))
             street_name_signs(nearby,x,z,ground,face,min(16000,240000-len(mesh)//7))
         if airborne:
             # Low-detail crowns fill the same outer tiles as the aerial streets.

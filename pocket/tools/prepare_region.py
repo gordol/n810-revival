@@ -170,7 +170,7 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 11):
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 12):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -183,7 +183,7 @@ def prepare(launch=False):
             return
         if target.is_file():
             with sqlite3.connect(target) as db:version=db.execute('PRAGMA user_version').fetchone()[0]
-            if version in (9,10) and shutil.which('osmium'):
+            if version in (9,10,11) and shutil.which('osmium'):
                 with tempfile.TemporaryDirectory(dir=target.parent) as work:
                     region=cached_region()
                     if version==9:add_regional_roads(region,Path(work),target)
