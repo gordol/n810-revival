@@ -98,8 +98,6 @@ class Neighborhood:
                       for dz in range(-radius,radius+1)),
                      key=lambda ij:math.hypot(x-(ij[0]+.5)*512,z-(ij[1]+.5)*512))
         nearby=[ij for ij in cells if max(abs(ij[0]-cell[0]),abs(ij[1]-cell[1]))<=1]
-        if not airborne:
-            street_name_signs(nearby,ground,face)
         bounds_by_tile={}
         path=database_path().resolve()
         # Give every nearby street priority over buildings and distant pavement.
@@ -134,6 +132,8 @@ class Neighborhood:
                         verts=[(u,ground(u,v)+.13,v) for u,v in polygon]
                         for i in range(1,len(verts)-1):
                             face((verts[0],verts[i],verts[i+1]),(.68,.66,.61),.260)
+        if not airborne:
+            street_name_signs(nearby,x,z,ground,face,min(16000,240000-len(mesh)//7))
         if airborne:
             # Low-detail crowns fill the same outer tiles as the aerial streets.
             # Share the allowance across tiles so a dense stand cannot hide its neighbors.
@@ -343,22 +343,28 @@ def named_intersections():
     return tiles
 
 
-def street_name_signs(cells,ground,face):
+def street_name_signs(cells,viewer_x,viewer_z,ground,face,budget):
     from pnw.market_visit import lettering
-    for cell in cells:
-        for x,z,blades in named_intersections().get(cell,())[:3]:
-            base=ground(x,z)
-            for level,(name,dx,dz) in enumerate(blades):
-                def panel(vertices,color):
-                    a,b,c,d=[(x+dx*t+dz*n,base+y,z+dz*t-dx*n) for t,y,n in vertices]
-                    face((a,b,c,a,c,d),color,0.)
-                panel(((-.035,0,0),(.035,0,0),(.035,3.3,0),(-.035,3.3,0)),(.46,.48,.47))
-                bottom=2.55+.38*level
-                panel(((-1.05,bottom,0),(1.05,bottom,0),(1.05,bottom+.35,0),(-1.05,bottom+.35,0)),(.04,.24,.16))
-                for side in (1,-1):
-                    def front(vertices,color):
-                        panel([(side*t,y,side*n) for t,y,n in vertices],color)
-                    lettering(name,-.99,bottom+.07,.012,.22,front,(.96,.96,.90),board_width=1.98)
+    candidates=(site for cell in cells for site in named_intersections().get(cell,()))
+    for x,z,blades in sorted(candidates,key=lambda site:math.hypot(site[0]-viewer_x,site[1]-viewer_z)):
+        if budget<36:break
+        triangles=[]
+        base=ground(x,z)
+        for level,(name,dx,dz) in enumerate(blades):
+            def panel(vertices,color):
+                a,b,c,d=[(x+dx*t+dz*n,base+y,z+dz*t-dx*n) for t,y,n in vertices]
+                triangles.append(((a,b,c,a,c,d),color))
+            panel(((-.035,0,0),(.035,0,0),(.035,3.3,0),(-.035,3.3,0)),(.46,.48,.47))
+            bottom=2.55+.38*level
+            panel(((-1.05,bottom,0),(1.05,bottom,0),(1.05,bottom+.35,0),(-1.05,bottom+.35,0)),(.04,.24,.16))
+            for side in (1,-1):
+                def front(vertices,color):
+                    panel([(side*t,y,side*n) for t,y,n in vertices],color)
+                lettering(name.upper(),-.99,bottom+.07,.012,.22,front,(.96,.96,.90),board_width=1.98)
+        cost=6*len(triangles)
+        if cost>budget:break
+        for vertices,color in triangles:face(vertices,color,0.)
+        budget-=cost
 
 
 def service_signs(x,z,ground,face):

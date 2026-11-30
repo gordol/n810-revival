@@ -147,3 +147,14 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertLess(marine_fog(x,z,0,165*math.pi,1),.01)
         for point in ((x,z,250,0,1),(x,z,0,0,0),(x+60000,z,0,0,3)):
             self.assertEqual(marine_fog(*point),0.)
+
+    def test_downtown_street_signs_stay_within_stream_budget(self):
+        from pnw.regional_scenery import street_name_signs
+        x,z=location('sound',47.6081,-122.3394)
+        i,j=math.floor(x/512),math.floor(z/512)
+        cells=[(i+u,j+v) for u in (-1,0,1) for v in (-1,0,1)]
+        for budget in (100,16000):
+            faces=[]
+            street_name_signs(cells,x,z,lambda x,z:0.,lambda vertices,*_:faces.append(len(vertices)),budget)
+            self.assertLessEqual(sum(faces),budget)
+            if budget==16000:self.assertGreater(sum(faces),0)
