@@ -7,6 +7,8 @@ from pnw.market_visit import lettering
 
 def style(category):
     key,_,value=category.partition('=')
+    if category=='amenity=place_of_worship':return 'worship'
+    if category=='craft=brewery':return 'brewery'
     if key=='shop':
         if value in ('hardware','doityourself','paint'):return 'hardware'
         if value=='laundry':return 'laundry'
@@ -71,7 +73,7 @@ class Frontages:
                         u,v=x+ux*offset,z+uz*offset
                         pts.append((u+nx*depth,ground(u,v)+h,v+nz*depth))
                     face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),color,0.)
-                if doors is not None and width>=1.65:
+                if doors is not None and width>=1.65 and kind!='worship':
                     from pnw.shop_rooms import Room
                     room=Room(name,kind,x,z,nx,nz,width,(a,b),t)
                     if room.fits(points):
@@ -86,7 +88,7 @@ def shopfront(kind,name,w,panel,detail):
     tones={'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
            'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),
-           'cleaners':(.27,.35,.44),'garden':(.24,.36,.17)}
+           'worship':(.37,.29,.24),'brewery':(.42,.27,.13),'cleaners':(.27,.35,.44),'garden':(.24,.36,.17)}
     tone=tones[kind]
     def rect(l,b,r,t,d,color):
         panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
@@ -114,6 +116,17 @@ def shopfront(kind,name,w,panel,detail):
                 r=l+(w-.72)/3-.03
                 rect(l,.42,r,.80,.24,(.47,.32,.17))
                 rect(l+.02,.79,r-.02,.91,.23,color)
+    elif kind=='worship':
+        for side in (-1,1):
+            mid=side*(w+.5)/2
+            for i in range(3):
+                left=mid-.29+i*.19
+                rect(left,.72,left+.15,1.85,.17,((.36,.42,.54),(.54,.39,.29),(.33,.47,.38))[i])
+    elif kind=='brewery':
+        for side in (-1,1):
+            mid=side*(w+.5)/2
+            rect(mid-.32,.45,mid+.32,1.76,.17,(.62,.60,.52))
+            rect(mid-.32,1.57,mid+.32,1.64,.18,(.30,.31,.28))
     elif kind=='hardware':
         for side in (-1,1):
             center=side*(w+.5)/2
