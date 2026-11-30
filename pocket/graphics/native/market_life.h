@@ -756,7 +756,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_body(side*.65f,.24f,.73f-j*1.30f,.15f,.24f,.24f,.08f,.08f,.09f);
   }else if(kind==28){
    int jet=(int)p[6]&2;
-   glRotatef(-pose,1,0,0);glRotatef(((int)p[6]>>6)-32,0,0,1);
+   glRotatef(-pose,1,0,0);glRotatef(32-((int)p[6]>>6),0,0,1);
    float size=jet?1.f:.32f;
    glScalef(size,size,size);
    glTranslatef(0,2.35f,0);
