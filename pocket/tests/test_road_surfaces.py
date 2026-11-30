@@ -118,6 +118,26 @@ class RoadSurfaceTests(unittest.TestCase):
                 self.assertEqual(roads.deck,onward)
                 self.assertGreater(y,1.)
 
+    def test_first_hill_walker_can_cross_under_a_parked_truck(self):
+        from pnw.seattle_places import freeway_data,freeway_lines
+        ground=lambda x,z:0.
+        vehicle=BridgeRoads(ground)
+        foot=BridgeRoads(ground)
+        ways={r[0]:line[2] for r,line in zip(freeway_data()['roads'],freeway_lines())}
+        (ax,az),(bx,bz)=ways[1156843250]
+        length=math.hypot(bx-ax,bz-az)
+        for i in range(96):
+            x,z=ax+(bx-ax)*i/100,az+(bz-az)*i/100
+            deck=vehicle.sample(x,z,0.,True)
+        self.assertGreater(deck,3.)
+        self.assertTrue(foot.overhead(x,z,1.7))
+        self.assertFalse(vehicle.overhead(x,z,deck+1.7))
+        for offset in range(-12,13):
+            u,v=x+offset*(bz-az)/length,z-offset*(bx-ax)/length
+            self.assertEqual(foot.sample(u,v,0.,True),0.)
+            self.assertIsNone(foot.deck)
+            self.assertEqual(vehicle.sample(x,z,0.),deck)
+
     def test_tagged_viaducts_have_traffic_and_collision_decks(self):
         from pnw.seattle_places import freeway_data,freeway_lines
         from pnw.traffic import highway_geometry
