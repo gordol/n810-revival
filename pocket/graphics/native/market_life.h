@@ -177,13 +177,21 @@ static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,in
 }
 
 /* The stair opening and furniture footprints correspond to CabinWalk. */
+/* Steel deckheads need an underside when viewed from the car deck. */
+static void ferry_deck(float x,float y,float z,float w,float h,float d){
+ market_panel(x,y,z,w,h,d,.31f,.40f,.35f);
+ glColor3f(.75f,.77f,.71f);glBegin(GL_QUADS);
+ glVertex3f(x-w,y,z-d);glVertex3f(x+w,y,z-d);
+ glVertex3f(x+w,y,z+d);glVertex3f(x-w,y,z+d);glEnd();
+}
+
 static void ferry_passenger_cabin(void){
  const float floor=6.4f;
  /* Port stairwell, with a landing outside the aft end of the opening. */
- market_panel(2.5f,5.9f,0,6.f,.5f,31.f,.31f,.40f,.35f);
- market_panel(-7.5f,5.9f,0,1.f,.5f,31.f,.31f,.40f,.35f);
- market_panel(-5.f,5.9f,-26.5f,1.5f,.5f,4.5f,.31f,.40f,.35f);
- market_panel(-5.f,5.9f,8.5f,1.5f,.5f,22.5f,.31f,.40f,.35f);
+ ferry_deck(2.5f,5.9f,0,6.f,.5f,31.f);
+ ferry_deck(-7.5f,5.9f,0,1.f,.5f,31.f);
+ ferry_deck(-5.f,5.9f,-26.5f,1.5f,.5f,4.5f);
+ ferry_deck(-5.f,5.9f,8.5f,1.5f,.5f,22.5f);
  for(int i=0;i<24;i++){
   float top=2.3f+(i+1)*4.1f/24, z=-14.f-(i+.5f)/3;
   market_panel(-5.f,top-.18f,z,1.49f,.18f,.167f,.42f,.44f,.43f);
@@ -979,7 +987,10 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   }else if(kind==8){
    glUseProgram(s->fleet_program);
    if(s->fleet_program)glUniform1i(s->fleet_finish,-1);
+   glPushAttrib(GL_ENABLE_BIT|GL_DEPTH_BUFFER_BIT);
+   glDisable(GL_CULL_FACE);glDisable(GL_BLEND);glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);
    if((int)p[6]==4)passenger_catamaran();else docked_ferry((int)p[6],pose);
+   glPopAttrib();
    glUseProgram(0);
   }else if(kind==7){
    if(i && (int)actors[9*(i-1)]==0){
