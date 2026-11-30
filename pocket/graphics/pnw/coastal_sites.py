@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 from pnw.terrain import location
 
-CRAFT={'yacht':36,'sailboat':37,'jet-ski':38}
+CRAFT={'yacht':36,'sailboat':37,'jet-ski':38,'speedboat':56}
 
 
 @lru_cache(maxsize=1)
@@ -36,7 +36,7 @@ def actors(x,z,age,ground,layers):
         for i,(a,b,yaw) in enumerate(slips):
             height=ground(a,b)+.10+.065*math.sin(age*1.4+i)
             variant=(i+round(u))%6
-            result.append((36 if variant<2 else 37 if variant<5 else 38,
+            result.append((36 if variant<2 else 37 if variant<4 else 56 if variant==4 else 38,
                            a,height,b,yaw,math.sin(age*.8+i)*1.4,i))
     result.sort(key=lambda row:math.hypot(row[1]-x,row[3]-z))
     return result[:24]

@@ -634,9 +634,9 @@ static void market_tied_hair(unsigned style,const float *color,float gait){
 
 /* Common hull stations, from transom to stem. Beam and sheer vary by craft. */
 static void marina_craft(int kind,float heel,float paint){
- int sail=kind==37,ski=kind==38;
- float length=ski?1.55f:sail?4.8f:7.0f,beam=ski?.61f:sail?1.46f:2.10f;
- float depth=ski?.40f:sail?.83f:1.15f;
+ int sail=kind==37,ski=kind==38,runabout=kind==56;
+ float length=ski?1.55f:sail?4.8f:runabout?3.8f:7.0f,beam=ski?.61f:sail?1.46f:runabout?1.14f:2.10f;
+ float depth=ski?.40f:sail?.83f:runabout?.61f:1.15f;
  static const float widths[]={.69f,.94f,1.f,.86f,.53f,.02f};
  glRotatef(heel,0,0,1);
  for(int j=0;j<5;j++){
@@ -673,6 +673,20 @@ static void marina_craft(int kind,float heel,float paint){
   market_body(0,.48f,-.24f,.39f,.19f,.72f,.17f,.19f,.21f);
   market_panel(0,.41f,.42f,.12f,.38f,.13f,.14f,.17f,.18f);
   market_panel(0,.76f,.40f,.34f,.07f,.07f,.18f,.19f,.20f);
+ }else if(runabout){
+  market_body(0,.92f,-3.76f,.31f,.56f,.28f,.19f,.20f,.21f);
+  market_body(0,.59f,1.83f,.82f,.15f,1.18f,.84f,.85f,.82f);
+  for(int side=-1;side<=1;side+=2){
+   market_panel(side*.45f,.57f,-.51f,.29f,.20f,.32f,.74f,.67f,.53f);
+   market_panel(side*.45f,.65f,-.84f,.28f,.46f,.09f,.88f,.84f,.74f);
+   market_panel(side*.89f,.54f,-.25f,.06f,.33f,1.33f,.76f,.78f,.77f);
+  }
+  glPushMatrix();glTranslatef(0,.65f,.66f);glRotatef(-20,1,0,0);
+  market_panel(0,0,0,.92f,.48f,.043f,.25f,.40f,.46f);glPopMatrix();
+  if(paint<0){
+   market_body(.45f,.98f,-.43f,.19f,.30f,.17f,.19f,.38f,.48f);
+   market_body(.45f,1.41f,-.42f,.12f,.16f,.12f,.58f,.40f,.28f);
+  }
  }else if(sail){
   market_body(0,.78f,-.25f,1.03f,.47f,1.68f,.83f,.84f,.78f);
   market_panel(0,.8f,.35f,.055f,9.f,.055f,.61f,.64f,.65f);
@@ -953,7 +967,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,.08f,side*6.9f,7.f,.018f,.15f,.91f,.77f,.28f);
    }
    market_panel(0,.08f,0,1.63f,.018f,.36f,.96f,.95f,.84f);
-  }else if(kind>=36 && kind<=38){
+  }else if((kind>=36 && kind<=38) || kind==56){
    if(p[6]>=0){
     /* The boat position is offset 3.5 metres from its mapped finger pier. */
     market_panel(-3.5f,-.04f,0,.65f,.52f,5.6f,.46f,.39f,.30f);

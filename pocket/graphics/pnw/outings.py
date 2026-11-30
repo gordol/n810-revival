@@ -44,7 +44,7 @@ OUTINGS={'Lake Union floatplane':'seaplane','Agua Verde kayak rental':'agua-kaya
          'Canoe on Commencement Bay':'canoe','Kayak on Commencement Bay':'kayak','Boat on Commencement Bay':'boat','Puget Sound kelp dive':'scuba','Hoh Rain Forest walk':'hoh','Bainbridge ferry':'ferry','Seattle Great Wheel':'wheel',
          'Pike Place Market':'market','Fish counter':'fishshop','Space Needle':'needle'}
 
-WATER_RIDES={'Motor yacht on Commencement Bay':'yacht','Sailboat on Commencement Bay':'sailboat',
+WATER_RIDES={'Sport runabout on Commencement Bay':'speedboat','Motor yacht on Commencement Bay':'yacht','Sailboat on Commencement Bay':'sailboat',
              'Jet ski on Commencement Bay':'jet-ski'}
 OUTINGS.update(WATER_RIDES)
 
@@ -1082,7 +1082,7 @@ class SoundVehicle(HangGlider):
             self.roll_rate+=(roll*self.roll_gain*math.radians(self.aircraft.roll_rate)-self.roll_rate)*smooth
             self.roll_angle=math.remainder(self.roll_angle+self.roll_rate*dt,math.tau)
         self.pitch+=(max(-1.,min(1.,pitch))-self.pitch)*smooth
-        cruise=({'sailboat':5.,'yacht':12.,'jet-ski':17.}.get(self.kind,10.)*(2.2 if self.fast else 1.)) if self.boat else self.aircraft.approach+(self.aircraft.maximum-self.aircraft.approach)*self.throttle
+        cruise=({'sailboat':5.,'yacht':12.,'speedboat':14.,'jet-ski':17.}.get(self.kind,10.)*(2.2 if self.fast else 1.)) if self.boat else self.aircraft.approach+(self.aircraft.maximum-self.aircraft.approach)*self.throttle
         if self.kind=='sailboat':
             # Sheltered bay breeze from the southwest; tacking makes headway upwind.
             wind_angle=math.remainder(self.heading-math.radians(225),math.tau)
@@ -1093,7 +1093,7 @@ class SoundVehicle(HangGlider):
             cruise=max(12.,cruise-8.*(1.-self.throttle)-40.*math.sin(self.elevation)-3.*self.flaps)
         if self.aircraft is RESEARCH_JET and self.gear_down and not self.descending:cruise*=.88
         self.speed+=(cruise-self.speed)*(-math.expm1(-dt/(self.aircraft.spool_time if self.aircraft else 1.)))
-        if self.boat:self.heading+=self.bank*dt*{'yacht':.31,'jet-ski':1.15,'sailboat':.40}.get(self.kind,.64)
+        if self.boat:self.heading+=self.bank*dt*{'yacht':.31,'speedboat':.85,'jet-ski':1.15,'sailboat':.40}.get(self.kind,.64)
         else:
             self.turn_aircraft(dt)
             self.bank=self.roll_angle/math.radians(55)

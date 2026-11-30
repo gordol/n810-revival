@@ -2752,7 +2752,7 @@ class RainierView:
             pitch=.22
         if self.outing in coastal_sites.CRAFT and self.glider:
             equipment=None
-            pullback={'jet-ski':5.,'sailboat':17.,'yacht':19.}[self.outing]
+            pullback={'speedboat':11.,'jet-ski':5.,'sailboat':17.,'yacht':19.}[self.outing]
             level=self.glider.altitude-origin.y
             poses=poses[:actor_limit-1]+[(coastal_sites.CRAFT[self.outing],x,level,z,math.degrees(yaw),self.glider.bank*5.,-1)]
             camera_x=x-pullback*math.sin(yaw)
