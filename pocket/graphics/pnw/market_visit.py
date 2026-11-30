@@ -12,6 +12,10 @@ DESTINATIONS={'Belltown walk':'belltown','Colman Dock':'colman','Bainbridge land
 SITES={'belltown':(47.6140337,-122.3456787),'colman':(47.6028952,-122.3398411),'bainbridge':(47.6221412,-122.5095054),'gum':(47.60836,-122.34027),'overlook':(47.60991,-122.34355),
        'stadiums':(47.5952,-122.3321),'ballpark':(47.5914,-122.3325),'bakery':(47.60993,-122.34246)}
 
+from pnw.neighborhood_visits import VISITS
+DESTINATIONS.update({name:key for key,(name,lat,lon) in VISITS.items()})
+SITES.update({key:(lat,lon) for key,(_,lat,lon) in VISITS.items()})
+
 STREETS=frozenset(SITES) | {'market','fishshop','needle'}
 
 @lru_cache(maxsize=None)
@@ -42,6 +46,7 @@ def deck_height(ground,x,z):
 def arrival(key):
     if key in FLOORS:return -3.75,-7.,.04,0.
     x,z=site(key)
+    if key in VISITS:return x,z-10.,0.,0.
     if key in ('colman','bainbridge'):
         side=1 if key=='colman' else -1
         return x+side*22,z,-side*math.pi/2,0.

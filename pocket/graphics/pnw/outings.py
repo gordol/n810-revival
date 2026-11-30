@@ -616,7 +616,8 @@ class ExploreMenu(HikeMenu):
             'City rides':tuple(k for k in ROAD_RIDES if k not in TRAIL_RIDES),
             'Trail and leisure rides':tuple(TRAIL_RIDES),
             'On the water':('Agua Verde kayak rental',*WATER_RIDES,'Kayak on Commencement Bay','Canoe on Commencement Bay','Boat on Commencement Bay','Bainbridge ferry','Puget Sound kelp dive'),
-            'Market and waterfront':('Pike Place Market',*market_visit.DESTINATIONS),
+            'Market and waterfront':('Pike Place Market',*(n for n,k in market_visit.DESTINATIONS.items() if k not in market_visit.VISITS)),
+            'Neighborhood visits':tuple(row[0] for row in market_visit.VISITS.values()),
             'Seattle':('Pike Place Market','Fish counter','Seattle Great Wheel','Space Needle'),
             'On foot':('Hoh Rain Forest walk','Local trails and activities')}
 

@@ -1221,6 +1221,7 @@ class RainierView:
                     self.destination=(lane,-4.6)
                     self.stair_goal=(lane,-12.)
                 self.trail.guiding=self.trail.free_look=self.cruise=False
+            elif action=='agua-rental':self.start_outing('agua-kayak')
             elif action in ('rent-bike','rent-scooter'):
                 self.start_outing('bicycle' if action=='rent-bike' else 'scooter')
             elif action=='needle_lift':
@@ -1705,6 +1706,8 @@ class RainierView:
                 from pnw.seattle_places import arcade_origin
                 if math.dist(self.camera[:2],offset(arcade_origin(),-8,5.5))<7:
                     buttons.append(('stairs-market','DownUnder stairs',(1,height-4,18,3)))
+                if math.dist(self.camera[:2],market_visit.site('agua'))<35:
+                    buttons.append(('agua-rental','Rent kayak',(1,height-4,14,3)))
                 if math.dist(self.camera[:2],rental_site(arcade_origin()))<9:
                     buttons.extend((('rent-bike','Rent bike',(1,height-4,12,3)),
                                     ('rent-scooter','Rent scooter',(width-16,height-4,15,3))))
@@ -2617,6 +2620,9 @@ class RainierView:
                 from pnw.port_work import actors as port_actors
                 reserved.extend(port_actors(x,z,self.age,lambda u,v:surface(field,u,v)))
                 reserved.extend(trains)
+                if altitude<120:
+                    from pnw.neighborhood_visits import actors as neighbors
+                    reserved.extend(neighbors(x,z,self.age,self.season,ground,self.outing=='gameday'))
                 reserved.extend(coastal_sites.actors(x,z,self.age,lambda u,v:surface(field,u,v),(self.street_walls,self.nearby_walls)))
                 from pnw.airport_traffic import aircraft_near
                 flights=aircraft_near(x,z,self.age,lambda u,v:surface(field,u,v),self.airport_traffic,eye+origin.y)
