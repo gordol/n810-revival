@@ -57,4 +57,4 @@ def actors(x,z,age,season,ground,game_day=False):
                 for n in range(count):
                     phase=age*.19+n*2.4
                     a,b=(n%6-2.5)*2.7+2*math.sin(phase),(n//6-2)*3.1+3*math.cos(phase)
-                    yield actor(0,a,b,math.degrees(math.atan2(2*math.cos(phase),-3*math.sin(phase))),age*2+n,identity(site,n))
+                    yield actor(0,a,b,math.degrees(math.atan2(2*math.cos(phase),-3*math.sin(phase))),(age*2+n)%6.28,identity(site,n))

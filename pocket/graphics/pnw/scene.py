@@ -1852,10 +1852,10 @@ class RainierView:
                 self.review_key=self.notebook=None
                 owner.cancel_keys()
                 self.needle_deck=False
-                from pnw.outings import ROAD_RIDES,StreetRide
+                from pnw.outings import ROAD_RIDES,TRAIL_RIDES,StreetRide
                 terminal=ferries.STARTS.get(self.pending_outing)
                 kind=terminal[0] if terminal else self.pending_outing
-                self.road=StreetRide(kind) if kind in ROAD_RIDES.values() else None
+                self.road=StreetRide(kind) if kind in ROAD_RIDES.values() or kind in TRAIL_RIDES.values() else None
                 self.outing=('tacoma' if self.pending_outing.startswith('tacoma-') else 'market') if self.road else self.pending_outing
                 self.lookout_site=self.meadow_site=None
                 self.flower_sites=[]

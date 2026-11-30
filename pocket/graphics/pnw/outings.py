@@ -52,7 +52,7 @@ ROAD_RIDES={'Market delivery car':'car','Market motorcycle':'motorcycle','Market
 ROAD_RIDES.update({f'Tacoma {kind}':f'tacoma-{kind}' for kind in ('car','motorcycle','bicycle')})
 from pnw.scenic_highways import STARTS as SCENIC_DRIVES
 TRAIL_RIDES={**{row[0]:key for key,row in SCENIC_DRIVES.items()},'ATV':'atv','Dirt bike':'dirt-bike','Dune buggy':'dune-buggy','Golf cart':'golf-cart','Moped':'moped'}
-ROAD_RIDES.update(TRAIL_RIDES)
+OUTINGS.update(TRAIL_RIDES)
 ROAD_RIDES.update({'Market rental scooter':'scooter','Pickup':'pickup','Electric':'electric','Motorbike':'motorbike','Sports car to Tacoma':'sports-car'})
 OUTINGS.update(ROAD_RIDES)
 OUTINGS.update(ferries.TERMINAL_OUTINGS)
@@ -625,7 +625,7 @@ class StreetRide:
 
 
 class ExploreMenu(HikeMenu):
-    groups={'Fly':('Lake Union floatplane','Thun Field hangar','Helicopter at Thun Field','Mary Bridge rooftop approach','Skydive over Rainier','Balloon over the Sound','Plane from Rainier','Plane from Thun Field','Research jet from Rainier','Hang glide','Paramotor'),
+    groups={'Fly':('Thun Field hangar','Lake Union floatplane','Helicopter at Thun Field','Mary Bridge rooftop approach','Skydive over Rainier','Balloon over the Sound','Plane from Rainier','Plane from Thun Field','Research jet from Rainier','Hang glide','Paramotor'),
             'Mountain sports':('Put on skis','Climb summit ice','Mountain bike loop'),
             'Ferries':(*ferries.TERMINAL_OUTINGS,*(service.label for service in ferries.SERVICES.values())),
             'Passenger rail':tuple(rail.RIDES),
