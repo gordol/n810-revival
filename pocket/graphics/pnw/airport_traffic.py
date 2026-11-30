@@ -52,5 +52,16 @@ def aircraft_near(x,z,time,ground):
         yaw=heading+math.atan2(dx,dz) if abs(dx)+abs(dz)>1e-7 else heading
         pitch=math.degrees(math.atan2(climb-altitude,max(.0001,math.hypot(dx,dz))))
         y=ground(px,pz)+altitude*length
-        actors.append((28,px,y,pz,math.degrees(yaw),pitch,(2 if i>=2 else 0)+int(clock%1.3<.09)))
+        gear=altitude*length<55
+        flags=2*int(i>=2)+int(clock%1.3<.09)+4*int(gear)
+        actors.append((28,px,y,pz,math.degrees(yaw),pitch,flags))
+        # A baggage tractor runs a short apron loop behind the jet stands.
+        if i==3:
+            phase=time/18.
+            along=(.13+.035*math.sin(phase))*length
+            across=(.092+.004*math.cos(phase))*length
+            gx,gz=rx+along*sn+across*cs,rz+along*cs-across*sn
+            if math.hypot(gx-x,gz-z)<450:
+                turn=math.atan2(-.004*math.sin(phase),.035*math.cos(phase))
+                actors.append((29,gx,ground(gx,gz),gz,math.degrees(heading+turn),0.,0))
     return actors

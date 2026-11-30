@@ -746,8 +746,16 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,0,0,.80f,.06f,.48f,.25f,.23f,.22f);
    }
    glPopMatrix();
+  }else if(kind==29){
+   market_panel(0,.22f,0,.66f,.58f,1.12f,.87f,.68f,.18f);
+   market_panel(0,.80f,-.30f,.55f,.50f,.46f,.23f,.31f,.36f);
+   market_panel(0,.23f,-2.95f,.76f,.21f,1.10f,.61f,.65f,.65f);
+   market_panel(0,.42f,-2.95f,.69f,.66f,.96f,.36f,.47f,.58f);
+   market_panel(0,.27f,-1.54f,.06f,.09f,.47f,.27f,.28f,.26f);
+   for(int side=-1;side<=1;side+=2)for(int j=0;j<4;j++)
+    market_body(side*.65f,.24f,.73f-j*1.30f,.15f,.24f,.24f,.08f,.08f,.09f);
   }else if(kind==28){
-   int jet=(int)p[6]>=2;
+   int jet=(int)p[6]&2;
    glRotatef(-pose,1,0,0);
    float size=jet?1.f:.32f;
    glScalef(size,size,size);
@@ -765,13 +773,20 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    for(int side=-1;side<=1;side+=2){
     glColor3f(.72f,.75f,.77f);glBegin(GL_QUADS);
-    glVertex3f(0,0,4);glVertex3f(side*15,1,-4);glVertex3f(side*15,1,-5.5f);glVertex3f(0,0,-3);
+    glVertex3f(0,0,4);glVertex3f(side*15,1,jet?-4:3);glVertex3f(side*15,1,jet?-5.5f:1);glVertex3f(0,0,-3);
     glVertex3f(0,1,-9);glVertex3f(side*5.6f,1.6f,-13);glVertex3f(side*5.6f,1.6f,-14.2f);glVertex3f(0,1,-13);
     glEnd();
     if(jet)market_body(side*5.3f,-.85f,1.2f,.82f,.82f,2.2f,.34f,.39f,.44f);
-    market_body(side*15,1,-4.5f,.17f,.12f,.2f,side<0?1.f:.04f,side>0?1.f:.05f,.05f);
+    market_body(side*15,1,jet?-4.5f:2.f,.17f,.12f,.2f,side<0?1.f:.04f,side>0?1.f:.05f,.05f);
    }
    glColor3f(.18f,.30f,.47f);glBegin(GL_TRIANGLES);glVertex3f(0,1,-8);glVertex3f(0,6,-14);glVertex3f(0,1,-14);glEnd();
+   if((int)p[6]&4){
+    for(int wheel=0;wheel<3;wheel++){
+     float wx=wheel==0?0.f:wheel==1?-2.f:2.f,wz=wheel==0?9.f:-.6f;
+     market_panel(wx,-2.f,wz,.10f,.95f,.12f,.39f,.40f,.41f);
+     market_body(wx,-1.98f,wz,.24f,.37f,.37f,.09f,.10f,.11f);
+    }
+   }
    market_body(0,.66f,13.3f,.94f,.38f,.63f,.12f,.18f,.24f);
    if((int)p[6]&1)market_body(0,1.8f,-1,.19f,.16f,.2f,1,.12f,.08f);
   }else if(kind==21){
