@@ -2564,7 +2564,11 @@ class RainierView:
                     for crossing in nearby_crossings(x,z):
                         walker,stop=pedestrian_trip(crossing,self.age,signals,terrain,crossing_walkers,self.weather in (2,5))
                         if walker:crossing_walkers.append(walker)
-                        if stop:stops.append(stop)
+                        if stop:
+                            stops.append(stop)
+                            # Cover outer lanes on a wide street while the walker
+                            # clears them, including after the car signal changes.
+                            if walker:stops.append((walker[1],walker[3],stop[2],None,stop[4]))
                     signals.extend(stops)
                 cars=self.traffic.update(x,z,self.age,radius,self.road,lane_height,stationary,pedestrian,signals,ground(x,z) if self.road else None)
                 for distance,px,pz,angle,index,braking,turn,road_y,curve,speed in cars[:max(0,actor_limit-2-len(poses))]:
