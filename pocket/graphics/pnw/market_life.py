@@ -58,7 +58,7 @@ def stroll(site_name,i,age,length):
     stature=.87+.016*((identity>>7)&15)
     return dx,dz,heading,(age*speed*12/(1.10*stature)+i*3)%12,identity
 
-def street_walkers(age,ground,x,z):
+def street_walkers(age,ground,x,z,wet_time=0.):
     """Local foot traffic on the boardwalk, in the alley and outside the bakery."""
     from pnw.market_visit import site,storefront_point,storefront_frame
     rows=[]
@@ -66,7 +66,9 @@ def street_walkers(age,ground,x,z):
         cx,cz=site(key)
         if math.hypot(cx-x,cz-z)>80:continue
         for i in range(count):
-            dx,dz,heading,gait,identity=stroll(key,i,age,length)
+            # Integrated wet time keeps feet in place when a shower begins.
+            clock=age+wet_time*(-.18 if key=='bakery' else .32)
+            dx,dz,heading,gait,identity=stroll(key,i,clock,length)
             lane=width*(2*i/(count-1)-1)
             px,pz=cx+lane+dx,cz+dz
             if key=='bakery':

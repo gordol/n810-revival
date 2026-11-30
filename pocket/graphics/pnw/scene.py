@@ -798,6 +798,7 @@ class RainierView:
         self.pixel_jobs=self.pixel_frames=0
         self.pool=self.job=self.world=self.camera=None
         self.age=0.
+        self.wet_walk_time=0.
         self.next_call=0.
         self.stand_center=None
         self.stand_count=0
@@ -1588,6 +1589,7 @@ class RainierView:
         self.frame_camera=self.destination=self.shutter=None
         self.fishing=Fishing()
         self.age=0.
+        self.wet_walk_time=0.
         self.next_call=0.
         self.stand_center=None
         self.stand_count=0
@@ -2125,6 +2127,7 @@ class RainierView:
         if self.camera!=camera or age-self.age>=1/20:
             step=math.dist(camera[:2],self.camera[:2]) if self.camera else 0.
             elapsed=age-self.age
+            if self.weather in (2,5):self.wet_walk_time+=max(0.,elapsed)
             if self.camera is None or self.road or self.glider or self.bike or step>=4. or arriving:
                 self.gait=FootGait(camera[2])
             else:
@@ -2467,7 +2470,7 @@ class RainierView:
                 poses=actors(self.age,self.walk_height,self.fish_counter.advance(self.age))
                 van=self.delivery.advance(self.age,(x,z),poses,self.walk_height)
                 if van and not self.road:poses.append(van)
-            poses.extend(street_walkers(self.age,ground,x,z))
+            poses.extend(street_walkers(self.age,ground,x,z,self.wet_walk_time))
             nx,nz=places()['Space Needle']
             if math.hypot(x-nx,z-(nz-183))<140:
                 poses.extend(plaza_walkers(self.age,ground))
@@ -2554,7 +2557,7 @@ class RainierView:
                     from pnw.crosswalks import nearby_crossings,pedestrian_trip
                     stops=[]
                     for crossing in nearby_crossings(x,z):
-                        walker,stop=pedestrian_trip(crossing,self.age,signals,terrain,crossing_walkers)
+                        walker,stop=pedestrian_trip(crossing,self.age,signals,terrain,crossing_walkers,self.weather in (2,5))
                         if walker:crossing_walkers.append(walker)
                         if stop:stops.append(stop)
                     signals.extend(stops)

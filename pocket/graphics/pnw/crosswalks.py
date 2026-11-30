@@ -53,7 +53,7 @@ def midblock(x,z):
                    for u,v in junction_cells().get((a,b),()))
 
 
-def pedestrian_trip(row,age,signals,ground,fixtures=None):
+def pedestrian_trip(row,age,signals,ground,fixtures=None,raining=False):
     x,z,dx,dz,curb,identity=row
     bearing=math.atan2(dx,dz)
     level=ground(x,z)
@@ -69,7 +69,7 @@ def pedestrian_trip(row,age,signals,ground,fixtures=None):
         clock=age+identity
     cycle=math.floor(clock/period)
     t=clock%period
-    speed=1.45+identity%5*.06
+    speed=(1.45+identity%5*.06)*(1.24 if raining else 1.)
     duration=2*curb/speed
     start=2.
     if fixtures is not None and (nearby or midblock(x,z)):
