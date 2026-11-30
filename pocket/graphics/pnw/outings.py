@@ -673,6 +673,8 @@ class PauseMenu:
             if self.view.outing in ('jet','hangar-jet') and flight:
                 rows+=('Reduce throttle','Increase throttle',f'Flaps: {flight.flaps*10} deg',
                        'Gear: '+('down' if flight.gear_down else 'up'))
+            if flight and self.view.outing in (*AIRCRAFT,'helicopter'):
+                rows+=('Radio: request departure','Radio: request landing')
             return (*rows,'Back')
         if self.page=='Places':
             road=self.view.road
@@ -753,6 +755,11 @@ class PauseMenu:
                          else ('look-speed',('Gentle','Standard','Quick')))
             context=self.view.app_context
             context.registry.set_setting(context.identifier,key,choices[(choices.index(context.preferences[key])+direction)%len(choices)])
+        elif label.startswith('Radio:'):
+            v=self.view
+            v.photo_hint=v.airport_traffic.request(v.glider.x,v.glider.z,v.age,label.endswith('landing'))
+            v.hint_until=v.age+10.
+            v.resume_game()
         elif self.page=='Flight controls' and label in ('Reduce throttle','Increase throttle'):
             flight=self.view.glider
             flight.throttle=max(0.,min(1.,flight.throttle+(.1 if label=='Increase throttle' else -.1)))
@@ -986,7 +993,7 @@ class SoundVehicle(HangGlider):
             return x,z,yaw+math.remainder(self.heading-yaw,math.tau)*u,pitch*(1-u)+.03*u
         if self.roll_state=='taxi':
             strip=self.runway_at(self.x,self.z)
-            if self.descending and strip:
+            if self.descending:
                 self.throttle=max(.85,self.throttle)
                 self.roll_state='parked'
             else:
@@ -1010,7 +1017,7 @@ class SoundVehicle(HangGlider):
                 if strip:
                     yaw,along,length=strip
                     self.heading=yaw if along<length/2 else yaw+math.pi
-                    self.roll_state='takeoff'
+                self.roll_state='takeoff'
             if self.roll_state=='takeoff':self.speed+=3.8*dt
             elif self.roll_state=='rollout':self.speed=max(0.,self.speed-self.aircraft.brakes*dt)
             self.x+=math.sin(self.heading)*self.speed*dt
@@ -1062,6 +1069,12 @@ class SoundVehicle(HangGlider):
             manual_approach=self.roll_state is None and self.speed<self.aircraft.approach+7. and abs(self.bank)<.18 and -.15<=self.elevation<=.01
             strip=self.runway_at(x,z) if self.descending or manual_approach else None
             on_approach=False
+            if not strip and (self.descending or manual_approach) and self.gear_down and abs(self.bank)<.18 and self.speed<self.aircraft.approach+7.:
+                on_approach=True
+                if next_alt<=ground+.3:
+                    self.descending=False
+                    self.roll_state='rollout'
+                    self.elevation=self.roll_angle=self.roll_rate=self.bank=0.
             if strip and self.gear_down and self.speed<self.aircraft.approach+7.:
                 yaw,along,length=strip
                 aligned=math.cos(self.heading-yaw)

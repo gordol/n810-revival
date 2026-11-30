@@ -26,6 +26,28 @@ MISSED=((0,-.28,0,.027),(8,-.04,0,.030),(23,.50,0,.045),(40,1.12,0,.055))
 class RunwayTraffic:
     def __init__(self):
         self.flights={}
+        self.reservation=None
+
+    def request(self,x,z,now,arrival):
+        """Optional game radio. Thun uses position calls on a common frequency."""
+        def range_to_strip(item):
+            _,(rx,rz,yaw,length,_)=item
+            dx,dz=x-rx,z-rz
+            along=min(length,max(0.,dx*math.sin(yaw)+dz*math.cos(yaw)))
+            return math.hypot(dx-along*math.sin(yaw),dz-along*math.cos(yaw))
+        item=min(enumerate(circuits()),key=range_to_strip)
+        index,_=item
+        if range_to_strip(item)>(18000 if arrival else 2500):
+            return 'Outside local airfield radio range'
+        operation='landing' if arrival else 'takeoff'
+        if index==0:return 'Thun CTAF: '+('inbound' if arrival else 'departing')+' call broadcast'
+        clock,missed=self.advance(index,now,False)
+        if not missed and (33<clock%445<87 or 307<clock%445<381):
+            return 'Runway traffic: '+('extend approach' if arrival else 'hold short')
+        self.reservation=(index,now+(100 if arrival else 65))
+        field=('Narrows' if index==1 else 'Sea-Tac')
+        strip=('17','17','16C','16L','16R')[index]
+        return f'{field} {strip}: cleared for {operation}'
 
     def advance(self,index,now,occupied):
         if index in self.flights:
@@ -76,7 +98,8 @@ def aircraft_near(x,z,time,ground,traffic=None,player_y=None):
             u,v=x-rx,z-rz
             occupied=(-10<u*sn+v*cs<length+10 and abs(u*cs-v*sn)<width*.5+3
                       and player_y is not None and abs(player_y-ground(x,z))<15)
-            clock,missed=traffic.advance(i,time,occupied)
+            reserved=traffic.reservation
+            clock,missed=traffic.advance(i,time,occupied or bool(reserved and reserved[0]==i and time<reserved[1]))
         path=MISSED if missed else PATH
         forward,side,altitude=sample(clock,path)
         ahead,lateral,climb=sample(clock+.2,path)
