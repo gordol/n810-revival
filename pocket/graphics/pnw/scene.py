@@ -2380,12 +2380,7 @@ class RainierView:
                 from pnw.seattle_places import arcade_origin
                 from pnw.pike_market import offset
                 from pathlib import Path
-                upload=ctx.lib.pocket_scene_vehicle_mesh
-                upload.argtypes=[C.c_void_p,C.c_uint,C.POINTER(C.c_uint),C.c_char_p,C.c_uint]
-                for slot,model in enumerate(('coupe','delivery-van','transit-bus','tractor-trailer','sedan','crossover','patrol','pickup','electric','motorbike','hatchback','wagon','three-row-suv','minivan')):
-                    mesh=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle'/(model+'.zlib')).read_bytes())
-                    groups=(C.c_uint*29).from_buffer_copy(mesh)
-                    ctx.check(upload(ctx.handle,slot,groups,mesh[116:],(len(mesh)-116)//24))
+                self.uploaded_vehicle_slots=set()
                 water_mask=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle/water.mask.zlib').read_bytes())
                 upload=ctx.lib.pocket_scene_sound_water
                 upload.argtypes=[C.c_void_p,C.c_char_p,C.c_uint]
@@ -2677,7 +2672,8 @@ class RainierView:
                     if settling<1.5:y+=.018*math.exp(-3*settling)*math.sin(11*settling)
                     reserved.append((car.actor_kind,car.x,y+.05,car.z,math.degrees(car.heading),
                                   -1. if car.actor_kind==9 else 16*int(car.damage>.35),car.paint))
-            reserved=reserved[:actor_limit-2]
+            protected=len(poses) if self.outing in ferries.SERVICES else 0
+            reserved=reserved[:max(0,actor_limit-2-protected)]
             poses=poses[:actor_limit-2-len(reserved)]+reserved
         ambience(ctx.handle,exposure,self.traffic_gain if self.on_city_foot() or self.road else 0.,
                  cabin,swipe,air_gain*(.45 if cabin else 1.),air_pitch,rail_gain*(.55 if cabin else 1.))
@@ -2755,6 +2751,9 @@ class RainierView:
             eye=max(foot+2.35,ground(camera_x,camera_z)-origin.y+1.1)
             pitch=math.atan2(eye-foot-1.,5.2)
         if poses:
+            if sound_region and hasattr(self,'uploaded_vehicle_slots'):
+                from pnw.fleet_meshes import upload_visible
+                upload_visible(ctx,poses,self.uploaded_vehicle_slots)
             actor_count=len(poses)
             packed=[]
             for pose in poses:

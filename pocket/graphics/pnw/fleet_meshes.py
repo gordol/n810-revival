@@ -1,0 +1,22 @@
+"""Upload a vehicle body on its first visible frame in the current scene."""
+import ctypes as C
+from pathlib import Path
+import zlib
+
+MODELS={10:(0,'coupe'),5:(1,'delivery-van'),11:(2,'transit-bus'),
+        12:(3,'tractor-trailer'),14:(4,'sedan'),15:(5,'crossover'),9:(6,'patrol'),
+        17:(7,'pickup'),18:(8,'electric'),19:(9,'motorbike'),22:(10,'hatchback'),
+        23:(11,'wagon'),24:(12,'three-row-suv'),25:(13,'minivan')}
+ASSETS=Path(__file__).resolve().parents[1]/'assets/seattle'
+
+def upload_visible(ctx,poses,loaded):
+    for pose in poses:
+        spec=MODELS.get(pose[0])
+        if spec is None or spec[0] in loaded:continue
+        slot,name=spec
+        mesh=zlib.decompress((ASSETS/(name+'.zlib')).read_bytes())
+        upload=ctx.lib.pocket_scene_vehicle_mesh
+        upload.argtypes=[C.c_void_p,C.c_uint,C.POINTER(C.c_uint),C.c_char_p,C.c_uint]
+        groups=(C.c_uint*29).from_buffer_copy(mesh)
+        ctx.check(upload(ctx.handle,slot,groups,mesh[116:],(len(mesh)-116)//24))
+        loaded.add(slot)
