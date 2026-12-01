@@ -138,9 +138,14 @@ def build_world(outing,*,require_cache=False,prepare=False):
     _,_,_,_,nx,nz=GRIDS[region]
     _,_,d=layout(region)
     field=RegionalTerrain(nx,nz,Vec(-(nx//2)*d,0,-(nz//2)*d),d,d,tuple(max(0,v) for v in raw),'meters')
+    import os
+    pilot=region=='sound' and os.environ.get('POCKET_UW_TERRAIN_PILOT')=='1'
+    if pilot:
+        from pnw.survey_ground import attach
+        field=attach(field)
     aerial=sound_aerial() if region=='sound' else None
     from pnw.river_scene_cache import regional_mesh
-    mesh=regional_mesh(region,raw,aerial is not None,lambda:build_mesh(region,field,raw,aerial),require_cache=require_cache,prepare=prepare)
+    mesh=regional_mesh(region,raw,aerial is not None,lambda:build_mesh(region,field,raw,aerial),require_cache=require_cache,prepare=prepare,pilot=pilot)
     if prepare:return aerial is not None
     count=len(mesh)//7
     from pnw.park_wildlife import attach
@@ -320,10 +325,12 @@ def build_mesh(region,field,raw,aerial):
                 fern(px,pz,field.height(px,pz),rng.uniform(.6,1.4),face,rng,compact=True)
     return mesh
 
-def terrain_grid_mesh(field, raw, aerial, region):
+def terrain_grid_mesh(field, raw, aerial, region, *, photo=False):
     nx,nz=field.nx,field.nz
     d=field.dx
     mesh=array('f')
+    child=getattr(field,'survey',None)
+    if child:left,bottom,right,top=field.covered
     rows=[]
     for j in range(nz):
         row=[]
@@ -335,6 +342,7 @@ def terrain_grid_mesh(field, raw, aerial, region):
             shade=max(.45,min(1.2,.88+.52*(dx-dz)))
             color=(.11,.32,.37) if raw[k]<=0 else (.88,.92,.95) if y>2400 else (.28,.39,.24)
             material = .20 if raw[k]<=0 else .216 if aerial is not None else .974 if region=='hoh' else .197
+            if photo:material=.219
             r,g,b = color
             row.append(_VERTEX.pack(field.origin.x+i*d,y,field.origin.z+j*d,
                                     r*shade,g*shade,b*shade,material))
@@ -346,8 +354,10 @@ def terrain_grid_mesh(field, raw, aerial, region):
             for j in range(z0,min(nz-1,z0+8)):
                 a,b=rows[j:j+2]
                 for i in range(x0,min(nx-1,x0+8)):
+                    if child and left<=i<right and bottom<=j<top:continue
                     vertices.extend((a[i],b[i],a[i+1],a[i+1],b[i],b[i+1]))
             mesh.frombytes(b''.join(vertices))
+    if child:mesh.extend(terrain_grid_mesh(child,child.values,aerial,region,photo=photo))
     return mesh
 
 

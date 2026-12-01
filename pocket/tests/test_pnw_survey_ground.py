@@ -1,0 +1,45 @@
+from dataclasses import replace
+from pathlib import Path
+import sys
+import unittest
+
+root=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(root/'graphics'),str(root/'shell'),str(root/'shell/apps/landscape-lab')]
+from geometry import Vec
+from pnw.outings import terrain_grid_mesh
+from pnw.scene import surface
+from pnw.summit_detail import RegionalTerrain
+from pnw.survey_ground import attach
+from pnw.terrain import layout
+
+
+class SurveyGroundTests(unittest.TestCase):
+    def test_rendered_cells_meet_and_share_heights_with_walkers(self):
+        step=layout('sound')[2]
+        field=attach(RegionalTerrain(241,289,Vec(-120*step,0,-144*step),step,step,(20.,)*(241*289)))
+        child=field.survey
+        while child:
+            parent=replace(field,survey=None)
+            for k in range(child.nx):
+                for i,j in ((0,k),(k,0),(child.nx-1,k),(k,child.nz-1)):
+                    x,z=child.origin.x+i*child.dx,child.origin.z+j*child.dz
+                    self.assertAlmostEqual(surface(parent,x,z),surface(child,x,z),places=6)
+            field,child=child,child.survey
+        mesh=terrain_grid_mesh(field,field.values,None,'sound')
+        self.assertEqual(len(mesh)//7,(field.nx-1)**2*6)
+        for i in range(0,len(mesh),7*3):
+            x,y,z=mesh[i:i+3]
+            self.assertAlmostEqual(y,surface(field,x,z),delta=.01)
+        self.assertAlmostEqual(field.dx,1.0381,places=3)
+
+    def test_close_aerial_uses_the_walkable_survey_mesh(self):
+        from pnw.terrain import PATCH_STEP,relief_mesh
+        step=layout('sound')[2]
+        field=attach(RegionalTerrain(241,289,Vec(-120*step,0,-144*step),step,step,(55.,)*(241*289)))
+        fine=field.survey.survey.survey
+        x,z=fine.origin.x+25,fine.origin.z+40
+        key=round(x/PATCH_STEP),round(z/PATCH_STEP)
+        photo,mesh=relief_mesh(key,field)
+        self.assertEqual(surface(photo,x,z),surface(field,x,z))
+        self.assertLessEqual(len(mesh)//7,(128*128+4*128)*6)
+        self.assertTrue(all(abs(m-.219)<1e-6 for m in mesh[6::7]))

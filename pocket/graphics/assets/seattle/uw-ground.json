@@ -1,0 +1,23 @@
+{
+  "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/WA_KingCounty_2021_B21/TIFF/USGS_1M_10_x55y528_WA_KingCounty_2021_B21.tif",
+  "levels": [
+    {
+      "i": 95,
+      "j": 257,
+      "divide": 5,
+      "cells": 15
+    },
+    {
+      "i": 5,
+      "j": 7,
+      "divide": 8,
+      "cells": 40
+    },
+    {
+      "i": 18,
+      "j": 13,
+      "divide": 10,
+      "cells": 70
+    }
+  ]
+}

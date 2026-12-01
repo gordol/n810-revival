@@ -154,7 +154,7 @@ def summit_world(*,prepare=False):
     return field,Vec(0,surface(field,0,0),0),vertices,terrain,indices,spans,base,canopy
 
 
-def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=False):
+def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=False,pilot=False):
     """Keep one validated, atomically replaceable vertex buffer per region."""
     here=Path(__file__).resolve().parent
     graphics=here.parent
@@ -166,6 +166,7 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
     if region!='hoh':
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.json')))
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.csv')))
+    if pilot:inputs.extend((here/'survey_ground.py',graphics/'assets/seattle/uw-ground.cm.zlib'))
     for path in inputs:digest.update(hashlib.sha256(path.read_bytes()).digest())
     if region=='sound':
         from pnw.regional_scenery import database_path
@@ -173,7 +174,7 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
         digest.update(f'{stat.st_size}/{stat.st_mtime_ns}'.encode())
     key=digest.digest()
     folder=Path(os.environ.get('XDG_CACHE_HOME') or Path.home()/'.cache')/'pocket/rainier-walk'
-    target=folder/(region+'-mesh.zip')
+    target=folder/(region+('-pilot' if pilot else '')+'-mesh.zip')
     try:
         with zipfile.ZipFile(target) as archive:
             if archive.comment==key:

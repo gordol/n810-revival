@@ -39,7 +39,7 @@ def surface(field,x,z):
     if field.nx==241 and field.nz==289 and (abs(x)>120*field.dx or abs(z)>144*field.dz):
         from pnw.scenic_highways import height
         return height(x,z)
-    inset=getattr(field,'inset',None)
+    inset=getattr(field,'survey',None) or getattr(field,'inset',None)
     if inset and (inset.origin.x<=x<=inset.origin.x+(inset.nx-1)*inset.dx and
                   inset.origin.z<=z<=inset.origin.z+(inset.nz-1)*inset.dz):
         return surface(inset,x,z)
@@ -2726,6 +2726,18 @@ class RainierView:
                 upload=ctx.lib.pocket_scene_flight_photo
                 upload.argtypes=[C.c_void_p,C.c_uint,C.c_uint,C.c_char_p,C.c_float,C.c_float,C.c_float,C.c_void_p,C.c_uint]
                 width=self.flight_horizon.resident[slot][1] if tile is distant else 2*PATCH_STEP
+                survey=getattr(field,'survey',None)
+                if survey and not getattr(heights,'survey',None):
+                    west,east,south,north=bounds(survey)
+                    tx,tz=ix*PATCH_STEP,iz*PATCH_STEP
+                    if tx+width/2>west and tx-width/2<east and tz+width/2>south and tz-width/2<north:
+                        # A horizon tile extending past the base DEM has an independent
+                        # relief grid. Keep the surveyed base visible until local imagery arrives.
+                        drop=ctx.lib.pocket_scene_drop_flight_photo
+                        drop.argtypes=[C.c_void_p,C.c_uint]
+                        ctx.check(drop(ctx.handle,slot))
+                        self.flight_surfaces.pop(slot,None)
+                        continue
                 ctx.check(upload(ctx.handle,slot,math.isqrt(len(rgb)//3),rgb,ix*PATCH_STEP,iz*PATCH_STEP,width,mesh.buffer_info()[0],len(mesh)//7))
                 footprint=(ix*PATCH_STEP,iz*PATCH_STEP,width/2.)
                 previous=self.flight_surfaces.get(slot)

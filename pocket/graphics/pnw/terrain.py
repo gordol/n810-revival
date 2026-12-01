@@ -208,6 +208,15 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
         ez=min(field.nz-1,math.ceil((z0+width-south)/field.dz))
         samples=[field.values[j*field.nx+i] for j in range(iz,ez+1) for i in range(ix,ex+1)]
         if max(samples)<=400 and (ex-ix)*(ez-iz)<=128*128:
+            child=getattr(field,'survey',None)
+            if child:
+                left,bottom,right,top=field.covered
+                if ix<right and ex>left and iz<top and ez>bottom:
+                    from dataclasses import replace
+                    from pnw.outings import terrain_grid_mesh
+                    crop=replace(field,nx=ex-ix+1,nz=ez-iz+1,origin=Vec(west+ix*field.dx,0,south+iz*field.dz),
+                                 values=tuple(samples),covered=(left-ix,bottom-iz,right-ix,top-iz))
+                    return crop,terrain_grid_mesh(crop,samples,None,'sound',photo=True)
             vertex=Struct('=7f').pack
             rows=[[vertex(west+i*field.dx,field.values[j*field.nx+i],south+j*field.dz,.28,.39,.24,.219)
                    for i in range(ix,ex+1)] for j in range(iz,ez+1)]
