@@ -24,6 +24,11 @@ class LeisureTests(unittest.TestCase):
     def test_kayak_launch_on_water(self):
         self.assertTrue(wet(*location('sound',47.651298,-122.314344)))
 
+    def test_glacier_interiors_are_dry_ground(self):
+        for lat,lon in [(46.8257685,-121.7633624),(46.8229225,-121.7672696)]:
+            with self.subTest(lat=lat,lon=lon):
+                self.assertFalse(wet(*location('sound',lat,lon)))
+
     def test_three_scored_holes(self):
         game=Round((0,0))
         for hole in range(3):
