@@ -3,6 +3,7 @@ from bisect import bisect_left
 from functools import lru_cache
 import math
 from pnw.seattle_places import corridor_path, freeway_data, freeway_lines, street_lines, overpasses
+from pnw.regional_scenery import database_path
 from pnw.terrain import location
 from pnw.vehicle_impact import Body, collide, contact
 
@@ -338,7 +339,6 @@ class Traffic:
         previous=self.bodies
         nearby=[(cx,cz) for cx in range(math.floor((x-radius)/256),math.floor((x+radius)/256)+1)
                           for cz in range(math.floor((z-radius)/256),math.floor((z+radius)/256)+1)]
-        from pnw.regional_scenery import database_path
         path=database_path().resolve()
         network={}
         version=pack_version(path)

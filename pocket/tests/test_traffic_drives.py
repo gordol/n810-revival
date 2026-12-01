@@ -136,7 +136,7 @@ class TrafficDriveTests(unittest.TestCase):
         sim = traffic.Traffic()
         waiting = set()
         pack = pocket/'graphics/assets/seattle/neighborhoods.sqlite'
-        with patch('pnw.regional_scenery.database_path',return_value=pack):
+        with patch('pnw.traffic.database_path',return_value=pack):
             for tick in range(551):
                 red = [(gx,gz,bearing,True,0.)] if tick<=200 else []
                 sim.update(x,z,tick*.15,260,lane_height=lane_height,signals=red)
@@ -160,7 +160,7 @@ class TrafficDriveTests(unittest.TestCase):
         # This regression targets the bundled itinerary whose first two
         # directions include a downtown access leg.
         pack=pocket/'graphics/assets/seattle/neighborhoods.sqlite'
-        with patch('pnw.regional_scenery.database_path',return_value=pack):
+        with patch('pnw.traffic.database_path',return_value=pack):
             for tick in range(801):
                 sim.update(x,z,tick*.15,135,hour=17.)
         self.assertGreater(len(sim.cars),0)
