@@ -18,19 +18,25 @@ def tile(path,tx,tz):
 @lru_cache(maxsize=256)
 def journey(path,way,points):
     route=list(points)
+    if len(route)>2 and route[0]==route[-1]:
+        # Treat a closed plaza perimeter as a trip to its far side.
+        far=max(range(len(route)),key=lambda i:math.dist(route[0],route[i]))
+        route=route[:far+1]
+    visited=set(route)
     used={way}
     for reverse in (False,True):
         if reverse:route.reverse()
-        for _ in range(2):
+        for _ in range(6):
             end=route[-1]
             options=[]
             for other,kind,line in tile(path,math.floor(end[0]/512),math.floor(end[1]/512)):
                 if other in used or kind in ('crossing','rail','cycleway'):continue
                 if line[-1]==end:line=line[::-1]
-                if line[0]==end:options.append((other,line))
+                if line[0]==end and not any(p in visited for p in line[1:]):options.append((other,line))
             if not options:break
             other,line=options[way%len(options)]
-            route.extend(line[1:]);used.add(other)
+            route.extend(line[1:]);used.add(other);visited.update(line)
+    route.reverse()
     distances=[0.]
     for a,b in zip(route,route[1:]):distances.append(distances[-1]+math.dist(a,b))
     return route,distances
@@ -79,7 +85,7 @@ def draw_paths(path,cells,x,z,ground,face,limit):
     used=set()
     for tx,tz in cells:
         for way,kind,line in tile(path,tx,tz):
-            if way in used or kind in ('crossing','sidewalk'):continue
+            if way in used or kind=='crossing':continue
             used.add(way)
             for (ax,az),(bx,bz) in zip(line,line[1:]):
                 if x<min(ax,bx)-460 or x>max(ax,bx)+460 or z<min(az,bz)-460 or z>max(az,bz)+460:continue
@@ -90,6 +96,7 @@ def draw_paths(path,cells,x,z,ground,face,limit):
                 steps=max(1,math.ceil(length/12))
                 strips=((-1.45,1.45,.045,(.35,.32,.29)),(-.76,-.67,.13,(.52,.50,.46)),
                         (.67,.76,.13,(.52,.50,.46))) if kind=='rail' else ((-.85,.85,.085,(.63,.60,.55)),)
+                if kind=='sidewalk':strips=((-1.0,1.0,.14,(.68,.66,.61)),)
                 if kind=='cycleway':strips=((-1.65,1.65,.088,(.29,.32,.31)),)
                 for step in range(steps):
                     for l,r,h,color in strips:

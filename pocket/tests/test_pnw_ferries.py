@@ -77,7 +77,8 @@ class FerryTests(unittest.TestCase):
                               'assets/seattle/water.mask.zlib').read_bytes())
         self.assertEqual(len(mask),4096**2)
         for lat,lon,water in [(47.60,-122.41,True),(47.60,-122.25,True),
-                              (47.62,-122.09,True),(47.59,-122.23,False)]:
+                              (47.62,-122.09,True),(47.59,-122.23,False),
+                              (46.852,-121.76,False),(46.86,-121.78,False)]:
             x,z=ferries.location('sound',lat,lon)
             self.assertEqual(bool(mask[int((z+49152)/32)*4096+int((x+65536)/32)]),water)
 

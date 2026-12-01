@@ -28,6 +28,10 @@ static const float *market_hair_swatch(unsigned seed){
  if(roll<39-tone)return market_hair_colors[3];
  return market_hair_colors[market_choice(seed,13,3)];
 }
+void pocket_scene_casualty(void *ptr,unsigned slot,const float *joints){
+ struct gpu_scene *s=ptr;
+ if(s && joints && slot<96)memcpy(s->casualty[slot],joints,sizeof(s->casualty[slot]));
+}
 void pocket_scene_avatar_motion(void *ptr,float weight,float run,float stride,float look,float right,float left,float pitch){
  struct gpu_scene *s=ptr;
  if(s)memcpy(s->avatar_motion,(float[]){weight,run,stride,look,right,left,pitch},sizeof(s->avatar_motion));
@@ -44,12 +48,14 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
  struct posed_person *model=&s->people[slot];
  memcpy(header,data,sizeof(header));
  unsigned nv=header[1],ni=header[2],frames=header[3],w=header[4],h=header[5];
- if(memcmp(data,"NPC3",4)||!nv||nv>100000||!ni||ni>500000||frames!=28||w!=2048||h!=2048)
+ if(memcmp(data,"NPC3",4)||!nv||nv>100000||!ni||ni>500000||(frames!=28 && frames!=29 && frames!=37)||w!=2048||h!=2048)
   return SDL_SetError("Invalid market person");
  size_t geometry=4u*ni+12u*nv*(1u+frames);
- if(sizeof(header)+sizeof(model->sole)+geometry+4u*w*h!=bytes)return SDL_SetError("Invalid market mesh length");
- memcpy(model->sole,(const unsigned char *)data+sizeof(header),sizeof(model->sole));
- const unsigned char *mesh=(const unsigned char *)data+sizeof(header)+sizeof(model->sole);
+ size_t contacts=frames*sizeof(model->sole[0]);
+ if(sizeof(header)+contacts+geometry+4u*w*h!=bytes)return SDL_SetError("Invalid market mesh length");
+ model->frames=frames;
+ memcpy(model->sole,(const unsigned char *)data+sizeof(header),contacts);
+ const unsigned char *mesh=(const unsigned char *)data+sizeof(header)+contacts;
  /* Stable grip and crown vertices in the two packaged NPC3 topologies. */
  static const unsigned anchor_vertex[2][2]={{4673,3934},{4257,3160}};
  const int16_t *posed=(const int16_t *)(mesh+4u*ni+12u*nv);
@@ -67,6 +73,11 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
  const char *vs="#version 120\n"
   "uniform float blend,face,skinTile;uniform int outfit,pantCut;uniform vec4 shape;varying vec3 body,uv;varying float light;"
   "uniform int seated,player;uniform vec4 motion;uniform vec2 toes;uniform float nod;uniform vec3 ankle[2];"
+  "uniform int fallen;uniform vec2 joints[11];"
+  "vec2 bone(vec2 p,int a,int b,float h,float f,float endH,float endF){"
+  "vec2 rest=normalize(vec2(endH-h,endF-f)),dir=normalize(joints[b]-joints[a]+vec2(.00001,0));"
+  "vec2 d=p-vec2(h,f);float c=dot(rest,dir),s=rest.x*dir.y-rest.y*dir.x;"
+  "return joints[a]+vec2(c*d.x-s*d.y,s*d.x+c*d.y);}"
   "vec2 swivel(vec2 p,float a){return vec2(cos(a)*p.x+sin(a)*p.y,cos(a)*p.y-sin(a)*p.x);}"
   "void main(){vec3 pos=mix(gl_Vertex.xyz,gl_MultiTexCoord1.xyz,blend)*.0001;"
   "pos.x*=1.+face*smoothstep(1.37,1.54,pos.y);"
@@ -102,8 +113,8 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "pos.x+=reach*(.080*shape.x*trunk+.045*shape.y*hips+.034*shape.w*belly);"
   "pos.x+=clamp(x-sign(x)*.100,-.075,.075)*.38*shape.x*thigh;"
   "float front=smoothstep(-.025,.075,body.z);"
-  "pos.z+=core*(front*(.13*shape.x*belly+.063*shape.w*belly+.065*shape.z*bust)"
-  "-(1.-front)*hips*(.055*shape.y+.051*shape.x));"
+  "pos.z+=core*(front*(.065*shape.x*belly+.035*shape.w*belly+(.032*shape.z+.018*shape.x)*bust)"
+  "-(1.-front)*hips*(.028*shape.y+.028*shape.x));"
   "pos.z+=(body.z-.02)*.30*shape.x*thigh;"
   "float hand=smoothstep(.145,.18,abs(x))*(1.-smoothstep(.84,.99,y))*smoothstep(.60,.70,y);"
   "pos=mix(pos,unshaped+vec3(sign(x)*.080*shape.x,0.,0.),hand);"
@@ -117,6 +128,11 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "float tile=floor(gl_MultiTexCoord0.x*4.)+4.*floor(gl_MultiTexCoord0.y*4.);"
   "if(outfit>=8 && outfit<=10 && tile==skinTile && body.y>.82 && body.y<1.40 && abs(body.x)>.105)pos+=n*.009;"
   "light=.89+.62*max(0.,dot(normalize(gl_NormalMatrix*n),normalize(gl_LightSource[0].position.xyz)))+.14*n.y;"
+  "if(fallen!=0){vec2 p=pos.yz;int k=body.x>0.?5:3;int e=body.x>0.?9:7;"
+  "vec2 leg=mix(bone(p,k,k+1,.47,.02,.09,0.),bone(p,0,k,.90,0.,.47,.02),smoothstep(.41,.53,body.y));"
+  "vec2 arm=mix(bone(p,e,e+1,1.13,0.,.85,.025),bone(p,1,e,1.41,0.,1.13,0.),smoothstep(1.06,1.18,body.y));"
+  "vec2 core=mix(bone(p,0,1,.9,0.,1.41,0.),bone(p,1,2,1.41,0.,1.65,0.),smoothstep(1.38,1.47,body.y));"
+  "pos.yz=mix(mix(leg,core,smoothstep(.80,.94,body.y)),arm,smoothstep(.15,.22,abs(body.x))*smoothstep(.62,.77,body.y)*(1.-smoothstep(1.35,1.46,body.y)));}"
   "uv=gl_MultiTexCoord0.xyz;gl_Position=gl_ModelViewProjectionMatrix*vec4(pos,1.);}";
  const char *fs="#version 120\n"
   "uniform vec3 coat,trousers,footwear,hairColor;uniform float complexion,skinTile;uniform int worker,outfit,hair,pantCut,shoeCut,glasses,necklace,wristwatch;uniform sampler2D atlas;varying vec3 body,uv;varying float light;"
@@ -214,14 +230,20 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
  return 0;
 }
 
-static void market_person_draw(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion){
+static void market_person_draw(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion,const float *rig){
  if(!model->program)return;
  /* Strides wrap. The standing keys share planted feet. A throw or
     catch starts from its own resting stance; pose 18 settles from a stride. */
  unsigned a,b;
  float weight;
- int seated=pose==40.f;
- if(seated){a=b=12;weight=0.f;}else if(pose>=20.f){
+ int seated=pose>=40.f && pose<60.f;
+ if(pose>=60.f && pose<72.f){
+  float cycle=pose-60.f;
+  a=16+(unsigned)cycle;b=16+((unsigned)cycle+1)%12;weight=cycle-floorf(cycle);
+ }else if(pose>=41.f && model->frames==37){
+  float cycle=fmodf(pose-41.f,8.f);
+  a=29+(unsigned)cycle;b=29+((unsigned)cycle+1)%8;weight=cycle-floorf(cycle);
+ }else if(seated){a=b=model->frames>28?28:12;weight=0.f;}else if(pose>=20.f){
   float phase=fmodf(pose-20.f,12.f);a=16+(unsigned)phase;b=16+((unsigned)phase+1)%12;weight=phase-floorf(phase);
  }else if(pose<12.f){
   a=(unsigned)pose;b=(a+1)%12;weight=pose-a;
@@ -264,7 +286,7 @@ static void market_person_draw(struct posed_person *model,int kind,float pose,co
    z=point[2]+(cosf(motion[2])-1)*reach;opacity=.52f*fmaxf(0.f,1.f-point[1]/.22f);
    ankles[leg][0]=x;ankles[leg][2]=z;
   }
-  if(seated)continue;
+  if(seated || rig)continue;
   glBegin(GL_TRIANGLE_FAN);glColor4f(.07f,.06f,.05f,opacity);glVertex3f(x,.006f,z);
   glColor4f(.08f,.07f,.06f,0.f);
   for(int j=0;j<=20;j++){float angle=j*.3141593f;
@@ -291,7 +313,9 @@ static void market_person_draw(struct posed_person *model,int kind,float pose,co
  }
  glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,model->atlas);
  glUseProgram(model->program);
- glUniform1i(glGetUniformLocation(model->program,"seated"),seated);
+ glUniform1i(glGetUniformLocation(model->program,"fallen"),rig!=NULL);
+ if(rig)glUniform2fv(glGetUniformLocation(model->program,"joints[0]"),11,rig);
+ glUniform1i(glGetUniformLocation(model->program,"seated"),seated && model->frames==28);
  glUniform1i(glGetUniformLocation(model->program,"player"),motion!=NULL);
  if(motion){
   glUniform4fv(glGetUniformLocation(model->program,"motion"),1,motion);

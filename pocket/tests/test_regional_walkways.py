@@ -23,6 +23,16 @@ class RegionalWalkwayTests(unittest.TestCase):
         self.assertEqual(panel[0][1] + panel[1][1], 0)
         self.assertFalse(list(sidewalk_quads(points, dict(tags, bridge='yes'))))
 
+    def test_pause_menu_persists_lighting_setting(self):
+        from unittest.mock import Mock
+        context=SimpleNamespace(registry=Mock(),identifier='rainier-walk',
+                                preferences={'lighting-quality':'Auto'})
+        view=SimpleNamespace(outing='market',glider=None,app_context=context)
+        menu=PauseMenu(view)
+        menu.selected=menu.rows().index('Scene lighting: Auto')
+        menu.activate()
+        context.registry.set_setting.assert_called_once_with('rainier-walk','lighting-quality','Low')
+
     def test_tree_spacing_continues_around_a_corner(self):
         self.assertEqual(list(row_trees([(0, 0), (60, 0), (60, 0), (60, 170)])),
                          [(45, 0), (60, 75), (60, 165)])

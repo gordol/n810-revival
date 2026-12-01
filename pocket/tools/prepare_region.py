@@ -14,7 +14,8 @@ import tempfile
 import zlib
 
 from bake_region import build
-from bake_woodland import add_woodland
+from bake_utilities import bake_utilities
+from bake_woodland import add_woodland,add_berry_fields,add_ground_cover
 from bake_footways import add_footways
 from bake_traffic import bake_traffic
 
@@ -102,11 +103,11 @@ def add_regional_roads(region,folder,database):
                 if kind not in kinds:continue
                 width=2.9 if kind.endswith('_link') else WIDTHS[kind]
                 points=[location('sound',lat,lon) for lon,lat in row['geometry']['coordinates']]
-                if props.get('tunnel','no')!='no':continue
-                one=props.get('oneway')
-                reversed_way=one=='-1'
-                directed=reversed_way or one in ('yes','1','true') or (not one and
-                         (kind=='motorway' or props.get('junction')=='roundabout'))
+                from pnw.road_access import motor_direction,passage_kind
+                if passage_kind(props):continue
+                direction=motor_direction(props)
+                reversed_way=direction==-1
+                directed=bool(direction)
                 try:lanes=max(1,min(12,int(props.get('lanes',1 if directed else 2))))
                 except ValueError:lanes=1 if directed else 2
                 major=kind in ('primary','secondary','tertiary','trunk','motorway')
@@ -173,7 +174,7 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 15):
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 20):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -218,8 +219,13 @@ def install(target):
         add_airport_roads(region, folder, database)
         add_regional_roads(region,folder,database)
         add_woodland(region,folder,database)
+        add_berry_fields(region,folder,database)
+        add_ground_cover(region,folder,database)
+        bake_utilities(region,folder,database)
         add_footways(region,folder,database)
         bake_traffic(region,folder,database)
+        from bake_bridge_approaches import bake_approaches
+        bake_approaches(database)
         os.replace(database, target)
         print(f'Installed {target} ({dict(counts)})')
 

@@ -13,8 +13,13 @@ class Helicopter(HangGlider):
         super().__init__(SimpleNamespace(x=x,z=z,heading=0.),field.height,True)
         self.altitude=field.height(x,z)
         self.clearance=self.speed=0.
+        self.side_speed=self.strafe=0.
         self.external=False
         self.motor=False  # collective climb command starts in hold
+
+    def cancel_input(self):
+        super().cancel_input()
+        self.strafe=0.
 
     def toggle_motor(self):
         self.motor=not (self.motor or self.descending)
@@ -30,13 +35,18 @@ class Helicopter(HangGlider):
         if self.clearance<=.01 and (not self.motor or self.descending):target=0.
         self.speed+=(target-self.speed)*response
         west,east,south,north=limits
-        distance=self.speed*dt
-        steps=max(1,math.ceil(abs(distance)))
+        side=max(-1.,min(1.,self.strafe+('d' in self.keys)-('a' in self.keys)))
+        if self.clearance<=.01 and not self.motor:side=0.
+        self.side_speed+=(12.*side-self.side_speed)*response
+        sn,cs=math.sin(self.heading),math.cos(self.heading)
+        dx=(sn*self.speed+cs*self.side_speed)*dt
+        dz=(cs*self.speed-sn*self.side_speed)*dt
+        steps=max(1,math.ceil(math.hypot(dx,dz)))
         for _ in range(steps):
-            x=max(west,min(east,self.x+math.sin(self.heading)*distance/steps))
-            z=max(south,min(north,self.z+math.cos(self.heading)*distance/steps))
+            x=max(west,min(east,self.x+dx/steps))
+            z=max(south,min(north,self.z+dz/steps))
             if any(layer.contact(x,z,self.altitude+1.,.9) for layer in layers):
-                self.speed=0.
+                self.speed=self.side_speed=0.
                 break
             self.x,self.z=x,z
         ground=height(self.x,self.z)
@@ -61,7 +71,7 @@ class Helicopter(HangGlider):
 
     def draw(self,ink,w,h):
         super().draw(ink,w,h)
-        ink.label(1,4,'P climb/hold · Space lower',0xFFF4DC)
+        ink.label(1,4,'A/D strafe · arrows steer · P climb · Space lower',0xFFF4DC)
 
 
 class PaddleCraft(HangGlider):

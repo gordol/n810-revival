@@ -20,11 +20,53 @@ class FootContacts:
     def __init__(self):
         self.people={}
         self.phases={}
+        self.incidents={}
+        self.dodges={}
         self.age=None
 
+    def horn(self,x,z,heading,level,age):
+        sn,cs=math.sin(heading),math.cos(heading)
+        for key,body in self.people.items():
+            dx,dz=body.x-x,body.z-z
+            if math.hypot(dx,dz)>14 or abs(level-body.elevation)>1.5:continue
+            ahead=sn*dx+cs*dz
+            across=cs*dx-sn*dz
+            if ahead<-.7 or abs(across)>3.2:continue
+            side=math.copysign(1.,across) if abs(across)>.05 else (1 if key[1]%2 else -1)
+            self.dodges[key]=(age+1.4,body.x+side*cs*3.3,body.z-side*sn*3.3)
+
+    def hit(self,body,speed,heading):
+        from pnw.street_rescue import Casualty
+        key=body.walker_key
+        if key not in self.incidents:
+            self.incidents[key]=Casualty(body,speed,heading,self.age or 0.)
+            self.people.pop(key,None)
+
     def update(self,poses,age,observer,height,layers,traffic,player):
-        nearby={}
+        if self.age is not None and age<self.age:self.incidents.clear()
+        self.dodges={key:dodge for key,dodge in self.dodges.items() if age<=dodge[0]<=age+1.41}
+        # Wrecks and moving traffic can strike an exposed pedestrian between frames.
+        from pnw.vehicle_impact import contact
+        from copy import copy
         dt=min(.25,max(0.,age-self.age)) if self.age is not None else 0.
+        for vehicle in (*getattr(traffic,'bodies',{}).values(),*getattr(traffic,'wrecks',{}).values()):
+            speed=math.hypot(vehicle.vx,vehicle.vz)
+            if speed<2. or math.dist(observer,(vehicle.x,vehicle.z))>80:continue
+            for body in tuple(self.people.values()):
+                if (abs(vehicle.elevation-body.elevation)>1.5 or
+                    math.hypot(vehicle.x-body.x,vehicle.z-body.z)>vehicle.length+1+speed*dt):continue
+                probe=copy(vehicle)
+                steps=max(1,math.ceil(speed*dt/.4))
+                for step in range(steps+1):
+                    probe.x=vehicle.x-vehicle.vx*dt*step/steps
+                    probe.z=vehicle.z-vehicle.vz*dt*step/steps
+                    if contact(probe,body):
+                        self.hit(body,speed,math.atan2(vehicle.vx,vehicle.vz))
+                        break
+        # Remove the authored walking pose while its owner is down or in care.
+        seen={(p[0],p[6]) for p in poses if p[0] in (0,1)}
+        poses[:]=[p for p in poses if (p[0],p[6]) not in self.incidents]
+        nearby={}
         phases={}
         self.age=age
         for i,pose in enumerate(poses):
@@ -33,9 +75,11 @@ class FootContacts:
                 continue
             key=kind,identity
             old=self.people.get(key)
+            dodge=self.dodges.get(key)
+            if old and dodge:x,z=dodge[1:]
             if old and math.hypot(old.x-x,old.z-z)<12:
                 dx,dz=x-old.x,z-old.z
-                fraction=min(1.,2.2*dt/max(.0001,math.hypot(dx,dz)))
+                fraction=min(1.,(3.8 if dodge else 2.2)*dt/max(.0001,math.hypot(dx,dz)))
                 x,z=old.x+dx*fraction,old.z+dz*fraction
             if player:
                 x,z=separate(x,z,y,(player,))
@@ -53,8 +97,30 @@ class FootContacts:
                 elif travel<3:
                     phase=(phase+travel*12/1.20)%12
                     gait=phase
+            if old and dodge and math.hypot(x-old.x,z-old.z)>.005:
+                yaw=math.degrees(math.atan2(x-old.x,z-old.z))
+                phase=(self.phases.get(key,0.)+math.hypot(x-old.x,z-old.z)*8.)%12
+                gait=60.+phase
             phases[key]=phase
             poses[i]=(kind,x,y,z,yaw,gait,identity)
             nearby[key]=Body(x,z,0.,0.,0.,0.,75.,.32,.32,elevation=y)
+            nearby[key].walker_key=key
+        self.ragdolls=[]
+        emergency=[]
+        for key,incident in list(self.incidents.items()):
+            incident.advance(age,height)
+            responders,carried,loaded=incident.service(age,height)
+            if loaded and not responders and key not in seen:
+                del self.incidents[key]
+                continue
+            emergency.extend(p for p in responders if math.dist((p[1],p[3]),observer)<420)
+            px,pz=incident.position(incident.joints[0][1])
+            if loaded or math.dist((px,pz),observer)>180 or len(self.ragdolls)>=96:continue
+            x,y,z=incident.x,incident.base,incident.z
+            if carried:
+                x+=carried[0]-px;y=carried[1];z+=carried[2]-pz
+            emergency.append((key[0],x,y,z,math.degrees(incident.heading),100.+len(self.ragdolls),key[1]))
+            self.ragdolls.append(incident.joints)
+        poses[:]=poses[:max(0,92-len(emergency))]+emergency[:92] if emergency else poses
         self.people=nearby
         self.phases=phases

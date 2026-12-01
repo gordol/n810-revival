@@ -423,7 +423,7 @@ class HangGlider:
 
     def draw(self,ink,w,h):
         ink.fill((.5,.6,13,3.6),0x203837DC)
-        ink.label(1,1,f'{mph(self.speed)}',0xFFF4DC)
+        ink.label(1,1,f'{mph(math.hypot(self.speed,getattr(self,"side_speed",0.)))}',0xFFF4DC)
         ink.label(1,2,f'{feet(self.clearance)} AGL',0xFFF4DC)
         ink.label(1,3,f'{round(self.altitude)} m ASL',0xFFF4DC)
         if self.menu:
@@ -431,11 +431,27 @@ class HangGlider:
                 ink.sector(w/2,h/2,self.radius(w,h),angle)
 
 
+def rider_bank(speed, turn_rate, limit=math.radians(15)):
+    angle=.42*math.atan(speed*turn_rate/9.81)
+    return max(-limit,min(limit,angle))
+
+
+def pedal_phase(phase,speed,dt):
+    return (phase+dt*min(1.5,max(0.,speed)/4.5))%1.
+
+
+def pedal_sway(previous,phase,speed,effort,dt):
+    # A seated rider rocks slightly across the crank during each downstroke.
+    amplitude=math.radians(1.4)*min(1.,max(0.,speed)/1.5)*max(0.,min(1.,effort))
+    target=amplitude*math.sin(math.tau*phase)
+    return previous+(target-previous)*(-math.expm1(-dt*12.))
+
+
 class BikeLoop:
     """Assisted family circuit on the regional terrain."""
     def __init__(self,center):
         self.center=center
-        self.angle=self.speed=0.
+        self.angle=self.speed=self.bank=self.fork=self.pedal_phase=self.pedal_sway=0.
         self.pedaling=True
 
     def position(self,a):
@@ -462,6 +478,7 @@ class BikeLoop:
         tx,tz=self.position(self.angle+.01)
         if dt==0:
             return x,z,math.atan2(tx-x,tz-z),.10
+        heading=math.atan2(tx-x,tz-z)
         segment=math.hypot(tx-x,tz-z)
         grade=(height(tx,tz)-height(x,z))/segment
         target=max(2.,min(11.,6.-8.*grade)) if self.pedaling else 0.
@@ -470,4 +487,10 @@ class BikeLoop:
         self.angle=(self.angle+.01*dt*self.speed/segment)%math.tau
         x,z=self.position(self.angle)
         tx,tz=self.position(self.angle+.01)
-        return x,z,math.atan2(tx-x,tz-z),.10
+        yaw=math.atan2(tx-x,tz-z)
+        rate=math.remainder(yaw-heading,math.tau)/dt
+        if self.pedaling:self.pedal_phase=pedal_phase(self.pedal_phase,self.speed,dt)
+        self.pedal_sway=pedal_sway(self.pedal_sway,self.pedal_phase,self.speed,self.pedaling,dt)
+        self.bank+=(rider_bank(self.speed,rate)-self.bank)*(-math.expm1(-dt*5))
+        self.fork=math.atan(1.1*rate/self.speed) if self.speed>.1 else 0.
+        return x,z,yaw,.10

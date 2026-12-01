@@ -326,15 +326,19 @@ class OutingTests(unittest.TestCase):
             path=pocket/'graphics'/'assets'/'people'/f'{name}.zlib'
             data=zlib.decompress(path.read_bytes())
             magic,nv,ni,frames,w,h=struct.unpack_from('<4s5I',data)
-            self.assertEqual((magic,frames),(b'NPC3',28))
+            self.assertEqual((magic,frames),(b'NPC3',37))
             offset=24
             for frame in range(frames):
                 lx,left,_,rx,right,_=struct.unpack_from('<6f',data,offset+frame*24)
-                self.assertAlmostEqual(min(left,right),0)
+                if frame>=28:self.assertGreater(min(left,right),.10)
+                else:self.assertAlmostEqual(min(left,right),0)
                 self.assertGreaterEqual(max(left,right),0)
                 if frame<12:
                     self.assertLess(abs(lx-rx),.245)
                     self.assertLess(max(left,right),.08)
+            for frame,sign in ((29,1),(33,-1)):
+                _,left,_,_,right,_=struct.unpack_from('<6f',data,offset+frame*24)
+                self.assertGreater(sign*(right-left),.30)
             grip,crown=(5593,10534) if name=='sam' else (5226,10445)
             start=offset+frames*24+ni*4+nv*12
             for frame in range(frames):
@@ -468,6 +472,37 @@ class OutingTests(unittest.TestCase):
         craft.advance(1,ground,limits,[layer])
         self.assertEqual((craft.altitude,craft.clearance),(18.,6.))
 
+    def test_parked_helicopter_can_be_reboarded_only_at_the_cabin_height(self):
+        from geometry import HeightField,Vec
+        from pnw.scene import RainierView
+        field=HeightField(2,2,Vec(0,0,0),100,100,(0,)*4,'meters')
+        view=RainierView(SimpleNamespace())
+        view.world=(field,None)
+        view.regional=True
+        view.outing='helicopter'
+        craft=view.glider=pnw.regional_vehicle('helicopter',SimpleNamespace(height=lambda x,z:0.))
+        craft.x=craft.z=25.
+        craft.altitude=craft.clearance=6.
+        self.assertTrue(view.change_car())
+        self.assertIs(view.glider,craft)
+        craft.descending=True
+        craft.advance(2,field.height,(0,100,0,100))
+        view.change_car()
+        self.assertIsNone(view.glider)
+        self.assertIs(view.parked_helicopter,craft)
+        view.camera=view.trip_pose
+        self.assertTrue(view.near_helicopter())
+        view.roof_level=15.
+        self.assertFalse(view.near_helicopter())
+        view.roof_level=None
+        view.camera=(60.,25.,0.,0.)
+        self.assertFalse(view.near_helicopter())
+        view.camera=view.trip_pose
+        view.change_car()
+        self.assertIs(view.glider,craft)
+        self.assertIsNone(view.parked_helicopter)
+        self.assertEqual((craft.x,craft.z,craft.altitude),(25.,25.,0.))
+
     def test_paddle_outings_stop_on_land(self):
         for kind in ('canoe','kayak'):
             craft=pnw.regional_vehicle(kind,SimpleNamespace(height=lambda x,z:0.))
@@ -519,6 +554,50 @@ class OutingTests(unittest.TestCase):
             self.assertTrue(on_road(manual.x,manual.z))
         self.assertFalse(on_road(0,0))
 
+    def test_two_wheel_turns_and_recovery(self):
+        from unittest.mock import patch
+        with patch.dict('os.environ',POCKET_KID_MODE='0'):
+            for kind,model in (('motorcycle',19),('bicycle',13),('scooter',57),('dirt-bike',40)):
+                with self.subTest(kind=kind):
+                    ride=pnw.StreetRide(kind)
+                    self.assertEqual(ride.actor_kind,model)
+                    for _ in range(60):ride.advance(1/60,(1,0))
+                    self.assertGreater(ride.fork,.4)
+                    self.assertEqual(ride.bank,0.)
+                    for _ in range(180):ride.advance(1/60,(1,-1))
+                    self.assertGreater(ride.bank,.1)
+                    self.assertLessEqual(ride.bank,math.radians(8 if model==57 else 15))
+                    self.assertLess(ride.fork,.48)
+                    for _ in range(180):ride.advance(1/60,(-1,-1))
+                    self.assertLess(ride.bank,-.1)
+                    for _ in range(180):ride.advance(1/60,(0,0))
+                    self.assertLess(abs(ride.bank),.002)
+
+    def test_bicycle_holds_its_crank_while_coasting(self):
+        ride=pnw.StreetRide('bicycle')
+        for _ in range(30):ride.advance(1/60,(0,-1))
+        phase=ride.pedal_phase
+        self.assertGreater(phase,0.)
+        ride.cruise=False
+        for _ in range(10):ride.advance(1/60,(0,0))
+        self.assertEqual(ride.pedal_phase,phase)
+        ride.advance(1/60,(0,-1))
+        self.assertGreater(ride.pedal_phase,phase)
+
+    def test_pedaling_rocks_the_bicycle_without_steering_it(self):
+        ride=pnw.StreetRide('bicycle')
+        heading=ride.heading
+        sway=[]
+        for _ in range(180):
+            ride.advance(1/60,(0,-1))
+            sway.append(math.degrees(ride.pedal_sway))
+        self.assertTrue(-1.4<=min(sway)<-.4)
+        self.assertTrue(.4<max(sway)<=1.4)
+        self.assertEqual(ride.heading,heading)
+        ride.cruise=False
+        for _ in range(60):ride.advance(1/60,(0,0))
+        self.assertLess(abs(ride.pedal_sway),1.e-6)
+
     def test_manual_drive_continues_beyond_indexed_roads(self):
         from pnw.seattle_places import on_road
         from unittest.mock import patch
@@ -539,7 +618,8 @@ class OutingTests(unittest.TestCase):
         self.assertTrue(approach)
         for px,pz in list(reversed(approach))+deck[:len(deck)//2+1]:
             height=roads.sample(px,pz,0.,True)
-        self.assertAlmostEqual(height,5.8)
+        self.assertGreaterEqual(height,5.8)
+        self.assertAlmostEqual(height,roads.lane_height(x,z,math.atan2(deck[-1][0]-deck[0][0],deck[-1][1]-deck[0][1]),0.,roads.deck),places=1)
         self.assertEqual(roads.sample(0,0,0.,True),0.)
 
     def test_driving_requests_detail_at_two_scales(self):

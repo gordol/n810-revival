@@ -89,6 +89,8 @@ class RiverDetailTests(unittest.TestCase):
         from pnw.river_walk import BERRY_BLUFF,BUSHES,FOX,BerryTrail,channel,site
         view=RainierView.__new__(RainierView)
         view.ski=None
+        view.run_toggle=False
+        view.parked_bike=None
         view.lens=view.regional=False
         view.binoculars=True
         view.album=[]

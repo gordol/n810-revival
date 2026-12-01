@@ -24,6 +24,80 @@ def distance_on_route(route, x, z):
 
 
 class TrafficDriveTests(unittest.TestCase):
+    def test_connected_lane_keeps_vehicle_and_siren_yields_on_its_level(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        north=traffic.make_route([(0.,-100.),(0.,0.)])
+        exit_lane=traffic.make_route([(0.,0.),(0.,200.)])
+        network=((10000010,north),(10000012,exit_lane))
+        cruiser=StreetRide('sports-car')
+        cruiser.heading=0.
+        cruiser.x,cruiser.z=1.8,-8.
+        cruiser.siren=True
+        sim=traffic.Traffic()
+        key=(10000010,0,17)
+        sim.cars[key]=(100.,10.,False)
+        sim.last=0.
+        sim.bodies[key]=Body(1.8,0.,0.,0.,10.,0.,1500.,2.,.95)
+        new=(10000012,0,15)
+        with patch.object(traffic,'traffic_tile',return_value=network),patch.object(traffic,'road_cells',return_value={}):
+            for tick in range(1,20):
+                sim.update(0.,0.,tick*.1,100,driver=cruiser,driver_height=0.)
+            self.assertIn(new,sim.bodies)
+            self.assertEqual(sim.cars[new][1],0.)
+            self.assertGreater(sim.bodies[new].x,2.5)
+            for tick in range(20,40):
+                sim.update(0.,0.,tick*.1,100,driver=cruiser,driver_height=8.)
+            self.assertGreater(sim.cars[new][1],3.)
+            self.assertAlmostEqual(sim.bodies[new].x,1.8)
+
+    def test_collision_displacement_cannot_leave_wreck_suspended(self):
+        from pnw.vehicle_impact import Body
+        sim=traffic.Traffic()
+        b=Body(2.1,0.,0.,3.,0.,0.,1500.,2.,1.,elevation=11.)
+        b.support_position=(1.8,0.)
+        sim.wrecks[(100,0,1)]=b
+        sim.last=0.
+        with patch.object(traffic,'traffic_tile',return_value=()),patch.object(traffic,'road_cells',return_value={}):
+            sim.update(0.,0.,.1,80,lane_height=lambda x,z,h,d:11. if x<=2. else 0.)
+        self.assertEqual((b.x,b.z,b.elevation,b.vx),(1.8,0.,11.,0.))
+
+    def test_brake_pressure_and_horn_dodge(self):
+        from pnw.outings import StreetRide
+        from pnw.foot_contacts import FootContacts
+        from pnw.vehicle_impact import Body
+        def stop(pressure):
+            car=StreetRide('sports-car')
+            car.speed=20.
+            for _ in range(60):car.advance(1/60,(0.,pressure))
+            return car.speed,car.tyre_squeal
+        light,quiet=stop(.2)
+        hard,squeal=stop(1.)
+        self.assertGreater(light-hard,6.)
+        self.assertEqual(quiet,0.)
+        self.assertGreater(squeal,.5)
+        feet=FootContacts()
+        for k,y in enumerate((0.,8.)):
+            feet.people[(0,k)]=Body(.5,5.,0.,0.,0.,0.,75.,.32,.32,elevation=y)
+        feet.horn(0.,0.,0.,0.,1.)
+        self.assertEqual(set(feet.dodges),{(0,0)})
+        self.assertGreater(feet.dodges[0,0][1],3.)
+
+    def test_impact_dispatches_medics_and_completes_transport(self):
+        from pnw.vehicle_impact import Body
+        from pnw.street_rescue import Casualty
+        x,z=location('sound',47.6088,-122.3403)
+        body=Body(x,z,0.,0.,0.,0.,75.,.32,.32)
+        case=Casualty(body,15.,0.,0.)
+        floor=lambda u,v:0.
+        case.advance(3.,floor)
+        self.assertGreater(case.joints[0][1],1.)
+        self.assertGreaterEqual(min(h for h,_ in case.joints),.08)
+        self.assertFalse(case.service(5.,floor)[0])
+        responders,_,_=case.service(7.,floor)
+        self.assertIn(responders[0][0],(20,60))
+        self.assertTrue(case.service(10000.,floor)[2])
+
     def test_first_hill_queue_clears_after_release(self):
         # A controlled signal creates repeatable demand on the actual game route.
         # Keep the same actor IDs through discharge so despawning cannot pass.
@@ -76,11 +150,13 @@ class TrafficDriveTests(unittest.TestCase):
         car=StreetRide('sports-car')
         car.x,car.z,car.heading,car.speed=0.,10.,0.,30.
         walker=Body(0.,5.,0.,0.,0.,0.,75.,.32,.32,elevation=4.)
-        car.stop_for_walkers((0.,0.),12.,[walker])
+        hits=[]
+        car.strike_walkers((0.,0.),12.,[walker],lambda *args:hits.append(args))
+        self.assertFalse(hits)
         self.assertEqual(car.z,10.)
-        car.stop_for_walkers((0.,0.),4.,[walker])
-        self.assertLess(car.z,5.)
-        self.assertEqual(car.speed,0.)
+        car.strike_walkers((0.,0.),4.,[walker],lambda *args:hits.append(args))
+        self.assertEqual(hits,[(walker,30.,0.)])
+        self.assertGreater(car.speed,25.)
 
     def test_each_drivable_deck_joins_at_grade_or_touches_ground(self):
         def ground(x,z):
@@ -113,12 +189,16 @@ class TrafficDriveTests(unittest.TestCase):
         for highway in ('I 90','SR 520'):
             edges = defaultdict(list)
             ground_nodes = set()
+            decks=traffic.highway_geometry()[1]
             for _,kind,tags,coords in freeway_data()['roads']:
                 if kind=='motorway' and tags.get('ref')==highway:
-                    if tags.get('bridge','no')=='no':
-                        ground_nodes.update(map(tuple,coords))
                     for a,b in pairwise(coords):
                         edges[tuple(a)].append(tuple(b))
+                        # Enter from an exposed road. A covered highway or a
+                        # bridge approach can extend well beyond its OSM tag.
+                        segment=tuple(location('sound',lat/1e7,lon/1e7) for lon,lat in (a,b))
+                        if decks.get(segment,(0,None))[1]==-1:
+                            ground_nodes.update((tuple(a),tuple(b)))
             for eastward in (True,False):
                 def start(p):return p[0]<-1222900000 if eastward else p[0]>-1222000000
                 def finish(p):return p[0]>-1222000000 if eastward else p[0]<-1222900000

@@ -14,6 +14,21 @@ from pnw.vehicle_impact import Body,StreetObstacles,walk_past_obstacles
 
 
 class RoadSurfaceTests(unittest.TestCase):
+    def test_elliott_way_width_follows_the_mapped_lane_count(self):
+        from pnw.seattle_places import street_lines
+        widths={width for name,_,_,width,_ in street_lines('seattle') if name=='Elliott Way'}
+        self.assertAlmostEqual(min(widths),3.95)
+        self.assertNotIn(8.,widths)
+
+    def test_yard_streams_long_siding_from_its_far_end(self):
+        from pnw.street_furniture import inventory,nearby
+        from pnw.terrain import location
+        self.assertTrue(inventory()['yard_outlines'])
+        x,z=location('sound',47.5815,-122.3385)
+        rails=[row for row in nearby(x,z,300) if row[0]=='siding' and math.dist(row[1:3],row[-2:])>800]
+        self.assertTrue(rails)
+        for rail in rails:self.assertIn(rail,nearby(*rail[-2:],10))
+
     def test_low_midspan_does_not_capture_walker_below_it(self):
         spans=[(1,'motorway',4.,(0,0),(0,10),10.,0.,.07),
                (1,'motorway',4.,(0,10),(0,30),20.,.7,0.),

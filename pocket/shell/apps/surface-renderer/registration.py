@@ -100,6 +100,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
             if self.pixel_scene:
                 self.pixel_scene.horizon_range=preferences.get('flight-horizon','Auto')
                 self.pixel_scene.ground_source=preferences.get('ground-source','Aerial')
+                self.pixel_scene.lighting_quality=preferences.get('lighting-quality','Auto')
                 self.pixel_scene.southpaw=preferences.get('stick-layout')=='Southpaw'
                 self.pixel_scene.look_gain={'Gentle':.65,'Standard':1.,'Quick':1.4}[preferences.get('look-speed','Standard')]
                 self.pixel_scene.pitch_sign=1. if preferences.get('flight-pitch')=='Push to climb' else -1.
@@ -356,7 +357,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
         def ground_key(self,key):
             scene=self.pixel_scene
             if not scene or getattr(scene,'notebook',None) or getattr(scene,'album',None):return False
-            if key in ('e','f') and (getattr(scene,'road',None) or getattr(scene,'outing',None) in ('market','tacoma') or (getattr(scene,'on_city_foot',lambda:False)() and (key=='f' or scene.outing!='hangar'))):
+            if key in ('e','f') and ((key=='e' and getattr(scene,'outing',None)=='helicopter') or getattr(scene,'road',None) or getattr(scene,'outing',None) in ('market','tacoma') or (getattr(scene,'on_city_foot',lambda:False)() and (key=='f' or scene.outing!='hangar'))):
                 return scene.change_car()
             if key=='m' and getattr(scene,'road',None):
                 scene.pause_game()
@@ -413,7 +414,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
             if key=='0' and scene and (not getattr(scene,'glider',None) or scene.outing=='helicopter'):
                 if kind=='press':return self.ground_key(key)
                 return True
-            if key in ('e','f') and (getattr(scene,'road',None) or getattr(scene,'outing',None) in ('market','tacoma') or (getattr(scene,'on_city_foot',lambda:False)() and (key=='f' or scene.outing!='hangar'))):
+            if key in ('e','f') and ((key=='e' and getattr(scene,'outing',None)=='helicopter') or getattr(scene,'road',None) or getattr(scene,'outing',None) in ('market','tacoma') or (getattr(scene,'on_city_foot',lambda:False)() and (key=='f' or scene.outing!='hangar'))):
                 if kind=='press':self.ground_key(key)
                 return True
             if getattr(scene,'road',None):
@@ -437,7 +438,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
             if getattr(scene,'bike',None) and key in ('space',' ','enter'):
                 if kind=='press' and self.ground_key(key):return True
             flight=getattr(self.pixel_scene,'glider',None)
-            if flight and key in ('left','right','up','down'):
+            if flight and (key in ('left','right','up','down') or (key in ('a','d') and (scene.outing=='helicopter' or hasattr(flight,'rudder')))):
                 if kind=='release':flight.keys.discard(key)
                 else:flight.keys.add(key)
                 return True
@@ -512,6 +513,7 @@ def outdoor_descriptor():
                   dict(id='stick-layout',label='Controller sticks',kind='choice',choices=('Standard','Southpaw'),default='Standard'),
                   dict(id='look-speed',label='Controller look',kind='choice',choices=('Gentle','Standard','Quick'),default='Standard'),
                   dict(id='flight-pitch',label='Flight stick pitch',kind='choice',choices=('Pull to climb','Push to climb'),default='Pull to climb'),
+                  dict(id='lighting-quality',label='Scene lighting',kind='choice',choices=('Auto','Low','High'),default='Auto'),
                   dict(id='flight-roll',label='Aileron response',kind='choice',choices=('Gentle','Standard','Quick'),default='Standard')),
         help=(('Explore',('W/S walk; A/D strafe; arrows turn.','I/K look up/down; ground follows metre-scale terrain.','O opens saved terrain viewpoints in Scenery.',
                           'Fictional ruins; real elevation data; existing Lab marmot/eagle.')),),factory=create_outdoors)

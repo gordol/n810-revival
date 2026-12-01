@@ -7,6 +7,17 @@ from pnw.terrain import location
 from pnw.vehicle_impact import Body, collide, contact
 
 @lru_cache(maxsize=1)
+def mapped_decks():
+    decks={}
+    for deck,(_,kind,_,points,before,after) in enumerate(overpasses()):
+        if kind=='footway':continue
+        path=[tuple(round(v,1) for v in point) for point in (*reversed(before),*points,*after)]
+        for a,b in zip(path,path[1:]):
+            decks[a,b]=decks[b,a]=deck
+    return decks
+
+
+@lru_cache(maxsize=1)
 def highway_geometry():
     """Index the directed OSM pavement used to draw the freeway."""
     nodes={}
@@ -78,24 +89,34 @@ def routes():
 
 @lru_cache(maxsize=1)
 def local_streets():
-    return [points for city in ('seattle','tacoma','airports')
+    from pnw.seattle_places import _city_streets
+    return [points[::-1] if _city_streets(city)[1].get(points,(0,0))[1]==-1 else points for city in ('seattle','tacoma','airports')
             for _,kind,points,_,_ in street_lines(city)
-            if kind in ('primary','secondary','tertiary') and math.dist(points[0],points[-1])>100]
+            if kind in ('primary','secondary','tertiary','residential','unclassified') and len(points)>1]
 
 
-def make_route(points,highways=False,lane_count=0):
+class Route(tuple):
+    def __new__(cls,spans,ends,cells,motorway=False,local=False):
+        route=super().__new__(cls,(spans,ends,cells))
+        route.local=local
+        route.motorway=motorway
+        return route
+
+
+def make_route(points,highways=False,lane_count=0,decks=None,motorway=False,local=False):
     profiles=highway_geometry()[1] if highways else {}
     spans=[];ends=[];cells={};start=0.
     for a,b in zip(points,points[1:]):
         length=math.dist(a,b)
         if length<.01:continue
         profile=profiles.get((tuple(a),tuple(b)),(0,None)) if profiles else (lane_count,None)
+        if decks is not None:profile=(lane_count,decks.get((tuple(a),tuple(b)),-1))
         spans.append((*a,(b[0]-a[0])/length,(b[1]-a[1])/length,start,*profile))
         for i in range(math.floor(min(a[0],b[0])/256),math.floor(max(a[0],b[0])/256)+1):
             for j in range(math.floor(min(a[1],b[1])/256),math.floor(max(a[1],b[1])/256)+1):
                 cells.setdefault((i,j),[]).append(len(spans)-1)
         start+=length;ends.append(start)
-    return spans,ends,cells
+    return Route(spans,ends,cells,motorway,local)
 
 
 @lru_cache(maxsize=1024)
@@ -103,15 +124,15 @@ def mapped_paths(way,directions,blob):
     import json,zlib
     points=json.loads(zlib.decompress(blob))
     count=directions&3
-    lanes=directions>>2 if count==1 else 0
-    return [make_route(points if i==0 else points[::-1],lane_count=lanes) for i in range(count)]
+    lanes=((directions&255)>>2) if count==1 else 0
+    return [make_route(points if i==0 else points[::-1],lane_count=lanes,decks=mapped_decks(),motorway=bool(directions&256),local=bool(directions&512)) for i in range(count)]
 
 
 @lru_cache(maxsize=4)
-def includes_city_streets(path):
+def pack_version(path):
     import sqlite3
     with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True) as db:
-        return db.execute('PRAGMA user_version').fetchone()[0]>=13
+        return db.execute('PRAGMA user_version').fetchone()[0]
 
 
 @lru_cache(maxsize=96)
@@ -169,13 +190,24 @@ def half_length(identity):
 
 def point(route,at,lane):
     spans,ends,_=route
-    x,z,dx,dz,start,lanes,_=spans[min(bisect_left(ends,at),len(spans)-1)]
-    if lanes:
+    i=min(bisect_left(ends,at),len(spans)-1)
+    x,z,dx,dz,start,lanes,_=spans[i]
+    if lanes>0:
         # Route streams use the two rightmost lanes; one-lane links merge
         # both streams onto their centre. Keep a stopped vehicle inside it.
         outer=(lanes-1)*1.8
         lane=max(-outer,min(outer,lane+outer-1.8))
-    return x+dx*(at-start)+dz*lane,z+dz*(at-start)-dx*lane,math.atan2(dx,dz)
+    # Adjacent offset lines meet at the angle bisector, including at bends.
+    # Interpolate those endpoints so the lane never jumps sideways at a node.
+    length=ends[i]-start
+    t=max(0.,min(1.,(at-start)/length))
+    shift=0.
+    for j,weight in ((i-1,1.-t),(i+1,t)):
+        if 0<=j<len(spans):
+            ex,ez=spans[j][2:4]
+            tangent=(ex*dz-ez*dx)/max(.35,1.+dx*ex+dz*ez)
+            shift-=lane*tangent*weight
+    return x+dx*(at-start+shift)+dz*lane,z+dz*(at-start+shift)-dx*lane,math.atan2(dx,dz)
 
 ADAPTIVE_LIGHTS=(10,18,23)
 BEAM_PATTERNS=('Factory','Narrow','Wide')
@@ -203,21 +235,46 @@ def demand(x,z,hour):
     return (1.-.65*overnight)*(1.+urban*peak)
 
 
+def next_road(direction,route,network,index=-1):
+    spans,ends,_=route
+    ax,az,dx,dz,start,_,_=spans[index]
+    length=ends[index]-start
+    x,z=ax+dx*length,az+dz*length
+    cell=(math.floor(x/256),math.floor(z/256))
+    best=None
+    for outgoing,(parts,_,cells) in network.items():
+        if outgoing==direction:continue
+        if network[outgoing].local and not route.local:continue
+        for i in cells.get(cell,()):
+            u,v,ex,ez,station,lanes,_=parts[i]
+            if outgoing<2 and not lanes:continue
+            if math.hypot(x-u,z-v)>.25:continue
+            alignment=dx*ex+dz*ez
+            if alignment<-.65:continue
+            candidate=(-alignment,outgoing,station)
+            if best is None or candidate<best:best=candidate
+    return best[1:] if best else None
+
+
 class Traffic:
     def __init__(self):
         self.cars={}
         self.offsets={}
         self.last=None
+        self.center=None
         self.horn=False
         self.visible=[]
         self.bodies={}
         self.wrecks={}
         self.taken={}
         self.impact=0.
+        self.turns={}
+        self.network_keys=None
+        self.yielding=set()
         self.wall_tiles=()
         self.lane_clear={}
 
-    def clear_approach(self,route,at,home,direction,lane,radius,lane_height,walls):
+    def clear_approach(self,route,at,home,direction,lane,radius,lane_height,walls,lane_point):
         """Cache wall clearance along each lane before admitting a new driver."""
         spans,ends,_=route
         first=int(at//24)
@@ -228,7 +285,7 @@ class Traffic:
                 clear=True
                 for step in range(24):
                     pos=min(ends[-1],24*block+step)
-                    u,v,angle_at=point(route,pos,home)
+                    u,v,angle_at=lane_point(direction,route,pos,home)
                     level=lane_height(u,v,angle_at,spans[bisect_left(ends,pos)][6]) if lane_height else 0.
                     if any(w.contact(u,v,level+.75,1.35) for w in walls):
                         clear=False
@@ -258,20 +315,104 @@ class Traffic:
                     if not margin-.2<ahead<22 or not -other.length-1<approaching<22:continue
                     other_speed=math.hypot(other.vx,other.vz)
                     committed=abs(approaching)<other.length+1.
-                    if committed or (other_speed>1 and approaching/other_speed+.25<ahead/max(1.,speed)):
+                    if other_speed>.35 and (committed or approaching/other_speed+.25<ahead/max(1.,speed)):
                         clearance=min(clearance,ahead-margin)
         return clearance
 
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,walls=()):
         first_frame=self.last is None
         dt=min(.15,max(0.,age-self.last)) if self.last is not None else 0.
+        old_center=self.center
+        self.center=(x,z)
         self.last=age
-        visible=[];active={};offsets={}
+        visible=[];active={};offsets={};yielding=set()
         occupied={}
         if tuple(walls)!=self.wall_tiles:
             self.wall_tiles=tuple(walls)
             self.lane_clear.clear()
         previous=self.bodies
+        nearby=[(cx,cz) for cx in range(math.floor((x-radius)/256),math.floor((x+radius)/256)+1)
+                          for cz in range(math.floor((z-radius)/256),math.floor((z+radius)/256)+1)]
+        from pnw.regional_scenery import database_path
+        path=database_path().resolve()
+        network={}
+        version=pack_version(path)
+        if version<18:
+            end=len(routes())-len(local_streets()) if version>=13 else len(routes())
+            network={d:routes()[d] for cell in nearby for d in road_cells().get(cell,()) if d<end}
+        for i,j in {(cx//2,cz//2) for cx,cz in nearby}:
+            network.update(traffic_tile(path,i,j))
+        keys=frozenset(network)
+        if keys!=self.network_keys:
+            self.network_keys=keys
+            self.turns.clear()
+        def departure(direction,route):
+            if direction not in self.turns:
+                ends=route[1]
+                station=ends[-1]
+                turn=next_road(direction,route,network)
+                # A through trip takes the last legal turn before a cul-de-sac.
+                if turn is None:
+                    for i in range(len(ends)-2,-1,-1):
+                        if station-ends[i]>180:break
+                        turn=next_road(direction,route,network,i)
+                        if turn:
+                            station=ends[i]
+                            break
+                self.turns[direction]=(station,turn)
+            return self.turns[direction]
+        def turn_length(route,station,outgoing,entry):
+            return min(12.,station*.45,(outgoing[1][-1]-entry)*.45)
+
+        def lane_point(direction,route,at,offset):
+            if route[1][-1]-at<=200:
+                station,turn=departure(direction,route)
+                if turn:
+                    outgoing,entry=turn
+                    receiving=network[outgoing]
+                    length=turn_length(route,station,receiving,entry)
+                    if length>.1 and station-length<at<=station:
+                        # Use both halves of the junction. Rotating a long bus
+                        # on the approach sweeps its tail into oncoming traffic.
+                        t=(at-station+length)/length
+                        q=1.-t
+                        a,b,h=point(route,station-length,offset)
+                        c,d,k=point(receiving,entry+length,1.8)
+                        arm=length*2/3
+                        e,f=a+arm*math.sin(h),b+arm*math.cos(h)
+                        g,j=c-arm*math.sin(k),d-arm*math.cos(k)
+                        u=q**3*a+3*q*q*t*e+3*q*t*t*g+t**3*c
+                        v=q**3*b+3*q*q*t*f+3*q*t*t*j+t**3*d
+                        yaw=math.atan2(q*q*(e-a)+2*q*t*(g-e)+t*t*(c-g),
+                                       q*q*(f-b)+2*q*t*(j-f)+t*t*(d-j))
+                        return u,v,yaw
+            return point(route,at,offset)
+        for key,(at,speed,blocked) in tuple(self.cars.items()):
+            direction,lane,n=key
+            route=network.get(direction)
+            if not route or at<route[1][-1]-180 or key not in previous:continue
+            station,dest=departure(direction,route)
+            if at<station:continue
+            if at-station>max(.2,speed*.15+.1):
+                # A vehicle may have entered this route beyond its last turn.
+                if at<route[1][-1]:continue
+                station,dest=route[1][-1],next_road(direction,route,network)
+            if dest is None:
+                body=previous[key]
+                if math.hypot(body.x-x,body.z-z)<radius:
+                    self.cars[key]=(route[1][-1],0.,True)
+                continue
+            outgoing,start=dest
+            start+=turn_length(route,station,network[outgoing],start)
+            new=(outgoing,0,n+direction-outgoing)
+            if new in self.cars or new in self.wrecks:
+                self.cars[key]=(station,0.,True)
+                continue
+            self.cars[new]=(min(network[outgoing][1][-1],start+min(at-station,speed*.15)),speed,blocked)
+            del self.cars[key]
+            previous[new]=previous.pop(key)
+            self.offsets.pop(key,None)
+            if driver and getattr(driver,'stop_target',None)==key:driver.stop_target=new
         space={}
         def cell(body):return math.floor(body.x/20),math.floor(body.z/20)
         def reserve(key,body):space.setdefault(cell(body),{})[key]=body
@@ -284,31 +425,37 @@ class Traffic:
             if math.hypot(x-body.x,z-body.z)>radius+100:
                 del self.wrecks[key]
                 continue
+            old=getattr(body,"support_position",(body.x,body.z))
             body.coast(dt)
+            if lane_height:
+                level=lane_height(body.x,body.z,getattr(body,'lane_heading',body.heading),getattr(body,'deck',None))
+                if abs(level-body.elevation)>.45+.4*math.dist(old,(body.x,body.z)):
+                    body.x,body.z=old
+                    body.vx=body.vz=body.spin=0.
+                else:body.elevation=level
+                body.support_position=(body.x,body.z)
             reserve(key,body)
             identity=key[0]+key[2]
             visible.append((math.hypot(x-body.x,z-body.z),body.x,body.z,body.heading,identity,True,2,body.elevation,0.,math.hypot(body.vx,body.vz)))
+        merging={}
         for key,(at,_,_) in self.cars.items():
+            route=network.get(key[0])
+            if route and route[0][-1][5]==1 and 0<route[1][-1]-at<40:
+                station,turn=departure(key[0],route)
+                if turn and 0<station-at<40:
+                    outgoing,entry=turn
+                    if entry>15:merging.setdefault(outgoing,set()).add(entry)
             offset=self.offsets.get(key,(1.8,-1.8)[key[1]])
             for side,center in enumerate((1.8,-1.8)):
                 if abs(offset-center)<2.2:occupied.setdefault((key[0],side),[]).append((key,at))
-        nearby=[(cx,cz) for cx in range(math.floor((x-radius)/256),math.floor((x+radius)/256)+1)
-                          for cz in range(math.floor((z-radius)/256),math.floor((z+radius)/256)+1)]
-        directions={d for cell in nearby for d in road_cells().get(cell,())}
-        from pnw.regional_scenery import database_path
-        path=database_path().resolve()
-        end=len(routes())-len(local_streets()) if includes_city_streets(path) else len(routes())
-        network={d:routes()[d] for d in directions if d<end}
-        for i,j in {(cx//2,cz//2) for cx,cz in nearby}:
-            network.update(traffic_tile(path,i,j))
         for direction,route in sorted(network.items()):
             spans,ends,cells=route
             indices={i for cell in nearby for i in cells.get(cell,())}
             if not indices:continue
-            for lane,pace in enumerate((24.,29.) if direction<2 else (12.,)):
+            fast=direction<2 or getattr(route,"motorway",False)
+            for lane,pace in enumerate((24.,29.) if fast else (7.,) if route.local else (12.,)):
                 home=(1.8,-1.8)[lane]
-                gap=69.+lane*11 if direction<2 else 156.
-                gap*=.5
+                gap=(69.+lane*11)*.5 if fast else 390. if route.local else 156.
                 shift=age*pace+(direction%4096)*32+lane*48
                 ids={n for i in indices for n in range(math.ceil((spans[i][4]-shift)/gap),
                                                          math.floor((ends[i]-shift)/gap)+1)}
@@ -325,21 +472,39 @@ class Traffic:
                     if direction<2 and not lane_count:continue
                     if lane and key not in previous and lane_count==1:continue
                     lateral=self.offsets.get(key,home)
-                    px,pz,angle=point(route,at,lateral)
+                    px,pz,angle=lane_point(direction,route,at,lateral)
                     distance=math.hypot(x-px,z-pz)
                     if distance>radius+30:continue
                     if key not in previous:
+                        if ends[-1]<50:continue
+                        if ends[-1]-at<2*radius:
+                            station,turn=departure(direction,route)
+                            if at>station or (turn is None and math.dist(point(route,station,0)[:2],(x,z))<radius):
+                                continue
                         density=demand(px,pz,hour)
                         threshold=density-1. if n%2 else density
                         draw=((n*2654435761 ^ direction*2246822519 ^ lane*3266489917)&65535)/65536.
                         if draw>=threshold:continue
-                        if not first_frame and distance<radius and (distance<42 or at>pace*dt+.01):
-                            continue
+                        if not first_frame:
+                            # Admit incoming trips when they cross the outer simulation
+                            # boundary. Retrying every virtual car throughout the ring
+                            # creates new traffic alongside queues and at route ends.
+                            if distance<radius:continue
+                            prior=point(route,max(0.,at-dt*pace),lateral)
+                            if math.dist(prior[:2],old_center)<=radius+30:continue
                     clearance=leader-at-half_length(n+direction)-1.
+                    for entry in merging.get(direction,()):
+                        if 22<entry-at<48:clearance=min(clearance,entry-at-20.)
+                    if ends[-1]-at<210:
+                        station,turn=departure(direction,route)
+                        if turn and spans[-1][5]==1 and 20<station-at<46:
+                            outgoing,start=turn
+                            if any(-18<other-start<8 for _,other in occupied.get((outgoing,0),())):
+                                clearance=min(clearance,station-at-18)
                     obstacle=driver or pedestrian
                     py=lane_height(px,pz,angle,spans[bisect_left(ends,at)][6]) if lane_height else 0.
                     if walls and key not in previous and not self.clear_approach(
-                            route,at,home,direction,lane,radius,lane_height,walls):
+                            route,at,home,direction,lane,radius,lane_height,walls,lane_point):
                         continue
                     clearance=self.crossing_clearance(space,key,px,pz,py,angle,speed,half_length(n+direction),clearance)
                     for lx,lz,bearing,red,height in signals:
@@ -349,22 +514,33 @@ class Traffic:
                         dx,dz=lx-px,lz-pz
                         along=dx*math.sin(angle)+dz*math.cos(angle)
                         across=dx*math.cos(angle)-dz*math.sin(angle)
-                        if 0<along<85 and abs(across)<6.5:clearance=min(clearance,along-half_length(n+direction)-1.8)
+                        # Stop behind the mouth. Traffic already inside clears
+                        # the junction when the phase changes.
+                        bar=half_length(n+direction)+(1.8 if red is None else 5.)
+                        if bar-.15<along<85 and abs(across)<6.5:clearance=min(clearance,along-bar)
                     obstacle_height=driver_height if driver else pedestrian.elevation if pedestrian else None
                     if obstacle and (obstacle_height is None or abs(py-obstacle_height)<2.7):
                         dx,dz=obstacle.x-px,obstacle.z-pz
                         along=dx*math.sin(angle)+dz*math.cos(angle)
                         across=dx*math.cos(angle)-dz*math.sin(angle)
                         if abs(across)<2.1 and along>=0:clearance=min(clearance,along-half_length(n+direction)-2.6)
-                        on_freeway=direction<2 and spans[bisect_left(ends,at)][5]>=2
+                        on_freeway=fast and spans[bisect_left(ends,at)][5]>=2
                         if driver and on_freeway and lateral==home and 12<along<38 and abs(across)<2.1:
                             adjacent=occupied.get((direction,1-lane),())
                             if all(abs(other-at)>32 for _,other in adjacent):
                                 self.offsets[key]=lateral-home*.001
                     changing=lateral!=home or self.offsets.get(key,home)!=home
                     pulling_over=driver is not None and getattr(driver,'stop_target',None)==key
-                    if pulling_over:
-                        lateral+=max(0.,min(2.8-lateral,dt*.9))
+                    siren_near=(driver and getattr(driver,'siren',False) and distance<85
+                                and (driver_height is None or abs(py-driver_height)<2.7)
+                                and abs(across)<10 and
+                                (-80<along<12 or (along>=0 and math.cos(driver.heading-angle)<-.7)))
+                    if pulling_over or siren_near:
+                        yielding.add(key)
+                        lateral+=max(0.,min(2.8-lateral,dt*1.4))
+                    elif key in self.yielding:
+                        lateral+=max(-dt*1.4,min(dt*1.4,home-lateral))
+                        if abs(home-lateral)>.001:yielding.add(key)
                     elif changing:
                         target_lane=1-lane
                         neighbors=occupied.setdefault((direction,target_lane),[])
@@ -375,19 +551,25 @@ class Traffic:
                             if k!=key and other>at:clearance=min(clearance,other-at-5.)
                     offsets[key]=lateral
                     target=min(pace,math.sqrt(2*6.*max(0.,clearance-2)))
-                    if pulling_over:target=0.
+                    if pulling_over or siren_near:
+                        # Clear the intersection before stopping at its far curb.
+                        in_junction=any(abs(py-h)<2.5 and math.hypot(px-u,pz-v)<9
+                                        for u,v,_,_,h in signals)
+                        if not in_junction:target=0.
+                        else:target=min(target,4.)
                     speed+=max(-8.*dt,min(3.*dt,target-speed))
                     at+=max(0.,min(clearance,dt*speed))
                     stopped=clearance<5
                     if obstacle and stopped and not blocked and distance<14:self.horn=True
                     active[key]=(at,speed,stopped)
-                    px,pz,angle=point(route,at,lateral)
+                    px,pz,angle=lane_point(direction,route,min(at,ends[-1]),lateral)
                     identity=n+direction
                     kind=vehicle_type(identity)
                     body=Body(px,pz,angle,speed*math.sin(angle),speed*math.cos(angle),0.,
                               {11:10500.,12:18000.,5:2200.,17:2250.,18:1950.,19:260.}.get(kind,1500.),half_length(identity),.36 if kind==19 else 1.2 if kind in (11,12) else .95)
                     cx,cz=cell(body)
                     deck=spans[min(bisect_left(ends,at),len(ends)-1)][6]
+                    body.deck,body.lane_heading=deck,angle
                     body.elevation=lane_height(px,pz,angle,deck) if lane_height else py
                     blocked_by_traffic=any(abs(body.elevation-other.elevation)<2.7 and contact(body,other) for u in range(cx-1,cx+2)
                         for v in range(cz-1,cz+2) for k,other in space.get((u,v),{}).items() if k!=key)
@@ -405,7 +587,8 @@ class Traffic:
                             continue
                         body=previous[key]
                         px,pz,angle=body.x,body.z,body.heading
-                        active[key]=(self.cars[key][0],0.,True)
+                        last=self.cars[key][0]
+                        active[key]=(last,0.,True)
                         offsets[key]=self.offsets.get(key,home)
                         body.vx=body.vz=speed=0.
                     if key in previous:space.get(cell(previous[key]),{}).pop(key,None)
@@ -418,6 +601,7 @@ class Traffic:
                         curve=math.remainder(ahead-angle,math.tau)*.5
                     visible.append((distance,px,pz,angle,n+direction,speed<pace-2,
                                     (1 if home<0 else -1) if 0<abs(lateral+home)<3.6 else 0,body.elevation,curve,speed))
+        self.yielding=yielding
         self.offsets=offsets
         self.cars=active
         if driver and getattr(driver,"stop_target",None) not in active:driver.stop_target=None
@@ -435,9 +619,10 @@ class Traffic:
                 choices.append((along,key))
         return min(choices)[1] if choices else None
 
-    def nearest_car(self,x,z):
+    def nearest_car(self,x,z,elevation=None):
         return min(((min(math.hypot(u-x,v-z) for u,v in body.discs())-body.radius,key,body)
-                    for rows in (self.bodies,self.wrecks) for key,body in rows.items()),
+                    for rows in (self.bodies,self.wrecks) for key,body in rows.items()
+                    if elevation is None or abs(elevation-body.elevation)<1.5),
                    key=lambda entry:entry[0],default=(math.inf,None,None))
 
     def separate_walker(self,x,z,elevation):
@@ -472,6 +657,7 @@ class Traffic:
                 if elevation is not None and abs(elevation-body.elevation)>2.7:continue
                 if contact(player,body) is None:continue
                 old_damage=body.damage
+                if key not in self.wrecks:body.support_position=(body.x,body.z)
                 impact=collide(player,body)
                 if not damage:body.damage=old_damage
                 body.parked_at=self.last or 0.

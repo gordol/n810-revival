@@ -67,8 +67,14 @@ def delivery_route():
     return tuple(points)
 
 
+@lru_cache(maxsize=1)
+def street_lane_data():
+    import json
+    return json.loads((Path(__file__).resolve().parents[1]/'assets/seattle/street-lanes.json').read_text())
+
+
 @lru_cache(maxsize=3)
-def street_lines(city):
+def _city_streets(city):
     from pnw.terrain import location
     import json
     if city=='airports':
@@ -76,15 +82,29 @@ def street_lines(city):
         from pnw.regional_scenery import database_path
         db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
         try:
-            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='airport_roads'").fetchone():return ()
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='airport_roads'").fetchone():return (),{}
             rows=[(name,kind,json.loads(points)) for name,kind,points in db.execute('SELECT name,kind,points FROM airport_roads')]
         finally:db.close()
     else:
         source=Path(__file__).resolve().parents[1]/'assets/seattle'/('tacoma-streets.json' if city=='tacoma' else 'streets.json')
-        rows=json.loads(source.read_text()).values()
-    return tuple((name,kind,tuple(location('sound',lat/1e7,lon/1e7) for lon,lat,*_ in coords),
-                  {'primary':8.,'secondary':7.,'tertiary':5.5,'pedestrian':3.}.get(kind,4.4),tuple(len(c)==3 for c in coords))
-                 for name,kind,coords in rows)
+        rows=[(*row,*street_lane_data().get(way,(0,0))) for way,row in json.loads(source.read_text()).items()]
+    lines=[]
+    markings={}
+    for name,kind,coords,*style in rows:
+        points=tuple(location('sound',lat/1e7,lon/1e7) for lon,lat,*_ in coords)
+        half={'primary':8.,'secondary':7.,'tertiary':5.5,'pedestrian':3.}.get(kind,4.4)
+        if style and any(style):
+            lanes,oneway=style
+            lanes=max(1,lanes)
+            half=lanes*1.65+.65
+            markings[points]=(lanes,oneway)
+        lines.append((name,kind,points,half,tuple(len(c)==3 for c in coords)))
+    return tuple(lines),markings
+
+
+def street_lines(city):
+    return _city_streets(city)[0]
+
 
 @lru_cache(maxsize=1)
 def tacoma_corridor():
@@ -128,7 +148,7 @@ def driving_lanes(corridor_only=False):
     lines=tacoma_corridor() if corridor_only else (*road_lines(),*street_lines('airports'),('Delivery','access',delivery_route(),3.,()))
     if not corridor_only:
         lines=(*lines,*((name,kind,list(reversed(before))+points+after,width,())
-                        for name,kind,width,points,before,after in overpasses() if kind!='footway'))
+                        for name,kind,width,points,before,after in overpasses() if kind not in ('footway','tunnel','cut')))
     for _,kind,points,width,_ in lines:
         if kind=='pedestrian':continue
         for (x,z),(ex,ez) in zip(points,points[1:]):
@@ -255,10 +275,12 @@ def streets(height,quad,field=None):
               for path in (tuple(reversed(before))+tuple(points)+tuple(after),)
               for a,b in zip(path,path[1:])}
     lines=road_lines()
+    markings={**_city_streets('seattle')[1],**_city_streets('tacoma')[1]}
     ramps=ground_ramp_cells(lines,elevated)
     junctions={}
     for name,kind,points,half,crossings in lines:
         for pt in (points[0],points[-1]):junctions.setdefault(pt,set()).add(name)
+        style=markings.get(tuple(points))
         # Adjacent road strips share a cross-section, through each bend.
         def normal(a,b):
             dx,dz=b[0]-a[0],b[1]-a[1]
@@ -309,7 +331,14 @@ def streets(height,quad,field=None):
                 band(-half,half,t,end,.045,(.25,.26,.255))
                 for side in (-1,1):
                     band(side*half,side*(half+1.8),t,end,.14,(.57,.55,.50),.260)
-                if kind in ('primary','secondary'):
+                if style:
+                    lanes,oneway=style
+                    for n in range(1,lanes):
+                        stripe=half*(2*n/lanes-1)
+                        center=not oneway and 2*n==lanes
+                        band(stripe-.07,stripe+.07,t,end if center else min(end,t+4),.068,
+                             (.83,.68,.35) if center else (.85,.85,.80))
+                elif kind in ('primary','secondary'):
                     band(-.07,.07,t,min(end,t+5),.068,(.83,.68,.35))
             if crossings[i]:
                 for n in range(-int(half),int(half)):
@@ -394,9 +423,16 @@ def overpasses(include_region=True):
     import sqlite3
     with sqlite3.connect(database_path().resolve().as_uri()+'?mode=ro',uri=True) as db:
         if include_region and db.execute("SELECT 1 FROM sqlite_master WHERE name='regional_bridges'").fetchone():
-            for name,kind,width,data in db.execute('SELECT name,kind,width,points FROM regional_bridges ORDER BY way'):
+            approaches={}
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='bridge_approaches'").fetchone():
+                approaches={way:(list(map(tuple,json.loads(a))),list(map(tuple,json.loads(b))))
+                            for way,a,b in db.execute('SELECT * FROM bridge_approaches')}
+            for way,name,kind,width,data in db.execute('SELECT way,name,kind,width,points FROM regional_bridges ORDER BY way'):
                 points=[tuple(p) for p in json.loads(data)]
-                spans.append((name,kind,width,points,[],[]))
+                spans.append((name,kind,width,points,*approaches.get(way,([],[]))))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone():
+                for kind,lanes,blob in db.execute('SELECT kind,lanes,points FROM passages ORDER BY way'):
+                    spans.append(('',kind,lanes*1.8+.55,list(map(tuple,json.loads(blob))),[],[]))
     # Use the same approaches for mesh generation, ground pavement and traffic.
     # An approach dropped only by the deck builder leaves a hole in both meshes.
     ground=ground_freeway_nodes()
@@ -425,21 +461,51 @@ def bridge_spans(height,include_region=True):
     with sqlite3.connect(database_path().resolve().as_uri()+'?mode=ro',uri=True) as db:
         layered=db.execute("SELECT 1 FROM sqlite_master WHERE name='bridge_layers'").fetchone()
         layers={(ax,az,bx,bz):level for ax,az,bx,bz,level in db.execute('SELECT * FROM bridge_layers')} if layered else {}
+        covered=db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone()
+        depths=[r[0] for r in db.execute('SELECT depth FROM passages ORDER BY way')] if covered and include_region else []
     ground_joins=ground_freeway_nodes()
     endpoints={}
     records=[]
+    passages=[]
     for bridge,(_,kind,half,points,before,after) in enumerate(overpasses(include_region)):
         distances=[0.]
         for a,b in zip(points,points[1:]):
             distances.append(distances[-1]+math.dist(a,b))
         total=distances[-1]
         if not total:continue
+        if kind in ('tunnel','cut'):
+            passages.append((bridge,kind,half,points,total,depths[len(passages)]))
+            continue
         grade=max(-.045,min(.045,(height(*points[-1])-height(*points[0]))/total))
         a,b=sorted(tuple(round(v) for v in pt) for pt in (points[0],points[-1]))
         base=max(height(*point)-grade*d for point,d in zip(points,distances))+5.8*layers.get((*a,*b),1)
         for point,y in ((points[0],base),(points[-1],base+grade*total)):
             endpoints.setdefault((point,kind=='footway'),[]).append(y)
         records.append((bridge,kind,half,points,before,after,base,grade,total))
+    # Bound the rise from every abutment along the connected viaduct.
+    # Short OSM ways at a fork share a grade budget with their approaches.
+    from collections import defaultdict
+    from heapq import heapify,heappop,heappush
+    adjacency=defaultdict(list)
+    levels={}
+    for _,kind,_,points,before,after,_,_,total in records:
+        for p,q,extension in ((points[0],points[-1],before),(points[-1],points[0],after)):
+            node,other=(p,kind=='footway'),(q,kind=='footway')
+            adjacency[node].append((other,total))
+            if len(endpoints[node])==1 and not extension or p in ground_joins:
+                levels[node]=height(*p)+.055
+            else:levels[node]=max(endpoints[node])
+    queue=[(h,node) for node,h in levels.items()]
+    heapify(queue)
+    while queue:
+        h,node=heappop(queue)
+        if h!=levels[node]:continue
+        for other,d in adjacency[node]:
+            limit=h+.085*d
+            if levels[other]>limit:
+                levels[other]=limit
+                heappush(queue,(limit,other))
+    bundled=len(overpasses(False))
     for bridge,kind,half,points,before,after,base,grade,total in records:
         start,end=points[0],points[-1]
         joins=[endpoints[p,kind=='footway'] for p in (start,end)]
@@ -451,21 +517,30 @@ def bridge_spans(height,include_region=True):
         # Short ramp ways often connect pavement directly to a shared deck.
         # Both end heights are known; lifting the middle toward an invented
         # clearance first creates a crest just before the elevated junction.
-        ramp_profile=kind=='motorway_link' and not (lead or tail)
-        y0=height(*start)+.055 if joins_ground[0] else max(joins[0])
-        y1=height(*end)+.055 if joins_ground[1] else max(joins[1])
+        regional=bridge>=bundled
+        ramp_profile=(regional or kind=='motorway_link') and not (lead or tail)
+        y0=height(*start)+.055 if joins_ground[0] else levels[start,kind=='footway']
+        y1=height(*end)+.055 if joins_ground[1] else levels[end,kind=='footway']
         def elevation(point,d):
             if ramp_profile and not all(joins_ground):
                 return y0+(y1-y0)*max(0.,min(1.,d/total))
             bed=height(*point)+.055
             fraction=max(0.,min(1.,d/total))
-            deck=max(joins[0])*(1-fraction)+max(joins[1])*fraction
+            deck=(max(joins[0]) if joins_ground[0] else y0)*(1-fraction)+(max(joins[1]) if joins_ground[1] else y1)*fraction
             weight=1.
             if len(joins[0])==1 or start in ground_joins:
                 weight=min(weight,(d+lead_len)/lead_len if lead_len else d/min(75.,total*.5))
             if len(joins[1])==1 or end in ground_joins:
                 weight=min(weight,(total+tail_len-d)/tail_len if tail_len else (total-d)/min(75.,total*.5))
-            result=bed+(deck-bed)*max(0.,min(1.,weight))
+            weight=max(0.,min(1.,weight))
+            weight=weight*weight*(3.-2.*weight)
+            if ramp_profile and all(joins_ground):
+                # A short isolated span has insufficient run for a high crest.
+                # Ease both vertical curves into the road with horizontal tangents.
+                chord=y0+(y1-y0)*fraction
+                rise=min(max(0.,deck-chord),total*.08/3.)
+                return chord+rise*weight
+            result=bed+(deck-bed)*weight
             if ramp_profile:
                 grade_limit=max(.08,abs(y1-y0)/total)
                 result=min(result,y0+grade_limit*d,y1+grade_limit*(total-d))
@@ -483,6 +558,44 @@ def bridge_spans(height,include_region=True):
                 yield bridge,kind,half,prev,point,length/steps,y,(top-y)/(length/steps)
                 prev,y=point,top
             chain+=length
+
+    # Chain all covered and open-cut ways before fitting portal approaches.
+    # A split in map tagging never sends a vehicle up to the street above.
+    links=defaultdict(list)
+    for _,_,_,points,total,_ in passages:
+        a,b=points[0],points[-1]
+        links[a].append((b,total));links[b].append((a,total))
+    portal={node:0. for node,j in links.items() if len(j)==1 or (node,False) in endpoints}
+    queue=[(0.,node) for node in portal]
+    heapify(queue)
+    while queue:
+        d,node=heappop(queue)
+        if d!=portal[node]:continue
+        for end,length in links[node]:
+            if d+length<portal.get(end,math.inf):
+                portal[end]=d+length
+                heappush(queue,(d+length,end))
+    depth_at={}
+    for _,_,_,points,_,depth in passages:
+        for p in (points[0],points[-1]):depth_at[p]=max(depth,depth_at.get(p,0))
+    for bridge,kind,half,points,total,depth in passages:
+        start,end=points[0],points[-1]
+        def floor(p,d):
+            depth_m=6.*((1-d/total)*depth_at[start]+d/total*depth_at[end])
+            return height(*p)+.055-min(depth_m,.065*(portal.get(start,math.inf)+d),
+                                       .065*(portal.get(end,math.inf)+total-d))
+        at=0.
+        for a,b in zip(points,points[1:]):
+            length=math.dist(a,b)
+            if length<.01:continue
+            steps=math.ceil(length/8.)
+            prev=a;y=floor(a,at)
+            for i in range(1,steps+1):
+                f=i/steps;p=b if i==steps else (a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]))
+                top=floor(p,at+f*length)
+                yield bridge,kind,half,prev,p,length/steps,y,(top-y)/(length/steps)
+                prev,y=p,top
+            at+=length
 
 
 def approach_crossfall(deck,center_ground):
@@ -518,8 +631,10 @@ class BridgeRoads:
             for x,z,y in ends:
                 self.joins.setdefault((x,z),set()).add(bridge)
                 if abs(y-height(x,z))<.25:self.entries[bridge].append((x,z))
+        self.covered={i for i,r in enumerate(overpasses()) if r[1] in ('cut','tunnel')}
         self.deck=None
         self.last_height=None
+        self.last_position=None
 
     def joint_offset(self,x,z):
         """Small expansion seam at either abutment of the occupied bridge."""
@@ -552,7 +667,7 @@ class BridgeRoads:
             if kind=='footway' and not self.allow_paths:continue
             if deck is not None and bridge!=deck:continue
             alignment=abs(dx*sn+dz*cs)
-            if alignment<.92:continue
+            if deck is None and alignment<.92:continue
             along=max(0.,min(length,(x-ax)*dx+(z-az)*dz))
             gap=math.hypot(x-ax-dx*along,z-az-dz*along)
             if gap<=width:
@@ -577,7 +692,9 @@ class BridgeRoads:
             connected=bridge==self.deck
             if update and not connected:
                 if self.deck is None:
-                    connected=abs(top-ground)<.8 and any(math.hypot(x-u,z-v)<width+4 for u,v in self.entries[bridge])
+                    movement=math.dist(self.last_position,(x,z)) if self.last_position else 0.
+                    following=movement<.001 or abs(dx*(x-self.last_position[0])+dz*(z-self.last_position[1]))>.75*movement
+                    connected=following and abs(top-ground)<.8 and any(math.hypot(x-u,z-v)<width+4 for u,v in self.entries[bridge])
                 elif abs(top-self.last_height)<.85:
                     connected=any(self.deck in self.joins.get(pt,()) and math.dist((x,z),pt)<width+4
                                   for pt in ((ax,az),(bx,bz)))
@@ -585,6 +702,7 @@ class BridgeRoads:
                 candidate=(abs(projected-along)>.001,bridge!=self.deck,gap,bridge,top)
                 if best is None or candidate<best:best=candidate
         if update:
+            self.last_position=(x,z)
             self.deck=best[-2] if best else None
             self.last_height=best[-1] if best else None
         return best[-1] if best else ground
@@ -601,6 +719,17 @@ def bridge_mesh(height,quad,box,spans=None):
                 neighboring.setdefault((i,j),[]).append(span)
     for _,parts in groupby(spans,key=lambda row:row[0]):
         bridge_sections(list(parts),height,quad,box,neighboring)
+
+
+@lru_cache(maxsize=1)
+def bridge_stripes():
+    import sqlite3
+    from pnw.regional_scenery import database_path
+    with sqlite3.connect(database_path().resolve().as_uri()+'?mode=ro',uri=True) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='bridge_styles'").fetchone():return {}
+        offset=len(overpasses(False))
+        return {offset+i:(lanes,backward,reverse) for i,(lanes,backward,reverse) in enumerate(db.execute(
+            'SELECT lanes,backward,reversed FROM regional_bridges LEFT JOIN bridge_styles USING(way) ORDER BY way')) if lanes}
 
 
 def bridge_sections(spans,height,quad,box,neighboring):
@@ -625,6 +754,23 @@ def bridge_sections(spans,height,quad,box,neighboring):
             quad([section_point(0,left,h1),section_point(1,left,h1),
                   section_point(1,right,h2),section_point(0,right,h2)],color,material)
         strip(-half,0,half,0,(.30,.31,.31),.249)
+        if kind in ('tunnel','cut'):
+            # Retaining walls meet the ground above. Covered sections have
+            # an interior ceiling and regularly spaced overhead fixtures.
+            h=5.1
+            for edge in (-half,half):
+                strip(edge,0,edge,h,(.36,.37,.36))
+            if kind=='tunnel':
+                strip(-half,h,half,h,(.28,.29,.29))
+                if int((chain+length)/18)!=int(chain/18):
+                    strip(-.095,h-.04,.095,h-.04,(.96,.84,.63))
+            lanes=max(1,round((half-.55)/1.8))
+            for j in range(lanes+1):
+                offset=(-half+.32)+(2*half-.64)*j/lanes
+                if j in (0,lanes) or int(chain/8)%2==0:
+                    strip(offset-.065,.018,offset+.065,.018,(.86,.83,.68))
+            chain+=length
+            continue
         strip(-half,-.8,half,-.8,(.27,.28,.27))
         for side in (-1,1):
             edge=side*half
@@ -661,11 +807,23 @@ def bridge_sections(spans,height,quad,box,neighboring):
                         quad([edge_point(left,u,h),edge_point(right,u,h),edge_point(right,v,k),edge_point(left,v,k)],color,0.)
                 first=j+1
         if kind!='footway':strip(half-.55,.012,half-.42,.012,(.89,.87,.77))
-        if kind in ('motorway','motorway_link'):
-            strip(-half+.2,.02,-half+.34,.02,(.86,.76,.45))
-            for lane in range(1,round((half-.6)/1.8)):
-                stripe=-half+.6+lane*3.6
-                if int((x+z)/9)%2:strip(stripe,.02,stripe+.12,.02,(.84,.84,.8))
+        if kind!='footway':
+            lanes,backward,reverse=bridge_stripes().get(bridge,(max(1,round((half-.55)/1.8)),
+                0 if kind.endswith('_link') or kind=='motorway' or half<3. else max(1,round((half-.55)/3.6)),False))
+            stripe_color=(.86,.74,.40)
+            strip(-half+.35,.018,-half+.48,.018,stripe_color if backward==0 and not reverse else (.86,.86,.83))
+            for lane in range(1,lanes):
+                stripe=-half+.55+(2*half-1.1)*lane/lanes
+                if lane==backward:
+                    strip(stripe-.075,.025,stripe+.075,.025,stripe_color)
+                else:
+                    at=-(chain%12.)
+                    while at<length:
+                        first,last=max(0.,at)/length,min(length,at+4.)/length
+                        if last>first:
+                            quad([edge_point(f,stripe+w,.025) for f,w in
+                                  ((first,-.075),(last,-.075),(last,.075),(first,.075))],(.85,.85,.82),0.)
+                        at+=12.
         if chain<=next_pier<chain+length:
             offset=next_pier-chain
             next_pier+=32.
@@ -684,6 +842,13 @@ def bridge_sections(spans,height,quad,box,neighboring):
                     if math.hypot(px-ax-u*t,pz-az-v*t)<w+.6:
                         crossing=True
                         break
+                from pnw.regional_roads import nearby
+                if not crossing:
+                    for ax,az,u,v,l2,w in nearby(px,pz,1.):
+                        t=max(0.,min(1.,((px-ax)*u+(pz-az)*v)/l2))
+                        if math.hypot(px-ax-u*t,pz-az-v*t)<w+1.:
+                            crossing=True
+                            break
                 if not crossing:box(px,pz,y,1.15,1.45,clearance,(.49,.48,.45),rotation=(dz,-dx))
         chain+=length
 
@@ -872,6 +1037,20 @@ def repair_shops():
     from pnw.terrain import location
     rows=json.loads((Path(__file__).resolve().parents[1]/'assets/seattle/repair-shops.json').read_text())
     return [(name,location('sound',lat/1e7,lon/1e7)) for name,lon,lat in rows]
+
+
+@lru_cache(maxsize=512)
+def signal_support(x,z):
+    from pnw.carriageways import contains
+    from pnw.regional_scenery import database_path
+    path=database_path().resolve()
+    (u,v),(nx,nz)=service_frontage((x,z))
+    for advance in (2.,5.,8.,12.,16.,22.):
+        for sign in (1,-1):
+            px=u+nx*.9+sign*nz*advance
+            pz=v+nz*.9-sign*nx*advance
+            if not contains(px,pz,path):return px,pz
+    return u+nx*.9,v+nz*.9
 
 
 @lru_cache(maxsize=1024)

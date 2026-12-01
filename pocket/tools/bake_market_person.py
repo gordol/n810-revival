@@ -269,10 +269,46 @@ walk_surfaces=[]
 jacket=any(o.name.startswith('Sam | anatomical body') for o in objects)
 arm.animation_data_clear()
 poses=[];contacts=[]
-for frame in range(28):
+for frame in range(37):
     for bone in arm.pose.bones:bone.matrix_basis=Matrix.Identity(4)
     bpy.context.view_layer.update()
-    if frame<12 or frame>=16:
+    if frame>=28:
+        aim('spine_01',(0,-.22,1))
+        for side,sign in (('l',1),('r',-1)):
+            aim('thigh_'+side,(sign*.21,-.82,-.60))
+            aim('calf_'+side,(sign*.01,.38,-.94))
+            calf=arm.pose.bones['calf_'+side]
+            shoe=arm.data.bones['foot_'+side].matrix_local.copy()
+            shoe.translation=calf.tail+(shoe.translation-arm.data.bones['calf_'+side].tail_local)
+            arm.pose.bones['foot_'+side].matrix=shoe
+            # Match the crank orbit in bike-local coordinates. Offset the
+            # ankle from the pedal by the shoe's resting contact height.
+            phase=(frame-29)*math.tau/8
+            rest=arm.matrix_world@arm.data.bones['foot_'+side].head_local
+            goal=Vector((sign*.15,-(.16+sign*.16*math.sin(phase))/.87+.065,
+                         (.41+sign*.16*math.cos(phase))/.87+rest.z))
+            if frame==28:
+                # Motorcycle foot pegs sit lower and wider than the bicycle crank.
+                goal=Vector((sign*.21/.94,-.12/.87+.065,.34/.87+rest.z))
+            hip=world_head('thigh_'+side)
+            delta=goal-hip
+            axis=delta.normalized()
+            pole=Vector((0,-1,0))
+            pole=(pole-axis*pole.dot(axis)).normalized()
+            thigh=(world_head('calf_'+side)-hip).length
+            shin=(arm.matrix_world.to_3x3()@(calf.tail-calf.head)).length
+            reach=min(delta.length,thigh+shin-.0001)
+            along=(thigh**2-shin**2+reach**2)/(2*reach)
+            aim('thigh_'+side,axis*along+pole*math.sqrt(max(0,thigh**2-along**2)))
+            aim('calf_'+side,goal-world_head('calf_'+side))
+            shoe.translation=arm.matrix_world.inverted()@goal
+            arm.pose.bones['foot_'+side].matrix=shoe
+            bpy.context.view_layer.update()
+            aim('upperarm_'+side,(sign*.27,-.43,-.88))
+            aim('lowerarm_'+side,(-sign*.06,-.92,-.32))
+            hang_wrist(side,.95)
+            relax_hand(side,False)
+    elif frame<12 or frame>=16:
         cycle=(frame if frame<12 else frame-16)/12
         walking_legs(cycle,frame>=16)
         walking_arms(math.tau*cycle,frame>=16)
@@ -327,9 +363,10 @@ for frame in range(28):
         foot=shoes[(shoes[:,0]>0)==left]
         lowest=foot[:,2].min()
         toe=foot[foot[:,2]<lowest+.018].mean(axis=0)
-        contacts.append((toe[0],lowest-sole,-toe[1]))
+        contacts.append((toe[0],lowest-(standing_sole if frame>=28 else sole),-toe[1]))
     pp=np.concatenate(points);nn=np.concatenate(normals)
-    pp[:,2]-=sole
+    if frame==12:standing_sole=sole
+    pp[:,2]-=standing_sole if frame>=28 else sole
     # Blender's -Y forward, Z up -> game +Z forward, Y up.
     pp=pp[:,[0,2,1]];pp[:,2]*=-1
     nn=nn[:,[0,2,1]];nn[:,2]*=-1

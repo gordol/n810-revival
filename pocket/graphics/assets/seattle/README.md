@@ -216,3 +216,9 @@ Boarding at a station skips the wait for the next modeled trip. The original
 Explore rail outings remain available for immediate rides. Airline departures
 and summer cruise sailings follow illustrative local schedules. Holiday
 exceptions and live delays are outside this timetable.
+
+The street-lanes.json supplement records mapped lane counts and one-way status by way ID for the bundled Seattle and Tacoma streets. The street-furniture.json.gz yard fixtures include mapped switch locations, poles, lamps and bollards. Both extracts are © OpenStreetMap contributors, ODbL 1.0.
+
+
+Freight container dimensions and end hardware follow the [40-foot standard container drawing](https://www.americanconex.com/wp-content/uploads/2025/06/40FT-STANDARD-SHIPPING-CONTAINER-AMERICAN-CONEX.pdf).
+The locomotive is a generic North American wide-nose diesel with three axles per truck. Its radiator, cab and hood use [BNSF road locomotives](https://m.bnsf.com/news-media/railtalk/heritage/bnsf-america-250-locomotives.html) as visual references. The geometry, paint and steel textures are procedural.

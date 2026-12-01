@@ -8,6 +8,7 @@ import subprocess
 import zlib
 
 from pnw.terrain import location
+from pnw.road_access import motor_direction,passage_kind
 
 
 def chains(ways,directed):
@@ -35,25 +36,34 @@ def chains(ways,directed):
 
 def bake_traffic(region,folder,database):
     source=folder/'traffic.pbf'
-    subprocess.run(['osmium','tags-filter',region,'w/highway=primary,secondary,tertiary,trunk,residential,motorway','-o',source],check=True)
-    assets=Path(__file__).resolve().parents[1]/'graphics/assets/seattle'
-    freeway={row[0] for row in json.loads((assets/'freeway.json').read_text())['roads'] if row[1]=='motorway'}
+    subprocess.run(['osmium','tags-filter',region,'w/highway=primary,secondary,tertiary,trunk,residential,motorway,primary_link,secondary_link,tertiary_link,trunk_link,motorway_link','-o',source],check=True)
     groups=defaultdict(dict)
+    bridge_styles=[]
+    passages=[]
     with subprocess.Popen(['osmium','export',source,'-f','geojsonseq','--add-unique-id=type_id'],stdout=subprocess.PIPE) as proc:
         for line in proc.stdout:
             row=json.loads(line.lstrip(b'\x1e'))
             p=row['properties']
             if row['geometry']['type']!='LineString' or p.get('area')=='yes':continue
             if p.get('motor_vehicle',p.get('vehicle',p.get('access'))) in ('private','no','delivery','destination'):continue
-            if p.get('tunnel','no')!='no':continue
             way=int(row['id'][1:])
-            if way in freeway:continue
             points=[tuple(v) for v in row['geometry']['coordinates']]
-            one=p.get('oneway')
-            if one=='-1':points.reverse()
-            directed=one in ('yes','true','1','-1') or (not one and (p['highway']=='motorway' or p.get('junction')=='roundabout'))
+            travel=motor_direction(p)
+            directed=bool(travel)
             try:lanes=max(1,min(12,int(p.get('lanes',1 if directed else 2))))
             except ValueError:lanes=1 if directed else 2
+            try:layer=int(p.get('layer',0))
+            except ValueError:layer=0
+            passage=passage_kind(p)
+            if passage:
+                geometry=[location('sound',lat,lon) for lon,lat in points]
+                passages.append((way,passage,lanes,max(1,-layer),json.dumps(geometry)))
+            if travel is None:continue
+            if travel<0:points.reverse()
+            if p.get('bridge','no')!='no':
+                try:forward=int(p.get('lanes:forward',lanes if directed else (lanes+1)//2))
+                except ValueError:forward=(lanes+1)//2
+                bridge_styles.append((way,lanes,0 if directed else lanes-forward,travel<0))
             groups[p.get('name',p.get('ref','')),p['highway'],directed,lanes][way]=points
         if proc.wait():raise RuntimeError('traffic route export failed')
     with sqlite3.connect(database) as db:
@@ -61,16 +71,22 @@ def bake_traffic(region,folder,database):
         for table in ('traffic_paths','traffic_cells'):db.execute('DROP TABLE IF EXISTS '+table)
         db.execute('CREATE TABLE traffic_paths(way INTEGER PRIMARY KEY,directions INTEGER,points BLOB)')
         db.execute('CREATE TABLE traffic_cells(tx INTEGER,tz INTEGER,way INTEGER)')
-        for (_,_,directed,lanes),ways in groups.items():
+        db.execute('DROP TABLE IF EXISTS passages')
+        db.execute('CREATE TABLE passages(way INTEGER PRIMARY KEY,kind TEXT,lanes INTEGER,depth INTEGER,points TEXT)')
+        db.executemany('INSERT INTO passages VALUES(?,?,?,?,?)',passages)
+        db.execute('DROP TABLE IF EXISTS bridge_styles')
+        db.execute('CREATE TABLE bridge_styles(way INTEGER PRIMARY KEY,lanes INTEGER,backward INTEGER,reversed INTEGER)')
+        db.executemany('INSERT INTO bridge_styles VALUES(?,?,?,?)',bridge_styles)
+        for (_,kind,directed,lanes),ways in groups.items():
             for way,line in chains(ways,directed):
                 points=[tuple(round(v,1) for v in location('sound',lat,lon)) for lon,lat in line]
-                if sum(math.dist(a,b) for a,b in zip(points,points[1:]))<100:continue
+                if len(set(points))<2:continue
                 blob=zlib.compress(json.dumps(points,separators=(',',':')).encode())
-                db.execute('INSERT INTO traffic_paths VALUES(?,?,?)',(way,(lanes<<2)+(1 if directed else 2),blob))
+                db.execute('INSERT INTO traffic_paths VALUES(?,?,?)',(way,(lanes<<2)+(1 if directed else 2)+(256 if kind=='motorway' else 512 if kind=='residential' else 0),blob))
                 cells=set()
                 for (x,z),(u,v) in zip(points,points[1:]):
                     n=max(1,math.ceil(math.hypot(u-x,v-z)/32))
                     cells.update((math.floor((x+(u-x)*i/n)/512),math.floor((z+(v-z)*i/n)/512)) for i in range(n+1))
                 db.executemany('INSERT INTO traffic_cells VALUES(?,?,?)',((i,j,way) for i,j in cells))
         db.execute('CREATE INDEX traffic_tile ON traffic_cells(tx,tz)')
-        db.execute('PRAGMA user_version=15')
+        db.execute('PRAGMA user_version=20')

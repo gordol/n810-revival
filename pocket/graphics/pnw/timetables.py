@@ -28,19 +28,35 @@ def clock(t):
     m=round(t/60)%1440
     return f'{m//60:02}:{m%60:02}'
 
-def board(now=None):
+def board_entries(now=None):
     now=now or datetime.now(pacific())
-    yield now.strftime('%a %H:%M')+' · Pacific'
+    yield now.strftime('%a %H:%M')+' · Pacific',None
     for key,name in (('link','Westlake'),('tline','Tacoma Dome'),('sounder','King Street'),('cascades','Olympia–Lacey')):
         for day in range(8):
             trips=day_trips(key,(now.weekday()+day)%7)
             trip=next((t for t,_ in trips if day or t>=seconds(now)),None)
             if trip is not None:
                 label=(now+timedelta(days=day)).strftime('%a ')
-                yield f'{name} · {key.title()} {label}{clock(trip)}'
+                yield f'{name} · {key.title()} {label}{clock(trip)}',key
                 break
-    yield 'Sea-Tac · regional departures :00 / :30, 06–22h'
-    yield 'Pier 66 · summer Saturdays, sail 16:00'
+    yield 'Sea-Tac · regional departures :00 / :30, 06–22h','seatac'
+    yield 'Pier 66 · summer Saturdays, sail 16:00','pier66'
+
+def board(now=None):
+    return (label for label,_ in board_entries(now))
+
+def boarding_point(key):
+    from pnw.rail import routes
+    from pnw.terrain import location
+    if key in ('seatac','pier66'):
+        lat,lon,yaw={'seatac':(47.44356,-122.30253,-1.4),'pier66':(47.61176,-122.34890,-1.5)}[key]
+        return *location('sound',lat,lon),yaw,0.
+    points,_,stations,_=routes()[key]
+    i=stations[0][3]
+    x,z=points[i]
+    u,v=points[i+1]
+    yaw=math.atan2(u-x,v-z)
+    return x+4.1*math.cos(yaw),z-4.1*math.sin(yaw),yaw,0.
 
 @lru_cache(maxsize=1)
 def corridors():

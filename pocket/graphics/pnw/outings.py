@@ -11,7 +11,7 @@ from struct import Struct
 
 from pnw import coastal_sites, ferries, market_visit, rail
 from pnw.terrain import GRIDS,elevations,layout,location,sound_aerial
-from pnw.hiking import HangGlider,HikeMenu
+from pnw.hiking import HangGlider,HikeMenu,pedal_phase,pedal_sway,rider_bank
 
 _VERTEX = Struct('=7f')
 
@@ -353,7 +353,12 @@ def terrain_grid_mesh(field, raw, aerial, region):
 
 class StreetRide:
     """First-person street ride with an optional flower delivery at the market."""
-    def stop_for_walkers(self,previous,elevation,people):
+    @property
+    def door_station(self):
+        """Longitudinal position of the front seat relative to the vehicle centre."""
+        return {5:1.30,11:4.55,12:4.85,17:.34,18:.16}.get(self.actor_kind,.22)
+
+    def strike_walkers(self,previous,elevation,people,on_hit):
         from pnw.traffic import BODY_SIZE
         from pnw.vehicle_impact import Body,contact
         length=BODY_SIZE.get(self.actor_kind,(2.2,1.45))[0]
@@ -367,7 +372,14 @@ class StreetRide:
         for step in range(1,steps+1):
             car.x=previous[0]+dx*step/steps
             car.z=previous[1]+dz*step/steps
-            if any(contact(car,p) for p in candidates):
+            hit=[p for p in candidates if contact(car,p)]
+            if hit and abs(self.speed)>=2.:
+                for person in hit:
+                    on_hit(person,abs(self.speed),math.atan2(dx,dz))
+                    self.speed*=.95 if car.radius>.5 else .74
+                candidates=[p for p in candidates if p not in hit]
+                if not candidates:return
+            elif hit:
                 self.x=previous[0]+dx*(step-1)/steps
                 self.z=previous[1]+dz*(step-1)/steps
                 self.speed=self.slip=self.spin=0.
@@ -379,7 +391,7 @@ class StreetRide:
         self.overhead=False
         self.kind=kind.removeprefix('tacoma-')
         fleet={'pickup':17,'electric':18,'motorbike':19,'atv':39,'dirt-bike':40,'dune-buggy':41,'golf-cart':42,'moped':43}
-        self.overhead=kind in TRAIL_RIDES.values()
+        self.overhead=kind in TRAIL_RIDES.values() or self.kind in ('bicycle','motorcycle','scooter')
         self.scenic=SCENIC_DRIVES.get(kind)
         if kind in fleet or self.scenic:self.kind='sports-car'
         self.assist=os.environ.get('POCKET_KID_MODE')=='1'
@@ -404,14 +416,17 @@ class StreetRide:
         self.heading=self.bearing(self.route[1])
         self.chase_heading=self.heading
         self.bridge_roads=None
-        self.speed=self.steer=0.
+        self.speed=self.steer=self.bank=self.fork=self.pedal_phase=self.pedal_sway=0.
         self.suspension=0.
         self.suspension_rate=0.
         self.wetness=0.
         self.braking=False
+        self.brake_pressure=0.
+        self.brake_hold=False
+        self.tyre_squeal=0.
         self.beam_setting=0
         self.slip=self.spin=self.damage=0.
-        self.actor_kind=fleet.get(kind,10) if self.kind=="sports-car" else {'bicycle':13,'scooter':57}.get(self.kind,5)
+        self.actor_kind=fleet.get(kind,10) if self.kind=="sports-car" else {'motorcycle':19,'bicycle':13,'scooter':57}.get(self.kind,5)
         self.paint=0
         self.siren=False
         self.stop_target=None
@@ -434,21 +449,48 @@ class StreetRide:
             self.pursuit='parked'
             self.tracks=deque()
 
-    def alert_patrol(self,traffic):
-        if not self.patrol or self.pursuit=='following':return
-        if math.dist(self.patrol,(self.x,self.z))>140:
-            candidates=[body for body in traffic if 45<math.hypot(body.x-self.x,body.z-self.z)<140]
-            if not candidates:return
-            source=min(candidates,key=lambda body:math.hypot(body.x-self.x,body.z-self.z))
-            self.patrol=(source.x+3*math.cos(source.heading),source.z-3*math.sin(source.heading))
-            self.patrol_heading=source.heading
+    def alert_patrol(self,traffic=()):
+        if not self.patrol or self.pursuit in ('reported','responding','following'):return
+        # Dispatch to the reported location. Never convert a nearby civilian
+        # into a cruiser or move an officer into view at the moment of a theft.
+        self.report=(self.x,self.z)
+        self.dispatch_delay=6.+abs(round(self.x+self.z))%6
         self.tracks.clear()
-        self.pursuit='following'
+        self.pursuit='reported'
 
     def advance_patrol(self,dt):
         if self.patrol is None:return
         x,z=self.patrol
         gap=math.hypot(self.x-x,self.z-z)
+        if self.pursuit=='reported':
+            self.dispatch_delay-=dt
+            if self.dispatch_delay>0:return
+            from pnw.coastal_sites import sites
+            from pnw.street_map import road_route
+            local_unit=math.dist(self.patrol,self.report)<750
+            start=self.patrol if local_unit else min(
+                ((u,v) for kind,_,u,v,_ in sites() if kind=='police' and math.dist((u,v),(self.x,self.z))>250),
+                key=lambda p:math.dist(p,self.report),default=self.patrol)
+            path=road_route(start,self.report) if math.dist(start,self.report)<4000 else ()
+            if not path or (not local_unit and math.dist(path[0],(self.x,self.z))<220):
+                self.pursuit='Clear'
+                return
+            if not local_unit:self.patrol=path[0]
+            self.tracks.extend(path)
+            self.search_time=12.
+            self.pursuit='responding'
+            return
+        if self.pursuit=='responding':
+            if gap<48 and getattr(self,'can_see_driver',True):
+                self.tracks.clear()
+                self.pursuit='following'
+            elif not self.tracks:
+                self.search_time-=dt
+                if self.search_time<=0:self.pursuit='Clear'
+                return
+            else:
+                self.move_patrol(dt*16.)
+                return
         if self.pursuit=='parked':
             if gap>24 or self.speed<24:return
             self.pursuit='following'
@@ -459,7 +501,10 @@ class StreetRide:
             return
         here=(self.x,self.z)
         if not self.tracks or math.dist(self.tracks[-1],here)>3:self.tracks.append(here)
-        travel=min(dt*33,max(0.,gap-5.7))
+        self.move_patrol(min(dt*33,max(0.,gap-5.7)))
+
+    def move_patrol(self,travel):
+        x,z=self.patrol
         while self.tracks and travel>0:
             px,pz=self.tracks[0]
             distance=math.hypot(px-x,pz-z)
@@ -485,18 +530,33 @@ class StreetRide:
         pedal=max(-1.,min(1.,-sticks[1]+self.drag[1]+('up' in self.keys)-('down' in self.keys)))
         maximum={'car':12.,'motorcycle':16.,'bicycle':6.,'scooter':5.5,'sports-car':62.}[self.kind]
         maximum={11:25.,12:29.,17:40.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
+        if self.kind=='motorcycle':maximum=16.
         if self.tuned:maximum*=1.12
         target=(pedal if pedal else float(self.cruise))*maximum*(1.-.60*self.damage)
         if self.assist:target=max(0.,min(5.,target))
         else:target=max(-2.5,target)
         change=(target-self.speed)*(-math.expm1(-dt*(3 if target==0 else 1.4)))
         if self.kind=='sports-car':change=max(-11*dt,min(({11:2.,12:1.5,17:4.,18:9.}.get(self.actor_kind,7.))*(1.3 if self.tuned else 1.)*dt,change))
-        self.braking=pedal<-.1 and self.speed>.5
+        pressure=max(0.,-pedal)
+        self.brake_pressure+=(pressure-self.brake_pressure)*(-math.expm1(-dt*18))
+        if pressure==0:self.brake_hold=False
+        elif self.speed>.2:self.brake_hold=True
+        self.braking=self.brake_hold and pressure>.02
+        self.tyre_squeal=0.
+        if self.braking:
+            grip=1.-.32*self.wetness
+            limit={11:6.5,12:6.,13:6.,57:4.5}.get(self.actor_kind,10.5)*grip
+            change=-min(max(0.,self.speed),limit*self.brake_pressure*dt)
+            self.tyre_squeal=max(0.,(self.brake_pressure-.72)/.28)*min(1.,self.speed/8)
+        elif not pedal and not self.cruise and self.speed>0:
+            change=-min(self.speed,(.35+.0009*self.speed**2)*dt)
         if change<0 and self.speed>0 and self.wetness:
             change=max(change,-dt*(11.-4.*self.wetness))
         self.speed+=change
         self.steer+=(steer-self.steer)*(-math.expm1(-dt*6))
         distance=self.speed*dt
+        two_wheels=self.actor_kind in (13,19,40,43,57)
+        previous_heading=self.heading
         if self.assist:
             while distance>0 and self.leg<len(self.route):
                 end=self.route[self.leg]
@@ -514,6 +574,12 @@ class StreetRide:
             wheelbase={'car':2.6,'motorcycle':1.45,'bicycle':1.1,'scooter':1.,'sports-car':2.65}[self.kind]
             wheelbase={19:1.45,39:1.25,40:1.44,41:2.1,42:1.65,43:1.2}.get(self.actor_kind,wheelbase)
             steer_angle=.48/(1.+abs(self.speed)*.075) if self.kind=='sports-car' else .48
+            if two_wheels:
+                # Limit lateral acceleration as speed rises. At walking pace the
+                # fork still reaches full lock for tight turns.
+                max_bank=.32 if self.actor_kind==57 else .63
+                steer_angle=min(.48,math.atan(9.81*math.tan(max_bank)*wheelbase/max(.01,self.speed**2)))
+                self.fork=steer_angle*self.steer
             self.heading+=distance*math.tan(steer_angle*self.steer)*(1.-.22*self.wetness*min(1.,abs(self.speed)/16.))/wheelbase+self.spin*dt
             self.spin*=math.exp(-1.8*dt)
             x=self.x+distance*math.sin(self.heading)
@@ -529,6 +595,16 @@ class StreetRide:
                 self.leg=min(len(self.route)-1,1+bisect_right(corridor_path()[1],position[0]+8.))
             self.advance_patrol(dt)
         if abs(self.speed)<.5 and math.dist((self.x,self.z),self.route[-1])<6:self.delivered=True
+        if two_wheels and dt>0:
+            rate=math.remainder(self.heading-previous_heading,math.tau)/dt
+            if self.actor_kind==13 and target>0:
+                self.pedal_phase=pedal_phase(self.pedal_phase,self.speed,dt)
+            if self.actor_kind==13:
+                self.pedal_sway=pedal_sway(self.pedal_sway,self.pedal_phase,self.speed,target/maximum,dt)
+            limit=math.radians(8 if self.actor_kind==57 else 15)
+            self.bank+=(rider_bank(self.speed,rate,limit)-self.bank)*(-math.expm1(-dt*5))
+            if self.assist:
+                self.fork=math.atan(rate*1.3/self.speed) if abs(self.speed)>.1 else 0.
         turn=math.remainder(self.heading-self.chase_heading,math.tau)
         self.chase_heading+=turn*(-math.expm1(-dt*6))
         return self.x,self.z,self.heading,.045
@@ -586,41 +662,7 @@ class StreetRide:
         return target,'I-5 ramp',math.dist(here,target)
 
     def draw_minimap(self,ink,width,height):
-        import ctypes as C
-        from pnw.seattle_places import nearby_driving_segments
-        size=min(144,width*3,height*5)
-        if size<40:return
-        x0,y0=ink.x+8,ink.y+height*16-size-6
-        radius=145.+min(110.,abs(self.speed)*2)
-        scale=size/(2*radius)
-        sin,cos=math.sin(self.heading),math.cos(self.heading)
-        def project(x,z):
-            dx,dz=x-self.x,z-self.z
-            return size*.5+scale*(dx*cos-dz*sin),size*.5-scale*(dx*sin+dz*cos)
-        cx,cz=math.floor(self.x/32),math.floor(self.z/32)
-        reach=math.ceil(radius*1.42/32)
-        roads=array('f')
-        def add(segments):
-            for x,z,dx,dz,_,_ in segments:
-                roads.extend((*project(x,z),*project(x+dx,z+dz)))
-        add(nearby_driving_segments(cx,cz,reach,False))
-        if self.scenic:
-            from pnw.scenic_highways import nearby
-            for a,b,u,v,_ in nearby(self.x,self.z):roads.extend((*project(a,b),*project(u,v)))
-        ordinary=len(roads)//4
-        if self.shop_target or self.poi_target:
-            for a,b in zip(self.shop_route,self.shop_route[1:]):
-                if math.dist(a,(self.x,self.z))<radius*1.65:roads.extend((*project(*a),*project(*b)))
-        else:add(nearby_driving_segments(cx,cz,reach,True))
-        access,label,distance=self.drive_guidance()
-        ax,ay=project(*access)
-        edge=max(1.,abs(ax-size*.5)/(size*.5-5),abs(ay-size*.5)/(size*.5-5))
-        draw=ink.ctx.lib.pocket_scene_drive_map
-        draw.argtypes=[C.c_void_p,C.c_int,C.c_int,C.c_int,C.c_void_p,C.c_uint,C.c_uint,C.c_float,C.c_float]
-        ink.ctx.check(draw(ink.ctx.handle,x0,y0,size,roads.buffer_info()[0],len(roads)//4,ordinary,
-                           size*.5+(ax-size*.5)/edge,size*.5+(ay-size*.5)/edge))
-        units=road_distance(distance)
-        ink.label(1,(y0-ink.y)/16-1,label+' · '+units,0xFFCB68)
+        draw_vehicle_map(ink,width,height,self.x,self.z,self.heading,self.speed,self)
 
     def hint(self):
         if self.scenic:return f'{self.scenic[0]} · {mph(self.speed)}'
@@ -642,6 +684,44 @@ class StreetRide:
         arrow='↑' if abs(turn)<.48 else '↓' if abs(turn)>2.65 else '→' if turn>0 else '←'
         metres=round(math.dist((self.x,self.z),end))
         return f'Flowers {arrow} {road_distance(metres)}' if metres>6 else 'Stop to deliver flowers'
+
+
+def draw_vehicle_map(ink,width,height,x,z,heading,speed,road=None,target=None):
+    import ctypes as C
+    from pnw.seattle_places import nearby_driving_segments
+    size=min(144,width*3,height*5)
+    if size<40:return
+    x0,y0=ink.x+8,ink.y+height*16-size-6
+    radius=145.+min(110.,abs(speed)*2)
+    scale=size/(2*radius)
+    sin,cos=math.sin(heading),math.cos(heading)
+    def project(px,pz):
+        dx,dz=px-x,pz-z
+        return size*.5+scale*(dx*cos-dz*sin),size*.5-scale*(dx*sin+dz*cos)
+    cx,cz=math.floor(x/32),math.floor(z/32)
+    reach=math.ceil(radius*1.42/32)
+    roads=array('f')
+    def add(segments):
+        for x,z,dx,dz,_,_ in segments:
+            roads.extend((*project(x,z),*project(x+dx,z+dz)))
+    add(nearby_driving_segments(cx,cz,reach,False))
+    if road and road.scenic:
+        from pnw.scenic_highways import nearby
+        for a,b,u,v,_ in nearby(x,z):roads.extend((*project(a,b),*project(u,v)))
+    ordinary=len(roads)//4
+    if road and (road.shop_target or road.poi_target):
+        for a,b in zip(road.shop_route,road.shop_route[1:]):
+            if math.dist(a,(x,z))<radius*1.65:roads.extend((*project(*a),*project(*b)))
+    elif road:add(nearby_driving_segments(cx,cz,reach,True))
+    guidance=road.drive_guidance() if road else target
+    access,label,distance=guidance or ((x,z),"",0.)
+    ax,ay=project(*access)
+    edge=max(1.,abs(ax-size*.5)/(size*.5-5),abs(ay-size*.5)/(size*.5-5))
+    draw=ink.ctx.lib.pocket_scene_drive_map
+    draw.argtypes=[C.c_void_p,C.c_int,C.c_int,C.c_int,C.c_void_p,C.c_uint,C.c_uint,C.c_float,C.c_float]
+    ink.ctx.check(draw(ink.ctx.handle,x0,y0,size,roads.buffer_info()[0],len(roads)//4,ordinary,
+                       size*.5+(ax-size*.5)/edge,size*.5+(ay-size*.5)/edge))
+    if guidance:ink.label(1,(y0-ink.y)/16-1,label+' · '+road_distance(distance),0xFFCB68)
 
 
 class ExploreMenu(HikeMenu):
@@ -666,8 +746,9 @@ class ExploreMenu(HikeMenu):
         v=self.view
         if v.travel_job:return ('Preparing terrain…','Opening the offline elevation grid.')
         if self.group=='Departure board':
-            from pnw.timetables import board
-            return ('Departure board','',*board(),'','Back')
+            from pnw.timetables import board_entries
+            self.departures=dict(board_entries())
+            return ('Departure board','',*self.departures,'','Back')
         if self.group=='Credits':
             return ('Credits','','Seattle map data','© OpenStreetMap contributors',
                     'Open Database License (ODbL)','openstreetmap.org/copyright','','Back')
@@ -686,6 +767,9 @@ class ExploreMenu(HikeMenu):
                 return not v.start_mountain_sport(label)
             v.start_region()
             v.pending_sport=label
+        elif self.group=='Departure board' and self.departures.get(label):
+            from pnw.timetables import boarding_point
+            v.start_outing('transit-stop',boarding_point(self.departures[label]))
         elif label in OUTINGS:
             key=OUTINGS[label]
             available=dict(v.dock_services()) if key in ferries.SERVICES else {}
@@ -739,6 +823,9 @@ class PauseMenu:
         if self.page=='Flight guide':
             return ('Next page','Back')
         sky=('Weather: '+WEATHER[getattr(self.view,'weather',0)],'Season: '+SEASONS[getattr(self.view,'season',0)])
+        context=getattr(self.view,'app_context',None)
+        if context and 'lighting-quality' in context.preferences:
+            sky+=('Scene lighting: '+context.preferences['lighting-quality'],)
         if getattr(self.view,'road',None):return ('Resume','Driving controls','Places',*sky,'Vehicle damage: '+('On' if self.view.vehicle_damage else 'Off'),'Controller')
         flight=self.view.outing in AIRCRAFT and self.view.glider
         rows=('Resume','Controller','Flight controls','Flight guide')
@@ -760,7 +847,7 @@ class PauseMenu:
                 ink.fill((.5,y,panel-1,1.9),0x3E6159FF)
                 ink.fill((.5,y,.3,1.9),0xF0CC78FF)
             ink.label(1.6,y+.42,label[:panel-2],0xFFF6DA)
-        hints=(('Left stick: roll / pitch','Right stick: look','LB / RB: rudder'),
+        hints=(('Left stick: roll / pitch','Right stick: look','A/D or LB/RB: rudder'),
                ('LT / RT: throttle','D-pad down/up: flaps out/in','D-pad left/right: glance'),
                ('A: takeoff / approach','X: waypoint   Y: cruise','Stall: nose down, add power'))
         footer=hints[self.guide_page] if self.page=='Flight guide' else ('A: select   B: back',)
@@ -837,6 +924,11 @@ class PauseMenu:
             self.view.road.beam_setting=(self.view.road.beam_setting+direction)%len(BEAM_PATTERNS)
         elif label.startswith('Vehicle damage:'):
             self.view.vehicle_damage=not self.view.vehicle_damage
+        elif label.startswith('Scene lighting:'):
+            context=self.view.app_context
+            choices=('Auto','Low','High')
+            value=choices[(choices.index(context.preferences['lighting-quality'])+direction)%len(choices)]
+            context.registry.set_setting(context.identifier,'lighting-quality',value)
         elif label.startswith('Weather:'):
             self.view.weather=(self.view.weather+direction)%len(WEATHER)
         elif label.startswith('Season:'):
@@ -845,7 +937,8 @@ class PauseMenu:
         elif label=='Resume':self.view.resume_game()
         elif label=='Leave aircraft':
             self.view.resume_game()
-            self.view.end_flight()
+            if self.view.outing=='helicopter':self.view.leave_helicopter()
+            else:self.view.end_flight()
         else:
             self.page='Paused' if label=='Back' else label
             self.selected=0
@@ -1014,11 +1107,14 @@ class SoundVehicle(HangGlider):
     def toggle_motor(self):
         self.target_index=(self.target_index+1)%len(self.stops)
 
+    def rudder_input(self):
+        return max(-1.,min(1.,self.rudder+('d' in self.keys)-('a' in self.keys)))
+
     def turn_aircraft(self,dt):
         """Rotate the nose and canopy together about the aircraft's local axes."""
         from geometry import Vec,add,mul,dot
         pitch_rate=-self.pitch*math.radians(self.aircraft.pitch_rate)
-        yaw_rate=.14*self.rudder
+        yaw_rate=.14*self.rudder_input()
         rate=math.hypot(pitch_rate,yaw_rate)
         if not rate:return
         # Work in the current heading frame: +x right, +y up, +z ahead.
@@ -1066,7 +1162,7 @@ class SoundVehicle(HangGlider):
                 drive=self.throttle+self.drag[1]+('up' in self.keys)-('down' in self.keys)
                 target=8*max(0.,min(1.,drive))
                 self.speed+=(target-self.speed)*(-math.expm1(-dt*(2 if not target else .9)))
-                steer=self.stick+self.rudder+self.drag[0]+('right' in self.keys)-('left' in self.keys)
+                steer=self.stick+self.rudder_input()+self.drag[0]+('right' in self.keys)-('left' in self.keys)
                 self.heading+=max(-1.,min(1.,steer))*dt*min(1.,self.speed*.26)
                 self.x+=self.speed*dt*math.sin(self.heading)
                 self.z+=self.speed*dt*math.cos(self.heading)

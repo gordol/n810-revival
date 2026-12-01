@@ -62,10 +62,41 @@ def airport_road_cells():
     return cells
 
 
+@lru_cache(maxsize=64)
+def outdoor_position(path,x,z):
+    """Find the nearest clear frontage when a visit coordinate lies indoors."""
+    rings=[]
+    with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True) as db:
+        for tx in range(math.floor(x/512)-1,math.floor(x/512)+2):
+            for tz in range(math.floor(z/512)-1,math.floor(z/512)+2):
+                for blob, in db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model IN ('house','building','garage')",(tx,tz)):
+                    _,ring,cx,cz,*_=json.loads(zlib.decompress(blob))
+                    points=[((cx+u)/10,(cz+v)/10) for u,v in ring]
+                    if not points:continue
+                    xs,zs=zip(*points)
+                    if min(xs)-80<x<max(xs)+80 and min(zs)-80<z<max(zs)+80:rings.append(points)
+    def occupied(px,pz):
+        return any(sum((b>pz)!=(d>pz) and px<a+(c-a)*(pz-b)/(d-b)
+                       for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1]))%2 for ring in rings)
+    if not occupied(x,z):return x,z
+    candidates=[]
+    for ring in rings:
+        for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1]):
+            dx,dz=c-a,d-b
+            length=math.hypot(dx,dz)
+            if length<.01:continue
+            t=max(0.,min(1.,((x-a)*dx+(z-b)*dz)/length**2))
+            for side in (-1.5,1.5):
+                u,v=a+t*dx+side*dz/length,b+t*dz-side*dx/length
+                candidates.append((math.hypot(u-x,v-z),u,v))
+    return next(((u,v) for _,u,v in sorted(candidates) if not occupied(u,v)),(x,z))
+
+
 class Neighborhood:
     def __init__(self):
         self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
+        self.loader=self.pending=self.pending_cell=None
         self.cell=None
         self.escapes=[]
         self.doors=[]
@@ -77,7 +108,63 @@ class Neighborhood:
         self.signals=[]
         self.parking={}
 
-    def close(self):self.db.close()
+    def close(self):
+        if self.loader:
+            self.loader.shutdown(wait=False,cancel_futures=True)
+        self.db.close()
+
+    @staticmethod
+    def prepare_drive(x,z,ground,field,bridges):
+        from pnw.street_furniture import fence_colliders
+        from pnw.vehicle_impact import StreetObstacles
+        staging=Neighborhood()
+        try:
+            mesh=staging.update(x,z,ground,field=field,bridges=bridges)
+            from pnw import traffic,foot_traffic
+            path=database_path().resolve()
+            cx,cz=staging.cell[:2]
+            for i in range(cx-1,cx+2):
+                for j in range(cz-1,cz+2):
+                    traffic.traffic_tile(path,i,j)
+                    foot_traffic.tile(path,i,j)
+            walls=StreetObstacles(mesh,len(mesh)//7)
+            fence_colliders(x,z,ground,walls)
+            state={k:getattr(staging,k) for k in ('cell','escapes','doors','room','places','signals','parking','wildlife')}
+            return mesh,walls,state
+        finally:staging.close()
+
+    def drive(self,x,z,heading,speed,ground,field,bridges):
+        from concurrent.futures import ThreadPoolExecutor
+        # Publish a complete visual and collision snapshot together. Keep the
+        # occupied neighborhood resident while the adjacent one is preparing.
+        sn,cs=math.sin(heading),math.cos(heading)
+        def ahead(seconds):
+            lead=max(-460.,min(460.,speed*seconds))
+            return x+sn*lead,z+cs*lead
+        def tile_at(p):return math.floor(p[0]/512),math.floor(p[1]/512),False
+        here=tile_at((x,z))
+        target=tile_at(ahead(3.))
+        result=None,None
+        if not self.cell or max(abs(a-b) for a,b in zip(here[:2],self.cell[:2]))>1:
+            result=self.update(x,z,ground,field=field,bridges=bridges),None
+        future=self.pending
+        if future and future.done():
+            if self.pending_cell in (target,here) and self.pending_cell!=self.cell:
+                mesh,walls,state=future.result()
+                self.__dict__.update(state)
+                result=mesh,walls
+                self.pending=None
+            elif self.pending_cell!=tile_at(ahead(14.)) or self.pending_cell==self.cell:
+                future.result()
+                self.pending=None
+        if self.pending:return result
+        aim=ahead(3.) if target!=self.cell else ahead(14.)
+        key=tile_at(aim)
+        if key!=self.cell:
+            if not self.loader:self.loader=ThreadPoolExecutor(max_workers=1,thread_name_prefix='city-scenery')
+            self.pending_cell=key
+            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges)
+        return result
 
     def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None):
         cell=(math.floor(x/512),math.floor(z/512),airborne)
@@ -104,15 +191,42 @@ class Neighborhood:
         if not airborne:
             from pnw.street_furniture import mesh as furniture_mesh
             furniture_mesh(x,z,ground,face,field)
+        # Low perennial crops occupy the mapped planting beds. Their small
+        # crowns share a draw buffer with the rest of the neighborhood.
+        for tx in range(cell[0]-1,cell[0]+2):
+            for tz in range(cell[1]-1,cell[1]+2):
+                for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='ground_cover'",(tx,tz)):
+                    for crop,lo,hi,a,b,c,d in json.loads(zlib.decompress(blob)):
+                        if len(mesh)//7>=18000:break
+                        pts=[(u,ground(u,v)+.018,v) for u,v in ((a,lo),(b,lo),(d,hi),(c,hi))]
+                        face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),
+                             (.26,.32,.15) if crop else (.27,.40,.17),.505)
+                for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='berry_field'",(tx,tz)):
+                    points=json.loads(zlib.decompress(blob))
+                    stride=max(1,math.ceil(len(points)/320))
+                    for u,v in points[::stride]:
+                        y=ground(u,v)
+                        seed=(u*73^v*19)&255
+                        r=1.2+seed/650
+                        tip=(u+.18,y+1.15+seed/540,v)
+                        ring=((u-r,y+.32,v),(u,y+.26,v+r),(u+r,y+.38,v),(u,y+.30,v-r))
+                        for a,b in zip(ring,ring[1:]+ring[:1]):face((a,b,tip),(.20,.34+seed/2200,.17),.515)
         services=service_signs(x,z,ground,face)
         from pnw.regional_roads import tile
         from pnw import carriageways
         from pnw.seattle_places import pavement_faces
-        radius=3 if airborne else 1
+        radius=3 if airborne else 2
         cells=sorted(((cell[0]+dx,cell[1]+dz) for dx in range(-radius,radius+1)
                       for dz in range(-radius,radius+1)),
                      key=lambda ij:math.hypot(x-(ij[0]+.5)*512,z-(ij[1]+.5)*512))
         nearby=[ij for ij in cells if max(abs(ij[0]-cell[0]),abs(ij[1]-cell[1]))<=1]
+        from pnw.utilities import draw as draw_utilities
+        for tx,tz in cells:
+            for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='utilities'",(tx,tz)):
+                for row in json.loads(zlib.decompress(blob)):
+                    if len(mesh)//7>43000:break
+                    if row[0]=='pole' and math.hypot(row[1]-x,row[2]-z)>450:continue
+                    draw_utilities((row,),ground,face)
         if bridges:
             from pnw.seattle_places import bridge_mesh
             ids=set().union(*(bridges.regional_tiles.get(key,()) for key in cells))
@@ -125,18 +239,32 @@ class Neighborhood:
                 for (a,b),(e,f) in zip(ring,ring[1:]+ring[:1]):
                     deck_quad(((a,y,b),(e,y,f),(e,y+h,f),(a,y+h,b)),color)
             bridge_mesh(ground,deck_quad,pier,[span for i in sorted(ids) for span in bridges.regional_spans[i]])
+        # Keep a share of the vertex budget for individual tile silhouettes.
+        # Fill omissions after drawing detail, so each building has one mesh.
+        drawn=set()
+        detail_limit=247000 if airborne else 219000
         path=database_path().resolve()
         # Give every nearby street priority over buildings and distant pavement.
+        drawn_junctions=set()
         for tx,tz in nearby+[ij for ij in cells if ij not in nearby]:
             local=(tx,tz) in nearby
             if not local and len(mesh)//7>=90000:break
             road_quads=list(airport_road_cells().get((tx,tz),()))
             style_row=self.db.execute('SELECT data FROM road_styles WHERE tx=? AND tz=?',(tx,tz)).fetchone() if self.road_styles and local else None
             styles=zlib.decompress(style_row[0]) if style_row else ()
+            from pnw.regional_roads import road_joints
+            joints,mouths=road_joints(path,tx,tz)
+            junctions={}
             for index,(ax,az,dx,dz,l2,w) in enumerate(tile(path,tx,tz)):
                 length=math.sqrt(l2)
                 nx,nz=dz*w/length,-dx*w/length
                 bx,bz=ax+dx,az+dz
+                a,b=(round(ax,1),round(az,1)),(round(bx,1),round(bz,1))
+                sx,sz,snx,snz,trim_a=joints[a,b]
+                ex,ez,enx,enz,trim_b=joints[b,a]
+                enx,enz=-enx,-enz
+                if trim_a:junctions[a]=True
+                if trim_b:junctions[b]=True
                 if index<len(styles) and len(mesh)//7<88000:
                     lanes=styles[index]&15
                     directed=styles[index]&16
@@ -145,13 +273,28 @@ class Neighborhood:
                         center=not directed and divider==lanes//2
                         for start in range(0,math.ceil(length),14 if not center else 64):
                             end=min(length,start+(4 if not center else 64))
-                            corners=[(ax+dx*d/length+nx*(offset+edge/w),az+dz*d/length+nz*(offset+edge/w))
-                                     for d,edge in ((start,-.075),(end,-.075),(end,.075),(start,.075))]
+                            start=max(trim_a,start)
+                            end=min(length-trim_b,end)
+                            if end<=start:continue
+                            corners=[]
+                            for d,edge in ((start,-.075),(end,-.075),(end,.075),(start,.075)):
+                                f=(d-trim_a)/(length-trim_a-trim_b)
+                                cross=offset+edge/w
+                                corners.append((sx+(ex-sx)*f+(snx+(enx-snx)*f)*cross,
+                                                sz+(ez-sz)*f+(snz+(enz-snz)*f)*cross))
                             for poly in pavement_faces(corners,field):
                                 vs=[(u,ground(u,v)+.064,v) for u,v in poly]
                                 for k in range(1,len(vs)-1):
                                     face((vs[0],vs[k],vs[k+1]),(.85,.70,.36) if center else (.85,.85,.8),0.)
-                road_quads.append(((ax-nx,az-nz),(bx-nx,bz-nz),(bx+nx,bz+nz),(ax+nx,az+nz)))
+                road_quads.append(((sx-snx,sz-snz),(ex-enx,ez-enz),(ex+enx,ez+enz),(sx+snx,sz+snz)))
+            for p in junctions:
+                if p in drawn_junctions:continue
+                drawn_junctions.add(p)
+                rim=[]
+                for u,v,ox,oz,inset in mouths[p]:
+                    rim.extend(((u-ox,v-oz),(u+ox,v+oz)))
+                rim.sort(key=lambda q:math.atan2(q[1]-p[1],q[0]-p[0]))
+                road_quads.extend((p,q,r) for q,r in zip(rim,rim[1:]+rim[:1]))
             for corners in road_quads:
                 if len(mesh)//7>=(96000 if local else 90000):break
                 for polygon in pavement_faces(corners,field):
@@ -212,8 +355,8 @@ class Neighborhood:
                 frontages.add(px/10,pz/10,name,category,tags[1] if len(tags)>1 else '')
         woods=[];trees=[];buildings={}
         for tx,tz in nearby:
-            for kind,blob in self.db.execute('SELECT model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):
-                if kind in ('place','sidewalk'):continue
+            for rowid,kind,blob in self.db.execute('SELECT rowid,model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):
+                if kind not in ('woodland','tree','building','garage','house','signal','garden'):continue
                 row=json.loads(zlib.decompress(blob))
                 if kind=='woodland':woods.extend(row)
                 elif kind=='tree':trees.append((row[0]/10,row[1]/10))
@@ -228,7 +371,8 @@ class Neighborhood:
                                 buildings.setdefault((i,j),[]).append((l,r,b,t))
                 if kind=='signal':
                     self.signals.append((row[0]/10,row[1]/10));continue
-                if len(mesh)//7>247000:continue
+                if len(mesh)//7>detail_limit:continue
+                drawn.add(rowid)
                 if kind=='garden':
                     points=[(u/10,v/10) for u,v in row]
                     for tri in roof_faces(points):
@@ -239,7 +383,7 @@ class Neighborhood:
                     from pnw.quad import TREE_KEYS
                     for px,pz in positions:
                         if kind=='tree' and (row[0],row[1]) in TREE_KEYS:continue
-                        if len(mesh)//7>246000:break
+                        if len(mesh)//7>detail_limit:break
                         if carriageways.contains(px,pz,path):continue
                         seed=(int(px*10)*73+int(pz*10)*19)&255
                         y=ground(px,pz)
@@ -251,6 +395,9 @@ class Neighborhood:
                         deciduous=cycle=='deciduous' or (broad and cycle!='evergreen')
                         green=(.21,.36+seed/1800,.17) if broad else (.14,.25+seed/1800,.16)
                         bark=(.32,.24,.18)
+                        if kind=='woodland':
+                            h=11.+seed/12.
+                            r=2.1+h*.105
                         if broad:r*=1.25
                         for i in range(6):
                             a=i*math.tau/6;b=(i+1)*math.tau/6
@@ -262,6 +409,15 @@ class Neighborhood:
                                 other=(px+.72*r*math.cos(b),y+h*.79,pz+.72*r*math.sin(b))
                                 face((low,e,f,e,f,other,e,other,upper,upper,other,(px,y+h,pz)),
                                      green,.515 if deciduous else .512)
+                            elif kind=='woodland':
+                                # Distinct skirts leave daylight between the lower
+                                # boughs, with narrower branches near the leader.
+                                for base,width,tip in ((.20,1.,.66),(.43,.79,.83),(.65,.50,1.)):
+                                    turn=a+base+seed
+                                    end=b+base+seed
+                                    v1=(px+r*width*math.cos(turn),y+h*base,pz+r*width*math.sin(turn))
+                                    v2=(px+r*width*math.cos(end),y+h*base,pz+r*width*math.sin(end))
+                                    face((v1,v2,(px,y+h*tip,pz)),green,.512)
                             else:face((low,e,f,e,f,(px,y+h,pz)),green,.515 if deciduous else .512)
                             if deciduous:
                                 branch=(px+r*.85*math.cos(a),y+h*(.68+.035*(i%3)),pz+r*.85*math.sin(a))
@@ -297,7 +453,7 @@ class Neighborhood:
                 if (kind=='house' or metadata and metadata[0].get('home')) and roof and not doors:
                     from pnw.homes import house
                     house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0] if metadata else {},
-                          not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and len(mesh)//7<240000)
+                          ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and len(mesh)//7<240000)
                     continue
                 top=ground(px,pz)+height
                 if kind=='garage':
@@ -362,6 +518,43 @@ class Neighborhood:
                         ladder=escape(points,ground,top,face)
                         if ladder:self.escapes.append(ladder)
                     for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
+        if not airborne:
+            for tx,tz in cells:
+                budget=1000
+                rows=self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house','tree','woodland')",(tx,tz))
+                for rowid,kind,blob in rows:
+                    if rowid in drawn:continue
+                    if budget<12 or len(mesh)//7>=246000:break
+                    row=json.loads(zlib.decompress(blob))
+                    if kind in ('woodland','tree'):
+                        positions=row[::8] if kind=='woodland' else [(row[0]/10,row[1]/10)]
+                        for u,v in positions:
+                            if budget<12:break
+                            if carriageways.contains(u,v,path):continue
+                            y=ground(u,v)
+                            seed=(int(u*10)*73+int(v*10)*19)&255
+                            height=11.+seed/12. if kind=='woodland' else 5.8+seed/28.
+                            radius=2.1+height*.105 if kind=='woodland' else 1.7+seed/110.
+                            skirt=y+.20*height
+                            ring=((u-radius,skirt,v),(u,skirt,v+radius),(u+radius,skirt,v),(u,skirt,v-radius))
+                            for a,b in zip(ring,ring[1:]+ring[:1]):face((a,b,(u,y+height,v)),(.16,.28,.16),.512)
+                            budget-=12
+                        continue
+                    h,outline,cx,cz,*_=row
+                    if not 3<=len(outline)<=24 or (round(cx/40),round(cz/40)) in authored_sites():continue
+                    if 9*len(outline)>budget:continue
+                    ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
+                    from pnw.pike_market import occupies_arcade
+                    from pnw.seattle_places import arcade_origin
+                    if occupies_arcade(ring,arcade_origin()):continue
+                    top=ground(cx/10,cz/10)+h
+                    for a,b in zip(ring,ring[1:]+ring[:1]):
+                        lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
+                        roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
+                        face((lo,hi,roof_b,lo,roof_b,roof_a),(.52,.50,.47),.228)
+                    for tri in roof_faces(ring):
+                        face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
+                    budget-=9*len(outline)-6
         from pnw.park_wildlife import habitat_sites
         from pnw.seattle_places import nearby_driving_segments
         def blocked(px,pz,radius):

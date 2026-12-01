@@ -44,6 +44,15 @@ def deck_height(ground,x,z):
     return ground(x,z)
 
 def arrival(key):
+    pose=preferred_arrival(key)
+    if key not in VISITS:return pose
+    from pnw.regional_scenery import database_path,outdoor_position
+    x,z=outdoor_position(database_path().resolve(),*pose[:2])
+    if (x,z)==pose[:2]:return pose
+    tx,tz=site(key)
+    return x,z,math.atan2(tx-x,tz-z),pose[3]
+
+def preferred_arrival(key):
     if key in FLOORS:return -3.75,-7.,.04,0.
     x,z=site(key)
     if key=='uw':return -9726.,47642.,.703,-.07

@@ -58,6 +58,10 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
    s->passing_phase=fmodf(s->passing_phase+.033f,6.2831853f);
    signal+=s->passing_gain*(.14f*sinf(s->passing_phase)+.5f*s->river_low);
   }
+  if(skis<0.f){
+   s->tyre_phase=fmodf(s->tyre_phase+(.28f+.045f*s->river_low),6.2831853f);
+   signal-=skis*(.10f*sinf(s->tyre_phase)+.03f*sinf(3*s->tyre_phase)+.04f*noise);
+  }
   if(s->crash_env>.001f){
    signal+=s->crash_env*(1.8f*s->river_low+.32f*noise);
    s->crash_env*=.99952f;
@@ -77,7 +81,7 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
    s->wind_gust+=.00010f*(noise-s->wind_gust);
    float gust=.65f+fminf(.7f,55.f*fabsf(s->wind_gust));
    signal+=wind*gust*(.85f*s->wind_low+.19f*s->river_low);
-   s->snow_gain+=.0025f*(skis-s->snow_gain);
+   s->snow_gain+=.0025f*(fmaxf(0.f,skis)-s->snow_gain);
    signal+=s->snow_gain*(.17f*(noise-s->river_low)+.38f*s->river_low);
    signal+=s->landing_env*(1.6f*s->river_low+.08f*noise);
    s->landing_env*=.9993f;
@@ -137,13 +141,13 @@ int pocket_scene_summit_sound(void *ptr,int enabled,float wind,float skis,int la
  return walk_sound(ptr,enabled,0,0.f,0,0.f,wind,skis,landed,0.f,0.f,0,0,0,0);
 }
 
-int pocket_scene_road_sound(void *ptr,int enabled,float speed,int motor,float passing,int honk){
+int pocket_scene_road_sound(void *ptr,int enabled,float speed,int motor,float passing,int honk,float brake){
  float velocity=fabsf(speed);
  const float ratios[]={3.4f,2.25f,1.6f,1.22f,.97f,.78f};
  int gear=velocity<8?0:velocity<14?1:velocity<21?2:velocity<30?3:velocity<40?4:5;
  int electric=motor&4;
  float firing=electric?(velocity>.2f?78.f+4.f*velocity:0.f):motor&1?fminf(110.f,31.f+velocity*ratios[gear]*1.6f):0.f;
- return walk_sound(ptr,enabled,0,0.f,0,0.f,fminf(.6f,velocity*.013f),0.f,0,firing,passing,honk,motor&2,electric,0);
+ return walk_sound(ptr,enabled,0,0.f,0,0.f,fminf(.6f,velocity*.013f),-brake,0,firing,passing,honk,motor&2,electric,0);
 }
 
 int pocket_scene_rotor_sound(void *ptr,int enabled,float airspeed,int climbing){

@@ -31,12 +31,9 @@ def plaza_walkers(age,ground):
     cx,cz=places()['Space Needle']
     rows=[]
     for i in range(4):
-        identity=shopper('Seattle Center',i)
-        angle=age*(.054+i*.003)+i*1.72
-        x=cx+(16+i)*math.sin(angle)
-        z=cz-183+(9+i)*math.cos(angle)
-        heading=math.atan2((16+i)*math.cos(angle),-(9+i)*math.sin(angle))
-        rows.append((0,x,ground(x,z),z,math.degrees(heading),(age*(10+i)+i)%12,identity))
+        _,along,heading,gait,identity=stroll('Seattle Center',i,age,34.+4*i)
+        x,z=cx-5.+3.2*i,cz-183+along
+        rows.append((0,x,ground(x,z),z,math.degrees(heading),gait,identity))
         if i==0:rows.append(leashed_dog(rows[-1],heading,age*6,ground))
     return rows
 
@@ -113,63 +110,25 @@ def actors(age,ground,since):
     def walker(u,v,heading,gait,palette):
         actor(0,u,v,ground(*offset(center,u,v)),heading,gait,palette)
 
-    # One continuous stroll past the counter. Slow into the stop and turn
-    # toward the staff while waiting, then turn back before stepping away.
-    phase=(age-18)%32
-    if phase<25:
-        # Half-second acceleration ramps. Integrating speed keeps both the
-        # foot cycle and the position continuous at the two ends of the walk.
-        distance=phase-.25
-        if phase<.5:distance=phase**2
-        if phase>24.5:distance=24.5-(25-phase)**2
-        progress=distance/24.5
-        angle=math.tau*progress
-        u=1.5+6.4*math.sin(angle)
-        v=2.-3.6*(1-math.cos(angle))
-        heading=math.atan2(6.4*math.cos(angle),-3.6*math.sin(angle))
-        gait=(progress*29*12)%12
-    else:
-        u,v=1.5,2.
-        wait=phase-25
-        settle=min(1.,wait/.7,(7.-wait)/.7)
-        settle=settle*settle*(3-2*settle)
-        heading=math.pi/2-1.38*settle
-        gait=18+settle
-        if .7<wait<6.3:
-            gait=12+.48*math.sin(math.pi*(wait-.7)/5.6)**2
-    walker(u,v,heading,gait,shopper('market',0))
-
-    # Rounded ends let people walk back through the arcade without spinning
-    # in place. Each follows their own pace, lane and stride length.
-    for i,speed in enumerate((.91,1.16,1.03,1.30)):
-        radius=.78+i*.11
-        straight=39.
-        bend=math.pi*radius
-        along=(age*speed+i*19.7)%(2*(straight+bend))
-        lane=2.65 if i%2 else -5.1-i*.48
-        if along<straight:
-            u,v,heading=-18+along,lane+radius,math.pi/2
-        elif along<straight+bend:
-            turn=(along-straight)/radius
-            u,v,heading=21+radius*math.sin(turn),lane+radius*math.cos(turn),math.pi/2+turn
-        elif along<2*straight+bend:
-            u,v,heading=21-(along-straight-bend),lane-radius,-math.pi/2
-        else:
-            turn=(along-2*straight-bend)/radius
-            u,v,heading=-18-radius*math.sin(turn),lane-radius*math.cos(turn),-math.pi/2+turn
-        identity=shopper('market',i+1)
-        stature=.87+.016*((identity>>7)&15)
-        gait=(age*speed/(1.10*stature)*12+i*2.3)%12
-        walker(u,v,heading,gait,identity)
-    # A customer collects flowers from the farm table and carries them
-    # on the return walk, completing a circuit before the next visit.
-    purchase=age%48
-    angle=math.tau*min(1.,max(0.,(purchase-3)/42))
-    u=-4-6*math.sin(angle)
-    v=3.75-3.4*(1-math.cos(angle))
-    heading=math.atan2(-6*math.cos(angle),-3.4*math.sin(angle))
-    walker(u,v,heading,(age*10)%12 if 3<purchase<45 else 12.4,
-           shopper('flower table',0)|(BOUQUET if purchase>1.5 else 0))
+    # Walk an errand along the arcade, pause at each end, and turn while
+    # standing. Stride phase follows metres traveled.
+    for i,(start,end,lane,period) in enumerate(((-17.,1.5,2.,32.),(-24.,20.,3.3,89.),
+            (-20.,26.,-5.8,83.),(-22.,25.,2.7,93.),(-24.,20.,-6.7,79.),
+            (-4.,18.,3.3,48.))):
+        flower=i==5
+        clock=(age+(0. if flower else i*11.3))%period
+        half=period/2
+        t=clock%half
+        pause=3.
+        progress=min(1.,max(0.,(t-pause)/(half-pause)))
+        returning=clock>=half
+        u=end+(start-end)*progress if returning else start+(end-start)*progress
+        yaw=-math.pi/2 if returning else math.pi/2
+        if t<pause:
+            yaw+=math.pi*(1-t/pause)
+        gait=12.5 if t<pause else progress*abs(end-start)*12/1.2%12
+        identity=shopper('flower table',0) if flower else shopper('market',i)
+        walker(u,lane,yaw,gait,identity|(BOUQUET if flower and clock>1.5 else 0))
     for bay,site in ((-4,'flower seller'),(8,'honey seller')):
         walker(bay,6.35,math.pi,12.5+.44*math.sin(age*.51+bay),shopper(site,0))
     if since is None:since=-1.

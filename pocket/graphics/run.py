@@ -144,6 +144,10 @@ class DesktopWindow(Window):
             self.lib.pocket_window_pad_sticks(axes)
             scene.pad_sticks=tuple(math.copysign(max(0.,abs(v/32768.)-.18)/.82,v) for v in axes)
             if getattr(scene,'southpaw',False):scene.pad_sticks=scene.pad_sticks[2:]+scene.pad_sticks[:2]
+            if scene.road:
+                trigger=self.lib.pocket_window_flight_throttle()/32767.
+                if abs(trigger)>.015:
+                    scene.pad_sticks=(scene.pad_sticks[0],-trigger,*scene.pad_sticks[2:])
             if scene.glider:
                 dpad=self.lib.pocket_window_flight_dpad()
                 scene.glider.stick=scene.pad_sticks[0]
@@ -160,6 +164,9 @@ class DesktopWindow(Window):
                     scene.glider.rudder=self.lib.pocket_window_flight_rudder()
                     rate=self.lib.pocket_window_flight_throttle()/32767.
                     scene.glider.throttle_rate=rate if abs(rate)>.035 else 0.
+                elif scene.outing=='helicopter':
+                    scene.glider.strafe=scene.pad_sticks[0]
+                    scene.glider.stick=dpad or self.lib.pocket_window_flight_rudder()
                 elif dpad:scene.glider.stick=dpad
 
 def main():

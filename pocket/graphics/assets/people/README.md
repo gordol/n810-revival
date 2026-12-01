@@ -26,8 +26,7 @@ materials, and samples the rig for separate twelve-key walking and running strid
 one-handed toss and a two-handed catch. Pocket solves each leg to a moving shoe contact and shifts the pelvis over
 the supporting leg. The shoe rolls from heel contact to toe-off. Sam walks
 with a slightly shorter swing on the right. The bake checks forearm and hand triangles against the
-torso and trouser cloth at each stride key and between keys. Each pose is
-based at the lowest point of its shoes.
+torso and trouser cloth at each stride key and between keys. Walking and standing poses are based at the lowest shoe. The seated riding pose bends the rig at the hips, knees, shoulders and elbows and preserves its height relative to the saddle. Eight interpolated bicycle poses move each ankle around its pedal, half a revolution apart.
 The renderer interpolates adjacent poses on the GPU. Scene coordinates use
 metres with +Y up and +Z forward.
 

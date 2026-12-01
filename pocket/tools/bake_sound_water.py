@@ -25,7 +25,11 @@ def bake(source,output):
     grid.SetProjection(crs.ExportToWkt())
     for county in ('029','033','035','045','053','061','067'):
         shapes=ogr.Open('/vsizip/'+str((source/(county+'.zip')).resolve()))
-        if gdal.RasterizeLayer(grid,[1],shapes.GetLayer(),burn_values=[255]):
+        layer=shapes.GetLayer()
+        # TIGER includes glaciers in AREAWATER. Ice retains terrain
+        # scenery and collision, including where glaciers reach a lake.
+        layer.SetAttributeFilter("MTFCC <> 'H2081'")
+        if gdal.RasterizeLayer(grid,[1],layer,burn_values=[255]):
             raise RuntimeError('Failed to rasterize county '+county)
     output.write_bytes(zlib.compress(grid.ReadRaster(),9))
 

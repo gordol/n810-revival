@@ -40,3 +40,35 @@ def nearby(x,z,radius):
                 if (min(ax,ax+dx)-w<=x+radius and max(ax,ax+dx)+w>=x-radius
                         and min(az,az+dz)-w<=z+radius and max(az,az+dz)+w>=z-radius):
                     yield seg
+
+
+@lru_cache(maxsize=32)
+def road_joints(path,tx,tz):
+    """Shared road edges and junction mouths, including the adjacent tiles."""
+    arms={}
+    for i in range(tx-1,tx+2):
+        for j in range(tz-1,tz+2):
+            for x,z,dx,dz,l2,width in tile(path,i,j):
+                length=math.sqrt(l2)
+                a=(round(x,1),round(z,1))
+                b=(round(x+dx,1),round(z+dz,1))
+                for p,q,sign in ((a,b,1),(b,a,-1)):
+                    if tx*512-80<=p[0]<=(tx+1)*512+80 and tz*512-80<=p[1]<=(tz+1)*512+80:
+                        arms.setdefault(p,{})[q]=(sign*dx/length,sign*dz/length,width,length)
+    edges={}
+    mouths={}
+    for p,neighbors in arms.items():
+        for q,(dx,dz,w,length) in neighbors.items():
+            nx,nz=w*dz,-w*dx
+            inset=0.
+            if len(neighbors)==2:
+                ex,ez,ew,_=next(v for k,v in neighbors.items() if k!=q)
+                divisor=1-dx*ex-dz*ez
+                if divisor>.4:
+                    scale=(w+ew)*.5/divisor
+                    nx,nz=(dz-ez)*scale,(ex-dx)*scale
+            elif len(neighbors)>2:
+                inset=min(max(v[2] for v in neighbors.values()),length*.35)
+            edges[p,q]=(p[0]+inset*dx,p[1]+inset*dz,nx,nz,inset)
+            if inset:mouths.setdefault(p,[]).append(edges[p,q])
+    return edges,mouths

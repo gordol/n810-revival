@@ -178,10 +178,10 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
         with zipfile.ZipFile(target) as archive:
             if archive.comment==key:
                 size=archive.getinfo('vertices').file_size
-                if prepare and 0<size<=4_000_000*28 and size%84==0:
+                if prepare and 0<size<=4_200_000*28 and size%84==0:
                     print(f'{target.name} already prepared',flush=True)
                     return None
-                mesh=read_array(archive,'vertices','f',4_000_000*28)
+                mesh=read_array(archive,'vertices','f',4_200_000*28)
                 if len(mesh)%21==0:return mesh
     except (OSError,ValueError,KeyError,EOFError,zipfile.BadZipFile,zlib.error):pass
     mesh=build()
