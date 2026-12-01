@@ -61,7 +61,7 @@ class OutingTests(unittest.TestCase):
             self.assertEqual(requests.call_count,2)
             self.assertEqual(fine.values[0],800.)
             self.assertEqual(fine.height(0,0),1100.)
-            self.assertEqual(len(vertices)//7,6*128*128)
+            self.assertEqual(len(vertices)//7,6*(128*128+4*128))
             with patch('pnw.terrain.urlopen',side_effect=AssertionError('network used')):
                 rgb2,(fine2,mesh2)=pnw_terrain.flight_patch((0,0),field)
             self.assertEqual((rgb,fine.values,vertices),(rgb2,fine2.values,mesh2))
@@ -69,6 +69,18 @@ class OutingTests(unittest.TestCase):
             with patch('pnw.terrain.urlopen',side_effect=OSError('offline')):
                 fallback,_=pnw_terrain.load_surface((0,0),field,'Aerial',2048)
             self.assertEqual(fallback,rgb)
+
+    def test_scenery_and_traversal_use_the_visible_relief_tile(self):
+        from geometry import HeightField,Vec
+        from pnw.scene import RainierView
+        def grid(level):
+            return HeightField(2,2,Vec(-100,0,-100),200,200,(level,)*4,'meters')
+        view=RainierView.__new__(RainierView)
+        view.world=(grid(10.),)
+        view.flight_surfaces={3:(0,0,80,grid(40.)),109:(0,0,40,grid(85.)),110:(0,0,20,grid(130.))}
+        self.assertEqual([view.terrain_height(x,0) for x in (0,30,60,90)],[130.,85.,40.,10.])
+        del view.flight_surfaces[110]
+        self.assertEqual(view.terrain_height(0,0),85.)
 
     def test_jet_instruments_leave_the_canopy_free_of_touch_targets(self):
         from pnw.scene import RainierView

@@ -108,6 +108,12 @@ class Neighborhood:
         self.signals=[]
         self.parking={}
 
+    def invalidate_ground(self):
+        self.cell=None
+        if self.pending:
+            self.pending.cancel()
+            self.pending=None
+
     def close(self):
         if self.loader:
             self.loader.shutdown(wait=False,cancel_futures=True)
@@ -221,10 +227,11 @@ class Neighborhood:
                      key=lambda ij:math.hypot(x-(ij[0]+.5)*512,z-(ij[1]+.5)*512))
         nearby=[ij for ij in cells if max(abs(ij[0]-cell[0]),abs(ij[1]-cell[1]))<=1]
         from pnw.utilities import draw as draw_utilities
+        utility_limit=len(mesh)//7+10000
         for tx,tz in cells:
             for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='utilities'",(tx,tz)):
                 for row in json.loads(zlib.decompress(blob)):
-                    if len(mesh)//7>43000:break
+                    if len(mesh)//7>=utility_limit:break
                     if row[0]=='pole' and math.hypot(row[1]-x,row[2]-z)>450:continue
                     draw_utilities((row,),ground,face)
         if bridges:
@@ -320,28 +327,42 @@ class Neighborhood:
             from pnw.foot_traffic import draw_paths
             draw_paths(path,nearby,x,z,ground,face,min(12000,246000-len(mesh)//7))
             street_name_signs(nearby,x,z,ground,face,min(16000,240000-len(mesh)//7))
-        if airborne:
-            # Low-detail crowns fill the same outer tiles as the aerial streets.
-            # Share the allowance across tiles so a dense stand cannot hide its neighbors.
-            outer=[ij for ij in cells if ij not in nearby]
-            allowance=min(36000,max(0,246000-len(mesh)//7))
-            per_tile=allowance//(12*len(outer))
-            for tx,tz in outer:
-                if not per_tile:break
-                rows=self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='woodland'",(tx,tz))
-                points=[point for (blob,) in rows for point in json.loads(zlib.decompress(blob))]
-                count=min(len(points),per_tile)
-                for i in range(count):
-                    px,pz=points[i*len(points)//count]
-                    seed=(px*73+pz*19)&255
-                    y=ground(px,pz)
-                    radius=4.+seed/55
-                    crown=y+4.+seed/70
-                    tip=(px,crown+5.+seed/65,pz)
-                    ring=((px-radius,crown,pz),(px,crown,pz+radius),
-                          (px+radius,crown,pz),(px,crown,pz-radius))
-                    for j,a in enumerate(ring):
-                        face((a,ring[(j+1)%4],tip),(.12,.23+seed/2400,.13),.512)
+        # Reserve crowns in each occupied tile before close-up detail can
+        # exhaust the mesh. A dense stand should thin across its whole area.
+        woodland={}
+        for tx,tz in cells:
+            rows=self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='woodland'",(tx,tz))
+            points=[point for (blob,) in rows for point in json.loads(zlib.decompress(blob))]
+            if points:woodland[tx,tz]=points
+        weights={cell_key:4 if cell_key in nearby else 1 for cell_key in woodland}
+        total=sum(weights.values())
+        forest_budget=min(106000,max(0,222000-len(mesh)//7))
+        for key,points in woodland.items():
+            budget=forest_budget*weights[key]//total
+            # Each low canopy costs twelve vertices. Divide the tile into
+            # evenly sampled slices, leaving a share for trunks and boughs.
+            count=min(len(points),budget//(24 if key in nearby else 12))
+            for n in range(count):
+                px,pz=points[n*len(points)//count]
+                distance=math.hypot(px-x,pz-z)
+                if distance<450 and carriageways.contains(px,pz,path):continue
+                y=ground(px,pz)
+                seed=(px*73 ^ pz*19)&255
+                h=12.+seed/12.
+                r=2.+h*.14
+                detail=distance<240 and budget>=12*(count-n)+48
+                layers=((.13,1.,.66),(.39,.80,.83),(.62,.54,1.)) if detail else ((.13,1.,1.),)
+                for base,width,tip in layers:
+                    ring=[(px+r*width*math.cos(seed+base+k*math.pi/2),y+h*base,
+                           pz+r*width*math.sin(seed+base+k*math.pi/2)) for k in range(4)]
+                    for k,vertex in enumerate(ring):
+                        face((vertex,ring[(k+1)%4],(px,y+h*tip,pz)),
+                             (.105+.008*k,.205+.013*k+seed/3200.,.135+.006*k),.512)
+                    budget-=12
+                if detail:
+                    for dx,dz in ((.25,0.),(0.,.25)):
+                        face(((px-dx,y-.25,pz-dz),(px+dx,y-.25,pz+dz),(px,y+h*.42,pz)),(.28,.22,.16),0.)
+                    budget-=6
         from pnw.storefronts import Frontages
         frontages=Frontages()
         storefront_vertices=0
@@ -358,7 +379,10 @@ class Neighborhood:
             for rowid,kind,blob in self.db.execute('SELECT rowid,model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):
                 if kind not in ('woodland','tree','building','garage','house','signal','garden'):continue
                 row=json.loads(zlib.decompress(blob))
-                if kind=='woodland':woods.extend(row)
+                if kind=='woodland':
+                    woods.extend(row)
+                    drawn.add(rowid)
+                    continue
                 elif kind=='tree':trees.append((row[0]/10,row[1]/10))
                 elif kind in ('building','garage','house'):
                     _,ring,cx,cz,*_=row
@@ -378,8 +402,8 @@ class Neighborhood:
                     for tri in roof_faces(points):
                         face([(u,ground(u,v)+.055,v) for u,v in tri],(.23,.38,.18),.512)
                     continue
-                if kind in ('tree','woodland'):
-                    positions=[(row[0]/10,row[1]/10)] if kind=='tree' else row
+                if kind=='tree':
+                    positions=[(row[0]/10,row[1]/10)]
                     from pnw.quad import TREE_KEYS
                     for px,pz in positions:
                         if kind=='tree' and (row[0],row[1]) in TREE_KEYS:continue
@@ -395,9 +419,6 @@ class Neighborhood:
                         deciduous=cycle=='deciduous' or (broad and cycle!='evergreen')
                         green=(.21,.36+seed/1800,.17) if broad else (.14,.25+seed/1800,.16)
                         bark=(.32,.24,.18)
-                        if kind=='woodland':
-                            h=11.+seed/12.
-                            r=2.1+h*.105
                         if broad:r*=1.25
                         for i in range(6):
                             a=i*math.tau/6;b=(i+1)*math.tau/6
@@ -409,15 +430,6 @@ class Neighborhood:
                                 other=(px+.72*r*math.cos(b),y+h*.79,pz+.72*r*math.sin(b))
                                 face((low,e,f,e,f,other,e,other,upper,upper,other,(px,y+h,pz)),
                                      green,.515 if deciduous else .512)
-                            elif kind=='woodland':
-                                # Distinct skirts leave daylight between the lower
-                                # boughs, with narrower branches near the leader.
-                                for base,width,tip in ((.20,1.,.66),(.43,.79,.83),(.65,.50,1.)):
-                                    turn=a+base+seed
-                                    end=b+base+seed
-                                    v1=(px+r*width*math.cos(turn),y+h*base,pz+r*width*math.sin(turn))
-                                    v2=(px+r*width*math.cos(end),y+h*base,pz+r*width*math.sin(end))
-                                    face((v1,v2,(px,y+h*tip,pz)),green,.512)
                             else:face((low,e,f,e,f,(px,y+h,pz)),green,.515 if deciduous else .512)
                             if deciduous:
                                 branch=(px+r*.85*math.cos(a),y+h*(.68+.035*(i%3)),pz+r*.85*math.sin(a))
@@ -521,20 +533,20 @@ class Neighborhood:
         if not airborne:
             for tx,tz in cells:
                 budget=1000
-                rows=self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house','tree','woodland')",(tx,tz))
+                rows=self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house','tree')",(tx,tz))
                 for rowid,kind,blob in rows:
                     if rowid in drawn:continue
                     if budget<12 or len(mesh)//7>=246000:break
                     row=json.loads(zlib.decompress(blob))
-                    if kind in ('woodland','tree'):
-                        positions=row[::8] if kind=='woodland' else [(row[0]/10,row[1]/10)]
+                    if kind=='tree':
+                        positions=[(row[0]/10,row[1]/10)]
                         for u,v in positions:
                             if budget<12:break
                             if carriageways.contains(u,v,path):continue
                             y=ground(u,v)
                             seed=(int(u*10)*73+int(v*10)*19)&255
-                            height=11.+seed/12. if kind=='woodland' else 5.8+seed/28.
-                            radius=2.1+height*.105 if kind=='woodland' else 1.7+seed/110.
+                            height=5.8+seed/28.
+                            radius=1.7+seed/110.
                             skirt=y+.20*height
                             ring=((u-radius,skirt,v),(u,skirt,v+radius),(u+radius,skirt,v),(u,skirt,v-radius))
                             for a,b in zip(ring,ring[1:]+ring[:1]):face((a,b,(u,y+height,v)),(.16,.28,.16),.512)

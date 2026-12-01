@@ -51,6 +51,22 @@ class TrafficDriveTests(unittest.TestCase):
             self.assertGreater(sim.cars[new][1],3.)
             self.assertAlmostEqual(sim.bodies[new].x,1.8)
 
+    def test_connector_samples_receiving_bridge_before_route_handoff(self):
+        from pnw.vehicle_impact import Body
+        start=traffic.make_route([(0.,-100.),(0.,0.)],decks={((0.,-100.),(0.,0.)):42})
+        end=traffic.make_route([(0.,0.),(0.,100.)],decks={((0.,0.),(0.,100.)):55})
+        network=((10000010,start),(10000012,end))
+        sim=traffic.Traffic()
+        key=(10000010,0,17)
+        sim.cars[key]=(98.,6.,False)
+        sim.last=0.
+        sim.bodies[key]=Body(1.8,8.,0.,0.,6.,0.,1500.,2.,.95,elevation=25.)
+        def deck_height(x,z,h,deck):
+            return 25. if (deck==42 and z<=0) or (deck==55 and z>=0) else 0.
+        with patch.object(traffic,'traffic_tile',return_value=network),patch.object(traffic,'road_cells',return_value={}):
+            sim.update(0.,0.,.1,100,lane_height=deck_height)
+        self.assertEqual((sim.bodies[key].deck,sim.bodies[key].elevation),(55,25.))
+
     def test_collision_displacement_cannot_leave_wreck_suspended(self):
         from pnw.vehicle_impact import Body
         sim=traffic.Traffic()
@@ -138,8 +154,12 @@ class TrafficDriveTests(unittest.TestCase):
     def test_downtown_access_leg_does_not_spawn_opposing_freeway_traffic(self):
         x,z=location('sound',47.6088,-122.3403)
         sim=traffic.Traffic()
-        for tick in range(801):
-            sim.update(x,z,tick*.15,135,hour=17.)
+        # This regression targets the bundled itinerary whose first two
+        # directions include a downtown access leg.
+        pack=pocket/'graphics/assets/seattle/neighborhoods.sqlite'
+        with patch('pnw.regional_scenery.database_path',return_value=pack):
+            for tick in range(801):
+                sim.update(x,z,tick*.15,135,hour=17.)
         self.assertGreater(len(sim.cars),0)
         self.assertFalse(any(key[0]<2 for key in sim.cars))
         self.assertTrue(all(speed>1 for _,speed,_ in sim.cars.values()))

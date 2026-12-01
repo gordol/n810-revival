@@ -243,14 +243,18 @@ def next_road(direction,route,network,index=-1):
     cell=(math.floor(x/256),math.floor(z/256))
     best=None
     for outgoing,(parts,_,cells) in network.items():
-        if outgoing==direction:continue
         if network[outgoing].local and not route.local:continue
         for i in cells.get(cell,()):
             u,v,ex,ez,station,lanes,_=parts[i]
+            # A closed way continues through its first station, retaining
+            # the same identity. Ignore its own internal continuation.
+            if outgoing==direction and (index!=-1 or i!=0):continue
             if outgoing<2 and not lanes:continue
             if math.hypot(x-u,z-v)>.25:continue
             alignment=dx*ex+dz*ez
-            if alignment<-.65:continue
+            # At the end of a two-way residential cul-de-sac the last
+            # legal choice is to turn back onto the opposing lane.
+            if alignment<-.65 and not (route.local and alignment<-.99 and index==-1):continue
             candidate=(-alignment,outgoing,station)
             if best is None or candidate<best:best=candidate
     return best[1:] if best else None
@@ -269,6 +273,7 @@ class Traffic:
         self.taken={}
         self.impact=0.
         self.turns={}
+        self.crossings={}
         self.network_keys=None
         self.yielding=set()
         self.wall_tiles=()
@@ -285,8 +290,8 @@ class Traffic:
                 clear=True
                 for step in range(24):
                     pos=min(ends[-1],24*block+step)
-                    u,v,angle_at=lane_point(direction,route,pos,home)
-                    level=lane_height(u,v,angle_at,spans[bisect_left(ends,pos)][6]) if lane_height else 0.
+                    u,v,angle_at,deck,ax,az=lane_point(direction,route,pos,home)
+                    level=lane_height(ax,az,angle_at,deck) if lane_height else 0.
                     if any(w.contact(u,v,level+.75,1.35) for w in walls):
                         clear=False
                         break
@@ -352,12 +357,12 @@ class Traffic:
                 station=ends[-1]
                 turn=next_road(direction,route,network)
                 # A through trip takes the last legal turn before a cul-de-sac.
-                if turn is None:
+                if turn is None or turn[0]==direction:
                     for i in range(len(ends)-2,-1,-1):
                         if station-ends[i]>180:break
-                        turn=next_road(direction,route,network,i)
-                        if turn:
-                            station=ends[i]
+                        exit_road=next_road(direction,route,network,i)
+                        if exit_road:
+                            station,turn=ends[i],exit_road
                             break
                 self.turns[direction]=(station,turn)
             return self.turns[direction]
@@ -385,8 +390,17 @@ class Traffic:
                         v=q**3*b+3*q*q*t*f+3*q*t*t*j+t**3*d
                         yaw=math.atan2(q*q*(e-a)+2*q*t*(g-e)+t*t*(c-g),
                                        q*q*(f-b)+2*q*t*(j-f)+t*t*(d-j))
-                        return u,v,yaw
-            return point(route,at,offset)
+                        # Sample support on the lane under this half of the
+                        # connector. Its old deck may already be far below or
+                        # outside the footprint at the receiving end.
+                        support,station_at,lateral=(route,station-length+2*t*length,offset) if t<.5 else (
+                            receiving,entry+(2*t-1)*length,1.8)
+                        ax,az,_=point(support,station_at,lateral)
+                        span=min(bisect_left(support[1],station_at),len(support[0])-1)
+                        return u,v,yaw,support[0][span][6],ax,az
+            u,v,yaw=point(route,at,offset)
+            span=min(bisect_left(route[1],at),len(route[0])-1)
+            return u,v,yaw,route[0][span][6],u,v
         for key,(at,speed,blocked) in tuple(self.cars.items()):
             direction,lane,n=key
             route=network.get(direction)
@@ -405,11 +419,11 @@ class Traffic:
             outgoing,start=dest
             start+=turn_length(route,station,network[outgoing],start)
             new=(outgoing,0,n+direction-outgoing)
-            if new in self.cars or new in self.wrecks:
+            if (new!=key and new in self.cars) or new in self.wrecks:
                 self.cars[key]=(station,0.,True)
                 continue
-            self.cars[new]=(min(network[outgoing][1][-1],start+min(at-station,speed*.15)),speed,blocked)
             del self.cars[key]
+            self.cars[new]=(min(network[outgoing][1][-1],start+min(at-station,speed*.15)),speed,blocked)
             previous[new]=previous.pop(key)
             self.offsets.pop(key,None)
             if driver and getattr(driver,'stop_target',None)==key:driver.stop_target=new
@@ -437,6 +451,40 @@ class Traffic:
             reserve(key,body)
             identity=key[0]+key[2]
             visible.append((math.hypot(x-body.x,z-body.z),body.x,body.z,body.heading,identity,True,2,body.elevation,0.,math.hypot(body.vx,body.vz)))
+        # A turning vehicle occupies the crossing until its tail clears the
+        # receiving lane, including after its route key changes at handoff.
+        live={(k[0]+k[2],k[1]):b for k,b in previous.items()}
+        crossings={node:who for node,who in self.crossings.items() if who in live and
+                   math.dist(node, (live[who].x,live[who].z))<17.+live[who].length}
+        gates={}
+        for key,(at,speed,_) in self.cars.items():
+            route=network.get(key[0])
+            body=previous.get(key)
+            if not route or not body or route[1][-1]-at>215:continue
+            station,turn=departure(key[0],route)
+            if not turn:continue
+            outgoing,entry=turn
+            receiving=network[outgoing]
+            length=turn_length(route,station,receiving,entry)
+            gap=station-at
+            if not 0.<gap<length+body.length+16.:continue
+            u,v,yaw=point(route,station,0.)
+            _,_,exit_yaw=point(receiving,min(receiving[1][-1],entry+length),1.8)
+            if math.cos(exit_yaw-yaw)>.93:continue
+            node=round(u,1),round(v,1)
+            who=key[0]+key[2],key[1]
+            if crossings.get(node)==who:continue
+            bar=gap-length-body.length
+            if node not in crossings and bar<6.:
+                clear=True
+                for ix in range(math.floor((u-25)/20),math.floor((u+25)/20)+1):
+                    for iz in range(math.floor((v-25)/20),math.floor((v+25)/20)+1):
+                        for k,other in space.get((ix,iz),{}).items():
+                            if k[0]==key[0] or abs(body.elevation-other.elevation)>2.7:continue
+                            if math.hypot(u-other.x,v-other.z)<length+other.length+4.:clear=False
+                if clear:crossings[node]=who
+            if crossings.get(node)!=who and bar>-.25:gates[key]=bar
+        self.crossings=crossings
         merging={}
         for key,(at,_,_) in self.cars.items():
             route=network.get(key[0])
@@ -472,7 +520,7 @@ class Traffic:
                     if direction<2 and not lane_count:continue
                     if lane and key not in previous and lane_count==1:continue
                     lateral=self.offsets.get(key,home)
-                    px,pz,angle=lane_point(direction,route,at,lateral)
+                    px,pz,angle,deck,ax,az=lane_point(direction,route,at,lateral)
                     distance=math.hypot(x-px,z-pz)
                     if distance>radius+30:continue
                     if key not in previous:
@@ -490,7 +538,7 @@ class Traffic:
                             # boundary. Retrying every virtual car throughout the ring
                             # creates new traffic alongside queues and at route ends.
                             if distance<radius:continue
-                            prior=point(route,max(0.,at-dt*pace),lateral)
+                            prior=lane_point(direction,route,max(0.,at-dt*pace),lateral)
                             if math.dist(prior[:2],old_center)<=radius+30:continue
                     clearance=leader-at-half_length(n+direction)-1.
                     for entry in merging.get(direction,()):
@@ -502,11 +550,19 @@ class Traffic:
                             if any(-18<other-start<8 for _,other in occupied.get((outgoing,0),())):
                                 clearance=min(clearance,station-at-18)
                     obstacle=driver or pedestrian
-                    py=lane_height(px,pz,angle,spans[bisect_left(ends,at)][6]) if lane_height else 0.
+                    py=lane_height(ax,az,angle,deck) if lane_height else 0.
                     if walls and key not in previous and not self.clear_approach(
                             route,at,home,direction,lane,radius,lane_height,walls,lane_point):
                         continue
                     clearance=self.crossing_clearance(space,key,px,pz,py,angle,speed,half_length(n+direction),clearance)
+                    clearance=min(clearance,gates.get(key,math.inf))
+                    for (u,v),who in crossings.items():
+                        owner=live[who]
+                        if who==(n+direction,lane) or abs(owner.elevation-py)>2.7:continue
+                        along=(u-px)*math.sin(angle)+(v-pz)*math.cos(angle)
+                        across=(u-px)*math.cos(angle)-(v-pz)*math.sin(angle)
+                        bar=half_length(n+direction)+13.
+                        if bar-.2<along<45 and abs(across)<8.:clearance=min(clearance,along-bar)
                     for lx,lz,bearing,red,height in signals:
                         if abs(py-height)>2.5:continue
                         aligned=abs(math.cos(bearing-angle))>.707
@@ -562,15 +618,14 @@ class Traffic:
                     stopped=clearance<5
                     if obstacle and stopped and not blocked and distance<14:self.horn=True
                     active[key]=(at,speed,stopped)
-                    px,pz,angle=lane_point(direction,route,min(at,ends[-1]),lateral)
+                    px,pz,angle,deck,ax,az=lane_point(direction,route,min(at,ends[-1]),lateral)
                     identity=n+direction
                     kind=vehicle_type(identity)
                     body=Body(px,pz,angle,speed*math.sin(angle),speed*math.cos(angle),0.,
                               {11:10500.,12:18000.,5:2200.,17:2250.,18:1950.,19:260.}.get(kind,1500.),half_length(identity),.36 if kind==19 else 1.2 if kind in (11,12) else .95)
                     cx,cz=cell(body)
-                    deck=spans[min(bisect_left(ends,at),len(ends)-1)][6]
                     body.deck,body.lane_heading=deck,angle
-                    body.elevation=lane_height(px,pz,angle,deck) if lane_height else py
+                    body.elevation=lane_height(ax,az,angle,deck) if lane_height else py
                     blocked_by_traffic=any(abs(body.elevation-other.elevation)<2.7 and contact(body,other) for u in range(cx-1,cx+2)
                         for v in range(cz-1,cz+2) for k,other in space.get((u,v),{}).items() if k!=key)
                     if walls and not blocked_by_traffic:

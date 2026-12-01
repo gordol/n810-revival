@@ -87,18 +87,22 @@ def mesh(x,z,field,ground,face):
             face(tuple(points[n] for n in (0,1,2,0,2,3)),color,.249)
     # Low roadside vegetation outside the detailed county inventory. Keep
     # sight lines and pavement clear, and avoid placing conifers on water.
-    for i in range(math.floor(x/64)-7,math.floor(x/64)+8):
-        for j in range(math.floor(z/64)-7,math.floor(z/64)+8):
-            seed=(i*73856093 ^ j*19349663)&0xffffffff
-            px,pz=i*64+seed%61,j*64+(seed>>9)%61
-            if not outside(px,pz) or ground(px,pz)<8 or seed%6==0:continue
-            if any(min(a,u)-10<=px<=max(a,u)+10 and min(b,v)-10<=pz<=max(b,v)+10
-                   for a,b,u,v,_ in road_segments):continue
-            y=ground(px,pz)
-            h=6+seed%13
-            for layer in range(2):
-                radius=h*(.21-.06*layer)
-                base=y+1+layer*h*.34
-                ring=[(px+dx*radius,base,pz+dz*radius) for dx,dz in ((-1,0),(0,1),(1,0),(0,-1))]
-                tip=(px,y+h*(.74+layer*.26),pz)
-                for n in range(4):face((ring[n],ring[(n+1)%4],tip),(.12,.23+.02*n,.16),.512)
+    import random
+    for i in range(math.floor(x/96)-5,math.floor(x/96)+6):
+        for j in range(math.floor(z/96)-5,math.floor(z/96)+6):
+            rng=random.Random(i*73856093 ^ j*19349663)
+            cx,cz=(i+rng.random())*96,(j+rng.random())*96
+            for _ in range(rng.randrange(2,17)):
+                px,pz=cx+rng.gauss(0.,23.),cz+rng.gauss(0.,23.)
+                if not outside(px,pz):continue
+                y=ground(px,pz)
+                if not 8.<y<1900.+90.*math.sin(px*.001+pz*.0007):continue
+                if any(min(a,u)-10<=px<=max(a,u)+10 and min(b,v)-10<=pz<=max(b,v)+10
+                       for a,b,u,v,_ in road_segments):continue
+                h=rng.uniform(9.,31.)
+                for layer in range(2):
+                    radius=h*(.21-.06*layer)
+                    base=y+1+layer*h*.34
+                    ring=[(px+dx*radius,base,pz+dz*radius) for dx,dz in ((-1,0),(0,1),(1,0),(0,-1))]
+                    tip=(px,y+h*(.74+layer*.26),pz)
+                    for n in range(4):face((ring[n],ring[(n+1)%4],tip),(.10,.19+.016*n,.13),.512)

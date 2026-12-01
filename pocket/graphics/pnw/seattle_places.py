@@ -846,7 +846,19 @@ def bridge_sections(spans,height,quad,box,neighboring):
                 if not crossing:
                     for ax,az,u,v,l2,w in nearby(px,pz,1.):
                         t=max(0.,min(1.,((px-ax)*u+(pz-az)*v)/l2))
-                        if math.hypot(px-ax-u*t,pz-az-v*t)<w+1.:
+                        if math.hypot(px-ax-u*t,pz-az-v*t)<w+1.8:
+                            crossing=True
+                            break
+                # Parallel ramps and stacked decks can pass beneath this
+                # structure. Reserve space for the whole pier footprint on
+                # every intermediate deck, including its approach to grade.
+                if not crossing:
+                    for owner,_,w,a,b,dist,bottom,slope in neighboring.get((math.floor(px/32),math.floor(pz/32)),()):
+                        if owner==bridge:continue
+                        ux,uz=(b[0]-a[0])/dist,(b[1]-a[1])/dist
+                        t=max(0.,min(dist,(px-a[0])*ux+(pz-a[1])*uz))
+                        if (y-1.<bottom+t*slope<y+clearance+1. and
+                            math.hypot(px-a[0]-t*ux,pz-a[1]-t*uz)<w+1.8):
                             crossing=True
                             break
                 if not crossing:box(px,pz,y,1.15,1.45,clearance,(.49,.48,.45),rotation=(dz,-dx))

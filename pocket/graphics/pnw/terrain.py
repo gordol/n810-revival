@@ -241,6 +241,22 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
             a,b=rows
             mesh.frombytes(b''.join(v for i in range(cells) for v in (a[i],b[i],a[i+1],a[i+1],b[i],b[i+1])))
             rows.pop(0)
+    # Overlapping tiles can sample a steep ridge at different intervals.
+    # A downward edge strip closes the exposed side until the neighbor arrives.
+    if max(heights)-min(heights)>1.:
+        stride=cells+1
+        edges=(range(stride),range(cells*stride,stride*stride),
+               range(0,stride*stride,stride),range(cells,stride*stride,stride))
+        depth=max(step*2.,max(heights)-min(heights))
+        for edge in edges:
+            last=None
+            for index in edge:
+                j,i=divmod(index,stride)
+                x,z=x0+i*step,z0+j*step
+                y=heights[index]
+                pair=(vertex(x,y,z,.28,.39,.24,.219),vertex(x,y-depth,z,.28,.39,.24,.219))
+                if last:mesh.frombytes(b''.join((last[0],pair[0],last[1],pair[0],pair[1],last[1])))
+                last=pair
     return HeightField(cells+1,cells+1,Vec(x0,0,z0),step,step,tuple(heights),'meters'),mesh
 
 def flight_patch(key,field=None,pixels=1024,width=PATCH_WIDTH):
@@ -483,7 +499,7 @@ class FlightImagery:
         self.resident={}
         self.retry={}
 
-    def update(self,x,z,field,source='Aerial'):
+    def update(self,x,z,field,source='Aerial',velocity=(0.,0.)):
         cx,cz=(2*round(v/PATCH_WIDTH) for v in (x,z))
         neighborhood=(cx,cz,source)
         if self.complete==neighborhood:return
@@ -496,6 +512,10 @@ class FlightImagery:
                 wanted[cx+dx,cz+dz]=(source,size)
         now=time.monotonic()
         self.retry={item:t for item,t in self.retry.items() if t>now and wanted.get(item[0])==item[1:]}
+        def loaded(key):
+            slot=(key[0]//2)%5+5*((key[1]//2)%5)
+            existing=self.resident.get(slot)
+            return existing and existing[:2]==(key,source) and existing[2]>=wanted[key][1]
         result=None
         for item,job in list(self.jobs.items()):
             if not job.done():continue
@@ -503,7 +523,7 @@ class FlightImagery:
             key,requested,size=item
             if key not in wanted or wanted[key][0]!=requested:continue
             slot=(key[0]//2)%5+5*((key[1]//2)%5)
-            if self.resident.get(slot)==(key,*wanted[key]):continue
+            if loaded(key):continue
             try:rgb,relief=job.result()
             except (OSError,ValueError,ImportError,subprocess.SubprocessError):
                 self.retry[item]=now+30.
@@ -512,9 +532,12 @@ class FlightImagery:
             result=slot,key,rgb,relief
             break  # Bound GL upload work to one patch per frame.
         if len(self.jobs)<2:
-            for key in sorted(wanted,key=lambda k:(k[0]*PATCH_STEP-x)**2+(k[1]*PATCH_STEP-z)**2):
+            vx,vz=velocity
+            lead=min(10.,PATCH_WIDTH*.65/max(1.,math.hypot(vx,vz)))
+            tx,tz=x+vx*lead,z+vz*lead
+            for key in sorted(wanted,key=lambda k:(k!=(cx,cz),(k[0]*PATCH_STEP-tx)**2+(k[1]*PATCH_STEP-tz)**2)):
                 item=(key,*wanted[key])
-                if item in self.resident.values() or item in self.jobs or item in self.retry:continue
+                if loaded(key) or item in self.jobs or item in self.retry:continue
                 self.jobs[item]=self.pool.submit(load_surface,key,field,*wanted[key])
                 if len(self.jobs)==2:break
         if not self.jobs and not self.retry:self.complete=neighborhood

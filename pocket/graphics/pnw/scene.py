@@ -985,7 +985,7 @@ class RainierView:
             for side in (2.1,-2.1):
                 x=craft.x+side*math.cos(craft.heading)
                 z=craft.z-side*math.sin(craft.heading)
-                bed=surface(self.world[0],x,z)
+                bed=self.terrain_height(x,z)
                 top=max((w.roof_height(x,z) for w in layers),default=-math.inf)
                 on_roof=abs(top-craft.altitude)<.65 and top>bed+.65
                 if not on_roof and abs(bed-craft.altitude)>.65:continue
@@ -2426,6 +2426,10 @@ class RainierView:
             patches.append((priority,cx,cz,half,grid))
         return sorted(patches,key=lambda row:row[0])
 
+    def terrain_height(self,x,z):
+        patches=self.local_relief(x,z,0)
+        return surface(patches[0][-1] if patches else self.world[0],x,z)
+
     def walk_height(self,x,z):
         if self.vehicle_slip:
             deck=self.vehicle_slip.floor(x,z)
@@ -2444,7 +2448,7 @@ class RainierView:
         if (self.on_city_foot() or self.road or self.outing in market_visit.STREETS):
             from pnw.pike_market import floor_height
             from pnw.seattle_places import arcade_origin
-            terrain=lambda px,pz:surface(self.world[0],px,pz)
+            terrain=self.terrain_height
             cx,cz=market_visit.site('overlook')
             if abs(x-cx)<=6 and -38<=z-cz<=20:return market_visit.deck_height(terrain,x,z)
             room=self.neighborhood.room if self.neighborhood else None
@@ -2669,7 +2673,13 @@ class RainierView:
         if sound_region and self.outing!='scuba' and self.outing not in market_visit.FLOORS:
             from pnw.terrain import FlightHorizon,FlightImagery,PATCH_STEP
             if self.flight_imagery is None:self.flight_imagery=FlightImagery()
-            patch=self.flight_imagery.update(x,z,field,self.ground_source)
+            mover=self.road or self.glider
+            heading=getattr(mover,'heading',0.)
+            forward=getattr(mover,'speed',0.)
+            side=getattr(mover,'side_speed',0.)
+            velocity=(forward*math.sin(heading)+side*math.cos(heading),
+                      forward*math.cos(heading)-side*math.sin(heading))
+            patch=self.flight_imagery.update(x,z,field,self.ground_source,velocity)
             if self.flight_horizon is None:self.flight_horizon=FlightHorizon()
             setting=self.horizon_range if self.outing in AIRCRAFT and self.ground_source=='Aerial' else 'Local'
             if self.road and self.ground_source=='Aerial':setting='Street'
@@ -2689,7 +2699,10 @@ class RainierView:
                 upload.argtypes=[C.c_void_p,C.c_uint,C.c_uint,C.c_char_p,C.c_float,C.c_float,C.c_float,C.c_void_p,C.c_uint]
                 width=self.flight_horizon.resident[slot][1] if tile is distant else 2*PATCH_STEP
                 ctx.check(upload(ctx.handle,slot,math.isqrt(len(rgb)//3),rgb,ix*PATCH_STEP,iz*PATCH_STEP,width,mesh.buffer_info()[0],len(mesh)//7))
-                self.flight_surfaces[slot]=(ix*PATCH_STEP,iz*PATCH_STEP,width/2.,heights)
+                footprint=(ix*PATCH_STEP,iz*PATCH_STEP,width/2.)
+                previous=self.flight_surfaces.get(slot)
+                if previous is None or previous[:3]!=footprint or previous[3]!=heights:
+                    self.flight_surfaces[slot]=(*footprint,heights)
         if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
             from pnw.regional_scenery import Neighborhood
             if self.neighborhood is None:self.neighborhood=Neighborhood()
@@ -2700,11 +2713,15 @@ class RainierView:
                 from pnw.seattle_places import BridgeRoads
                 self.traffic_bridges=BridgeRoads(lambda u,v:surface(field,u,v))
             terrain=lambda px,pz:surface(field,px,pz)
-            if self.outing in AIRCRAFT:
+            if self.flight_surfaces or getattr(self,'scenery_relief',()):
                 patches=self.local_relief(x,z,2200.)
                 signature=tuple((rank,cx,cz,half,id(grid)) for rank,cx,cz,half,grid in patches)
-                if getattr(self,'scenery_relief',None)!=signature:
-                    self.neighborhood.cell=None
+                # Lowland imagery reuses the base DEM's original triangles.
+                # Texture arrivals alone do not require rebuilding street meshes.
+                if all(grid.dx==field.dx and grid.dz==field.dz for _,_,_,_,grid in patches):
+                    signature=()
+                if getattr(self,'scenery_relief',())!=signature:
+                    self.neighborhood.invalidate_ground()
                     self.scenery_relief=signature
                 def terrain(px,pz):
                     for _,cx,cz,half,grid in patches:
