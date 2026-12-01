@@ -82,6 +82,21 @@ class OutingTests(unittest.TestCase):
         del view.flight_surfaces[110]
         self.assertEqual(view.terrain_height(0,0),85.)
 
+    def test_aircraft_samples_extension_before_detail_is_resident(self):
+        from unittest.mock import patch
+        from geometry import Vec
+        from pnw.scene import RainierView
+        view=RainierView.__new__(RainierView)
+        view.world=(SimpleNamespace(nx=241,nz=289,dx=100.,dz=100.,origin=Vec(-12000,0,-14400)),)
+        view.regional=True
+        view.road=view.walk_bridges=view.vehicle_slip=None
+        view.glider=object()
+        view.outing='jet'
+        view.flight_surfaces={}
+        with patch('pnw.scenic_highways.height',return_value=620.) as sample:
+            self.assertEqual(view.walk_height(13000.,0),620.)
+            sample.assert_called_once_with(13000.,0)
+
     def test_jet_instruments_leave_the_canopy_free_of_touch_targets(self):
         from pnw.scene import RainierView
         for kind in ('jet','hangar-jet'):

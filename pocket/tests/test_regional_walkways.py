@@ -33,6 +33,25 @@ class RegionalWalkwayTests(unittest.TestCase):
         menu.activate()
         context.registry.set_setting.assert_called_once_with('rainier-walk','lighting-quality','Low')
 
+    def test_walker_visible_midway_between_distant_path_vertices(self):
+        from unittest.mock import patch
+        from pnw.foot_traffic import actors,journey
+        way=7
+        line=((-400.,0.),(400.,0.))
+        age=400/(1.15+(way%19)*.025)-(way*2654435761)%65521
+        with patch('pnw.foot_traffic.tile',return_value=((way,'path',line),)):
+            walkers=actors(0,0,age,lambda *_:0.,'test-straight-path')
+        self.assertEqual(len(walkers),1)
+        self.assertAlmostEqual(walkers[0][1],0.)
+        journey.cache_clear()
+
+    def test_walker_between_two_neighbors_clears_both(self):
+        from pnw.foot_contacts import separate
+        from math import hypot
+        people=[SimpleNamespace(x=x,z=0.,elevation=0.) for x in (-.45,.45)]
+        x,z=separate(0.,0.,0.,people)
+        for person in people:self.assertGreaterEqual(hypot(x-person.x,z),.64-1e-6)
+
     def test_tree_spacing_continues_around_a_corner(self):
         self.assertEqual(list(row_trees([(0, 0), (60, 0), (60, 0), (60, 170)])),
                          [(45, 0), (60, 75), (60, 165)])

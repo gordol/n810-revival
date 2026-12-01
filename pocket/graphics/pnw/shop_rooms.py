@@ -93,6 +93,27 @@ class Room:
                 mid=side*(w-.62)
                 panel(((mid-.40,.76,1.5),(mid+.40,.76,1.5),(mid+.40,.76,2.15),(mid-.40,.76,2.15)),(.52,.35,.22))
                 wall(mid-.10,mid+.10,0,.76,1.82,(.28,.28,.27))
+        elif self.kind=='library':
+            colors=((.32,.42,.34),(.51,.30,.23),(.27,.36,.49),(.67,.54,.35))
+            for row in range(3):
+                h=1.16+row*.5
+                wall(-w+.22,w-.22,h,h+.07,3.97,(.41,.31,.22))
+                for i in range(int((2*w-.54)/.18)):
+                    left=-w+.27+i*.18
+                    wall(left,left+.15,h+.07,h+.35+.03*(i%3),4.03,colors[(i+row)%4])
+        elif self.kind=='school':
+            wall(-w+.30,w-.30,1.38,2.52,4.14,(.20,.32,.29))
+            wall(-w+.26,w-.26,1.32,1.38,4.10,(.60,.59,.52))
+            for side in (-1,1):
+                mid=side*(w-.63)
+                panel(((mid-.42,.72,1.7),(mid+.42,.72,1.7),(mid+.42,.72,2.26),(mid-.42,.72,2.26)),(.57,.43,.29))
+                for offset in (-.34,.34):wall(mid+offset-.03,mid+offset+.03,0,.72,2.03,(.33,.34,.32))
+        elif self.kind=='post_office':
+            for row in range(3):
+                for i in range(int((2*w-.6)/.45)):
+                    left=-w+.3+i*.45
+                    wall(left,left+.41,1.22+row*.36,1.54+row*.36,4.12,(.56,.58,.57))
+                    wall(left+.26,left+.31,1.36+row*.36,1.39+row*.36,4.10,(.21,.23,.22))
         elif self.kind in ('gallery','museum','cinema'):
             for i in range(1 if self.kind=='cinema' else 3):
                 mid=0 if self.kind=='cinema' else (i-1)*w*.61

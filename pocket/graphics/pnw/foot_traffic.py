@@ -50,7 +50,6 @@ def actors(x,z,age,ground,path):
         for j in range(cz-1,cz+2):
             for way,kind,points in tile(path,i,j):
                 if way%7 or kind in ('crossing','rail','cycleway') or way in candidates:continue
-                if min(math.hypot(u-x,v-z) for u,v in points)>210:continue
                 candidates[way]=points
     walkers=[]
     for way,points in candidates.items():

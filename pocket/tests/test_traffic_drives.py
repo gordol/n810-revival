@@ -87,6 +87,9 @@ class TrafficDriveTests(unittest.TestCase):
             car.speed=20.
             for _ in range(60):car.advance(1/60,(0.,pressure))
             return car.speed,car.tyre_squeal
+        feather,quiet=stop(.018)
+        self.assertGreater(feather,19.7)
+        self.assertEqual(quiet,0.)
         light,quiet=stop(.2)
         hard,squeal=stop(1.)
         self.assertGreater(light-hard,6.)

@@ -541,7 +541,7 @@ class StreetRide:
         self.brake_pressure+=(pressure-self.brake_pressure)*(-math.expm1(-dt*18))
         if pressure==0:self.brake_hold=False
         elif self.speed>.2:self.brake_hold=True
-        self.braking=self.brake_hold and pressure>.02
+        self.braking=self.brake_hold and pressure>0.
         self.tyre_squeal=0.
         if self.braking:
             grip=1.-.32*self.wetness

@@ -1042,8 +1042,38 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    market_body(0,.05f,0,.055f,.055f,.055f,.99f,.98f,.94f);
   }else if(kind==45){
    draw_quad_tree(s,(int)pose);
+  }else if(kind==46 && p[6]){
+   /* The Fremont concrete figure emerges from the bank, leaning on the
+      captured car. Its single exposed eye is a metal hubcap. */
+   const float r=.52f,g=.51f,b=.48f;
+   market_body(0,1.55f,-.30f,2.12f,1.57f,1.28f,r,g,b);
+   market_body(-.38f,3.10f,-.12f,1.71f,1.12f,1.03f,r,g,b);
+   market_body(-.12f,3.91f,.39f,1.06f,1.13f,.98f,r,g,b);
+   market_body(-.08f,3.69f,1.24f,.36f,.46f,.38f,r,g,b);
+   market_body(-.11f,3.18f,1.09f,.55f,.21f,.22f,.42f,.41f,.38f);
+   market_body(.31f,4.16f,1.21f,.24f,.23f,.13f,.29f,.30f,.30f);
+   market_body(.31f,4.16f,1.33f,.15f,.15f,.07f,.73f,.75f,.74f);
+   market_body(.30f,4.39f,1.16f,.39f,.12f,.20f,r,g,b);
+   for(int i=0;i<5;i++)
+    market_body(-.94f+i*.14f,4.23f+i*.06f,1.04f,.23f,.33f,.21f,r,g,b);
+   market_body(-1.72f,2.16f,.22f,.73f,1.08f,.74f,r,g,b);
+   market_body(-1.95f,1.00f,1.10f,.78f,.56f,1.34f,r,g,b);
+   market_body(1.55f,1.96f,.24f,.68f,1.13f,.73f,r,g,b);
+   /* Rounded hood, windshield and fenders beneath the forward hand. */
+   market_body(1.78f,.55f,1.84f,.86f,.49f,1.52f,.42f,.42f,.39f);
+   market_body(1.78f,.96f,1.68f,.68f,.49f,.76f,.40f,.41f,.40f);
+   market_body(1.78f,1.06f,2.16f,.54f,.24f,.37f,.22f,.25f,.25f);
+   for(int side=-1;side<=1;side+=2){
+    market_body(1.78f+side*.71f,.48f,2.57f,.27f,.28f,.50f,r,g,b);
+    market_body(1.78f+side*.57f,.68f,3.01f,.15f,.15f,.09f,.65f,.65f,.59f);
+   }
+   market_body(1.35f,1.30f,1.37f,.63f,.36f,.84f,r,g,b);
+   for(int i=0;i<4;i++){
+    market_body(.96f+i*.23f,1.12f,1.88f,.14f,.21f,.49f,r,g,b);
+    market_body(-2.42f+i*.30f,.52f,2.13f,.21f,.29f,.59f,r,g,b);
+   }
   }else if(kind==46){
-   float r=p[6]?.52f:.46f,g=p[6]?.51f:.31f,b=p[6]?.48f:.18f;
+   float r=.46f,g=.31f,b=.18f;
    market_body(0,1.9f,0,1.18f,1.63f,.89f,r,g,b);
    market_body(0,3.66f,.2f,.89f,.88f,.72f,r,g,b);
    market_body(0,3.61f,.92f,.26f,.25f,.40f,r,g,b);

@@ -7,6 +7,10 @@ from pnw.market_visit import lettering
 
 def style(category):
     key,_,value=category.partition('=')
+    if key=='office':return 'office'
+    if key=='amenity':
+        if value in ('school','university','college','kindergarten','prep_school'):return 'school'
+        if value in ('library','post_office','fire_station','police'):return value
     if category=='amenity=place_of_worship':return 'worship'
     if category=='craft=brewery':return 'brewery'
     if key=='shop':
@@ -92,7 +96,8 @@ class Frontages:
 
 
 def fascia(kind,name):
-    tones={'museum':(.30,.32,.34),'gallery':(.40,.39,.36),'cinema':(.50,.14,.18),'restaurant':(.48,.24,.14),'bar':(.17,.28,.21),'bakery':(.51,.32,.18),'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
+    tones={'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
+           'fire_station':(.52,.13,.10),'police':(.12,.22,.31),'office':(.24,.30,.34),'museum':(.30,.32,.34),'gallery':(.40,.39,.36),'cinema':(.50,.14,.18),'restaurant':(.48,.24,.14),'bar':(.17,.28,.21),'bakery':(.51,.32,.18),'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
            'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),
            'worship':(.37,.29,.24),'brewery':(.42,.27,.13),'cleaners':(.27,.35,.44),'garden':(.24,.36,.17)}
@@ -136,6 +141,14 @@ def shopfront(kind,name,w,panel,detail):
             rect(mid-.36,.84,mid+.36,1.84,.17,tone)
             rect(mid-.27,1.12,mid+.20,1.64,.18,(.59,.40,.22))
         if kind=='cinema':rect(-w,2.35,w,2.54,.45,(.90,.72,.42))
+    elif kind=='fire_station':
+        rect(-w+.12,.15,-.53,2.38,.17,(.56,.16,.13))
+        for i in range(5):rect(-w+.12,.52+i*.38,-.53,.56+i*.38,.18,(.32,.21,.19))
+    elif kind in ('library','school','post_office','police','office'):
+        # A public notice case or tenant directory beside the entrance.
+        rect(.56,.85,min(w-.10,1.34),1.72,.18,(.26,.29,.27))
+        rect(.61,.90,min(w-.15,1.29),1.67,.19,(.81,.79,.70))
+        for i in range(3):rect(.66,1.05+i*.19,min(w-.20,1.24),1.08+i*.19,.20,tone)
     elif kind=='worship':
         for side in (-1,1):
             mid=side*(w+.5)/2

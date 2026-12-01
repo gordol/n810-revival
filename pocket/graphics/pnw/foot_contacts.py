@@ -5,14 +5,28 @@ from pnw.vehicle_impact import Body, walk_past_obstacles
 
 
 def separate(x,z,height,people):
+    radius=.64
+    neighbors=[]
     for body in people:
+        if abs(height-body.elevation)>1.5:continue
         dx,dz=x-body.x,z-body.z
         distance=math.hypot(dx,dz)
-        if distance>=.64 or abs(height-body.elevation)>1.5:
-            continue
-        if distance<.001:
-            dx,dz,distance=1.,0.,1.
-        x,z=body.x+.64*dx/distance,body.z+.64*dz/distance
+        if distance<radius:
+            if distance<.001:dx,dz,distance=1.,0.,1.
+            x,z=body.x+radius*dx/distance,body.z+radius*dz/distance
+            # At a narrow gap, pushing away from one person can push us
+            # back inside another. Try both intersections of their circles.
+            for other in neighbors:
+                if math.hypot(x-other.x,z-other.z)>=radius-1e-6:continue
+                sx,sz=other.x-body.x,other.z-body.z
+                span=math.hypot(sx,sz)
+                if not .001<span<2*radius:continue
+                lift=math.sqrt(radius*radius-(span*.5)**2)/span
+                mx,mz=body.x+sx*.5,body.z+sz*.5
+                options=((mx-sz*lift,mz+sx*lift),(mx+sz*lift,mz-sx*lift))
+                valid=[p for p in options if all(math.hypot(p[0]-n.x,p[1]-n.z)>=radius-1e-6 for n in neighbors)]
+                if valid:x,z=min(valid,key=lambda p:math.hypot(p[0]-x,p[1]-z))
+        neighbors.append(body)
     return x,z
 
 

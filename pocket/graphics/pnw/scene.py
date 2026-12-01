@@ -37,8 +37,8 @@ from vegetation import ground_color, noise
 def surface(field,x,z):
     """Height on the two actual rendered triangles in this DEM cell."""
     if field.nx==241 and field.nz==289 and (abs(x)>120*field.dx or abs(z)>144*field.dz):
-        from pnw.scenic_highways import connection,height
-        if connection():return height(x,z)
+        from pnw.scenic_highways import height
+        return height(x,z)
     inset=getattr(field,'inset',None)
     if inset and (inset.origin.x<=x<=inset.origin.x+(inset.nx-1)*inset.dx and
                   inset.origin.z<=z<=inset.origin.z+(inset.nz-1)*inset.dz):
@@ -2459,7 +2459,7 @@ class RainierView:
             return bed
         for _,cx,cz,half,patch in self.local_relief(x,z,0):
             return surface(patch,x,z)
-        if self.outing in AIRCRAFT:
+        if self.outing in AIRCRAFT and (self.world[0].nx,self.world[0].nz)!=(241,289):
             west,east,south,north=bounds(self.world[0])
             if not (west<=x<=east and south<=z<=north):return 0.
         terrain=surface(self.world[0],x,z)

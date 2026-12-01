@@ -53,6 +53,21 @@ class CityActionTests(unittest.TestCase):
             self.assertLess(math.dist((car.x,car.z),(2.95,12.)),.15)
             self.assertIsNone(car.recovery)
 
+    def test_named_institutions_render_their_fitted_rooms(self):
+        from pnw.storefronts import Frontages
+        for kind in ('school','library','post_office','fire_station','police','office'):
+            with self.subTest(kind=kind):
+                shops=Frontages()
+                shops.add(4,1,'Public building','office=government' if kind=='office' else 'amenity='+kind)
+                faces=[];doors=[]
+                def face(points,color,material):faces.append(points)
+                outline=[(0,0),(10,0),(10,10),(0,10)]
+                shops.draw(outline,lambda *_:0.,face,True,doors)
+                self.assertEqual([r.kind for r in doors],[kind])
+                faces.clear()
+                shops.draw(outline,lambda *_:0.,face,True,[],doors[0])
+                self.assertTrue(faces)
+
     def test_public_venues_get_distinct_interiors(self):
         categories=('amenity=pub','amenity=restaurant','shop=bakery','tourism=museum','tourism=gallery','amenity=cinema')
         self.assertEqual(len(set(map(style,categories))),len(categories))
