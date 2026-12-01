@@ -390,7 +390,7 @@ class StreetRide:
         from pnw.seattle_places import delivery_route,street_lines,tacoma_corridor
         self.overhead=False
         self.kind=kind.removeprefix('tacoma-')
-        fleet={'pickup':17,'electric':18,'motorbike':19,'atv':39,'dirt-bike':40,'dune-buggy':41,'golf-cart':42,'moped':43}
+        fleet={'beetle':61,'pickup':17,'electric':18,'motorbike':19,'atv':39,'dirt-bike':40,'dune-buggy':41,'golf-cart':42,'moped':43}
         self.overhead=kind in TRAIL_RIDES.values() or self.kind in ('bicycle','motorcycle','scooter')
         self.scenic=SCENIC_DRIVES.get(kind)
         if kind in fleet or self.scenic:self.kind='sports-car'
@@ -529,14 +529,14 @@ class StreetRide:
         steer=max(-1.,min(1.,sticks[0]+self.drag[0]+('right' in self.keys)-('left' in self.keys)))
         pedal=max(-1.,min(1.,-sticks[1]+self.drag[1]+('up' in self.keys)-('down' in self.keys)))
         maximum={'car':12.,'motorcycle':16.,'bicycle':6.,'scooter':5.5,'sports-car':62.}[self.kind]
-        maximum={11:25.,12:29.,17:40.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
+        maximum={61:32.,11:25.,12:29.,17:40.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
         if self.kind=='motorcycle':maximum=16.
         if self.tuned:maximum*=1.12
         target=(pedal if pedal else float(self.cruise))*maximum*(1.-.60*self.damage)
         if self.assist:target=max(0.,min(5.,target))
         else:target=max(-2.5,target)
         change=(target-self.speed)*(-math.expm1(-dt*(3 if target==0 else 1.4)))
-        if self.kind=='sports-car':change=max(-11*dt,min(({11:2.,12:1.5,17:4.,18:9.}.get(self.actor_kind,7.))*(1.3 if self.tuned else 1.)*dt,change))
+        if self.kind=='sports-car':change=max(-11*dt,min(({61:2.4,11:2.,12:1.5,17:4.,18:9.}.get(self.actor_kind,7.))*(1.3 if self.tuned else 1.)*dt,change))
         pressure=max(0.,-pedal)
         self.brake_pressure+=(pressure-self.brake_pressure)*(-math.expm1(-dt*18))
         if pressure==0:self.brake_hold=False
@@ -572,7 +572,7 @@ class StreetRide:
             if self.leg==len(self.route):self.speed=0.;self.cruise=False
         else:
             wheelbase={'car':2.6,'motorcycle':1.45,'bicycle':1.1,'scooter':1.,'sports-car':2.65}[self.kind]
-            wheelbase={19:1.45,39:1.25,40:1.44,41:2.1,42:1.65,43:1.2}.get(self.actor_kind,wheelbase)
+            wheelbase={61:2.40,19:1.45,39:1.25,40:1.44,41:2.1,42:1.65,43:1.2}.get(self.actor_kind,wheelbase)
             steer_angle=.48/(1.+abs(self.speed)*.075) if self.kind=='sports-car' else .48
             if two_wheels:
                 # Limit lateral acceleration as speed rises. At walking pace the

@@ -56,6 +56,7 @@ def preferred_arrival(key):
     if key in FLOORS:return -3.75,-7.,.04,0.
     x,z=site(key)
     if key=='uw':return -9726.,47642.,.703,-.07
+    if key=='fremont-troll':return x,z-15.,0.,-.07
     if key in VISITS:return x,z-10.,0.,0.
     if key in ('colman','bainbridge'):
         side=1 if key=='colman' else -1

@@ -220,7 +220,7 @@ static void hinged_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,int 
   {1.22f,3.9f,5.5f,3.10f},{.92f,-.25f,1.14f,1.43f},{.94f,-.25f,1.28f,1.66f},
   {.92f,-.25f,1.14f,1.43f},{.99f,-.32f,1.30f,1.82f},{.91f,-.38f,1.36f,1.44f},
   {0,0,.45f,0},{.86f,-.25f,1.17f,1.46f},{.92f,-.25f,1.21f,1.49f},
-  {1.01f,-.25f,1.42f,1.81f},{.99f,-.25f,1.74f,1.75f}};
+  {1.01f,-.25f,1.42f,1.81f},{.99f,-.25f,1.74f,1.75f},{.69f,-.33f,.70f,1.50f}};
  const float *b=jamb[slot];float hinge=angle>0?-b[0]:b[0];
  int mode=slot==9?2:1;
  glUseProgram(s->fleet_program);
@@ -870,7 +870,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    glEnd();glPopAttrib();
   }
   glRotatef(p[4],0,1,0);
-  if(kind==13 || kind==57 || kind==5 || kind==9 || (kind>=10 && kind<=12) || kind==14 || kind==17 || kind==18 || kind==19 || kind==15 || ((kind>=22 && kind<=25)||(kind>=39 && kind<=43))){
+  if(kind==13 || kind==57 || kind==5 || kind==9 || (kind>=10 && kind<=12) || kind==14 || kind==17 || kind==18 || kind==19 || kind==15 || kind==61 || ((kind>=22 && kind<=25)||(kind>=39 && kind<=43))){
    /* Rotate a rigid chassis on its longitudinal grade. */
    float yaw=p[4]*.017453293f;
    float grade=fminf(.85f,fmaxf(-.85f,kind==12?p[7]:p[7]*sinf(yaw)+p[8]*cosf(yaw)));
@@ -945,7 +945,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(side*.953f,1.42f,-.78f,.006f,.12f,1.4f,.08f,.3f,.54f);
     market_panel(side*.58f,2.32f,.35f,.23f,.10f,.10f,pose<.5f?.95f:.25f,.04f,.05f);
    }
-  }else if(kind==5 || kind==10 || kind==11 || kind==12 || kind==14 || kind==17 || kind==18 || kind==19 || kind==15 || (kind>=22 && kind<=25)){
+  }else if(kind==5 || kind==10 || kind==11 || kind==12 || kind==14 || kind==17 || kind==18 || kind==19 || kind==15 || kind==61 || (kind>=22 && kind<=25)){
    glPushMatrix();
    if((int)pose&16){
     glRotatef(4.f,0,0,1);
@@ -974,7 +974,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     }
     glPopAttrib();
    }
-   unsigned slot=(kind>=22 && kind<=25)?10+(unsigned)(kind-22):kind==5?1:kind==11?2:kind==12?3:kind==14?4:kind==17?7:kind==18?8:kind==19?9:kind==15?5:0;
+   unsigned slot=kind==61?14:(kind>=22 && kind<=25)?10+(unsigned)(kind-22):kind==5?1:kind==11?2:kind==12?3:kind==14?4:kind==17?7:kind==18?8:kind==19?9:kind==15?5:0;
    unsigned paint=(unsigned)p[6];
    if(kind==12 && s->fleet_program){
     glUseProgram(s->fleet_program);glUniform1f(s->trailer_grade,fmaxf(-.45f,fminf(.45f,p[8])));glUseProgram(0);
@@ -1042,36 +1042,6 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    market_body(0,.05f,0,.055f,.055f,.055f,.99f,.98f,.94f);
   }else if(kind==45){
    draw_quad_tree(s,(int)pose);
-  }else if(kind==46 && p[6]){
-   /* The Fremont concrete figure emerges from the bank, leaning on the
-      captured car. Its single exposed eye is a metal hubcap. */
-   const float r=.52f,g=.51f,b=.48f;
-   market_body(0,1.55f,-.30f,2.12f,1.57f,1.28f,r,g,b);
-   market_body(-.38f,3.10f,-.12f,1.71f,1.12f,1.03f,r,g,b);
-   market_body(-.12f,3.91f,.39f,1.06f,1.13f,.98f,r,g,b);
-   market_body(-.08f,3.69f,1.24f,.36f,.46f,.38f,r,g,b);
-   market_body(-.11f,3.18f,1.09f,.55f,.21f,.22f,.42f,.41f,.38f);
-   market_body(.31f,4.16f,1.21f,.24f,.23f,.13f,.29f,.30f,.30f);
-   market_body(.31f,4.16f,1.33f,.15f,.15f,.07f,.73f,.75f,.74f);
-   market_body(.30f,4.39f,1.16f,.39f,.12f,.20f,r,g,b);
-   for(int i=0;i<5;i++)
-    market_body(-.94f+i*.14f,4.23f+i*.06f,1.04f,.23f,.33f,.21f,r,g,b);
-   market_body(-1.72f,2.16f,.22f,.73f,1.08f,.74f,r,g,b);
-   market_body(-1.95f,1.00f,1.10f,.78f,.56f,1.34f,r,g,b);
-   market_body(1.55f,1.96f,.24f,.68f,1.13f,.73f,r,g,b);
-   /* Rounded hood, windshield and fenders beneath the forward hand. */
-   market_body(1.78f,.55f,1.84f,.86f,.49f,1.52f,.42f,.42f,.39f);
-   market_body(1.78f,.96f,1.68f,.68f,.49f,.76f,.40f,.41f,.40f);
-   market_body(1.78f,1.06f,2.16f,.54f,.24f,.37f,.22f,.25f,.25f);
-   for(int side=-1;side<=1;side+=2){
-    market_body(1.78f+side*.71f,.48f,2.57f,.27f,.28f,.50f,r,g,b);
-    market_body(1.78f+side*.57f,.68f,3.01f,.15f,.15f,.09f,.65f,.65f,.59f);
-   }
-   market_body(1.35f,1.30f,1.37f,.63f,.36f,.84f,r,g,b);
-   for(int i=0;i<4;i++){
-    market_body(.96f+i*.23f,1.12f,1.88f,.14f,.21f,.49f,r,g,b);
-    market_body(-2.42f+i*.30f,.52f,2.13f,.21f,.29f,.59f,r,g,b);
-   }
   }else if(kind==46){
    float r=.46f,g=.31f,b=.18f;
    market_body(0,1.9f,0,1.18f,1.63f,.89f,r,g,b);

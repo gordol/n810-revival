@@ -217,6 +217,8 @@ class Neighborhood:
                         tip=(u+.18,y+1.15+seed/540,v)
                         ring=((u-r,y+.32,v),(u,y+.26,v+r),(u+r,y+.38,v),(u,y+.30,v-r))
                         for a,b in zip(ring,ring[1:]+ring[:1]):face((a,b,tip),(.20,.34+seed/2200,.17),.515)
+        from pnw import fremont_troll
+        fremont_troll.append(mesh,x,z,ground,bridges)
         services=service_signs(x,z,ground,face)
         from pnw.regional_roads import tile
         from pnw import carriageways

@@ -17,7 +17,7 @@ from pnw.river_camp import CAMP, OVERLOOK, SUPPLIES, camp_materials, campsite, r
 from pnw.river_detail import RiverQuality, shade_tree
 from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spruce_sprays, trail_cover
 from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understory
-from pnw import market_visit
+from pnw import fremont_troll, market_visit
 from pnw.traffic import BODY_SIZE,vehicle_type,vehicle_paint
 from pnw.locomotion import FootGait
 from pnw import coastal_sites, ferries, rail
@@ -958,10 +958,38 @@ class RainierView:
         room=self.neighborhood.room if self.neighborhood else None
         return room if room and self.camera and room.contains(*self.camera[:2]) else None
 
+    def refresh_parked_cars(self,x,z):
+        from pnw.outings import StreetRide
+        from pnw.street_furniture import hire_points
+        slots=dict(self.neighborhood.parking)
+        bx,bz,heading=fremont_troll.beetle_pose()
+        if max(abs(x-bx),abs(z-bz))<800:
+            slots[fremont_troll.BEETLE_SLOT]=bx,bz
+        for vehicle,u,v in hire_points(x,z,800):slots[vehicle,u,v]=u,v
+        self.parked_cars[:]=[car for car in self.parked_cars if getattr(car,'garage_slot',None) is None
+                             or car.garage_slot in slots]
+        occupied={getattr(car,'garage_slot',None) for car in self.parked_cars}
+        for slot,(u,v) in slots.items():
+            if slot in occupied or slot in self.garage_taken:continue
+            rental=slot[0] in ('bicycle','scooter')
+            held_beetle=slot==fremont_troll.BEETLE_SLOT
+            car=StreetRide('beetle' if held_beetle else slot[0] if rental else 'car')
+            car.x,car.z,car.heading,car.chase_heading=u,v,0.,0.
+            if held_beetle:
+                car.heading=car.chase_heading=heading
+                car.paint=9
+            elif not rental:
+                car.actor_kind=vehicle_type(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2],household=True)
+                car.paint=vehicle_paint(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2])
+            car.garage_slot=slot
+            self.parked_cars.append(car)
+
     def parked_level(self,car):
         ground=surface(self.world[0],car.x,car.z)
         if car.bridge_roads:return car.bridge_roads.sample(car.x,car.z,ground)
-        return self.walk_height(car.x,car.z) if getattr(car,'garage_slot',None) else ground
+        slot=getattr(car,'garage_slot',None)
+        if slot==fremont_troll.BEETLE_SLOT:return ground
+        return self.walk_height(car.x,car.z) if slot else ground
 
     def near_rental(self):
         if not self.camera:return None
@@ -2738,23 +2766,7 @@ class RainierView:
             else:
                 stand=self.neighborhood.update(x,z,terrain,bool(airborne),field,self.on_city_foot(),self.traffic_bridges)
             if stand is not None:
-                from pnw.outings import StreetRide
-                from pnw.street_furniture import hire_points
-                slots=dict(self.neighborhood.parking)
-                for vehicle,u,v in hire_points(x,z,800):slots[vehicle,u,v]=u,v
-                self.parked_cars[:]=[car for car in self.parked_cars if getattr(car,'garage_slot',None) is None
-                                     or car.garage_slot in slots]
-                occupied={getattr(car,'garage_slot',None) for car in self.parked_cars}
-                for slot,(u,v) in slots.items():
-                    if slot in occupied or slot in self.garage_taken:continue
-                    rental=slot[0] in ('bicycle','scooter')
-                    car=StreetRide(slot[0] if rental else 'car')
-                    car.x,car.z,car.heading,car.chase_heading=u,v,0.,0.
-                    if not rental:
-                        car.actor_kind=vehicle_type(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2],household=True)
-                        car.paint=vehicle_paint(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2])
-                    car.garage_slot=slot
-                    self.parked_cars.append(car)
+                self.refresh_parked_cars(x,z)
                 self.nearby_walls=prepared_walls or StreetObstacles(stand,len(stand)//7)
                 if not airborne and prepared_walls is None:
                     from pnw.street_furniture import fence_colliders
@@ -2999,8 +3011,7 @@ class RainierView:
                 if math.hypot(car.x-x,car.z-z)<350:
                     # A parked car keeps its own deck while the observer walks
                     # above or below it. Garage floors are set by the garage.
-                    y=ground(car.x,car.z) if getattr(car,'garage_slot',None) else surface(field,car.x,car.z)
-                    if car.bridge_roads:y=car.bridge_roads.sample(car.x,car.z,y)
+                    y=self.parked_level(car)
                     settling=max(0.,self.age-getattr(car,'parked_at',-10.))
                     if settling<1.5:y+=.018*math.exp(-3*settling)*math.sin(11*settling)
                     reserved.append((car.actor_kind,car.x,y+.05,car.z,math.degrees(car.heading),
@@ -3119,7 +3130,7 @@ class RainierView:
                 sn,cs=math.sin(car.heading),math.cos(car.heading)
                 side=1 if (outside[0]-car.x)*cs-(outside[1]-car.z)*sn>0 else -1
                 seat_x,seat_z=car.x,car.z
-                if car.actor_kind in (5,9,10,11,12,14,15,17,18,22,23,24,25):
+                if car.actor_kind in (5,9,10,11,12,14,15,17,18,22,23,24,25,61):
                     seat_x+=car.door_station*sn+side*.48*cs
                     seat_z+=car.door_station*cs-side*.48*sn
                     opening=min(1.,seat/.27,(1.-seat)/.27)
@@ -3164,7 +3175,7 @@ class RainierView:
             packed=[]
             for pose in poses:
                 slopes=(0.,0.)
-                if self.outing not in ferries.SERVICES and (pose[0] in (5,9,10,11,12,14,17,18,19,15,22,23,24,25,39,40,41,42,43) or sound_region and pose[0] in (13,57)):
+                if self.outing not in ferries.SERVICES and (pose[0] in (5,9,10,11,12,14,17,18,19,15,22,23,24,25,61,39,40,41,42,43) or sound_region and pose[0] in (13,57)):
                     px,py,pz=pose[1:4]
                     angle=math.radians(pose[4])
                     sn,cs=math.sin(angle),math.cos(angle)

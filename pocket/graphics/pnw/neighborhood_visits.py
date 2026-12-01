@@ -56,8 +56,8 @@ def actors(x,z,age,season,ground,game_day=False):
                     for n,(tx,tz) in enumerate(TREES):
                         px,pz=tx/10,tz/10
                         yield 45,px,ground(px,pz)-.12,pz,n*137,season,0
-                if site.endswith('troll'):
-                    yield actor(46,0,0,180,0,int(site=='fremont-troll'))
+                if site in ('ballard-troll','lincoln-troll'):
+                    yield actor(46,0,0,180)
                 if site=='taproom':
                     for n in range(3):yield actor(47,1.1*n,0)
                 if site=='drawbridge':yield actor(52,0,0,3)

@@ -16,6 +16,35 @@ from pnw.vehicle_impact import Body
 
 
 class CityActionTests(unittest.TestCase):
+    def test_fremont_beetle_leaves_the_hand_and_stays_where_parked(self):
+        from geometry import HeightField,Vec
+        from pnw.fremont_troll import beetle_pose
+        from pnw.scene import RainierView
+        x,z,_=beetle_pose()
+        view=RainierView(SimpleNamespace())
+        view.regional=True
+        view.outing='fremont-troll'
+        view.world=(HeightField(2,2,Vec(x-50,0,z-50),100,100,(0,)*4,'meters'),None)
+        view.neighborhood=SimpleNamespace(parking={},escapes=[],room=None)
+        view.camera=(x+1.4,z,0.,0.)
+        with patch('pnw.street_furniture.hire_points',return_value=[]):
+            view.refresh_parked_cars(x,z)
+            car,=view.parked_cars
+            self.assertEqual((car.actor_kind,car.x,car.z),(61,x,z))
+            self.assertTrue(view.change_car())
+            self.assertIs(view.road,car)
+            for _ in range(80):car.advance(.05,(0,-1))
+            self.assertGreater(math.dist((x,z),(car.x,car.z)),10)
+            view.door_transition=None
+            view.change_car()
+            view.refresh_parked_cars(x+2000,z)
+            view.refresh_parked_cars(x,z)
+            self.assertEqual(view.parked_cars,[car])
+            view.camera=view.trip_pose
+            view.door_transition=None
+            view.change_car()
+            self.assertIs(view.road,car)
+
     def test_delivery_is_paid_once_and_meals_cost_the_listed_price(self):
         origin=Room('Cafe','cafe',0,0,1,0,2,(),0)
         end=Room('Gallery','gallery',27,0,1,0,2,(),0)

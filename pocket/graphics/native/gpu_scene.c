@@ -45,7 +45,7 @@ struct gpu_scene {
  float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish,trailer_grade,part_pass,part_bounds;
  GLuint ground_maps[2];
  GLuint quad_tree,quad_textures[2];unsigned quad_wood,quad_cards;
- GLuint vehicle_mesh[14];unsigned vehicle_groups[14][29];
+ GLuint vehicle_mesh[15];unsigned vehicle_groups[15][29];
  GLuint snack_mesh[2]; GLsizei snack_count[2];
  GLuint cockpit_panel;float cockpit_speed,cockpit_altitude,cockpit_look_yaw,cockpit_look_pitch;
  GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed;

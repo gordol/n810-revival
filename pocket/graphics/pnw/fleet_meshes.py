@@ -6,7 +6,7 @@ import zlib
 MODELS={10:(0,'coupe'),5:(1,'delivery-van'),11:(2,'transit-bus'),
         12:(3,'tractor-trailer'),14:(4,'sedan'),15:(5,'crossover'),9:(6,'patrol'),
         17:(7,'pickup'),18:(8,'electric'),19:(9,'motorbike'),22:(10,'hatchback'),
-        23:(11,'wagon'),24:(12,'three-row-suv'),25:(13,'minivan')}
+        23:(11,'wagon'),24:(12,'three-row-suv'),25:(13,'minivan'),61:(14,'beetle')}
 ASSETS=Path(__file__).resolve().parents[1]/'assets/seattle'
 
 def upload_visible(ctx,poses,loaded):
