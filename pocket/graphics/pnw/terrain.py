@@ -1,5 +1,6 @@
 """Offline georeferenced outings using Mapzen Terrarium elevation tiles."""
 from array import array
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 import json
 import math
@@ -539,6 +540,24 @@ class FlightHorizon:
         self.submitted_at=0.
         self.survey_seconds=0.
         self.horizon_seconds=0.
+        self.survey_windows=OrderedDict()
+        self.survey_base=None
+
+    def prepare_survey(self,entry,parent_entry,parent,field):
+        # Accessed only by the single horizon worker. A fine mesh includes
+        # its parent's blended border, so the parent is part of its cache key.
+        from pnw.stream_ground import streamed_patch
+        if self.survey_base is not field:
+            self.survey_windows.clear()
+            self.survey_base=field
+        key=(entry,parent_entry)
+        if key in self.survey_windows:
+            self.survey_windows.move_to_end(key)
+            return self.survey_windows[key]
+        result=streamed_patch(entry[0],parent,entry[1],field)
+        self.survey_windows[key]=result
+        if len(self.survey_windows)>6:self.survey_windows.popitem(last=False)
+        return result
 
     def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,flight_speed=0.,velocity=(0.,0.)):
         now=time.monotonic()
@@ -566,11 +585,15 @@ class FlightHorizon:
             stream=False
         prediction=None
         if stream:
-            from pnw.stream_ground import MEDIUM_WIDTH,FINE_WIDTH,window_key,next_window,streamed_patch,fine_available
-            medium=window_key(x,z,MEDIUM_WIDTH)
+            from pnw.stream_ground import MEDIUM_WIDTH,FINE_WIDTH,window_key,next_window,fine_available
+            medium=window_key(x,z,MEDIUM_WIDTH,self.resident.get(109))
             # At cruise the plane crosses a half-window before a new survey
             # can be prepared. Keep the 1.28 km parent in view until approach.
-            fine=window_key(x,z,FINE_WIDTH) if flight_speed*3<FINE_WIDTH/2 and fine_available(x,z) else None
+            fine=None
+            if flight_speed*3<FINE_WIDTH/2:
+                key=window_key(x,z,FINE_WIDTH,self.resident.get(110))
+                if fine_available(key[0]*PATCH_STEP,key[1]*PATCH_STEP):fine=key
+            street_key=None  # The survey windows replace the street imagery windows.
             # Prepare at most one upcoming window. Keep its CPU mesh out of the
             # renderer and height queries until the actual position calls for it.
             if any(velocity):
@@ -654,7 +677,7 @@ class FlightHorizon:
                 self.submitted_at=now
                 if stream and slot>=109:
                     parent=self.stream_parent if slot==110 else field
-                    self.job=self.pool.submit(streamed_patch,entry[0],parent,entry[1],field)
+                    self.job=self.pool.submit(self.prepare_survey,entry,self.pending_parent,parent,field)
                 else:self.job=self.pool.submit(flight_patch,entry[0],field,2048 if slot>=109 else 1024,entry[1])
                 break
         if not self.job and not self.retry:self.settled=neighborhood

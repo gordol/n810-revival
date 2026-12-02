@@ -24,7 +24,12 @@ MEDIUM_WIDTH=1280
 FINE_WIDTH=128
 
 
-def window_key(x,z,width):
+def window_key(x,z,width,resident=None):
+    # Adjacent survey windows overlap by half their width. Use some of the
+    # overlap to avoid alternating DEMs when circling a shared boundary.
+    if resident and resident[1]==width:
+        cx,cz=(v*PATCH_STEP for v in resident[0])
+        if max(abs(x-cx),abs(z-cz))<width*5/16:return resident[0]
     stride=width/2
     return tuple(round(v/stride)*stride/PATCH_STEP for v in (x,z))
 
@@ -35,7 +40,7 @@ def next_window(x,z,velocity,width,current):
     times=[]
     for position,key,speed in zip((x,z),current,velocity):
         if speed:
-            edge=key*PATCH_STEP+math.copysign(stride/2,speed)
+            edge=key*PATCH_STEP+math.copysign(width*5/16,speed)
             times.append(max(0.,(edge-position)/speed))
         else:
             times.append(math.inf)

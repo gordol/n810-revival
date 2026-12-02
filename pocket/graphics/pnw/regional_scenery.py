@@ -1,11 +1,13 @@
 """Page nearby buildings, trees and places from the offline regional inventory."""
 from array import array
+from collections import OrderedDict
 from functools import lru_cache
 import json
 import math
 import os
 from pathlib import Path
 import sqlite3
+import time
 import zlib
 from pnw.terrain import location
 
@@ -97,6 +99,10 @@ class Neighborhood:
         self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.loader=self.pending=self.pending_cell=None
+        self.air_lead=3.
+        self.air_snapshots=OrderedDict()
+        self.air_cache_limit=2 if os.environ.get("POCKET_TERMUX")=="1" else 4
+        self.ground_signature=()
         self.ground_revision=0
         self.loaded_revision=0
         self.cell=None
@@ -111,7 +117,8 @@ class Neighborhood:
         self.parking={}
         self.foot_routes=()
 
-    def invalidate_ground(self):
+    def invalidate_ground(self,signature):
+        self.ground_signature=signature
         self.ground_revision+=1
         if self.pending:
             if self.pending.cancel():self.pending=None
@@ -128,13 +135,9 @@ class Neighborhood:
         staging=Neighborhood()
         try:
             mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges)
-            from pnw import traffic,foot_traffic
+            from pnw import foot_traffic
             path=database_path().resolve()
             cx,cz=staging.cell[:2]
-            for i in range(cx-1,cx+2):
-                for j in range(cz-1,cz+2):
-                    traffic.traffic_tile(path,i,j)
-                    foot_traffic.tile(path,i,j)
             staging.foot_routes=foot_traffic.neighborhood_routes(path,cx,cz)
             walls=StreetObstacles(mesh,len(mesh)//7)
             fence_colliders(x,z,ground,walls)
@@ -150,30 +153,55 @@ class Neighborhood:
         def ahead(seconds):
             lead=max(-460.,min(460.,speed*seconds))
             return x+sn*lead,z+cs*lead
-        def tile_at(p):return math.floor(p[0]/512),math.floor(p[1]/512),airborne
+        def tile_at(p):
+            if airborne and self.cell and self.cell[2]:
+                # Airborne meshes cover seven cells across, with detailed roads
+                # in the middle three. Keep the mesh across small border turns.
+                cx,cz=self.cell[:2]
+                if max(abs(p[0]-(cx+.5)*512),abs(p[1]-(cz+.5)*512))<=384:
+                    return self.cell
+            return math.floor(p[0]/512),math.floor(p[1]/512),airborne
         here=tile_at((x,z))
-        target=tile_at(ahead(3.))
         result=None,None
         if not airborne and (not self.cell or max(abs(a-b) for a,b in zip(here[:2],self.cell[:2]))>1):
             result=self.update(x,z,ground,field=field,bridges=bridges),None
         future=self.pending
         if future and future.done():
-            if self.pending_cell in (target,here) and (self.pending_cell!=self.cell or self.pending_revision!=self.loaded_revision):
-                mesh,walls,state=future.result()
-                self.__dict__.update(state)
-                self.loaded_revision=self.pending_revision
-                result=mesh,walls
-                self.pending=None
-            elif self.pending_cell!=tile_at(ahead(14.)) or self.pending_cell==self.cell:
-                future.result()
-                self.pending=None
+            snapshot=future.result()
+            if self.pending_cell[2]:
+                seconds=time.monotonic()-self.submitted_at
+                self.air_lead=max(1.,min(8.,max(self.air_lead*.8,seconds*1.5)))
+                self.air_snapshots[self.pending_key]=snapshot
+                if len(self.air_snapshots)>self.air_cache_limit:
+                    self.air_snapshots.popitem(last=False)
+            elif self.pending_revision==self.ground_revision:
+                if self.pending_cell==here:
+                    mesh,walls,state=snapshot
+                    self.__dict__.update(state)
+                    self.loaded_revision=self.pending_revision
+                    result=mesh,walls
+                elif self.cell==here and self.pending_cell in (tile_at(ahead(3.)),tile_at(ahead(14.))):
+                    return result
+            self.pending=None
+        current_key=(here,self.ground_signature)
+        if airborne and current_key in self.air_snapshots and (self.cell!=here or self.loaded_revision!=self.ground_revision):
+            mesh,walls,state=self.air_snapshots[current_key]
+            self.air_snapshots.move_to_end(current_key)
+            self.__dict__.update(state)
+            self.loaded_revision=self.ground_revision
+            result=mesh,walls
         if self.pending:return result
-        aim=ahead(3.) if target!=self.cell else ahead(14.)
+        if airborne:aim=ahead(self.air_lead)
+        else:aim=ahead(3.) if tile_at(ahead(3.))!=here else ahead(14.)
         key=tile_at(aim)
-        if self.cell is None or self.loaded_revision!=self.ground_revision:aim,key=(x,z),here
+        if self.cell!=here or self.loaded_revision!=self.ground_revision:aim,key=(x,z),here
         if key!=self.cell or self.loaded_revision!=self.ground_revision:
+            self.pending_key=(key,self.ground_signature)
+            if airborne and self.pending_key in self.air_snapshots:return result
             if not self.loader:self.loader=ThreadPoolExecutor(max_workers=1,thread_name_prefix='city-scenery')
+            if airborne:aim=((key[0]+.5)*512,(key[1]+.5)*512)
             self.pending_cell=key
+            self.submitted_at=time.monotonic()
             self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne)
             self.pending_revision=self.ground_revision
         return result
@@ -549,6 +577,7 @@ class Neighborhood:
                     for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
         for tile_index,(tx,tz) in enumerate(cells):
             budget=max(0,(246000-len(mesh)//7)//(len(cells)-tile_index)) if airborne else 1000
+            if budget<12 or len(mesh)//7>=246000:continue
             rows=self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house','tree')",(tx,tz))
             for rowid,kind,blob in rows:
                 if rowid in drawn:continue

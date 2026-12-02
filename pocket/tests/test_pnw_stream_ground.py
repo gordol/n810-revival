@@ -21,9 +21,9 @@ class StreamGroundTests(unittest.TestCase):
         for z,expected in ((20,(stride,0)),(25,(stride,stride)),(-25,(stride,-stride))):
             velocity=(10,-10 if z<0 else 10)
             arrival,key=ground.next_window(25,z,velocity,128,current)
-            self.assertAlmostEqual(arrival,.7)
+            self.assertAlmostEqual(arrival,1.5)
             self.assertEqual(key,expected)
-        self.assertEqual(ground.next_window(-32,0,(-10,0),128,current),(0.,(-stride,0)))
+        self.assertEqual(ground.next_window(-40,0,(-10,0),128,current),(0.,(-stride,0)))
         self.assertIsNone(ground.next_window(0,0,(0,0),128,current))
 
     def raster(self,height):

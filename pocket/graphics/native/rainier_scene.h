@@ -1,3 +1,4 @@
+#include <limits.h>
 /* Static world-space terrain and vegetation. Use the SDL OpenGL canvas
  * directly, preserving the renderer state used by subsequent UI drawing. */
 void pocket_scene_headlamps(void *ptr,const float *sources,unsigned count){
@@ -1198,8 +1199,14 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  /* Cached terrain and appended wildlife poses have separate budgets. */
  if(!s||w<1||h<1||count<3||terrain_count>4200000||count>4265536||(!vertices&&!s->rainier_buffer))
   return SDL_SetError("Invalid Rainier scene (%dx%d, %u vertices, %u terrain, uploaded %d, cached %u)",w,h,count,terrain_count,vertices!=NULL,s?s->rainier_buffer:0);
- if(market_count>96||(market_count&&!market)||omit_first>omit_end||omit_end>terrain_count||(omit_end&&water_count)||water_count>terrain_count||grove_count>250000||nh>7||(nh&&!hikers)||terrain_count>count||ni>2000000||na>64||(!animals&&na)||
-    (!!vertices!=!!indices)||(!indices&&!s->rainier_indices))return SDL_SetError("Invalid Rainier wildlife buffers");
+ if(market_count>96||(market_count&&!market))return SDL_SetError("Invalid Rainier actor buffer (%u actors)",market_count);
+ if(omit_first>omit_end||omit_end>terrain_count||(omit_end&&water_count)||water_count>terrain_count||terrain_count>count)
+  return SDL_SetError("Invalid Rainier terrain ranges (omit %u..%u, water %u, terrain %u of %u)",omit_first,omit_end,water_count,terrain_count,count);
+ /* The neighborhood VBO grows to fit the mesh, including bridges and street furniture. */
+ if(grove_count>INT_MAX/(7*sizeof(float)))return SDL_SetError("Rainier neighborhood too large (%u vertices)",grove_count);
+ if(nh>7||(nh&&!hikers)||na>64||(!animals&&na))return SDL_SetError("Invalid Rainier wildlife or hiker count (%u animals, %u hikers)",na,nh);
+ if(ni>2000000||(!!vertices!=!!indices)||(!indices&&!s->rainier_indices))
+  return SDL_SetError("Invalid Rainier index buffer (%u indices, supplied %d, cached %u)",ni,indices!=NULL,s->rainier_indices);
  unsigned indexable_land=lens==-2 && !water_count?terrain_count:0;
  for(unsigned i=0;i<na;i++){
   const struct rainier_animal *a=animals+i;
@@ -1247,7 +1254,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glBufferData(GL_ARRAY_BUFFER,bytes,grove,GL_DYNAMIC_DRAW);
   GLint allocated=0;glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&allocated);
   glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
-  s->rainier_grove_count=allocated==bytes?grove_count:0;
+  if(allocated!=bytes){
+   s->rainier_grove_count=0;
+   result=SDL_SetError("Could not allocate Rainier neighborhood buffer (%u vertices)",grove_count);goto done;
+  }
+  s->rainier_grove_count=grove_count;
   river_bounds_build(&s->grove_blocks,grove,s->rainier_grove_count);
  }
  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)

@@ -160,22 +160,80 @@ class OutingTests(unittest.TestCase):
         with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium'}), patch(
                 'pnw.stream_ground.fine_available',return_value=False), patch(
                 'pnw.stream_ground.streamed_patch',return_value=(b'image',('height','mesh'))) as load:
-            step(270,0)
-            current=step(270,0)
+            step(295,0)
+            current=step(295,0)
             self.assertEqual(current[0],109)
             self.assertEqual(load.call_count,1)
-            self.assertIsNone(step(270,40))
-            self.assertIsNone(step(280,40))
+            self.assertIsNone(step(295,40))
+            self.assertIsNone(step(305,40))
             self.assertEqual(load.call_count,2)
             self.assertEqual(horizon.resident[109][0],current[1])
-            crossing=step(330,40)
+            self.assertIsNone(step(330,40))
+            self.assertIsNone(step(318,40))
+            crossing=step(405,40)
             self.assertNotEqual(crossing[1],current[1])
             self.assertEqual(horizon.resident[109][0],crossing[1])
             self.assertEqual(load.call_count,2)
-            step(330,-40)
-            step(330,0)
+            step(405,-40)
+            step(405,0)
             self.assertIsNone(horizon.ahead)
             self.assertEqual(horizon.resident[109][0],crossing[1])
+
+    def test_orbit_reuses_completed_survey_after_reversing(self):
+        from unittest.mock import patch
+        import os
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        def enter(x):
+            for _ in range(3):
+                _,tile=horizon.update(x,0,None,'Local',flight_speed=40)
+                if tile:return tile
+                horizon.job.result()
+            self.fail('survey window did not load')
+        with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium'}), patch(
+                'pnw.stream_ground.streamed_patch',side_effect=lambda *args:(b'image',(object(),'mesh'))) as build:
+            first=enter(0)
+            enter(640)
+            again=enter(0)
+            self.assertIs(first[3],again[3])
+            self.assertEqual(build.call_count,2)
+
+    def test_airborne_neighborhood_prefetch_revisit_and_ground_change(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock,patch
+        from pnw.regional_scenery import Neighborhood
+        with patch('pnw.regional_scenery.sqlite3.connect'):
+            neighborhood=Neighborhood()
+        neighborhood.loader=Mock()
+        def submit(fn,x,z,*args):
+            future=Future()
+            future.set_running_or_notify_cancel()
+            return future
+        neighborhood.loader.submit.side_effect=submit
+        def fly(x,speed=0):
+            return neighborhood.drive(x,20,math.pi/2,speed,None,None,None,airborne=True)
+        def finish():
+            mesh,walls=object(),object()
+            neighborhood.pending.set_result((mesh,walls,{'cell':neighborhood.pending_cell}))
+            return mesh,walls
+        fly(300)
+        first=finish()
+        self.assertEqual(fly(400,50),first)
+        fly(585,50)
+        second=finish()
+        self.assertEqual(fly(480,50),(None,None))
+        self.assertEqual(neighborhood.cell,(0,0,True))
+        self.assertEqual(fly(540),(None,None))
+        self.assertEqual(fly(660),second)
+        self.assertEqual(fly(350),first)
+        self.assertEqual(neighborhood.loader.submit.call_count,2)
+        self.assertEqual(neighborhood.loader.submit.call_args.args[1:3],(768,256))
+        fly(1140,60)
+        neighborhood.invalidate_ground(('new survey',))
+        finish()
+        self.assertEqual(fly(980),(None,None))
+        replacement=finish()
+        self.assertEqual(fly(980),replacement)
 
     def test_slow_survey_extends_prefetch_lead(self):
         import os
@@ -187,11 +245,11 @@ class OutingTests(unittest.TestCase):
                 'pnw.stream_ground.streamed_patch',return_value=(b'image',('height','mesh'))), patch(
                 'pnw.terrain.time.monotonic') as clock:
             clock.return_value=0.
-            horizon.update(160,0,None,'Local',velocity=(40,0))
+            horizon.update(240,0,None,'Local',velocity=(40,0))
             horizon.job.result()
             clock.return_value=5.
-            horizon.update(160,0,None,'Local',velocity=(40,0))
-            horizon.update(160,0,None,'Local',velocity=(40,0))
+            horizon.update(240,0,None,'Local',velocity=(40,0))
+            horizon.update(240,0,None,'Local',velocity=(40,0))
             # Four seconds from this boundary, beyond the initial three-second lead.
             self.assertEqual(horizon.pending,(109,((640/pnw_terrain.PATCH_STEP,0),1280)))
             horizon.job.result()
@@ -214,18 +272,18 @@ class OutingTests(unittest.TestCase):
             step(15,10)
             step(15,10)
             step(15,10)
-            _,tile=step(36,10)
+            _,tile=step(42,10)
             self.assertEqual(tile[0],110)
             self.assertEqual(load.call_count,3)
             self.assertEqual(load.call_args.args[1],horizon.stream_parent)
-            step(310,0)
-            step(310,0)
-            step(310,10)
-            step(310,10)
-            removed,parent=step(325,10)
+            step(390,0)
+            step(390,0)
+            step(390,10)
+            step(390,10)
+            removed,parent=step(405,10)
             self.assertEqual(parent[0],109)
             self.assertIn(110,removed)
-            _,child=step(325,10)
+            _,child=step(405,10)
             self.assertEqual(child[0],110)
             self.assertEqual(load.call_args.args[1],horizon.stream_parent)
 

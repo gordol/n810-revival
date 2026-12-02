@@ -774,6 +774,8 @@ class RainierView:
         self.regional=False
         self.valley_pose=self.map_position=None
         self.flight_surfaces={}
+        self.scenery_window=None
+        self.scenery_ground=None
         self.flight_imagery=None
         self.flight_horizon=None
         self.travel_job=self.travel_pool=None
@@ -1809,6 +1811,8 @@ class RainierView:
         self.street_walls=self.nearby_walls=self.traffic_bridges=None
         if self.neighborhood:self.neighborhood.close();self.neighborhood=None
         self.flight_surfaces={}
+        self.scenery_window=None
+        self.scenery_ground=None
         if self.flight_imagery:self.flight_imagery.close();self.flight_imagery=None
         if self.flight_horizon:self.flight_horizon.close();self.flight_horizon=None
         self.road=self.bike=self.glider=self.climb=None
@@ -2502,6 +2506,25 @@ class RainierView:
             patches.append((priority,cx,cz,half,grid))
         return sorted(patches,key=lambda row:row[0])
 
+    def neighborhood_ground(self,x,z,field):
+        cell=(math.floor(x/512),math.floor(z/512))
+        if self.scenery_window==cell and self.scenery_ground is not None:
+            return self.scenery_ground
+        patches=self.local_relief((cell[0]+.5)*512,(cell[1]+.5)*512,2600.)
+        detail=tuple(row for row in patches if row[-1].dx!=field.dx or row[-1].dz!=field.dz)
+        signature=tuple((rank,cx,cz,half,getattr(grid,'offsets',None) or id(grid))
+                        for rank,cx,cz,half,grid in detail)
+        if self.neighborhood.ground_signature!=signature:self.neighborhood.invalidate_ground(signature)
+        @lru_cache(maxsize=2048)
+        def terrain(px,pz):
+            for _,cx,cz,half,grid in patches:
+                if abs(px-cx)<=half and abs(pz-cz)<=half:return surface(grid,px,pz)
+            return surface(field,px,pz)
+        terrain.patches=detail
+        self.scenery_window=cell
+        self.scenery_ground=terrain
+        return terrain
+
     def baked_offset(self,x,z):
         for slot in (110,109):
             patch=self.flight_surfaces.get(slot)
@@ -2806,7 +2829,7 @@ class RainierView:
                 drop.argtypes=[C.c_void_p,C.c_uint]
                 for slot in removed:
                     ctx.check(drop(ctx.handle,slot))
-                    self.flight_surfaces.pop(slot,None)
+                    if self.flight_surfaces.pop(slot,None) is not None:self.scenery_window=None
             for tile in (patch,distant):
                 if tile is None:continue
                 slot,(ix,iz),rgb,(heights,mesh)=tile
@@ -2823,7 +2846,7 @@ class RainierView:
                         drop=ctx.lib.pocket_scene_drop_flight_photo
                         drop.argtypes=[C.c_void_p,C.c_uint]
                         ctx.check(drop(ctx.handle,slot))
-                        self.flight_surfaces.pop(slot,None)
+                        if self.flight_surfaces.pop(slot,None) is not None:self.scenery_window=None
                         continue
                 columns=heights.nx if getattr(heights,"offsets",None) else getattr(mesh,"columns",0)
                 ctx.check(upload(ctx.handle,slot,math.isqrt(len(rgb)//3),rgb,ix*PATCH_STEP,iz*PATCH_STEP,width,mesh.buffer_info()[0],len(mesh)//7,columns,heights.nz if columns else 0))
@@ -2835,6 +2858,7 @@ class RainierView:
                 previous=self.flight_surfaces.get(slot)
                 if previous is None or previous[:3]!=footprint or previous[3]!=heights:
                     self.flight_surfaces[slot]=(*footprint,heights)
+                    self.scenery_window=None
         if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
             from pnw.regional_scenery import Neighborhood
             if self.neighborhood is None:self.neighborhood=Neighborhood()
@@ -2844,21 +2868,7 @@ class RainierView:
             if self.traffic_bridges is None:
                 from pnw.seattle_places import BridgeRoads
                 self.traffic_bridges=BridgeRoads(lambda u,v:surface(field,u,v),self.terrain_height)
-            terrain=lambda px,pz:surface(field,px,pz)
-            if self.flight_surfaces or getattr(self,'scenery_relief',()):
-                patches=self.local_relief(x,z,2200.)
-                signature=tuple((rank,cx,cz,half,id(grid)) for rank,cx,cz,half,grid in patches
-                                if grid.dx!=field.dx or grid.dz!=field.dz)
-                # Lowland imagery reuses the base DEM's original triangles.
-                # Texture arrivals alone do not require rebuilding street meshes.
-                if getattr(self,'scenery_relief',())!=signature:
-                    self.neighborhood.invalidate_ground()
-                    self.scenery_relief=signature
-                def terrain(px,pz):
-                    for _,cx,cz,half,grid in patches:
-                        if abs(px-cx)<=half and abs(pz-cz)<=half:return surface(grid,px,pz)
-                    return surface(field,px,pz)
-                terrain.patches=tuple(row for row in patches if row[-1].dx!=field.dx or row[-1].dz!=field.dz)
+            terrain=self.neighborhood_ground(x,z,field)
             prepared_walls=None
             mover=self.road or (self.glider if airborne or self.outing=='helicopter' else None)
             if mover:

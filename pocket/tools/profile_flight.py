@@ -28,12 +28,24 @@ def replay(args):
     import run
     from pnw.scene import RainierView
     from pnw.terrain import location
+    from pnw.regional_scenery import Neighborhood
 
-    start_x,start_z = location('sound',47.6398,-122.3512)
+    center={'approach':(47.6398,-122.3512),'lake-orbit':(47.636,-122.338),'downtown-orbit':(47.618,-122.337)}[args.route]
+    start_x,start_z = location('sound',*center)
     heading = math.radians(135)
     draw_scene = RainierView.draw_rainier
     draws,starts = [],[]
     survey_frames = [0,0]
+
+    builds=[]
+    published=[]
+    prepare=Neighborhood.prepare_drive
+    def prepare_neighborhood(*args):
+        start=time.monotonic()
+        snapshot=prepare(*args)
+        builds.append((time.monotonic()-start,len(snapshot[0])//7))
+        return snapshot
+    Neighborhood.prepare_drive=staticmethod(prepare_neighborhood)
 
     def draw(view,ctx):
         if not view.glider or not view.world or view.outing!='seaplane':
@@ -42,15 +54,22 @@ def replay(args):
         # Cross several scenery cells, then slow to exercise the 1 m window.
         along = min(index,120)*12 + max(0,index-120)
         craft = view.glider
-        craft.x = start_x + along*math.sin(heading)
-        craft.z = start_z + along*math.cos(heading)
+        if args.route=='approach':
+            craft.x = start_x + along*math.sin(heading)
+            craft.z = start_z + along*math.cos(heading)
+            craft.heading,craft.speed = heading,47 if index<120 else 10
+        else:
+            angle=index*math.tau/90
+            craft.x=start_x+520*math.sin(angle)
+            craft.z=start_z+520*math.cos(angle)
+            craft.heading,craft.speed=math.pi/2+angle,38
         craft.altitude = view.terrain_height(craft.x,craft.z)+65
-        craft.heading,craft.speed = heading,47 if index<120 else 10
         craft.throttle,craft.roll_state = .8,'airborne'
-        view.camera = craft.x,craft.z,heading,-.07
+        view.camera = craft.x,craft.z,craft.heading,-.07
         before = time.monotonic()
         rect = draw_scene(view,ctx)
         if rect:
+            published.append((view.neighborhood.cell,view.neighborhood.loaded_revision) if view.neighborhood else None)
             starts.append(before)
             draws.append(time.monotonic()-before)
             for i,slot in enumerate((109,110)):
@@ -64,12 +83,18 @@ def replay(args):
                 driver.restype=ctypes.c_char_p
                 name=driver(0x1F01)  # GL_RENDERER
                 if name:renderer=name.decode(errors="replace")
-            print(json.dumps(dict(mode=args.mode,frames=len(draws),renderer=renderer,
+            completed=list(builds)
+            print(json.dumps(dict(mode=args.mode,route=args.route,frames=len(draws),renderer=renderer,
                 viewport=rect[2:4],
                 steady_fps=round((len(starts)-2)/(starts[-1]-starts[1]),2),
                 first_draw_ms=round(draws[0]*1000,1),
                 draw_ms=distribution(draws[1:]),
                 frame_interval_ms=distribution([b-a for a,b in zip(starts[1:],starts[2:])]),
+                neighborhood_builds=len(completed),
+                neighborhood_build_ms=distribution([seconds for seconds,_ in completed]) if completed else None,
+                largest_neighborhood_vertices=max((count for _,count in completed),default=0),
+                frames_with_neighborhood=sum(bool(state and state[0]) for state in published),
+                neighborhood_changes=sum(a!=b for a,b in zip(published,published[1:])),
                 medium_frames=survey_frames[0],fine_frames=survey_frames[1])),flush=True)
             raise SystemExit(0)
         return rect
@@ -86,6 +111,7 @@ def replay(args):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pack',required=True,type=Path)
+    parser.add_argument('--route',choices=['approach','lake-orbit','downtown-orbit'],default='approach')
     parser.add_argument('--area',default='sound')
     parser.add_argument('--mode',choices=['regional','survey'])
     parser.add_argument('--allow-software',action='store_true')
