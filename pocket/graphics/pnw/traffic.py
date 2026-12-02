@@ -236,14 +236,15 @@ def demand(x,z,hour):
     return (1.-.65*overnight)*(1.+urban*peak)
 
 
-def next_road(direction,route,network,index=-1):
+def next_road(direction,route,network,index=-1,by_cell=None):
     spans,ends,_=route
     ax,az,dx,dz,start,_,_=spans[index]
     length=ends[index]-start
     x,z=ax+dx*length,az+dz*length
     cell=(math.floor(x/256),math.floor(z/256))
     best=None
-    for outgoing,(parts,_,cells) in network.items():
+    for outgoing in network if by_cell is None else by_cell.get(cell,()):
+        parts,_,cells=network[outgoing]
         if network[outgoing].local and not route.local:continue
         for i in cells.get(cell,()):
             u,v,ex,ez,station,lanes,_=parts[i]
@@ -276,6 +277,7 @@ class Traffic:
         self.turns={}
         self.crossings={}
         self.network_keys=None
+        self.window=None
         self.yielding=set()
         self.wall_tiles=()
         self.lane_clear={}
@@ -337,30 +339,44 @@ class Traffic:
             self.wall_tiles=tuple(walls)
             self.lane_clear.clear()
         previous=self.bodies
-        nearby=[(cx,cz) for cx in range(math.floor((x-radius)/256),math.floor((x+radius)/256)+1)
-                          for cz in range(math.floor((z-radius)/256),math.floor((z+radius)/256)+1)]
         path=database_path().resolve()
-        network={}
-        version=pack_version(path)
-        if version<18:
-            end=len(routes())-len(local_streets()) if version>=13 else len(routes())
-            network={d:routes()[d] for cell in nearby for d in road_cells().get(cell,()) if d<end}
-        for i,j in {(cx//2,cz//2) for cx,cz in nearby}:
-            network.update(traffic_tile(path,i,j))
-        keys=frozenset(network)
-        if keys!=self.network_keys:
-            self.network_keys=keys
-            self.turns.clear()
+        extent=tuple(math.floor(v/256) for v in (x-radius,x+radius,z-radius,z+radius))
+        window=path,extent
+        if window!=self.window:
+            left,right,bottom,top=extent
+            nearby=[(i,j) for i in range(left,right+1) for j in range(bottom,top+1)]
+            network={}
+            version=pack_version(path)
+            if version<18:
+                end=len(routes())-len(local_streets()) if version>=13 else len(routes())
+                network={d:routes()[d] for cell in nearby for d in road_cells().get(cell,()) if d<end}
+            for i,j in {(cx//2,cz//2) for cx,cz in nearby}:
+                network.update(traffic_tile(path,i,j))
+            keys=frozenset(network)
+            if keys!=self.network_keys:
+                self.network_keys=keys
+                self.turns.clear()
+            self.by_cell={}
+            self.sections=[]
+            near=set(nearby)
+            for direction,route in sorted(network.items()):
+                for cell in route[2]:
+                    self.by_cell.setdefault(cell,[]).append(direction)
+                indices={i for cell in near.intersection(route[2]) for i in route[2][cell]}
+                if indices:self.sections.append((direction,route,indices))
+            self.network=network
+            self.window=window
+        network=self.network
         def departure(direction,route):
             if direction not in self.turns:
                 ends=route[1]
                 station=ends[-1]
-                turn=next_road(direction,route,network)
+                turn=next_road(direction,route,network,by_cell=self.by_cell)
                 # A through trip takes the last legal turn before a cul-de-sac.
                 if turn is None or turn[0]==direction:
                     for i in range(len(ends)-2,-1,-1):
                         if station-ends[i]>180:break
-                        exit_road=next_road(direction,route,network,i)
+                        exit_road=next_road(direction,route,network,i,self.by_cell)
                         if exit_road:
                             station,turn=ends[i],exit_road
                             break
@@ -410,7 +426,7 @@ class Traffic:
             if at-station>max(.2,speed*.15+.1):
                 # A vehicle may have entered this route beyond its last turn.
                 if at<route[1][-1]:continue
-                station,dest=route[1][-1],next_road(direction,route,network)
+                station,dest=route[1][-1],next_road(direction,route,network,by_cell=self.by_cell)
             if dest is None:
                 body=previous[key]
                 if math.hypot(body.x-x,body.z-z)<radius:
@@ -496,10 +512,10 @@ class Traffic:
             offset=self.offsets.get(key,(1.8,-1.8)[key[1]])
             for side,center in enumerate((1.8,-1.8)):
                 if abs(offset-center)<2.2:occupied.setdefault((key[0],side),[]).append((key,at))
-        for direction,route in sorted(network.items()):
+        car_ids={}
+        for direction,lane,n in self.cars:car_ids.setdefault((direction,lane),[]).append(n)
+        for direction,route,indices in self.sections:
             spans,ends,cells=route
-            indices={i for cell in nearby for i in cells.get(cell,())}
-            if not indices:continue
             fast=direction<2 or getattr(route,"motorway",False)
             for lane,pace in enumerate((24.,29.) if fast else (7.,) if route.local else (12.,)):
                 home=(1.8,-1.8)[lane]
@@ -507,7 +523,7 @@ class Traffic:
                 shift=age*pace+(direction%4096)*32+lane*48
                 ids={n for i in indices for n in range(math.ceil((spans[i][4]-shift)/gap),
                                                          math.floor((ends[i]-shift)/gap)+1)}
-                ids.update(key[2] for key in self.cars if key[:2]==(direction,lane))
+                ids.update(car_ids.get((direction,lane),()))
                 leader=math.inf
                 for n in sorted(ids,key=lambda n:self.cars.get((direction,lane,n),(n*gap+shift,))[0],reverse=True):
                     key=(direction,lane,n)

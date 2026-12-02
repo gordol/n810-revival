@@ -144,8 +144,10 @@ class StreetObstacles:
         return top
 
     def contact(self, x, z, y, radius):
+        walls=self.cells.get((math.floor(x/16),math.floor(z/16)))
+        if not walls:return None
         if self.height_offset:y-=self.height_offset(x,z)
-        for ax,az,dx,dz,low,high in self.cells.get((math.floor(x/16),math.floor(z/16)), ()):
+        for ax,az,dx,dz,low,high in walls:
             if not low-.1 <= y <= high+.1:
                 continue
             t=max(0.,min(1.,((x-ax)*dx+(z-az)*dz)/max(.0001,dx*dx+dz*dz)))
