@@ -13,6 +13,14 @@ from pnw.vehicle_impact import StreetObstacles
 
 
 class HousingTests(unittest.TestCase):
+    def test_woodland_refinement_keeps_existing_tree_positions(self):
+        from pnw.regional_scenery import woodland_samples
+        points=list(range(127))
+        sparse=list(woodland_samples(points,8))
+        dense=list(woodland_samples(points,61))
+        self.assertEqual(dense[:8],sparse)
+        self.assertEqual(sorted(woodland_samples(points,200)),points)
+
     def test_residential_mask_excludes_holes(self):
         with sqlite3.connect(':memory:') as db:
             db.execute("create table features(model)")
@@ -24,6 +32,23 @@ class HousingTests(unittest.TestCase):
                 db.execute('insert into possible_homes values(?,?,?)',(i,p,p))
             district.finish(db)
             self.assertEqual([x for x, in db.execute('select model from features')],['house','building','building'])
+
+    def test_observation_tower_is_already_in_the_static_scenery(self):
+        from pnw.regional_scenery import authored_building
+        # Survey footprint centroid in the v21 regional inventory, in decimetres.
+        cx,cz=-128766,435475
+        self.assertTrue(authored_building(184,[],cx,cz))
+        self.assertFalse(authored_building(4,[],cx,cz))
+
+    def test_same_outline_survives_centroid_rounding(self):
+        import json
+        from pnw.regional_scenery import ASSETS,authored_building,location
+        ring=json.loads((ASSETS/'buildings.json').read_text())['32802910'][2]
+        cx,cz=-199580,26763
+        points=[location('sound',lat/1e7,lon/1e7) for lon,lat in reversed(ring)]
+        offsets=[(round(x*10)-cx,round(z*10)-cz) for x,z in points]
+        self.assertTrue(authored_building(8,offsets,cx,cz))
+        self.assertFalse(authored_building(8,[(0,0),(20,0),(0,20)],cx,cz))
 
     def test_flight_tile_keeps_largest_building_when_dense(self):
         import json

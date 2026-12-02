@@ -1,6 +1,6 @@
 """Page nearby buildings, trees and places from the offline regional inventory."""
 from array import array
-from collections import OrderedDict
+from collections import OrderedDict,deque
 from functools import lru_cache
 import json
 import math
@@ -16,13 +16,29 @@ from pnw.terrain import location
 ASSETS=Path(__file__).resolve().parents[1]/'assets/seattle'
 
 @lru_cache(maxsize=1)
-def authored_sites():
-    sites=set()
+def authored_footprints():
+    from pnw.seattle_places import arcade_origin,places
+    footprints=set()
+    corners=set()
+    arcade=arcade_origin()
     for _,_,outline,_ in json.loads((ASSETS/'buildings.json').read_text()).values():
         points=[location('sound',lat/1e7,lon/1e7) for lon,lat in outline]
-        x,z=map(lambda c:sum(c)/len(c),zip(*points))
-        sites.add((round(x/4),round(z/4)))
-    return sites
+        center=tuple(sum(axis)/len(points) for axis in zip(*points))
+        if math.dist(center,arcade)<65:continue  # Same exclusion as the static skyline.
+        footprint=frozenset((round(x*10),round(z*10)) for x,z in points)
+        footprints.add(footprint)
+        corners.update(footprint)
+    return corners,footprints,places()['Space Needle']
+
+
+def authored_building(height,ring,cx,cz):
+    # Existing packs store decimetre vertices relative to a rounded centroid.
+    # Recover their world coordinates so ring order and centroid bins don't matter.
+    corners,footprints,needle=authored_footprints()
+    if height>150 and math.hypot(cx/10-needle[0],cz/10-needle[1])<3:return True
+    if not ring or (cx+ring[0][0],cz+ring[0][1]) not in corners:return False
+    return frozenset((cx+x,cz+z) for x,z in ring) in footprints
+
 
 def roof_faces(points):
     # Ear clipping keeps L-shaped roofs out of streets and adjacent courtyards.
@@ -52,7 +68,7 @@ def flight_silhouettes(path,revision,tx,tz):
                 continue
             row=json.loads(zlib.decompress(blob))
             h,ring,cx,cz=row[:4]
-            if not 3<=len(ring)<=64 or (round(cx/40),round(cz/40)) in authored_sites():continue
+            if not 3<=len(ring)<=64 or authored_building(h,ring,cx,cz):continue
             area=abs(sum(a*d-b*c for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1])))
             buildings.append((-area*h,rowid,kind,row))
     selected=[]
@@ -68,6 +84,18 @@ def flight_silhouettes(path,revision,tx,tz):
         rowid,blob=trees[i*len(trees)//count]
         selected.append((rowid,'tree',json.loads(zlib.decompress(blob))))
     return tuple(selected)
+
+
+def woodland_samples(points,count):
+    # Refinement adds trees between existing samples. Changing the surrounding
+    # tiles' budgets must not move the trees already visible in this stand.
+    intervals=deque([(0,len(points))])
+    for _ in range(min(count,len(points))):
+        first,end=intervals.popleft()
+        mid=(first+end)//2
+        yield points[mid]
+        if first<mid:intervals.append((first,mid))
+        if mid+1<end:intervals.append((mid+1,end))
 
 
 def database_path():
@@ -367,7 +395,9 @@ class Neighborhood:
             local=(tx,tz) in nearby
             road_quads=list(airport_road_cells().get((tx,tz),()))
             segments=tile(path,tx,tz)
-            distant_roads=not local and len(mesh)//7>=90000
+            # In flight the same outer tile should show the same streets
+            # regardless of how much geometry its neighbors contributed.
+            distant_roads=not local and (len(segments)>64 if airborne else len(mesh)//7>=90000)
             if distant_roads:
                 segments=tuple(row for row in segments if row[-1]>=4.5)
             if not segments and not road_quads:continue
@@ -456,16 +486,15 @@ class Neighborhood:
             # Each low canopy costs twelve vertices. Divide the tile into
             # evenly sampled slices, leaving a share for trunks and boughs.
             count=min(len(points),budget//(24 if key in nearby else 12))
-            for n in range(count):
-                px,pz=points[n*len(points)//count]
+            for n,(px,pz) in enumerate(woodland_samples(points,count)):
                 distance=math.hypot(px-x,pz-z)
                 if distance<450 and carriageways.contains(px,pz,path):continue
                 y=ground(px,pz)
                 seed=(px*73 ^ pz*19)&255
                 h=12.+seed/12.
                 r=2.+h*.14
-                detail=distance<240 and budget>=12*(count-n)+48
-                layers=((.13,1.,.66),(.39,.80,.83),(.62,.54,1.)) if detail else ((.13,1.,1.),)
+                detailed_tree=distance<240 and budget>=12*(count-n)+48
+                layers=((.13,1.,.66),(.39,.80,.83),(.62,.54,1.)) if detailed_tree else ((.13,1.,1.),)
                 for base,width,tip in layers:
                     ring=[(px+r*width*math.cos(seed+base+k*math.pi/2),y+h*base,
                            pz+r*width*math.sin(seed+base+k*math.pi/2)) for k in range(4)]
@@ -473,7 +502,7 @@ class Neighborhood:
                         face((vertex,ring[(k+1)%4],(px,y+h*tip,pz)),
                              (.105+.008*k,.205+.013*k+seed/3200.,.135+.006*k),.512)
                     budget-=12
-                if detail:
+                if detailed_tree:
                     for dx,dz in ((.25,0.),(0.,.25)):
                         face(((px-dx,y-.25,pz-dz),(px+dx,y-.25,pz+dz),(px,y+h*.42,pz)),(.28,.22,.16),0.)
                     budget-=6
@@ -565,10 +594,11 @@ class Neighborhood:
                 from pnw.pike_market import occupies_arcade
                 from pnw.seattle_places import arcade_origin
                 if occupies_arcade(points,arcade_origin()):continue
+                authored=authored_building(height,ring,cx,cz)
+                if authored and kind=='garage':continue
                 if kind!='garage':
                     # Preserve room for the ordinary building after adding signs.
                     start=len(mesh)
-                    authored=(round(px/4),round(pz/4)) in authored_sites()
                     doors=[] if not authored and roof and height>3.4 else None
                     frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
                                    doors,room)
@@ -685,7 +715,7 @@ class Neighborhood:
                         budget-=12
                     continue
                 h,outline,cx,cz,*_=row
-                if not 3<=len(outline)<=(64 if airborne else 24) or (round(cx/40),round(cz/40)) in authored_sites():continue
+                if not 3<=len(outline)<=(64 if airborne else 24) or authored_building(h,outline,cx,cz):continue
                 if 9*len(outline)-6>budget:continue
                 ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
                 from pnw.pike_market import occupies_arcade

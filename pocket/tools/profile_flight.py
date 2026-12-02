@@ -19,6 +19,41 @@ def distribution(seconds):
             for label,q in [('p50',.50),('p95',.95),('p99',.99),('max',1.)]}
 
 
+def landmark_tour():
+    """Repeatable Seattle scenery stress route. Distances are metres per frame."""
+    from pnw.terrain import location
+    points=[]
+    def leg(label,target,step=25):
+        start=points[-1][1] if points else target
+        count=max(1,math.ceil(math.dist(start,target)/step))
+        for i in range(1,count+1):
+            position=tuple(a+(b-a)*i/count for a,b in zip(start,target))
+            points.append((label,position))
+    def place(label,lat,lon,step=25):
+        leg(label,location('sound',lat,lon),step)
+    place('Lake Union',47.6294,-122.3387)
+    place('Downtown',47.616,-122.337)
+    place('Downtown blocks',47.6108,-122.335)
+    place('Belltown',47.616,-122.346)
+    from pnw.seattle_places import places
+    needle=places()['Space Needle']
+    for lap in range(2):
+        for i in range(49):
+            angle=i*math.tau/48
+            leg(f'Needle lap {lap+1}',(needle[0]+170*math.sin(angle),needle[1]-170*math.cos(angle)))
+    place('Pike Place',47.6096,-122.3423)
+    place('Colman Dock ferry',47.6022,-122.3387)
+    place('Lumen Field',47.5952,-122.3316)
+    place('Stadium district',47.5916,-122.333)
+    place('I-90',47.5904,-122.3002,35)
+    place('Lake Washington',47.5904,-122.257,35)
+    place('Lake Washington north',47.650,-122.259,35)
+    place('Montlake',47.6477,-122.3054,35)
+    place('Lake Union return',47.647,-122.338,35)
+    place('Ballard',47.669,-122.385,35)
+    return points,needle
+
+
 def replay(args):
     sys.path.insert(0,str(GRAPHICS))
     if os.environ.get("POCKET_TERMUX")=="1":
@@ -30,7 +65,9 @@ def replay(args):
     from pnw.terrain import location
     from pnw.regional_scenery import Neighborhood
 
-    center={'approach':(47.6398,-122.3512),'lake-orbit':(47.636,-122.338),'downtown-orbit':(47.618,-122.337),'waterfront':(47.602,-122.335)}[args.route]
+    tour,needle=landmark_tour() if args.route=='landmark-tour' else ([],None)
+    frame_count=len(tour) or 180
+    center={'approach':(47.6398,-122.3512),'lake-orbit':(47.636,-122.338),'downtown-orbit':(47.618,-122.337),'waterfront':(47.602,-122.335),'landmark-tour':(47.6294,-122.3387)}[args.route]
     start_x,start_z = location('sound',*center)
     heading = math.radians(169 if args.route=='waterfront' else 135)
     draw_scene = RainierView.draw_rainier
@@ -54,7 +91,13 @@ def replay(args):
         # Cross several scenery cells, then slow to exercise the 1 m window.
         along = min(index,120)*12 + max(0,index-120)
         craft = view.glider
-        if args.route in ('approach','waterfront'):
+        if tour:
+            label,(craft.x,craft.z)=tour[index]
+            target=tour[min(index+1,len(tour)-1)][1]
+            if label.startswith('Needle lap'):target=needle
+            craft.heading=math.atan2(target[0]-craft.x,target[1]-craft.z)
+            craft.speed=40
+        elif args.route in ('approach','waterfront'):
             craft.x = start_x + along*math.sin(heading)
             craft.z = start_z + along*math.cos(heading)
             craft.heading,craft.speed = heading,47 if index<120 else 10
@@ -63,7 +106,7 @@ def replay(args):
             craft.x=start_x+520*math.sin(angle)
             craft.z=start_z+520*math.cos(angle)
             craft.heading,craft.speed=math.pi/2+angle,38
-        craft.altitude = view.terrain_height(craft.x,craft.z)+65
+        craft.altitude = 160. if tour else view.terrain_height(craft.x,craft.z)+65
         craft.throttle,craft.roll_state = .8,'airborne'
         view.camera = craft.x,craft.z,craft.heading,-.07
         before = time.monotonic()
@@ -75,7 +118,7 @@ def replay(args):
             for i,slot in enumerate((109,110)):
                 patch=view.elevation.tiles.get(slot)
                 survey_frames[i]+=bool(patch and getattr(patch[3],'offsets',None))
-        if len(draws)==180:
+        if len(draws)==frame_count:
             renderer=ctx.renderer_description
             driver=getattr(ctx.lib,"glGetString",None)
             if driver is not None:
@@ -103,16 +146,16 @@ def replay(args):
     RainierView.draw_rainier=draw
     with tempfile.TemporaryDirectory() as state:
         sys.argv=[sys.argv[0],'--outing','seaplane','--state',state,
-                  '--seconds','240','--no-local-services']
+                  '--seconds',str(max(240,frame_count*2)),'--no-local-services']
         if args.allow_software:sys.argv.append('--allow-software')
         run.main()
-    raise SystemExit('Flight replay ended before 180 terrain frames')
+    raise SystemExit('Flight replay ended before the route finished')
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pack',required=True,type=Path)
-    parser.add_argument('--route',choices=['approach','lake-orbit','downtown-orbit','waterfront'],default='approach')
+    parser.add_argument('--route',choices=['approach','lake-orbit','downtown-orbit','waterfront','landmark-tour'],default='approach')
     parser.add_argument('--area',default='sound')
     parser.add_argument('--mode',choices=['regional','survey'])
     parser.add_argument('--allow-software',action='store_true')

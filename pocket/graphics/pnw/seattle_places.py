@@ -257,10 +257,15 @@ def pavement_faces(points,field,patches=()):
     # Clip to each visible survey footprint before following the DEM triangles.
     remaining=[points]
     faces=[]
-    for _,cx,cz,half,grid in patches:
+    regions=[(cx-half,cx+half,cz-half,cz+half,grid) for _,cx,cz,half,grid in patches]
+    child=getattr(field,'survey',None) or getattr(field,'inset',None)
+    if child:
+        west,south=child.origin.x,child.origin.z
+        regions.append((west,west+(child.nx-1)*child.dx,south,south+(child.nz-1)*child.dz,child))
+    for west,east,south,north,grid in regions:
         outside=[]
         for piece in remaining:
-            for a,b,offset in ((1,0,cx-half),(-1,0,-cx-half),(0,1,cz-half),(0,-1,-cz-half)):
+            for a,b,offset in ((1,0,west),(-1,0,-east),(0,1,south),(0,-1,-north)):
                 distances=[a*x+b*z-offset for x,z in piece]
                 if max(distances)<=0:
                     outside.append(piece)

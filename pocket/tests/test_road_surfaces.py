@@ -14,6 +14,24 @@ from pnw.vehicle_impact import Body,StreetObstacles,walk_past_obstacles
 
 
 class RoadSurfaceTests(unittest.TestCase):
+    def test_pavement_crosses_an_embedded_survey_ridge(self):
+        from geometry import HeightField,Vec
+        from pnw.elevation import surface
+        from pnw.survey_ground import SurveyGround
+        from pnw.seattle_places import pavement_faces
+        child=HeightField(3,3,Vec(2,0,2),1,2,(0,0,0,0,12,0,0,0,0),'meters')
+        parent=SurveyGround(2,2,Vec(0,0,0),10,10,(0,0,0,0),'meters',survey=child)
+        faces=pavement_faces([(1,3),(6,3),(6,5),(1,5)],parent)
+        self.assertIn((3,4),[p for face in faces for p in face])
+        area=0.
+        for face in faces:
+            for b,c in zip(face[1:],face[2:]):
+                a=face[0]
+                area+=abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2
+                x,z=(sum(axis)/3 for axis in zip(a,b,c))
+                self.assertAlmostEqual(surface(parent,x,z),sum(surface(parent,*p) for p in (a,b,c))/3)
+        self.assertAlmostEqual(area,10.)
+
     def test_elliott_way_width_follows_the_mapped_lane_count(self):
         from pnw.seattle_places import street_lines
         widths={width for name,_,_,width,_ in street_lines('seattle') if name=='Elliott Way'}
