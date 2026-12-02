@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import sqlite3
 from struct import Struct
+from threading import Event
 import time
 import zlib
 from pnw.terrain import location
@@ -122,20 +123,23 @@ class Neighborhood:
         self.ground_signature=signature
         self.ground_revision+=1
         if self.pending:
+            self.obsolete.set()
             if self.pending.cancel():self.pending=None
 
     def close(self):
+        if self.pending:self.obsolete.set()
         if self.loader:
             self.loader.shutdown(wait=False,cancel_futures=True)
         self.db.close()
 
     @staticmethod
-    def prepare_drive(x,z,ground,field,bridges,airborne=False):
+    def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None):
         from pnw.street_furniture import fence_colliders
         from pnw.vehicle_impact import StreetObstacles
         staging=Neighborhood()
         try:
-            mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges)
+            mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,obsolete=obsolete)
+            if mesh is None or (obsolete and obsolete.is_set()):return None
             from pnw import foot_traffic
             path=database_path().resolve()
             cx,cz=staging.cell[:2]
@@ -169,13 +173,13 @@ class Neighborhood:
         future=self.pending
         if future and future.done():
             snapshot=future.result()
-            if self.pending_cell[2]:
+            if snapshot is not None and self.pending_cell[2]:
                 seconds=time.monotonic()-self.submitted_at
                 self.air_lead=max(1.,min(8.,max(self.air_lead*.8,seconds*1.5)))
                 self.air_snapshots[self.pending_key]=snapshot
                 if len(self.air_snapshots)>self.air_cache_limit:
                     self.air_snapshots.popitem(last=False)
-            elif self.pending_revision==self.ground_revision:
+            elif snapshot is not None and self.pending_revision==self.ground_revision:
                 if self.pending_cell==here:
                     mesh,walls,state=snapshot
                     self.__dict__.update(state)
@@ -213,11 +217,12 @@ class Neighborhood:
             if airborne:aim=((key[0]+.5)*512,(key[1]+.5)*512)
             self.pending_cell=key
             self.submitted_at=time.monotonic()
-            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne)
+            self.obsolete=Event()
+            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete)
             self.pending_revision=self.ground_revision
         return result
 
-    def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None):
+    def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None,obsolete=None):
         cell=(math.floor(x/512),math.floor(z/512),airborne)
         # Keep the room resident until the walker has left its storefront.
         room=None
@@ -288,6 +293,7 @@ class Neighborhood:
         from pnw.utilities import draw as draw_utilities
         utility_limit=len(mesh)//7+10000
         for tx,tz in cells:
+            if obsolete and obsolete.is_set():return None
             for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='utilities'",(tx,tz)):
                 for row in json.loads(zlib.decompress(blob)):
                     if len(mesh)//7>=utility_limit:break
@@ -317,6 +323,7 @@ class Neighborhood:
         # Give every nearby street priority over buildings and distant pavement.
         drawn_junctions=set()
         for tx,tz in nearby+[ij for ij in cells if ij not in nearby]:
+            if obsolete and obsolete.is_set():return None
             local=(tx,tz) in nearby
             if not local and len(mesh)//7>=90000:break
             road_quads=list(airport_road_cells().get((tx,tz),()))
@@ -373,6 +380,7 @@ class Neighborhood:
                         face((vertices[0],vertices[i],vertices[i+1]),(.27,.28,.28),.249)
         sidewalk_limit=min(148000,len(mesh)//7+54000)
         for tx,tz in nearby:
+            if obsolete and obsolete.is_set():return None
             for (blob,) in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='sidewalk'",(tx,tz)):
                 for corners in json.loads(zlib.decompress(blob)):
                     if len(mesh)//7>=sidewalk_limit:break
@@ -394,6 +402,7 @@ class Neighborhood:
         # exhaust the mesh. A dense stand should thin across its whole area.
         woodland={}
         for tx,tz in cells:
+            if obsolete and obsolete.is_set():return None
             rows=self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='woodland'",(tx,tz))
             points=[point for (blob,) in rows for point in json.loads(zlib.decompress(blob))]
             if points:woodland[tx,tz]=points
@@ -430,6 +439,7 @@ class Neighborhood:
         frontages=Frontages()
         storefront_vertices=0
         for tx,tz in nearby:
+            if obsolete and obsolete.is_set():return None
             for (blob,) in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='place'",(tx,tz)):
                 px,pz,name,*tags=json.loads(zlib.decompress(blob))
                 category=tags[0] if tags else ''
@@ -439,6 +449,7 @@ class Neighborhood:
                 frontages.add(px/10,pz/10,name,category,tags[1] if len(tags)>1 else '')
         woods=[];trees=[];buildings={}
         for tx,tz in nearby:
+            if obsolete and obsolete.is_set():return None
             for rowid,kind,blob in self.db.execute('SELECT rowid,model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):
                 if kind not in ('woodland','tree','building','garage','house','signal','garden'):continue
                 row=json.loads(zlib.decompress(blob))
@@ -594,6 +605,7 @@ class Neighborhood:
                         if ladder:self.escapes.append(ladder)
                     for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
         for tile_index,(tx,tz) in enumerate(cells):
+            if obsolete and obsolete.is_set():return None
             budget=max(0,(246000-len(mesh)//7)//(len(cells)-tile_index)) if airborne else 1000
             if budget<12 or len(mesh)//7>=246000:continue
             rows=self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house','tree')",(tx,tz))

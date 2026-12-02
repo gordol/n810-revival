@@ -230,6 +230,7 @@ class OutingTests(unittest.TestCase):
         self.assertEqual(neighborhood.loader.submit.call_args.args[1:3],(768,256))
         fly(1140,60)
         neighborhood.invalidate_ground(('new survey',))
+        self.assertTrue(neighborhood.obsolete.is_set())
         finish()
         self.assertEqual(fly(980),(None,None))
         replacement=finish()
@@ -243,6 +244,11 @@ class OutingTests(unittest.TestCase):
         overlapping=finish()
         self.assertEqual(fly(525),overlapping)
         self.assertEqual(neighborhood.cell,(0,0,True))
+        neighborhood.invalidate_ground(('later survey',))
+        neighborhood.pending.set_result(None)  # Worker stopped at a tile boundary.
+        self.assertEqual(fly(525),(None,None))
+        self.assertFalse(neighborhood.obsolete.is_set())
+        self.assertEqual(neighborhood.pending_revision,neighborhood.ground_revision)
 
     def test_slow_survey_extends_prefetch_lead(self):
         import os

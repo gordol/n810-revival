@@ -43,7 +43,7 @@ def replay(args):
     def prepare_neighborhood(*args):
         start=time.monotonic()
         snapshot=prepare(*args)
-        builds.append((time.monotonic()-start,len(snapshot[0])//7))
+        if snapshot is not None:builds.append((time.monotonic()-start,len(snapshot[0])//7))
         return snapshot
     Neighborhood.prepare_drive=staticmethod(prepare_neighborhood)
 
