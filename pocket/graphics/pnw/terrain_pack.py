@@ -134,7 +134,7 @@ def write_tile(root, entry, dest):
         print(f'Installed {dest.relative_to(root)}', flush=True)
 
 
-def build(root, area, *, base_only=False):
+def build(root, area, *, base_only=False, aerial_jobs=8, elevation_jobs=2):
     print(f'Installing {area} terrain and imagery in {root}', flush=True)
     root.mkdir(parents=True, exist_ok=True)
     manifest = root/f'{area}-inventory-v2.json'
@@ -148,10 +148,17 @@ def build(root, area, *, base_only=False):
             group = [e for e in entries if e['layer']==layer]
             if not group:
                 continue
-            present = sum((root/layer/(e['name']+'.tif')).is_file() for e in group)
-            print(f'{layer}: {present} of {len(group)} tiles already on disk', flush=True)
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                list(pool.map(lambda e: install(root,e),group))
+            pending = [e for e in group if not (root/layer/(e['name']+'.tif')).is_file()]
+            count = len(group)
+            present = count-len(pending)
+            jobs = aerial_jobs if layer=='aerial' else elevation_jobs
+            print(f'{layer}: {present}/{count} installed, up to {jobs} parallel jobs', flush=True)
+            with ThreadPoolExecutor(max_workers=jobs) as pool:
+                try:
+                    list(pool.map(lambda e: install(root,e),pending))
+                except BaseException:
+                    pool.shutdown(wait=True,cancel_futures=True)
+                    raise
             sources = tmp/'sources'
             sources.write_text(''.join(str(root/layer/(e['name']+'.tif'))+'\n' for e in group))
             # Keep VRT alongside its final path for relocatable relative references.
@@ -187,5 +194,10 @@ def main():
     parser.add_argument('directory',type=Path)
     parser.add_argument('--area',choices=('sound','uw'),default='sound')
     parser.add_argument('--base-only',action='store_true',help='Install imagery, medium terrain and the fine survey catalog')
+    parser.add_argument('--aerial-jobs',type=int,default=8)
+    parser.add_argument('--elevation-jobs',type=int,default=2)
     args=parser.parse_args()
-    build(args.directory.expanduser().resolve(),args.area,base_only=args.base_only)
+    if min(args.aerial_jobs,args.elevation_jobs)<1:
+        parser.error('Worker counts must be positive')
+    build(args.directory.expanduser().resolve(),args.area,base_only=args.base_only,
+          aerial_jobs=args.aerial_jobs,elevation_jobs=args.elevation_jobs)

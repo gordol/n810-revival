@@ -93,6 +93,11 @@ about 10 by 10 km. Crossing into a new survey can transfer hundreds of MB.
 Later windows in the same tile read from disk. `make terrain-offline` uses
 the installed tiles and falls back to medium terrain in unvisited areas.
 
+The installer runs up to eight aerial jobs and two elevation jobs in parallel.
+Set `TERRAIN_AERIAL_JOBS=12` on the Make command to increase image concurrency,
+or adjust `TERRAIN_ELEVATION_JOBS` for the larger elevation transfers. Restarting
+in the same pack directory skips every completed tile.
+
 Both modes share files with the full installer. Previously cached exact 1 m
 windows can satisfy on-demand reads. If you already downloaded original USGS
 GeoTIFFs elsewhere, set `TERRAIN_SOURCE_DIR` to their directory to reuse files

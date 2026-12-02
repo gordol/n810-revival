@@ -177,11 +177,13 @@ mobile-update:
 # Regional source rasters are persistent user data. Only the install target fetches.
 TERRAIN_PACK ?= $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/pocket/terrain-pack
 TERRAIN_AREA ?= sound
+TERRAIN_AERIAL_JOBS ?= 8
+TERRAIN_ELEVATION_JOBS ?= 2
 .PHONY: terrain-download terrain-base terrain-on-demand terrain-offline
 terrain-download terrain-base: $(SURVEY_BOOTSTRAP)
 	@command -v gdal_translate >/dev/null || { echo 'Install gdal-bin for terrain downloads.' >&2; exit 1; }
 	$(MAKE) terrain-prepare TERRAIN_REGIONS=sound PYTHON="$(SURVEY_PYTHON)"
-	$(SURVEY_PYTHON) tools/download_terrain_pack.py "$(TERRAIN_PACK)" --area "$(TERRAIN_AREA)" $(if $(filter terrain-base,$@),--base-only)
+	$(SURVEY_PYTHON) tools/download_terrain_pack.py "$(TERRAIN_PACK)" --area "$(TERRAIN_AREA)" --aerial-jobs "$(TERRAIN_AERIAL_JOBS)" --elevation-jobs "$(TERRAIN_ELEVATION_JOBS)" $(if $(filter terrain-base,$@),--base-only)
 
 terrain-on-demand: terrain-base
 	$(MAKE) terrain-offline POCKET_TERRAIN_ON_DEMAND=1
