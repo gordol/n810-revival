@@ -397,6 +397,21 @@ class OutingTests(unittest.TestCase):
         for i in (0,1):self.assertAlmostEqual(near[i],far[i])
         self.assertAlmostEqual(far[2],4*near[2])
 
+    def test_wide_mixed_relief_keeps_lowland_ridge_at_all_photo_scales(self):
+        from geometry import HeightField,Vec
+        from pnw.elevation import surface
+        # The narrow ridge sits between vertices of a photo-aligned grid.
+        # High terrain elsewhere in the photo still uses the supplied survey.
+        values=tuple(float((0,100,0,800,900)[i]) for j in range(5) for i in range(5))
+        field=HeightField(5,5,Vec(-242,0,-262),120,130,values)
+        dem=(1200.,)*(129*129)
+        grid,mesh=pnw_terrain.relief_mesh((0,0),field,dem,width=400)
+        ridge=field.origin.x+field.dx
+        for x in (ridge-2,ridge,ridge+2):
+            self.assertAlmostEqual(surface(grid,x,7),surface(field,x,7),places=5)
+        self.assertGreater(surface(grid,150,0),surface(field,150,0))
+        self.assertAlmostEqual(mesh[7*grid.nx+2],grid.origin.z+grid.dz,places=4)
+
     def test_exterior_tile_renders_real_lowland_elevation(self):
         from geometry import HeightField,Vec
         field=HeightField(2,2,Vec(-4096,0,-4096),8192,8192,(200,)*4,'meters')

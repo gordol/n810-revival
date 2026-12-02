@@ -1423,6 +1423,9 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glPopAttrib();glUniform1i(coast_pass,0);
   glActiveTexture(GL_TEXTURE1);
   GLint photo_slot=glGetUniformLocation(s->rainier_program,"photoSlot");
+  /* Flight photos draw after baked streets. Bias the terrain fill back so
+   * depth ties at low viewing angles preserve pavement and lane paint. */
+  glPushAttrib(GL_POLYGON_BIT);glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.f,1.f);
   for(unsigned slot=0;slot<111;slot++){
    if(!s->flight_count[slot]||river_outside_view(&frustum,&s->flight_bounds[slot],0))continue;
    glBindTexture(GL_TEXTURE_2D,s->flight_photo[slot]);
@@ -1440,6 +1443,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
    }else glDrawArrays(GL_TRIANGLES,0,s->flight_count[slot]);
   }
+  glPopAttrib();
   glUniform3f(photo_area,0,0,0);
   glActiveTexture(GL_TEXTURE0);glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);

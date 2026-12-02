@@ -287,6 +287,63 @@ def pavement_faces(points,field,patches=()):
         remaining=strips
     return faces+remaining
 
+@lru_cache(maxsize=1)
+def elevated_street_segments():
+    return {frozenset((a,b)) for _,_,_,points,before,after in overpasses()
+              for path in (tuple(reversed(before))+tuple(points)+tuple(after),)
+              for a,b in zip(path,path[1:])}
+
+
+def street_edges(points):
+    # Adjacent road strips share a cross-section, through each bend.
+    def normal(a,b):
+        dx,dz=b[0]-a[0],b[1]-a[1]
+        length=math.hypot(dx,dz)
+        return (dz/length,-dx/length) if length else (0.,0.)
+    normals=[normal(a,b) for a,b in zip(points,points[1:])]
+    def join(a,b):
+        divisor=1+a[0]*b[0]+a[1]*b[1]
+        if divisor<.25:return b
+        return ((a[0]+b[0])/divisor,(a[1]+b[1])/divisor)
+    return [normals[0],*(join(a,b) for a,b in zip(normals,normals[1:])),normals[-1]]
+
+
+@lru_cache(maxsize=1)
+def survey_road_cells():
+    """Index the ground-level footprints of streets in the static regional mesh."""
+    from collections import defaultdict
+    cells=defaultdict(list)
+    elevated=elevated_street_segments()
+    for _,_,points,half,_ in road_lines():
+        edges=street_edges(points)
+        for a,b,na,nb in zip(points,points[1:],edges,edges[1:]):
+            if a==b or frozenset((a,b)) in elevated:continue
+            corners=tuple((x+side*half*u,z+side*half*v)
+                          for (x,z),(u,v),side in ((a,na,-1),(b,nb,-1),(b,nb,1),(a,na,1)))
+            xs,zs=zip(*corners)
+            for i in range(math.floor(min(xs)/512),math.floor(max(xs)/512)+1):
+                for j in range(math.floor(min(zs)/512),math.floor(max(zs)/512)+1):
+                    cells[i,j].append(corners)
+    return cells
+
+
+def survey_pavement(rgb,pixels,left,bottom,width):
+    # A survey can cut through long baked road triangles between their vertices.
+    # Put the asphalt footprint on the terrain itself; bridges retain their deck.
+    from PIL import Image,ImageDraw
+    cells=survey_road_cells()
+    scale=pixels/width
+    image=None
+    for i in range(math.floor(left/512),math.floor((left+width)/512)+1):
+        for j in range(math.floor(bottom/512),math.floor((bottom+width)/512)+1):
+            for ring in cells.get((i,j),()):
+                if image is None:
+                    image=Image.frombytes('RGB',(pixels,pixels),rgb)
+                    draw=ImageDraw.Draw(image)
+                draw.polygon([((x-left)*scale,(z-bottom)*scale) for x,z in ring],fill=(62,65,67))
+    return image.tobytes() if image is not None else rgb
+
+
 def streets(height,quad,field=None):
     from pnw import carriageways
     from pnw.regional_scenery import database_path
@@ -298,9 +355,7 @@ def streets(height,quad,field=None):
             else:
                 for i in range(1,len(vertices)-1):
                     quad((vertices[0],vertices[i],vertices[i+1],vertices[i+1]),color,material)
-    elevated={frozenset((a,b)) for _,_,_,points,before,after in overpasses()
-              for path in (tuple(reversed(before))+tuple(points)+tuple(after),)
-              for a,b in zip(path,path[1:])}
+    elevated=elevated_street_segments()
     lines=road_lines()
     markings={**_city_streets('seattle')[1],**_city_streets('tacoma')[1]}
     ramps=ground_ramp_cells(lines,elevated)
@@ -308,17 +363,7 @@ def streets(height,quad,field=None):
     for name,kind,points,half,crossings in lines:
         for pt in (points[0],points[-1]):junctions.setdefault(pt,set()).add(name)
         style=markings.get(tuple(points))
-        # Adjacent road strips share a cross-section, through each bend.
-        def normal(a,b):
-            dx,dz=b[0]-a[0],b[1]-a[1]
-            length=math.hypot(dx,dz)
-            return (dz/length,-dx/length) if length else (0.,0.)
-        normals=[normal(a,b) for a,b in zip(points,points[1:])]
-        def join(a,b):
-            divisor=1+a[0]*b[0]+a[1]*b[1]
-            if divisor<.25:return b
-            return ((a[0]+b[0])/divisor,(a[1]+b[1])/divisor)
-        edges=[normals[0],*(join(a,b) for a,b in zip(normals,normals[1:])),normals[-1]]
+        edges=street_edges(points)
         for i,((x,z),(ex,ez)) in enumerate(zip(points,points[1:])):
             length=math.hypot(ex-x,ez-z)
             if length<.2 or frozenset(((x,z),(ex,ez))) in elevated:continue
@@ -760,7 +805,7 @@ class BridgeRoads:
         return best[-1] if best else ground
 
 
-def bridge_mesh(height,quad,box,spans=None):
+def bridge_mesh(height,quad,box,spans=None,detail_cells=None):
     from itertools import groupby
     height=lru_cache(maxsize=16384)(height)
     if spans is None:spans=list(bridge_spans(height,False))
@@ -774,10 +819,10 @@ def bridge_mesh(height,quad,box,spans=None):
         connected=[]
         for span in parts:
             if connected and span[3]!=connected[-1][4]:
-                bridge_sections(connected,height,quad,box,neighboring)
+                bridge_sections(connected,height,quad,box,neighboring,detail_cells)
                 connected=[]
             connected.append(span)
-        bridge_sections(connected,height,quad,box,neighboring)
+        bridge_sections(connected,height,quad,box,neighboring,detail_cells)
 
 
 @lru_cache(maxsize=1)
@@ -791,7 +836,7 @@ def bridge_stripes():
             'SELECT lanes,backward,reversed FROM regional_bridges LEFT JOIN bridge_styles USING(way) ORDER BY way')) if lanes}
 
 
-def bridge_sections(spans,height,quad,box,neighboring):
+def bridge_sections(spans,height,quad,box,neighboring,detail_cells=None):
     normals=[((b[1]-a[1])/length,(a[0]-b[0])/length) for _,_,_,a,b,length,_,_ in spans]
     edges=[normals[0]]
     for a,b in zip(normals,normals[1:]):
@@ -815,6 +860,15 @@ def bridge_sections(spans,height,quad,box,neighboring):
             quad([section_point(0,left,h1),section_point(1,left,h1),
                   section_point(1,right,h2),section_point(0,right,h2)],color,material)
         strip(-half,0,half,0,(.30,.31,.31),.249)
+        if detail_cells is not None and (math.floor((x+ex)/1024),math.floor((z+ez)/1024)) not in detail_cells:
+            # Retain the full deck profile at flight distance. Fine railings,
+            # fixtures and lane stripes belong to the nearby geometry.
+            if kind=='tunnel':strip(-half,5.1,half,5.1,(.28,.29,.29))
+            for edge in (-half,half):
+                strip(edge,0,edge,5.1 if kind in ('cut','tunnel') else -.8,(.48,.48,.45))
+            chain+=length
+            while next_pier<chain:next_pier+=32.
+            continue
         if kind in ('tunnel','cut'):
             # Retaining walls meet the ground above. Covered sections have
             # an interior ceiling and regularly spaced overhead fixtures.

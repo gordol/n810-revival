@@ -312,7 +312,8 @@ class Neighborhood:
             spans=(span for i in sorted(ids) for span in bridges.regional_spans[i]
                    if (math.floor((span[3][0]+span[4][0])/1024),
                        math.floor((span[3][1]+span[4][1])/1024)) in footprint)
-            bridge_mesh(ground,deck_quad,pier,[bridges.fitted_span(span,ground) for span in spans])
+            bridge_mesh(ground,deck_quad,pier,[bridges.fitted_span(span,ground) for span in spans],
+                        detail_cells=set(nearby) if airborne else None)
         # Keep a share of the vertex budget for individual tile silhouettes.
         # Fill omissions after drawing detail, so each building has one mesh.
         drawn=set()
@@ -323,16 +324,19 @@ class Neighborhood:
         for tx,tz in nearby+[ij for ij in cells if ij not in nearby]:
             if obsolete and obsolete.is_set():return None
             local=(tx,tz) in nearby
-            if not local and len(mesh)//7>=90000:break
             road_quads=list(airport_road_cells().get((tx,tz),()))
+            segments=tile(path,tx,tz)
+            distant_roads=not local and len(mesh)//7>=90000
+            if distant_roads:
+                segments=tuple(row for row in segments if row[-1]>=4.5)
+            if not segments and not road_quads:continue
             style_row=self.db.execute('SELECT data FROM road_styles WHERE tx=? AND tz=?',(tx,tz)).fetchone() if self.road_styles and local else None
             styles=zlib.decompress(style_row[0]) if style_row else ()
             from pnw.regional_roads import road_joints
             joints,mouths=road_joints(path,tx,tz)
             junctions={}
-            for index,(ax,az,dx,dz,l2,w) in enumerate(tile(path,tx,tz)):
+            for index,(ax,az,dx,dz,l2,w) in enumerate(segments):
                 length=math.sqrt(l2)
-                nx,nz=dz*w/length,-dx*w/length
                 bx,bz=ax+dx,az+dz
                 a,b=(round(ax,1),round(az,1)),(round(bx,1),round(bz,1))
                 sx,sz,snx,snz,trim_a=joints[a,b]
@@ -371,7 +375,6 @@ class Neighborhood:
                 rim.sort(key=lambda q:math.atan2(q[1]-p[1],q[0]-p[0]))
                 road_quads.extend((p,q,r) for q,r in zip(rim,rim[1:]+rim[:1]))
             for corners in road_quads:
-                if len(mesh)//7>=(96000 if local else 90000):break
                 for polygon in pavement_faces(corners,field,patches):
                     vertices=[(u,ground(u,v)+.031,v) for u,v in polygon]
                     for i in range(1,len(vertices)-1):

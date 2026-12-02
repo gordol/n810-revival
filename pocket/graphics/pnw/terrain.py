@@ -250,7 +250,7 @@ class FlightGrid(array):
 
 def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
     from pnw.hiking import bounds
-    from pnw.elevation import BaseCrop,surface
+    from pnw.elevation import BaseCrop,surface,triangle_height
     from geometry import HeightField,Vec
     from struct import Struct
     west,east,south,north=bounds(field)
@@ -266,7 +266,32 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
         ex=min(field.nx-1,math.ceil((x0+width-west)/field.dx))
         ez=min(field.nz-1,math.ceil((z0+width-south)/field.dz))
         samples=[field.values[j*field.nx+i] for j in range(iz,ez+1) for i in range(ix,ex+1)]
-        if max(samples)<=400 and (ex-ix)*(ez-iz)<=128*128:
+        if values is not None and min(samples)<=400<max(samples) and max(ex-ix,ez-iz)<=128:
+            # Align mixed lowland/upland tiles to the original DEM edges AND
+            # diagonals. A regular grid aligned only to the photo footprint
+            # interpolates across ridges even where survey weight is zero.
+            from pnw.outings import terrain_grid_mesh
+            n=max(1,128//max(ex-ix,ez-iz))
+            nx,nz=(ex-ix)*n+1,(ez-iz)*n+1
+            dx,dz=field.dx/n,field.dz/n
+            origin=Vec(west+ix*field.dx,0,south+iz*field.dz)
+            dem=HeightField(129,129,Vec(x0,0,z0),width/128,width/128,values,'meters')
+            heights=[]
+            for j in range(nz):
+                z=origin.z+j*dz
+                for i in range(nx):
+                    x=origin.x+i*dx
+                    y=surface(field,x,z)
+                    if y>400:
+                        edge=min(x-x0,z-z0,x0+width-x,z0+width-z)
+                        weight=max(0.,min(1.,(y-400.)/250.,edge/(5*dem.dx)))
+                        y+=weight*(triangle_height(dem,values,x,z)-y)
+                    heights.append(y)
+            grid=HeightField(nx,nz,origin,dx,dz,tuple(heights),'meters')
+            mesh=FlightGrid(nx)
+            mesh.extend(terrain_grid_mesh(grid,heights,None,'sound',photo=True,indexed=True))
+            return grid,mesh
+        if (values is None or max(samples)<=400) and (ex-ix)*(ez-iz)<=128*128:
             child=getattr(field,'survey',None)
             if child:
                 left,bottom,right,top=field.covered

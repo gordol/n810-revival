@@ -30,9 +30,9 @@ def replay(args):
     from pnw.terrain import location
     from pnw.regional_scenery import Neighborhood
 
-    center={'approach':(47.6398,-122.3512),'lake-orbit':(47.636,-122.338),'downtown-orbit':(47.618,-122.337)}[args.route]
+    center={'approach':(47.6398,-122.3512),'lake-orbit':(47.636,-122.338),'downtown-orbit':(47.618,-122.337),'waterfront':(47.602,-122.335)}[args.route]
     start_x,start_z = location('sound',*center)
-    heading = math.radians(135)
+    heading = math.radians(169 if args.route=='waterfront' else 135)
     draw_scene = RainierView.draw_rainier
     draws,starts = [],[]
     survey_frames = [0,0]
@@ -54,7 +54,7 @@ def replay(args):
         # Cross several scenery cells, then slow to exercise the 1 m window.
         along = min(index,120)*12 + max(0,index-120)
         craft = view.glider
-        if args.route=='approach':
+        if args.route in ('approach','waterfront'):
             craft.x = start_x + along*math.sin(heading)
             craft.z = start_z + along*math.cos(heading)
             craft.heading,craft.speed = heading,47 if index<120 else 10
@@ -111,7 +111,7 @@ def replay(args):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pack',required=True,type=Path)
-    parser.add_argument('--route',choices=['approach','lake-orbit','downtown-orbit'],default='approach')
+    parser.add_argument('--route',choices=['approach','lake-orbit','downtown-orbit','waterfront'],default='approach')
     parser.add_argument('--area',default='sound')
     parser.add_argument('--mode',choices=['regional','survey'])
     parser.add_argument('--allow-software',action='store_true')

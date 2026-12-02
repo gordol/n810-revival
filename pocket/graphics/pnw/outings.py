@@ -332,13 +332,13 @@ def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False)
             k=j*nx+i
             y=field.values[k]
             dx=(field.values[j*nx+min(nx-1,i+1)]-field.values[j*nx+max(0,i-1)])/(2*d)
-            dz=(field.values[min(nz-1,j+1)*nx+i]-field.values[max(0,j-1)*nx+i])/(2*d)
+            dz=(field.values[min(nz-1,j+1)*nx+i]-field.values[max(0,j-1)*nx+i])/(2*field.dz)
             shade=max(.45,min(1.2,.88+.52*(dx-dz)))
             color=(.11,.32,.37) if raw[k]<=0 else (.88,.92,.95) if y>2400 else (.28,.39,.24)
             material = .20 if raw[k]<=0 else .216 if aerial is not None else .974 if region=='hoh' else .197
             if photo:material=.219
             r,g,b = color
-            row.append(_VERTEX.pack(field.origin.x+i*d,y,field.origin.z+j*d,
+            row.append(_VERTEX.pack(field.origin.x+i*d,y,field.origin.z+j*field.dz,
                                     r*shade,g*shade,b*shade,material))
         rows.append(row)
     if indexed:

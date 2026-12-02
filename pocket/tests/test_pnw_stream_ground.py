@@ -26,6 +26,20 @@ class StreamGroundTests(unittest.TestCase):
         self.assertEqual(ground.next_window(-40,0,(-10,0),128,current),(0.,(-stride,0)))
         self.assertIsNone(ground.next_window(0,0,(0,0),128,current))
 
+    def test_survey_texture_marks_ground_roads_and_skips_bridge_deck(self):
+        from PIL import Image
+        from pnw import seattle_places as places
+        points=((3.,8.),(14.,8.),(25.,8.))
+        with patch.object(places,'road_lines',return_value=[('road','primary',points,2.,())]), \
+             patch.object(places,'elevated_street_segments',return_value={frozenset(points[1:])}):
+            places.survey_road_cells.cache_clear()
+            self.addCleanup(places.survey_road_cells.cache_clear)
+            data=bytes([255])*32*32*3
+            result=Image.frombytes('RGB',(32,32),places.survey_pavement(data,32,0,0,32))
+            self.assertEqual(result.getpixel((8,8)),(62,65,67))
+            self.assertEqual(result.getpixel((8,12)),(255,255,255))
+            self.assertEqual(result.getpixel((20,8)),(255,255,255))
+
     def raster(self,height):
         from PIL import Image
         image=Image.new('F',(129,129),height)
