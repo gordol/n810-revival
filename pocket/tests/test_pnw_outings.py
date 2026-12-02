@@ -235,6 +235,15 @@ class OutingTests(unittest.TestCase):
         replacement=finish()
         self.assertEqual(fly(980),replacement)
 
+        # Cold-start work is still usable after crossing the first boundary
+        # if its detailed roads cover the plane and the survey still matches.
+        neighborhood.cell=None
+        neighborhood.air_snapshots.clear()
+        fly(490)
+        overlapping=finish()
+        self.assertEqual(fly(525),overlapping)
+        self.assertEqual(neighborhood.cell,(0,0,True))
+
     def test_slow_survey_extends_prefetch_lead(self):
         import os
         from unittest.mock import patch

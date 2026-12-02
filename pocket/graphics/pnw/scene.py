@@ -2818,9 +2818,9 @@ class RainierView:
                       forward*math.cos(heading)-side*math.sin(heading))
             patch=self.flight_imagery.update(x,z,field,self.ground_source,velocity)
             if self.flight_horizon is None:self.flight_horizon=FlightHorizon()
-            setting=self.horizon_range if self.outing in AIRCRAFT and self.ground_source=='Aerial' else 'Local'
+            airborne_flight=self.outing in AIRCRAFT or self.outing=='helicopter'
+            setting=self.horizon_range if airborne_flight and self.ground_source=='Aerial' else 'Local'
             if self.road and self.ground_source=='Aerial':setting='Street'
-            airborne_flight=self.outing in AIRCRAFT
             low_flight=(airborne_flight and self.ground_source=='Aerial' and
                         eye+origin.y-self.walk_height(x,z)<600)
             removed,distant=self.flight_horizon.update(x,z,field,setting,low_flight,velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight else 0.,allow_survey=self.ground_source=='Aerial' and (self.outing not in AIRCRAFT or low_flight))
@@ -2864,13 +2864,13 @@ class RainierView:
             if self.neighborhood is None:self.neighborhood=Neighborhood()
             from pnw.vehicle_impact import StreetObstacles
             if self.street_walls is None:self.street_walls=StreetObstacles(data,terrain_count)
-            airborne=self.outing in AIRCRAFT and bool(self.glider)
+            airborne=airborne_flight and bool(self.glider)
             if self.traffic_bridges is None:
                 from pnw.seattle_places import BridgeRoads
                 self.traffic_bridges=BridgeRoads(lambda u,v:surface(field,u,v),self.terrain_height)
             terrain=self.neighborhood_ground(x,z,field)
             prepared_walls=None
-            mover=self.road or (self.glider if airborne or self.outing=='helicopter' else None)
+            mover=self.road or (self.glider if airborne else None)
             if mover:
                 heading,speed=mover.heading,mover.speed
                 if mover is self.glider and self.outing=='helicopter':

@@ -802,13 +802,15 @@ def bridge_sections(spans,height,quad,box,neighboring):
     next_pier=16.
     for i,(bridge,kind,half,(x,z),(ex,ez),length,base,grade) in enumerate(spans):
         dx,dz=(ex-x)/length,(ez-z)/length
+        beds=height(x,z),height(ex,ez)
+        blends=approach_crossfall(base,beds[0]),approach_crossfall(base+length*grade,beds[1])
         def section_point(end,lateral,rise):
             px,pz,py=(ex,ez,base+length*grade) if end else (x,z,base)
             nx,nz=edges[i+end]
             u,v=px+nx*lateral,pz+nz*lateral
-            bed=height(px,pz)
-            blend=approach_crossfall(py,bed)
-            return u,py+rise+blend*(height(u,v)-bed),v
+            y=py+rise
+            if blends[end]:y+=blends[end]*(height(u,v)-beds[end])
+            return u,y,v
         def strip(left,h1,right,h2,color,material=0.):
             quad([section_point(0,left,h1),section_point(1,left,h1),
                   section_point(1,right,h2),section_point(0,right,h2)],color,material)

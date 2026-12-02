@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import sqlite3
+from struct import Struct
 import time
 import zlib
 from pnw.terrain import location
@@ -184,6 +185,16 @@ class Neighborhood:
                     return result
             self.pending=None
         current_key=(here,self.ground_signature)
+        if airborne and self.cell is None and current_key not in self.air_snapshots:
+            # During a cold start the aircraft can cross a cell before its
+            # worker finishes. Use a matching survey whose detailed streets
+            # still cover the aircraft, then continue toward the current cell.
+            for cached_cell,signature in reversed(self.air_snapshots):
+                if signature!=self.ground_signature:continue
+                cx,cz=cached_cell[:2]
+                if max(abs(x-(cx+.5)*512),abs(z-(cz+.5)*512))<768:
+                    current_key=(cached_cell,signature)
+                    break
         if airborne and current_key in self.air_snapshots and (self.cell!=here or self.loaded_revision!=self.ground_revision):
             mesh,walls,state=self.air_snapshots[current_key]
             self.air_snapshots.move_to_end(current_key)
@@ -224,8 +235,15 @@ class Neighborhood:
         self.doors=[]
         self.cell=cell
         mesh=array('f');self.places=[];self.signals=[];self.parking={}
+        triangle=Struct('=21f').pack
+        vertex=Struct('=7f').pack
         def face(vertices,color,material):
-            for px,py,pz in vertices:mesh.extend((px,py,pz,*color,material))
+            tint=(*color,material)
+            if isinstance(vertices,(tuple,list)) and len(vertices)==3:
+                a,b,c=vertices
+                mesh.frombytes(triangle(*a,*tint,*b,*tint,*c,*tint))
+            else:
+                mesh.frombytes(b''.join(vertex(*point,*tint) for point in vertices))
         if field is not None:
             from pnw import scenic_highways
             scenic_highways.mesh(x,z,field,ground,face)
