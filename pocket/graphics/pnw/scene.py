@@ -3,6 +3,7 @@ from array import array
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import lru_cache
 import ctypes as C
+import os
 import math
 import random
 import struct
@@ -2700,6 +2701,13 @@ class RainierView:
             lights(ctx.handle,lamps,int(bool(lamps)))
         if sound_region and self.outing!='scuba' and self.outing not in market_visit.FLOORS:
             from pnw.terrain import FlightHorizon,FlightImagery,PATCH_STEP
+            if os.environ.get('TERRAIN_LIVE_PACK') and time.monotonic()>=getattr(self,'next_pack_check',0.):
+                from pnw.terrain import refresh_live_pack
+                self.next_pack_check=time.monotonic()+1.
+                if refresh_live_pack():
+                    for manager in (self.flight_imagery,self.flight_horizon):
+                        if manager:manager.close()
+                    self.flight_imagery=self.flight_horizon=None
             if self.flight_imagery is None:self.flight_imagery=FlightImagery()
             mover=self.road or self.glider
             heading=getattr(mover,'heading',0.)

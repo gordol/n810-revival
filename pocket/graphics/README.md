@@ -86,8 +86,10 @@ files stay on disk and are independent of cache eviction. Use
 ### Downloading a region for offline play
 
 For 1 m terrain as you explore, run `make terrain-on-demand` from the repo
-root. It prepares the regional imagery, medium elevation, and a small survey
-catalog once. Near the ground, the game downloads a missing USGS survey tile
+root. Once the overview is prepared, the game opens while the installer fetches
+regional imagery, medium elevation, and the survey catalog. Each finished layer
+becomes available during play. With an installer already running, use
+`make terrain-live` to launch the game alongside it. Near the ground, the game downloads a missing USGS survey tile
 in the background and keeps it in the pack. Typical 1 m source tiles cover
 about 10 by 10 km. Crossing into a new survey can transfer hundreds of MB.
 Later windows in the same tile read from disk. `make terrain-offline` uses

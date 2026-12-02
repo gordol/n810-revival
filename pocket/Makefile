@@ -40,7 +40,7 @@ $(MAC_GUI_BOOTSTRAP): requirements-graphics-macos.txt Makefile
 	"$$(brew --prefix python@3.12)/bin/python3.12" -m venv build/mac-gui
 	$(GUI_PYTHON) -m pip install Pillow -r requirements-graphics-macos.txt
 	touch $@
-gui explore jet uw-terrain terrain-stream: export SDL_RENDER_DRIVER ?= opengl
+gui explore jet uw-terrain terrain-stream terrain-on-demand terrain-live terrain-live-gui terrain-offline: export SDL_RENDER_DRIVER ?= opengl
 endif
 
 .PHONY: scenery regional-scenery scenic-highways regional-scenery-launch
@@ -52,7 +52,7 @@ regional-scenery:
 
 SCENIC_OUTING = $(filter olympic-drive mountain-drive oyster-saloon,$(EXTRA))
 ifneq ($(REGIONAL_SCENERY),bundled)
-gui explore jet uw-terrain terrain-stream terrain-download terrain-base mobile termux-gui: regional-scenery-launch
+gui explore jet uw-terrain terrain-stream terrain-download terrain-base terrain-on-demand terrain-live mobile termux-gui: regional-scenery-launch
 regional-scenery-launch: $(if $(SCENIC_OUTING),$(MAC_GUI_BOOTSTRAP))
 	$(if $(SCENIC_OUTING),$(GUI_PYTHON),$(PYTHON)) tools/prepare_region.py --launch $(if $(SCENIC_OUTING),--scenic)
 else ifneq ($(SCENIC_OUTING),)
@@ -89,7 +89,7 @@ OUTING ?= uw
 uw-terrain: export POCKET_UW_TERRAIN_PILOT=1
 terrain-stream: export POCKET_TERRAIN_STREAM=1
 ifeq ($(shell uname -s),Darwin)
-terrain-stream terrain-index terrain-download terrain-base terrain-offline: terrain-gdal
+terrain-stream terrain-index terrain-download terrain-base terrain-on-demand terrain-live terrain-offline: terrain-gdal
 .PHONY: terrain-gdal
 terrain-gdal:
 	@command -v gdalwarp >/dev/null || brew install gdal
@@ -179,14 +179,27 @@ TERRAIN_PACK ?= $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/poc
 TERRAIN_AREA ?= sound
 TERRAIN_AERIAL_JOBS ?= 8
 TERRAIN_ELEVATION_JOBS ?= 2
-.PHONY: terrain-download terrain-base terrain-on-demand terrain-offline
-terrain-download terrain-base: $(SURVEY_BOOTSTRAP)
-	@command -v gdal_translate >/dev/null || { echo 'Install gdal-bin for terrain downloads.' >&2; exit 1; }
+.PHONY: terrain-download terrain-base terrain-on-demand terrain-live terrain-live-gui terrain-base-worker terrain-launch-prepare terrain-offline
+terrain-download terrain-base terrain-on-demand terrain-live: terrain-launch-prepare
+terrain-launch-prepare: $(SURVEY_BOOTSTRAP)
+	@command -v gdal_translate >/dev/null || { echo 'Install GDAL for survey terrain.' >&2; exit 1; }
 	$(MAKE) terrain-prepare TERRAIN_REGIONS=sound PYTHON="$(SURVEY_PYTHON)"
-	$(SURVEY_PYTHON) tools/download_terrain_pack.py "$(TERRAIN_PACK)" --area "$(TERRAIN_AREA)" --aerial-jobs "$(TERRAIN_AERIAL_JOBS)" --elevation-jobs "$(TERRAIN_ELEVATION_JOBS)" $(if $(filter terrain-base,$@),--base-only)
 
-terrain-on-demand: terrain-base
-	$(MAKE) terrain-offline POCKET_TERRAIN_ON_DEMAND=1
+terrain-on-demand:
+	$(MAKE) -j2 terrain-base-worker terrain-live-gui
+
+terrain-live:
+	$(MAKE) terrain-live-gui
+
+terrain-download terrain-base:
+	$(MAKE) terrain-base-worker $(if $(filter terrain-download,$@),TERRAIN_ALL=1)
+
+terrain-base-worker:
+	$(SURVEY_PYTHON) tools/download_terrain_pack.py "$(TERRAIN_PACK)" --area "$(TERRAIN_AREA)" --aerial-jobs "$(TERRAIN_AERIAL_JOBS)" --elevation-jobs "$(TERRAIN_ELEVATION_JOBS)" $(if $(filter 1,$(TERRAIN_ALL)),,--base-only)
+
+terrain-live-gui:
+	POCKET_TERRAIN_STREAM=1 POCKET_TERRAIN_ON_DEMAND=1 TERRAIN_LIVE_PACK="$(abspath $(TERRAIN_PACK))" TERRAIN_AREA="$(TERRAIN_AREA)" \
+	$(SURVEY_PYTHON) graphics/gui.py --outing "$(OUTING)" $(EXTRA)
 
 terrain-offline: $(SURVEY_BOOTSTRAP)
 	@for layer in medium aerial; do test -r "$(TERRAIN_PACK)/$(TERRAIN_AREA)-$$layer.vrt" || { echo 'Run make terrain-download for this area first.' >&2; exit 1; }; done

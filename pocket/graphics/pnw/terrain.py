@@ -144,6 +144,19 @@ def use_installed_pack():
     os.environ.update(POCKET_TERRAIN_STREAM='1',POCKET_TERRAIN_OFFLINE='1')
 
 
+def refresh_live_pack():
+    folder=Path(os.environ['TERRAIN_LIVE_PACK'])
+    area=os.environ.get('TERRAIN_AREA','sound')
+    changed=False
+    for variable,suffix in (('TERRAIN_AERIAL','aerial.vrt'),('TERRAIN_SURVEY_INDEX','inventory-v2.json'),
+                            ('TERRAIN_MEDIUM_DEM','medium.vrt'),('TERRAIN_FINE_DEM','fine.vrt')):
+        path=folder/f'{area}-{suffix}'
+        if os.environ.get(variable)!=str(path) and path.is_file():
+            os.environ[variable]=str(path)
+            changed=True
+    return changed
+
+
 def offline():
     return os.environ.get('POCKET_TERRAIN_OFFLINE')=='1' or os.environ.get('POCKET_TERRAIN_ON_DEMAND')=='1'
 
@@ -534,6 +547,8 @@ class FlightHorizon:
         detail=setting=='Street' or near_ground and (setting!='Auto' or self.auto!=0)
         street_key=tuple(round(v/256)/16 for v in (x,z)) if detail else None
         stream=allow_survey and os.environ.get('POCKET_TERRAIN_STREAM')=='1' and not getattr(field,'survey',None)
+        if os.environ.get('TERRAIN_LIVE_PACK') and not os.environ.get('TERRAIN_MEDIUM_DEM'):
+            stream=False
         if stream:
             from pnw.stream_ground import MEDIUM_WIDTH,FINE_WIDTH,window_key,streamed_patch,fine_available
             medium=window_key(x,z,MEDIUM_WIDTH)
