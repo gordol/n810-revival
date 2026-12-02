@@ -114,7 +114,9 @@ make terrain-offline OUTING=tacoma-car
 The default area is the full Puget Sound game grid (roughly 100 by 120 km).
 The installer saves USGS 3DEP elevation at about 10 m spacing, the available
 1 m bare-earth surveys, and National Map aerial imagery at 4 game metres per
-pixel. Elevation compression allows at most 10 cm error per source sample.
+pixel. GDAL builds with LERC_DEFLATE allow at most 10 cm elevation error per
+source sample. Other builds use lossless DEFLATE, LZW, or uncompressed TIFFs,
+depending on the installed GeoTIFF driver.
 Survey coverage and compression determine the installed size. Network transfer
 can be substantially larger because the installer reads the original GeoTIFFs.
 

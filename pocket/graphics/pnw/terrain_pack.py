@@ -9,6 +9,7 @@ import subprocess
 import os
 from functools import lru_cache
 import fcntl
+import xml.etree.ElementTree as ET
 import tempfile
 import time
 from http.client import IncompleteRead
@@ -98,10 +99,30 @@ def local_surveys(directory):
     return {p.name:p for p in Path(directory).rglob('*.tif')}
 
 
+@lru_cache(maxsize=1)
+def elevation_options():
+    report = subprocess.check_output(['gdal_translate','--format','GTiff'],text=True)
+    start = report.index('<CreationOptionList>')
+    end = report.index('</CreationOptionList>',start) + len('</CreationOptionList>')
+    options = ET.fromstring(report[start:end])
+    codecs = {v.text for v in options.findall("./Option[@name='COMPRESS']/Value")}
+    if 'LERC_DEFLATE' in codecs and options.find("./Option[@name='MAX_Z_ERROR']") is not None:
+        codec = 'LERC_DEFLATE'
+        extra = ['-co','MAX_Z_ERROR=0.1']
+    else:
+        codec = next((c for c in ('DEFLATE','LZW') if c in codecs),'NONE')
+        extra = []
+    print(f'Elevation TIFF compression: {codec}',flush=True)
+    return ['-co','COMPRESS='+codec,*extra]
+
+
 def write_tile(root, entry, dest):
     folder = dest.parent
     if shutil.disk_usage(root).free < 2*1024**3:
         raise OSError('Less than 2 GiB free. Move the pack to a larger disk and resume.')
+    options = ['-co','TILED=YES']
+    if entry['layer'] != 'aerial':
+        options += elevation_options()
     with tempfile.TemporaryDirectory(dir=folder) as work:
         tmp = Path(work)
         src = tmp/'source'
@@ -117,7 +138,6 @@ def write_tile(root, entry, dest):
             download(entry['url'], src)
         else:
             src = prior
-        options = ['-co','TILED=YES']
         if entry['layer'] == 'aerial':
             from PIL import Image
             with Image.open(src) as im:
@@ -127,8 +147,6 @@ def write_tile(root, entry, dest):
             west,south,east,north = entry['bounds']
             options += ['-a_srs','EPSG:3857','-a_ullr',west,north,east,south,
                         '-co','COMPRESS=JPEG','-co','PHOTOMETRIC=YCBCR']
-        else:
-            options += ['-co','COMPRESS=LERC_DEFLATE','-co','MAX_Z_ERROR=0.1']
         subprocess.run(['gdal_translate','-q',*options,str(src),str(tmp/'tile.tif')],check=True)
         (tmp/'tile.tif').replace(dest)
         print(f'Installed {dest.relative_to(root)}', flush=True)

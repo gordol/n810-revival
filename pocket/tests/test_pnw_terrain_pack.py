@@ -17,6 +17,25 @@ from pnw import terrain
 
 
 class TerrainPackTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('gdal_translate'), 'requires GDAL')
+    def test_medium_install_with_deflate_only_driver(self):
+        report = ('Format Details:\n<CreationOptionList><Option name="COMPRESS">'
+                  '<Value>DEFLATE</Value></Option></CreationOptionList>')
+        pack.elevation_options.cache_clear()
+        self.addCleanup(pack.elevation_options.cache_clear)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root/'original.tif'
+            Image.new('F',(32,32),23.75).save(source)
+            entry = dict(layer='medium',name='example',url='fixture')
+            with patch.object(pack.subprocess,'check_output',return_value=report), \
+                 patch.object(pack,'download',side_effect=lambda url,path:shutil.copyfile(source,path)) as fetch:
+                pack.install(root,entry)
+                pack.install(root,entry)
+            fetch.assert_called_once()
+            with Image.open(root/'medium/example.tif') as im:
+                self.assertEqual(im.getpixel((0,0)),23.75)
+
     @unittest.skipUnless(shutil.which('gdalwarp') and shutil.which('gdalbuildvrt'), 'requires GDAL')
     def test_installed_aerial_reads_offline_after_restart_and_move(self):
         with tempfile.TemporaryDirectory() as tmp:
