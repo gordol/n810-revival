@@ -446,47 +446,126 @@ static void river_bloom(struct gpu_scene *s,int x,int y,int w,int h){
  glDisable(GL_BLEND);
 }
 
-/* Consecutive triangles in the plant meshes are spatially coherent. Keep a
- * conservative bounding sphere per batch and combine adjacent visible draws. */
-enum { RIVER_BATCH=384 };
+/* Clip flat terrain strips and tall structures against their actual extents. */
+enum { RIVER_BATCH=192 };
+static struct river_bounds river_vertex_bounds(const float *vertices,unsigned count){
+ struct river_bounds bounds;
+ for(unsigned axis=0;axis<3;axis++){
+  float lo=vertices[axis],hi=lo;
+  for(unsigned i=1;i<count;i++){
+   float v=vertices[7*i+axis];
+   if(v<lo)lo=v;
+   if(v>hi)hi=v;
+  }
+  bounds.extent[axis]=(hi-lo)*.5f;
+  bounds.center[axis]=lo+bounds.extent[axis];
+  bounds.extent[axis]+=.02f;
+ }
+ return bounds;
+}
+
 static void river_bounds_build(struct river_bounds **output,const float *vertices,unsigned count){
  free(*output);*output=calloc((count+RIVER_BATCH-1)/RIVER_BATCH,sizeof(**output));
  if(!*output)return;
  for(unsigned first=0;first<count;first+=RIVER_BATCH){
-  unsigned end=first+RIVER_BATCH<count?first+RIVER_BATCH:count;
-  float lo[3],hi[3];memcpy(lo,vertices+7*first,sizeof(lo));memcpy(hi,lo,sizeof(hi));
-  for(unsigned i=first+1;i<end;i++)for(int k=0;k<3;k++){
-   float v=vertices[7*i+k];lo[k]=fminf(lo[k],v);hi[k]=fmaxf(hi[k],v);
-  }
-  float dx=hi[0]-lo[0],dy=hi[1]-lo[1],dz=hi[2]-lo[2];
-  (*output)[first/RIVER_BATCH]=(struct river_bounds){lo[0]+dx*.5f,lo[1]+dy*.5f,lo[2]+dz*.5f,.5f*sqrtf(dx*dx+dy*dy+dz*dz)+.01f};
+  unsigned remaining=count-first;
+  (*output)[first/RIVER_BATCH]=river_vertex_bounds(vertices+7*first,remaining<RIVER_BATCH?remaining:RIVER_BATCH);
  }
 }
 
-static int river_outside_view(struct river_bounds b,float x,float y,float z,
-                             float sy,float cy,float sp,float cp,float cb,float sb,
-                             float tx,float ty,float kx,float ky){
- float dx=b.x-x,dy=b.y-y,dz=b.z-z;
- float forward=sy*dx+cy*dz,depth=cp*forward-sp*dy;
- float side=cy*dx-sy*dz,up=sp*forward+cp*dy;
- return depth+b.r<.2f || fabsf(cb*side-sb*up)>depth*tx+b.r*kx ||
-        fabsf(sb*side+cb*up)>depth*ty+b.r*ky;
+struct river_frustum {float normal[5][3],offset[5];};
+static struct river_frustum river_frustum_build(float x,float y,float z,float yaw,float pitch,
+                                                float cb,float sb,float tx,float ty){
+ float sy=sinf(yaw),cy=cosf(yaw),sp=sinf(pitch),cp=cosf(pitch);
+ float forward[]={cp*sy,-sp,cp*cy},side[]={cy,0,-sy},up[]={sp*sy,cp,sp*cy};
+ struct river_frustum view;
+ for(int axis=0;axis<3;axis++){
+  float right=cb*side[axis]-sb*up[axis],top=sb*side[axis]+cb*up[axis];
+  view.normal[0][axis]=forward[axis];
+  view.normal[1][axis]=tx*forward[axis]+right;
+  view.normal[2][axis]=tx*forward[axis]-right;
+  view.normal[3][axis]=ty*forward[axis]+top;
+  view.normal[4][axis]=ty*forward[axis]-top;
+ }
+ for(int i=0;i<5;i++){
+  const float *n=view.normal[i];
+  view.offset[i]=-n[0]*x-n[1]*y-n[2]*z-(i==0?.2f:0.f);
+ }
+ return view;
 }
 
-static void river_draw_land(const struct river_bounds *blocks,float padding,unsigned count,unsigned skip,float x,float y,float z,float yaw,float pitch,float aspect,float cb,float sb){
- if(!blocks){glDrawArrays(GL_TRIANGLES,(GLint)skip,(GLsizei)(count-skip));return;}
- float sy=sinf(yaw),cy=cosf(yaw),sp=sinf(pitch),cp=cosf(pitch);
- float ty=.5543f,tx=ty*aspect,kx=sqrtf(1+tx*tx),ky=sqrtf(1+ty*ty);
+static int river_outside_view(const struct river_frustum *view,const struct river_bounds *b,float padding){
+ for(int i=0;i<5;i++){
+  const float *n=view->normal[i];
+  float support=view->offset[i];
+  for(int axis=0;axis<3;axis++)
+   support+=n[axis]*b->center[axis]+fabsf(n[axis])*b->extent[axis];
+  if(support+fabsf(n[1])*padding<0)return 1;
+ }
+ return 0;
+}
+
+/* The static surface precedes the contiguous wildlife poses. Keep triangle
+ * offsets for culling and reuse exact vertices within nearby faces. */
+static void river_upload_vertices(struct gpu_scene *s,const float *vertices,unsigned count,unsigned land){
+ const size_t stride=7*sizeof(float);
+ unsigned *indices=land?malloc(land*sizeof(*indices)):NULL;
+ unsigned unique=0;
+ s->land_saved=0;
+ if(indices){
+  for(unsigned i=0;i<land;i++){
+   unsigned index=unique;
+   for(unsigned back=1;back<=8 && back<=i;back++){
+    if(!memcmp(vertices+7*i,vertices+7*(i-back),stride)){
+     index=indices[i-back];break;
+    }
+   }
+   if(index==unique)unique++;
+   indices[i]=index;
+  }
+  if((land-unique)*stride>land*sizeof(*indices)){
+   if(!s->land_indices)glGenBuffers(1,&s->land_indices);
+   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->land_indices);
+   glBufferData(GL_ELEMENT_ARRAY_BUFFER,land*sizeof(*indices),indices,GL_STATIC_DRAW);
+   GLint allocated=0;glGetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER,GL_BUFFER_SIZE,&allocated);
+   if(allocated==(GLint)(land*sizeof(*indices))){
+    s->land_saved=land-unique;
+    glBufferData(GL_ARRAY_BUFFER,(count-s->land_saved)*stride,NULL,GL_STATIC_DRAW);
+    float chunk[1024*7];
+    unsigned written=0;
+    for(unsigned i=0;i<land;i++){
+     if(indices[i]!=written)continue;
+     memcpy(chunk+7*(written%1024),vertices+7*i,stride);
+     if(++written%1024==0)glBufferSubData(GL_ARRAY_BUFFER,(written-1024)*stride,1024*stride,chunk);
+    }
+    unsigned tail=written%1024;
+    if(tail)glBufferSubData(GL_ARRAY_BUFFER,(written-tail)*stride,tail*stride,chunk);
+    if(count>land)glBufferSubData(GL_ARRAY_BUFFER,unique*stride,(count-land)*stride,vertices+7*land);
+   }
+  }
+  free(indices);
+ }
+ if(!s->land_saved){
+  glDeleteBuffers(1,&s->land_indices);s->land_indices=0;
+  glBufferData(GL_ARRAY_BUFFER,count*stride,vertices,GL_STATIC_DRAW);
+ }
+}
+
+static void river_draw_range(unsigned first,unsigned count,int indexed){
+ if(indexed)glDrawElements(GL_TRIANGLES,count,GL_UNSIGNED_INT,(const void *)((size_t)first*sizeof(unsigned)));
+ else glDrawArrays(GL_TRIANGLES,first,count);
+}
+
+static void river_draw_land(const struct river_bounds *blocks,float padding,unsigned count,unsigned skip,const struct river_frustum *view,int indexed){
+ if(!blocks){river_draw_range(skip,count-skip,indexed);return;}
  unsigned start=skip;
  for(unsigned first=skip/RIVER_BATCH*RIVER_BATCH;first<count;first+=RIVER_BATCH){
-  struct river_bounds b=blocks[first/RIVER_BATCH];
-  b.r+=padding;
-  if(river_outside_view(b,x,y,z,sy,cy,sp,cp,cb,sb,tx,ty,kx,ky)){
-   if(first>start)glDrawArrays(GL_TRIANGLES,(GLint)start,(GLsizei)(first-start));
+  if(river_outside_view(view,blocks+first/RIVER_BATCH,padding)){
+   if(first>start)river_draw_range(start,first-start,indexed);
    start=first+RIVER_BATCH;
   }
  }
- if(count>start)glDrawArrays(GL_TRIANGLES,(GLint)start,(GLsizei)(count-start));
+ if(count>start)river_draw_range(start,count-start,indexed);
 }
 
 struct rainier_animal {
@@ -538,9 +617,28 @@ int pocket_scene_drop_flight_photo(void *ptr,unsigned slot){
  if(slot>=109){s->survey_window[slot-109][2]=0;s->survey_extent[slot-109]=0;}
  return 0;
 }
-int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsigned char *rgb,float x,float z,float width,const float *mesh,unsigned count,int indexed){
+int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsigned char *rgb,float x,float z,float width,const float *mesh,unsigned count,unsigned columns,unsigned rows){
  struct gpu_scene *s=ptr;
- if(!s||slot>=111||(indexed && (slot<109 || count!=129*129))||(pixels!=512 && pixels!=1024 && pixels!=2048)||!mesh||!count||count>(128*128+4*128)*6||!rgb||scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
+ if(!s||slot>=111||((columns || rows) && (columns<2 || columns>129 || rows<2 || rows>129 || count<columns*rows || (count-columns*rows)%3))||(pixels!=512 && pixels!=1024 && pixels!=2048)||!mesh||!count||count>(128*128+4*128)*6||!rgb||scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
+ if(columns && !s->grid_indices[columns]){
+  GLushort *indices=malloc((columns-1)*128*6*sizeof(*indices));
+  if(!indices)return SDL_OutOfMemory();
+  unsigned n=0;
+  for(unsigned z=0;z<128;z++)for(unsigned x=0;x<columns-1;x++){
+   GLushort a=(GLushort)(columns*z+x),b=a+columns;
+   indices[n++]=a;indices[n++]=b;indices[n++]=a+1;
+   indices[n++]=a+1;indices[n++]=b;indices[n++]=b+1;
+  }
+  GLint bound;glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING,&bound);
+  glGenBuffers(1,&s->grid_indices[columns]);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->grid_indices[columns]);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER,n*sizeof(*indices),indices,GL_STATIC_DRAW);
+  GLint bytes=0;glGetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER,GL_BUFFER_SIZE,&bytes);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,(GLuint)bound);free(indices);
+  if(bytes!=(GLint)(n*sizeof(*indices))){
+   glDeleteBuffers(1,&s->grid_indices[columns]);s->grid_indices[columns]=0;
+   return SDL_SetError("Insufficient graphics memory for flight terrain indices");
+  }
+ }
  glPushAttrib(GL_TEXTURE_BIT);glActiveTexture(GL_TEXTURE1);
  glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
  glPixelStorei(GL_UNPACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
@@ -563,21 +661,9 @@ int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsi
  glBindBuffer(GL_ARRAY_BUFFER,s->flight_mesh[slot]);
  glBufferData(GL_ARRAY_BUFFER,count*7*sizeof(float),mesh,GL_STATIC_DRAW);
  glBindBuffer(GL_ARRAY_BUFFER,(GLuint)previous);
- if(indexed && !s->survey_indices){
-  GLushort *indices=malloc(128*128*6*sizeof(*indices));
-  if(!indices)return SDL_OutOfMemory();
-  unsigned n=0;
-  for(unsigned z=0;z<128;z++)for(unsigned x=0;x<128;x++){
-   GLushort a=(GLushort)(129*z+x),b=a+129;
-   indices[n++]=a;indices[n++]=b;indices[n++]=a+1;
-   indices[n++]=a+1;indices[n++]=b;indices[n++]=b+1;
-  }
-  GLint bound;glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING,&bound);
-  glGenBuffers(1,&s->survey_indices);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->survey_indices);
-  glBufferData(GL_ELEMENT_ARRAY_BUFFER,n*sizeof(*indices),indices,GL_STATIC_DRAW);
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,(GLuint)bound);free(indices);
- }
- s->flight_indexed[slot]=indexed;
+ s->flight_bounds[slot]=river_vertex_bounds(mesh,count);
+ s->flight_columns[slot]=columns;
+ s->flight_rows[slot]=rows;
  s->flight_count[slot]=(GLsizei)count;
  s->flight_areas[slot][0]=x;s->flight_areas[slot][1]=z;s->flight_areas[slot][2]=width*.5f;
  return 0;
@@ -1097,8 +1183,13 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   return SDL_SetError("Invalid Rainier scene (%dx%d, %u vertices, %u terrain, uploaded %d, cached %u)",w,h,count,terrain_count,vertices!=NULL,s?s->rainier_buffer:0);
  if(market_count>96||(market_count&&!market)||omit_first>omit_end||omit_end>terrain_count||(omit_end&&water_count)||water_count>terrain_count||grove_count>250000||nh>7||(nh&&!hikers)||terrain_count>count||ni>2000000||na>64||(!animals&&na)||
     (!!vertices!=!!indices)||(!indices&&!s->rainier_indices))return SDL_SetError("Invalid Rainier wildlife buffers");
+ unsigned indexable_land=lens==-2 && !water_count?terrain_count:0;
  for(unsigned i=0;i<na;i++){
   const struct rainier_animal *a=animals+i;
+  if(a->first<terrain_count || a->second<terrain_count){
+   if(!vertices && s->land_saved)return SDL_SetError("Wildlife pose overlaps indexed terrain");
+   indexable_land=0;
+  }
   if(!a->stride||a->stride>count||a->first>count-a->stride||a->second>count-a->stride||
      a->index>ni||a->count>ni-a->index)return SDL_SetError("Invalid Rainier wildlife span");
   if(indices)for(unsigned j=0;j<a->count;j++)if(indices[a->index+j]>=a->stride)return SDL_SetError("Invalid Rainier wildlife index");
@@ -1113,7 +1204,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glPushAttrib(GL_ALL_ATTRIB_BITS);glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
  if(!s->rainier_buffer)glGenBuffers(1,&s->rainier_buffer);
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
- if(vertices){glBufferData(GL_ARRAY_BUFFER,(size_t)count*7*sizeof(float),vertices,GL_STATIC_DRAW);river_bounds_build(&s->river_blocks,vertices,terrain_count);}
+ if(vertices){river_upload_vertices(s,vertices,count,indexable_land);river_bounds_build(&s->river_blocks,vertices,terrain_count);}
  if(!s->rainier_indices)glGenBuffers(1,&s->rainier_indices);
  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  if(indices)glBufferData(GL_ELEMENT_ARRAY_BUFFER,(size_t)ni*sizeof(*indices),indices,GL_STATIC_DRAW);
@@ -1128,7 +1219,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(vertices){
   GLint vb=0,ib=0;glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&vb);
   glGetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER,GL_BUFFER_SIZE,&ib);
-  if(vb!=(GLint)(count*7*sizeof(float))||ib!=(GLint)(ni*sizeof(unsigned))){
+  if(vb!=(GLint)((count-s->land_saved)*7*sizeof(float))||ib!=(GLint)(ni*sizeof(unsigned))){
    SDL_SetError("Insufficient graphics memory for Rainier geometry");result=-2;goto done;
   }
  }
@@ -1279,9 +1370,12 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glUniform3fv(glGetUniformLocation(s->rainier_program,"fineWindow"),1,s->survey_window[1]);
   glUniform1i(fit_baked,s->survey_window[0][2]>0 || s->survey_window[1][2]>0);
  }
+ struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,(float)(wide/.2),(float)(half/.2));
  float padding=fmaxf(s->survey_extent[0],s->survey_extent[1]);
- if(omit_end)river_draw_land(s->river_blocks,padding,omit_first,0,east,eye,north,yaw,pitch,(float)w/h,cb,sb);
- if(omit_end<terrain_count)river_draw_land(s->river_blocks,padding,terrain_count,omit_end?omit_end:water_count,east,eye,north,yaw,pitch,(float)w/h,cb,sb);
+ if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->land_indices);
+ if(omit_end)river_draw_land(s->river_blocks,padding,omit_first,0,&frustum,s->land_saved);
+ if(omit_end<terrain_count)river_draw_land(s->river_blocks,padding,terrain_count,omit_end?omit_end:water_count,&frustum,s->land_saved);
+ if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  glUniform1i(fit_baked,0);
  if(lens==-2){
   /* This surface is independent of all terrain and imagery LODs. */
@@ -1297,24 +1391,20 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glPopAttrib();glUniform1i(coast_pass,0);
   glActiveTexture(GL_TEXTURE1);
   GLint photo_slot=glGetUniformLocation(s->rainier_program,"photoSlot");
-  float sy=sinf(yaw),cy=cosf(yaw),sp=sinf(pitch),cp=cosf(pitch);
-  float tx=(float)(wide/.2),ty=(float)(half/.2),kx=sqrtf(1+tx*tx),ky=sqrtf(1+ty*ty);
   for(unsigned slot=0;slot<111;slot++){
-   if(!s->flight_count[slot])continue;
-   float radius=s->flight_areas[slot][2];
-   /* DEM samples range from sea level to 5000 metres. */
-   struct river_bounds tile={s->flight_areas[slot][0],2500.f,s->flight_areas[slot][1],
-                             sqrtf(2.f*radius*radius+2500.f*2500.f)};
-   if(river_outside_view(tile,east,eye,north,sy,cy,sp,cp,cb,sb,tx,ty,kx,ky))continue;
+   if(!s->flight_count[slot]||river_outside_view(&frustum,&s->flight_bounds[slot],0))continue;
    glBindTexture(GL_TEXTURE_2D,s->flight_photo[slot]);
    glUniform1i(photo_slot,(GLint)slot);
    glUniform3f(photo_area,s->flight_areas[slot][0],s->flight_areas[slot][1],2*s->flight_areas[slot][2]);
    glBindBuffer(GL_ARRAY_BUFFER,s->flight_mesh[slot]);
    glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
    glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
-   if(s->flight_indexed[slot]){
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->survey_indices);
-    glDrawElements(GL_TRIANGLES,128*128*6,GL_UNSIGNED_SHORT,0);
+   unsigned columns=s->flight_columns[slot],rows=s->flight_rows[slot];
+   if(columns){
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->grid_indices[columns]);
+    glDrawElements(GL_TRIANGLES,(columns-1)*(rows-1)*6,GL_UNSIGNED_SHORT,0);
+    unsigned surface=columns*rows;
+    if((unsigned)s->flight_count[slot]>surface)glDrawArrays(GL_TRIANGLES,surface,s->flight_count[slot]-surface);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
    }else glDrawArrays(GL_TRIANGLES,0,s->flight_count[slot]);
   }
@@ -1327,7 +1417,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glBindBuffer(GL_ARRAY_BUFFER,s->rainier_grove);
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
-  river_draw_land(s->grove_blocks,0,grove_count,0,east,eye,north,yaw,pitch,(float)w/h,cb,sb);
+  river_draw_land(s->grove_blocks,0,grove_count,0,&frustum,0);
   glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  }
  if(high){
@@ -1352,10 +1442,10 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(photo && photo_animal>=0 && (unsigned)photo_animal<na)glGenQueries(1,&photo_query);
  for(unsigned i=0;i<na;i++){
   const struct rainier_animal *a=animals+i;
-  size_t start=(size_t)a->first*7*sizeof(float);
+  size_t start=(size_t)(a->first-s->land_saved)*7*sizeof(float);
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),(const void *)start);
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(start+3*sizeof(float)));
-  glTexCoordPointer(3,GL_FLOAT,7*sizeof(float),(const void *)((size_t)a->second*7*sizeof(float)));
+  glTexCoordPointer(3,GL_FLOAT,7*sizeof(float),(const void *)((size_t)(a->second-s->land_saved)*7*sizeof(float)));
   glUniform1f(blend,a->blend);
   glPushMatrix();glTranslatef(a->x,a->y,a->z);glRotatef(a->heading,0,1,0);
   if(photo_query && (int)i==photo_animal)glBeginQuery(GL_SAMPLES_PASSED,photo_query);

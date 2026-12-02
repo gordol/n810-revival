@@ -239,6 +239,14 @@ def flight_relief(key,field,*,local_only=False,width=PATCH_WIDTH):
     if sys.byteorder!='little':values.byteswap()
     return relief_mesh(key,field,values,width)
 
+class FlightGrid(array):
+    """Row-major grid vertices, optionally followed by explicit edge triangles."""
+    def __new__(cls, columns):
+        mesh=super().__new__(cls,'f')
+        mesh.columns=columns
+        return mesh
+
+
 def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
     from pnw.hiking import bounds
     from pnw.scene import surface
@@ -270,17 +278,21 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
             vertex=Struct('=7f').pack
             rows=[[vertex(west+i*field.dx,field.values[j*field.nx+i],south+j*field.dz,.28,.39,.24,.219)
                    for i in range(ix,ex+1)] for j in range(iz,ez+1)]
-            mesh=array('f')
-            for a,b in zip(rows,rows[1:]):
-                mesh.frombytes(b''.join(v for i in range(ex-ix) for v in (a[i],b[i],a[i+1],a[i+1],b[i],b[i+1])))
+            columns=ex-ix+1
+            if 2<=columns<=129 and 2<=len(rows)<=129:
+                mesh=FlightGrid(columns)
+                for row in rows:mesh.frombytes(b''.join(row))
+            else:
+                mesh=array('f')
+                for a,b in zip(rows,rows[1:]):
+                    mesh.frombytes(b''.join(v for i in range(ex-ix) for v in (a[i],b[i],a[i+1],a[i+1],b[i],b[i+1])))
             return HeightField(ex-ix+1,ez-iz+1,Vec(west+ix*field.dx,0,south+iz*field.dz),
                                field.dx,field.dz,tuple(samples),'meters'),mesh
     cells=128 if values is not None and (width>PATCH_WIDTH or not inside or max(values)>=400) else 32
     heights=[]
-    rows=[]
     vertex=Struct('=7f').pack
     step=width/cells
-    mesh=array('f')
+    mesh=FlightGrid(cells+1)
     for j in range(cells+1):
         row=[]
         for i in range(cells+1):
@@ -295,11 +307,7 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
                 else:y=dem
             heights.append(y)
             row.append(vertex(x,y,z,.28,.39,.24,.219))
-        rows.append(row)
-        if j:
-            a,b=rows
-            mesh.frombytes(b''.join(v for i in range(cells) for v in (a[i],b[i],a[i+1],a[i+1],b[i],b[i+1])))
-            rows.pop(0)
+        mesh.frombytes(b''.join(row))
     # Overlapping tiles can sample a steep ridge at different intervals.
     # A downward edge strip closes the exposed side until the neighbor arrives.
     if max(heights)-min(heights)>1.:

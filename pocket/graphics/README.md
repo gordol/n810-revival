@@ -88,7 +88,7 @@ files stay on disk and are independent of cache eviction. Use
 Run `make terrain-profile` with an installed Sound pack. It flies the same
 180 camera positions over Seattle twice using local imagery, first with
 regional terrain and then with survey windows. Each pass reports first-draw
-time, frame intervals and draw times in milliseconds, plus the number of
+time, average FPS after the first draw, frame intervals and draw times in milliseconds, plus the number of
 frames with a survey resident. The route crosses multiple streaming cells
 at cruise speed and slows for the last 60 frames to exercise the 1 m window.
 Use `TERRAIN_PACK=/absolute/path` for a custom pack. Compare repeated runs on

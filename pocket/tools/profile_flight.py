@@ -1,5 +1,6 @@
 """Replay a low Seattle flight with identical camera positions and offline imagery."""
 import argparse
+import ctypes
 import json
 import math
 import os
@@ -52,7 +53,16 @@ def replay(args):
                 patch=view.flight_surfaces.get(slot)
                 survey_frames[i]+=bool(patch and getattr(patch[3],'offsets',None))
         if len(draws)==180:
-            print(json.dumps(dict(mode=args.mode,frames=len(draws),
+            renderer=ctx.renderer_description
+            driver=getattr(ctx.lib,"glGetString",None)
+            if driver is not None:
+                driver.argtypes=[ctypes.c_uint]
+                driver.restype=ctypes.c_char_p
+                name=driver(0x1F01)  # GL_RENDERER
+                if name:renderer=name.decode(errors="replace")
+            print(json.dumps(dict(mode=args.mode,frames=len(draws),renderer=renderer,
+                viewport=rect[2:4],
+                steady_fps=round((len(starts)-2)/(starts[-1]-starts[1]),2),
                 first_draw_ms=round(draws[0]*1000,1),
                 draw_ms=distribution(draws[1:]),
                 frame_interval_ms=distribution([b-a for a,b in zip(starts,starts[1:])]),

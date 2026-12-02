@@ -2773,7 +2773,7 @@ class RainierView:
                 if tile is None:continue
                 slot,(ix,iz),rgb,(heights,mesh)=tile
                 upload=ctx.lib.pocket_scene_flight_photo
-                upload.argtypes=[C.c_void_p,C.c_uint,C.c_uint,C.c_char_p,C.c_float,C.c_float,C.c_float,C.c_void_p,C.c_uint,C.c_int]
+                upload.argtypes=[C.c_void_p,C.c_uint,C.c_uint,C.c_char_p,C.c_float,C.c_float,C.c_float,C.c_void_p,C.c_uint,C.c_uint,C.c_uint]
                 width=self.flight_horizon.resident[slot][1] if tile is distant else 2*PATCH_STEP
                 survey=getattr(field,'survey',None)
                 if survey and not getattr(heights,'survey',None):
@@ -2787,7 +2787,8 @@ class RainierView:
                         ctx.check(drop(ctx.handle,slot))
                         self.flight_surfaces.pop(slot,None)
                         continue
-                ctx.check(upload(ctx.handle,slot,math.isqrt(len(rgb)//3),rgb,ix*PATCH_STEP,iz*PATCH_STEP,width,mesh.buffer_info()[0],len(mesh)//7,bool(getattr(heights,"offsets",None))))
+                columns=heights.nx if getattr(heights,"offsets",None) else getattr(mesh,"columns",0)
+                ctx.check(upload(ctx.handle,slot,math.isqrt(len(rgb)//3),rgb,ix*PATCH_STEP,iz*PATCH_STEP,width,mesh.buffer_info()[0],len(mesh)//7,columns,heights.nz if columns else 0))
                 if slot>=109:
                     delta=ctx.lib.pocket_scene_survey_delta
                     delta.argtypes=[C.c_void_p,C.c_uint,C.c_char_p]
