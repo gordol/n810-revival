@@ -1,0 +1,173 @@
+"""Windowed 3DEP elevation for the near-ground imagery worker."""
+from array import array
+from io import BytesIO
+from functools import lru_cache
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import time
+from urllib.parse import parse_qs,urlsplit
+from urllib.request import urlopen
+import zlib
+
+from geometry import HeightField,Vec
+from pnw.terrain import IMAGE_SIZE,PATCH_STEP,flight_patch,layout,patch_corner,relief_url
+
+GRID=129
+MEDIUM_WIDTH=1280
+FINE_WIDTH=128
+
+
+def window_key(x,z,width):
+    stride=width/2
+    return tuple(round(v/stride)*stride/PATCH_STEP for v in (x,z))
+
+
+def raster_samples(raw):
+    from PIL import Image
+    with Image.open(BytesIO(raw)) as image:
+        if image.size!=(GRID,GRID) or image.mode!='F':
+            raise ValueError('Expected a 129 by 129 float elevation raster')
+        values=array('f')
+        values.frombytes(image.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
+        return values
+
+
+@lru_cache(maxsize=1)
+def online_fine_survey():
+    path=Path(__file__).resolve().parents[1]/'assets/seattle/uw-ground.json'
+    return json.loads(path.read_text())['source'] if shutil.which('gdalwarp') else None
+
+
+def fine_available(x,z):
+    if os.environ.get('TERRAIN_FINE_DEM'):return True
+    lon,lat=patch_corner(x,z)
+    # Geographic envelope of USGS King County x55y528; nodata is checked per sample.
+    return -122.3352<=lon<=-122.2006 and 47.5805<=lat<=47.6716 and bool(online_fine_survey())
+
+
+def fetch_raster(key,width):
+    if width==FINE_WIDTH:
+        return window_raster(['/vsicurl/'+online_fine_survey()],key,width)
+    if not shutil.which('gdalwarp'):
+        url=relief_url(key,width)+'&renderingRule=%7B%22rasterFunction%22%3A%22None%22%7D'
+        with urlopen(url,timeout=35) as response:return response.read(1024**2+1)
+    # Read just the intersecting blocks of the standard 1/3 arc-second product.
+    x,z=(v*PATCH_STEP for v in key)
+    pad=width/2+5
+    west,south=patch_corner(x-pad,z-pad)
+    east,north=patch_corner(x+pad,z+pad)
+    sources=[]
+    for lat in range(math.ceil(south),math.ceil(north)+1):
+        for lon in range(math.floor(west),math.floor(east)+1):
+            name=f'n{lat}w{-lon:03d}'
+            sources.append('/vsicurl/https://prd-tnm.s3.amazonaws.com/StagedProducts/'
+                           f'Elevation/13/TIFF/current/{name}/USGS_13_{name}.tif')
+    return window_raster(sources,key,width)
+
+
+def cached_samples(key,width):
+    from data_paths import rainier_cache
+    folder=rainier_cache()
+    folder.mkdir(parents=True,exist_ok=True)
+    tile=(*(round(v*PATCH_STEP) for v in key),width)
+    limit=int(os.environ.get('TERRAIN_CACHE_MIB','512'))*1024**2
+    if limit<0:raise ValueError('TERRAIN_CACHE_MIB must be nonnegative')
+    db=sqlite3.connect(folder/'streamed-elevation-v1.sqlite',timeout=10)
+    try:
+        db.execute('PRAGMA auto_vacuum=FULL')
+        with db:
+            db.execute('CREATE TABLE IF NOT EXISTS tiles(x INTEGER,z INTEGER,w INTEGER,t INTEGER,data BLOB,PRIMARY KEY(x,z,w))')
+            db.execute('CREATE INDEX IF NOT EXISTS oldest_tile ON tiles(t)')
+            db.execute('CREATE TABLE IF NOT EXISTS usage(id INTEGER PRIMARY KEY, bytes INTEGER)')
+            if not db.execute('SELECT 1 FROM usage WHERE id=1').fetchone():
+                db.execute('INSERT INTO usage SELECT 1,coalesce(sum(length(data)),0) FROM tiles')
+            db.execute('CREATE TRIGGER IF NOT EXISTS add_tile AFTER INSERT ON tiles BEGIN UPDATE usage SET bytes=bytes+length(NEW.data); END')
+            db.execute('CREATE TRIGGER IF NOT EXISTS remove_tile AFTER DELETE ON tiles BEGIN UPDATE usage SET bytes=bytes-length(OLD.data); END')
+            prune(db,limit)
+            row=db.execute('SELECT data FROM tiles WHERE x=? AND z=? AND w=?',tile).fetchone()
+            if row:
+                try:cached=raster_samples(zlib.decompress(row[0]))
+                except (zlib.error,ValueError,OSError):
+                    db.execute('DELETE FROM tiles WHERE x=? AND z=? AND w=?',tile)
+                else:
+                    db.execute('UPDATE tiles SET t=? WHERE x=? AND z=? AND w=?',(time.time_ns(),*tile))
+                    return cached
+        raw=fetch_raster(key,width)
+        if len(raw)>1024**2:raise ValueError('Oversized 3DEP response')
+        values=raster_samples(raw)
+        if not any(math.isfinite(h) and -500<h<6000 for h in values):raise ValueError('No elevation coverage')
+        with db:
+            db.execute('INSERT OR IGNORE INTO tiles VALUES(?,?,?,?,?)',(*tile,time.time_ns(),zlib.compress(raw,3)))
+            prune(db,limit)
+        return values
+    finally:db.close()
+
+
+def prune(db,limit):
+    size=db.execute('SELECT bytes FROM usage WHERE id=1').fetchone()[0]
+    while size>limit:
+        oldest=db.execute('SELECT rowid,length(data) FROM tiles ORDER BY t LIMIT 64').fetchall()
+        if not oldest:break
+        for rowid,n in oldest:
+            db.execute('DELETE FROM tiles WHERE rowid=?',(rowid,))
+            size-=n
+            if size<=limit:break
+
+
+def window_raster(sources,key,width):
+    # GDAL reads only intersecting blocks from a tiled GeoTIFF or VRT mosaic.
+    url=relief_url(key,width)
+    bounds=parse_qs(urlsplit(url).query)['bbox'][0].split(',')
+    with tempfile.TemporaryDirectory() as tmp:
+        target=Path(tmp)/'height.tif'
+        subprocess.run(['gdalwarp','--config','GDAL_DISABLE_READDIR_ON_OPEN','EMPTY_DIR','--config','GDAL_CACHEMAX','32','-q','-wm','32','-t_srs','EPSG:3857','-te',*bounds,
+                        '-ts',str(GRID),str(GRID),'-ot','Float32','-dstnodata','-999999',
+                        '-r','average',*sources,str(target)],check=True,capture_output=True,timeout=45)
+        return target.read_bytes()
+
+
+def streamed_patch(key,parent,width):
+    from data_paths import rainier_cache
+    from pnw.outings import terrain_grid_mesh
+    from pnw.scene import surface
+    fine=width==FINE_WIDTH
+    source=os.environ.get('TERRAIN_FINE_DEM' if fine else 'TERRAIN_MEDIUM_DEM')
+    values=raster_samples(window_raster([source],key,width)) if source else cached_samples(key,width)
+    step=width/(GRID-1)
+    cx,cz=(v*PATCH_STEP for v in key)
+    left,bottom=cx-width/2,cz-width/2
+    valid=False
+    for j in range(GRID):
+        for i in range(GRID):
+            k=j*GRID+i
+            measured=math.isfinite(values[k]) and -500<values[k]<6000
+            valid|=measured
+            edge=min(i,j,GRID-1-i,GRID-1-j)
+            if edge<8 or not measured:
+                bed=surface(parent,left+i*step,bottom+j*step)
+                t=min(1.,edge/8)
+                values[k]=bed+(values[k]-bed)*t*t*(3-2*t) if measured else bed
+    if not valid:raise ValueError('No survey coverage in this window')
+    grid=HeightField(GRID,GRID,Vec(left,0.,bottom),step,step,tuple(values),'meters')
+    mesh=terrain_grid_mesh(grid,values,None,'sound',photo=True)
+    pixels=512
+    try:rgb,_=flight_patch(key,None,pixels,width)
+    except (OSError,ValueError,subprocess.SubprocessError):
+        from PIL import Image
+        # The installed overview also works on offline trips.
+        overview=rainier_cache()/'sound-usgs-1280x1536-v1.rgb'
+        try:im=Image.frombytes('RGB',IMAGE_SIZE,overview.read_bytes())
+        except (OSError,ValueError):rgb=bytes((83,99,67))*pixels**2
+        else:
+            spacing=layout('sound')[2]
+            w,h=IMAGE_SIZE
+            box=(w*(.5+left/(240*spacing)),h*(.5+bottom/(288*spacing)),
+                 w*(.5+(left+width)/(240*spacing)),h*(.5+(bottom+width)/(288*spacing)))
+            rgb=im.transform((pixels,pixels),Image.Transform.EXTENT,box,Image.Resampling.BILINEAR).tobytes()
+    return rgb,(grid,mesh)

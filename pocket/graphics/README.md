@@ -50,3 +50,35 @@ For font choices, select `--font-mode smooth`, `crisp`, or `console` through
 ```sh
 make gui EXTRA='--font-mode console'
 ```
+
+### UW ground survey and regional terrain streaming
+
+Run `make uw-terrain` from the repository root to open the bundled UW Quad pilot.
+The target prepares Sound terrain, uses the managed Python environment, and builds
+the native SDL/OpenGL frontend. On Debian install the desktop packages above and
+`python3-venv`. OpenGL comes from SDL and the system graphics driver.
+
+Run `make terrain-stream` to try regional 10 m terrain on demand. It starts at
+UW. Set `OUTING=tacoma-car`, for example, to start elsewhere. A background worker
+requests the current 1.28 km window and caches its elevation. Install GDAL
+(`gdal-bin` on Debian) for windowed USGS GeoTIFF reads. Inside the UW survey footprint it also reads local 1 m windows from the
+public King County survey on demand. The Mac target prepares
+GDAL through Homebrew. Without GDAL the online medium layer uses the USGS export
+service. A failed request leaves the existing terrain available and retries later.
+
+`TERRAIN_CACHE_MIB` sets the shared compressed elevation cache budget (default
+512 MiB). Imagery, the base map, and independently installed surveys use separate
+storage. To keep detailed areas offline, point `TERRAIN_FINE_DEM` at a local
+georeferenced bare-earth GeoTIFF or GDAL VRT with heights in metres:
+
+```sh
+make terrain-stream TERRAIN_FINE_DEM=/absolute/path/to/survey.tif
+```
+
+For many survey tiles, put compatible same-CRS metre-elevation GeoTIFFs in a
+directory and run `make terrain-index TERRAIN_DIR=/absolute/path/to/surveys`.
+Pass the resulting `terrain.vrt` as `TERRAIN_FINE_DEM`. This indexes the files
+in place. The worker reads a 128 m fine window at 1 m spacing where the survey
+has data. The same index works for a park or a region-sized archive. Source
+files stay on disk and are independent of cache eviction. Use
+`TERRAIN_MEDIUM_DEM=/absolute/path/to/medium.vrt` for local 10 m coverage as well.

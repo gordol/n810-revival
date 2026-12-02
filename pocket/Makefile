@@ -40,7 +40,7 @@ $(MAC_GUI_BOOTSTRAP): requirements-graphics-macos.txt Makefile
 	"$$(brew --prefix python@3.12)/bin/python3.12" -m venv build/mac-gui
 	$(GUI_PYTHON) -m pip install Pillow -r requirements-graphics-macos.txt
 	touch $@
-gui explore jet: export SDL_RENDER_DRIVER ?= opengl
+gui explore jet uw-terrain terrain-stream: export SDL_RENDER_DRIVER ?= opengl
 endif
 
 .PHONY: scenery regional-scenery scenic-highways regional-scenery-launch
@@ -52,7 +52,7 @@ regional-scenery:
 
 SCENIC_OUTING = $(filter olympic-drive mountain-drive oyster-saloon,$(EXTRA))
 ifneq ($(REGIONAL_SCENERY),bundled)
-gui explore jet mobile termux-gui: regional-scenery-launch
+gui explore jet uw-terrain terrain-stream mobile termux-gui: regional-scenery-launch
 regional-scenery-launch: $(if $(SCENIC_OUTING),$(MAC_GUI_BOOTSTRAP))
 	$(if $(SCENIC_OUTING),$(GUI_PYTHON),$(PYTHON)) tools/prepare_region.py --launch $(if $(SCENIC_OUTING),--scenic)
 else ifneq ($(SCENIC_OUTING),)
@@ -66,6 +66,39 @@ gui: $(MAC_GUI_BOOTSTRAP)
 explore: $(MAC_GUI_BOOTSTRAP)
 	$(MAKE) terrain-prepare PYTHON="$(GUI_PYTHON)"
 	$(GUI_PYTHON) graphics/gui.py --explore $(EXTRA)
+
+# The survey launchers share the desktop's native SDL/OpenGL build.
+SURVEY_BOOTSTRAP = $(MAC_GUI_BOOTSTRAP)
+SURVEY_PYTHON = $(GUI_PYTHON)
+ifneq ($(shell uname -s),Darwin)
+SURVEY_PYTHON = build/terrain-gui/bin/python
+SURVEY_BOOTSTRAP = build/terrain-gui/.installed
+$(SURVEY_BOOTSTRAP):
+	$(PYTHON) -m venv --system-site-packages build/terrain-gui
+	$(SURVEY_PYTHON) -c 'import PIL.Image' || $(SURVEY_PYTHON) -m pip install Pillow
+	touch $@
+endif
+
+.PHONY: terrain-index
+terrain-index:
+	@test -d "$$TERRAIN_DIR" || { echo 'Set TERRAIN_DIR to an installed survey directory.' >&2; exit 1; }
+	$(PYTHON) tools/index_terrain.py "$$TERRAIN_DIR"
+
+OUTING ?= uw
+.PHONY: uw-terrain terrain-stream
+uw-terrain: export POCKET_UW_TERRAIN_PILOT=1
+terrain-stream: export POCKET_TERRAIN_STREAM=1
+ifeq ($(shell uname -s),Darwin)
+terrain-stream terrain-index: terrain-gdal
+.PHONY: terrain-gdal
+terrain-gdal:
+	@command -v gdalwarp >/dev/null || brew install gdal
+endif
+uw-terrain terrain-stream: $(SURVEY_BOOTSTRAP)
+	@if test -n "$$TERRAIN_FINE_DEM$$TERRAIN_MEDIUM_DEM" && ! command -v gdalwarp >/dev/null; then echo 'Local survey rasters require GDAL (brew install gdal or apt install gdal-bin).' >&2; exit 1; fi
+	@for f in "$$TERRAIN_MEDIUM_DEM" "$$TERRAIN_FINE_DEM"; do test -z "$$f" || test -r "$$f" || { echo "Cannot read survey raster: $$f" >&2; exit 1; }; done
+	$(MAKE) terrain-prepare TERRAIN_REGIONS=sound PYTHON="$(SURVEY_PYTHON)"
+	$(SURVEY_PYTHON) graphics/gui.py --outing "$(OUTING)" $(EXTRA)
 
 .PHONY: jet
 ifneq ($(findstring com.termux,$(PREFIX)),)

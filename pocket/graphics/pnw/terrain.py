@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -441,8 +442,9 @@ class FlightHorizon:
         self.settled=None
         self.next_sample=0.
         self.auto=90
+        self.stream_parent=None
 
-    def update(self,x,z,field,setting,near_ground=False):
+    def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True):
         now=time.monotonic()
         if setting=='Auto' and now>=self.next_sample:
             free=available_memory()
@@ -461,13 +463,21 @@ class FlightHorizon:
                                    for v in (x-metres,x+metres,z-metres,z+metres))
         detail=setting=='Street' or near_ground and (setting!='Auto' or self.auto!=0)
         street_key=tuple(round(v/256)/16 for v in (x,z)) if detail else None
-        neighborhood=(west,east,south,north,radius,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
+        stream=allow_survey and os.environ.get('POCKET_TERRAIN_STREAM')=='1' and not getattr(field,'survey',None)
+        if stream:
+            from pnw.stream_ground import MEDIUM_WIDTH,FINE_WIDTH,window_key,streamed_patch,fine_available
+            medium=window_key(x,z,MEDIUM_WIDTH)
+            fine=window_key(x,z,FINE_WIDTH) if fine_available(x,z) else None
+        neighborhood=(west,east,south,north,radius,(medium,fine) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
         if self.settled==neighborhood:return [],None
         self.settled=None
         wanted={} if street_key is None else {
             110:(street_key,512),
             109:(tuple(round(v/1024)/4 for v in (x,z)),1024),
         }
+        if stream:
+            wanted={109:(medium,MEDIUM_WIDTH)}
+            if fine:wanted[110]=(fine,FINE_WIDTH)
         if radius:
             # Slots 25..27 are always reserved for detailed landmark scenery.
             for i,key in enumerate(LANDMARKS):wanted[25+i]=(key,PATCH_WIDTH)
@@ -481,18 +491,23 @@ class FlightHorizon:
         if self.job and self.job.done():
             slot,entry=self.pending
             try:rgb,relief=self.job.result()
-            except (ValueError,OSError,ImportError,subprocess.SubprocessError):
+            except (ValueError,OSError,ImportError,subprocess.SubprocessError,sqlite3.Error):
                 self.retry[self.pending]=now+60.
             else:
                 if wanted.get(slot)==entry:
                     self.resident[slot]=entry
+                    if stream and slot==109:self.stream_parent=relief[0]
                     patch=(slot,entry[0],rgb,relief)
             self.job=None
         if self.job is None:
             for slot,entry in wanted.items():
                 if self.resident.get(slot)==entry or (slot,entry) in self.retry:continue
+                if stream and slot==110 and self.resident.get(109)!=wanted[109]:continue
                 self.pending=slot,entry
-                self.job=self.pool.submit(flight_patch,entry[0],field,2048 if slot>=109 else 1024,entry[1])
+                if stream and slot>=109:
+                    parent=self.stream_parent if slot==110 else field
+                    self.job=self.pool.submit(streamed_patch,entry[0],parent,entry[1])
+                else:self.job=self.pool.submit(flight_patch,entry[0],field,2048 if slot>=109 else 1024,entry[1])
                 break
         if not self.job and not self.retry:self.settled=neighborhood
         return removed,patch

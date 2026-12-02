@@ -1,0 +1,52 @@
+from array import array
+from io import BytesIO
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+root=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(root/'graphics'),str(root/'shell'),str(root/'shell/apps/landscape-lab')]
+from geometry import HeightField,Vec
+from pnw import stream_ground as ground
+
+
+class StreamGroundTests(unittest.TestCase):
+    def raster(self,height):
+        from PIL import Image
+        image=Image.new('F',(129,129),height)
+        buf=BytesIO()
+        image.save(buf,format='TIFF')
+        return buf.getvalue()
+
+    def test_revisiting_uses_cached_elevation_and_zero_budget_evicts(self):
+        with tempfile.TemporaryDirectory() as folder, patch('data_paths.rainier_cache',return_value=Path(folder)), \
+             patch.object(ground.shutil,'which',return_value='gdalwarp'), \
+             patch.object(ground,'window_raster',return_value=self.raster(23)) as fetch:
+            for _ in range(2):self.assertEqual(ground.cached_samples((0,0),1280)[400],23)
+            self.assertEqual(fetch.call_count,1)
+            with patch.dict(os.environ,TERRAIN_CACHE_MIB='0'):
+                ground.cached_samples((0,0),1280)
+            db=sqlite3.connect(Path(folder)/'streamed-elevation-v1.sqlite')
+            try:self.assertEqual(db.execute('SELECT count(*) FROM tiles').fetchone()[0],0)
+            finally:db.close()
+
+    def test_fine_window_uses_parent_at_edges_and_nodata(self):
+        from PIL import Image
+        samples=array('f',[51.]*(129*129))
+        samples[64*129+64]=-999999
+        buf=BytesIO()
+        Image.frombytes('F',(129,129),samples.tobytes()).save(buf,format='TIFF')
+        parent=HeightField(2,2,Vec(-100,0,-100),200,200,(44.,)*4)
+        with patch.dict(os.environ,TERRAIN_FINE_DEM='fine.vrt'), \
+             patch.object(ground,'window_raster',return_value=buf.getvalue()), \
+             patch.object(ground,'flight_patch',return_value=(b'',None)):
+            _,(grid,mesh)=ground.streamed_patch((0,0),parent,128)
+        self.assertEqual(grid.dx,1)
+        self.assertEqual(grid.values[0],44)
+        self.assertEqual(grid.values[64*129+64],44)
+        self.assertEqual(grid.values[64*129+63],51)
+        self.assertEqual(len(mesh)//7,128*128*6)
