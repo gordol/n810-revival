@@ -2713,7 +2713,7 @@ class RainierView:
             if self.road and self.ground_source=='Aerial':setting='Street'
             low_flight=(self.outing in AIRCRAFT and self.ground_source=='Aerial' and
                         eye+origin.y-self.walk_height(x,z)<600)
-            removed,distant=self.flight_horizon.update(x,z,field,setting,low_flight,allow_survey=self.ground_source=='Aerial')
+            removed,distant=self.flight_horizon.update(x,z,field,setting,low_flight,allow_survey=self.ground_source=='Aerial' and (self.outing not in AIRCRAFT or low_flight))
             if removed:
                 drop=ctx.lib.pocket_scene_drop_flight_photo
                 drop.argtypes=[C.c_void_p,C.c_uint]

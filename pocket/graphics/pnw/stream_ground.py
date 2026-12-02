@@ -46,10 +46,53 @@ def online_fine_survey():
 
 def fine_available(x,z):
     if os.environ.get('TERRAIN_FINE_DEM'):return True
+    index=os.environ.get('TERRAIN_SURVEY_INDEX')
+    if index:return bool(window_surveys(index,window_key(x,z,FINE_WIDTH)))
     if offline():return False
     lon,lat=patch_corner(x,z)
     # Geographic envelope of USGS King County x55y528; nodata is checked per sample.
     return -122.3352<=lon<=-122.2006 and 47.5805<=lat<=47.6716 and bool(online_fine_survey())
+
+
+@lru_cache(maxsize=32)
+def window_surveys(index,key):
+    from pnw.terrain_pack import surveys_in
+    x,z=(v*PATCH_STEP for v in key)
+    pad=(FINE_WIDTH+1)/2
+    bounds=(*patch_corner(x-pad,z-pad),*patch_corner(x+pad,z+pad))
+    return tuple(surveys_in(index,bounds))
+
+
+def pinned_samples(index,key):
+    from data_paths import rainier_cache
+    from pnw.terrain_pack import install
+    # Exact 1 m windows from the earlier online mode already contain usable samples.
+    old=rainier_cache()/'streamed-elevation-v1.sqlite'
+    if old.is_file():
+        db=sqlite3.connect(old.resolve().as_uri()+'?mode=ro',uri=True)
+        try:
+            tile=(*(round(v*PATCH_STEP) for v in key),FINE_WIDTH)
+            row=db.execute('SELECT data FROM tiles WHERE x=? AND z=? AND w=?',tile).fetchone()
+            if row:return raster_samples(zlib.decompress(row[0]))
+        except (OSError,ValueError,zlib.error,sqlite3.DatabaseError):
+            pass
+        finally:
+            db.close()
+    folder=Path(index).parent
+    values=None
+    for entry in window_surveys(index,key):
+        source=folder/'fine'/(entry['name']+'.tif')
+        if not source.is_file():
+            if os.environ.get('POCKET_TERRAIN_ON_DEMAND')!='1':continue
+            install(folder,entry)
+        tile=raster_samples(window_raster([str(source)],key,FINE_WIDTH))
+        if values is None:values=tile
+        else:
+            for i,v in enumerate(values):
+                if not -500<v<6000:values[i]=tile[i]
+        if all(-500<v<6000 for v in values):break
+    if values is None:raise FileNotFoundError('No installed fine survey in this window')
+    return values
 
 
 def fetch_raster(key,width):
@@ -140,7 +183,12 @@ def streamed_patch(key,parent,width):
     from pnw.scene import surface
     fine=width==FINE_WIDTH
     source=os.environ.get('TERRAIN_FINE_DEM' if fine else 'TERRAIN_MEDIUM_DEM')
-    values=raster_samples(window_raster([source],key,width)) if source else cached_samples(key,width)
+    if source:
+        values=raster_samples(window_raster([source],key,width))
+    elif fine and os.environ.get('TERRAIN_SURVEY_INDEX'):
+        values=pinned_samples(os.environ['TERRAIN_SURVEY_INDEX'],key)
+    else:
+        values=cached_samples(key,width)
     step=width/(GRID-1)
     cx,cz=(v*PATCH_STEP for v in key)
     left,bottom=cx-width/2,cz-width/2

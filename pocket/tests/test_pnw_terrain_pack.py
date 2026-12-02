@@ -12,7 +12,7 @@ from PIL import Image
 
 pocket=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(pocket/'tools'),str(pocket/'shell'),str(pocket/'graphics')]
-import download_terrain_pack as pack
+from pnw import terrain_pack as pack
 from pnw import terrain
 
 
@@ -25,9 +25,9 @@ class TerrainPackTests(unittest.TestCase):
             root.mkdir()
             # Use the real projection math with fictional north/south colours.
             from urllib.parse import parse_qs,urlsplit
-            bounds=parse_qs(urlsplit(terrain.aerial_url((0,0))).query)['bbox'][0].split(',')
-            entry=dict(layer='aerial',name='sample',url='fixture',bounds=bounds)
-            (root/'uw-inventory-v1.json').write_text(json.dumps([entry]))
+            bounds=parse_qs(urlsplit(terrain.aerial_url((1,1))).query)['bbox'][0].split(',')
+            entry=dict(layer='aerial',name='0_0',url='fixture',bounds=bounds)
+            (root/'uw-inventory-v2.json').write_text(json.dumps([entry]))
             def source(url,path):
                 image=Image.new('RGB',(2048,2048),(0,0,250))
                 image.paste((250,0,0),(0,0,2048,1024))
@@ -41,7 +41,7 @@ class TerrainPackTests(unittest.TestCase):
             with patch.dict(os.environ,POCKET_TERRAIN_OFFLINE='1',TERRAIN_AERIAL=str(moved/'uw-aerial.vrt')), \
                  patch('data_paths.rainier_cache',return_value=settings), \
                  patch.object(terrain,'urlopen',side_effect=AssertionError('network')):
-                rgb,_=terrain.flight_patch((0,0),pixels=32)
+                rgb,_=terrain.flight_patch((1,1),pixels=32)
                 self.assertGreater(rgb[2],240)
                 self.assertGreater(rgb[-3],240)
 
@@ -55,3 +55,24 @@ class TerrainPackTests(unittest.TestCase):
             self.assertIsNone(terrain.flight_relief((0,0),None))
             with self.assertRaises(FileNotFoundError):terrain.flight_patch((0,0))
             with self.assertRaises(FileNotFoundError):stream_ground.cached_samples((0,0),1280)
+
+    def test_one_survey_download_serves_multiple_windows_and_offline_revisit(self):
+        from pnw import stream_ground as ground
+        from array import array
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            manifest=root/'sound-inventory-v2.json'
+            manifest.write_text(json.dumps([dict(layer='fine',name='survey',url='fixture',
+                                                 bounds=[-123,46,-121,48])]))
+            def save_tile(root,entry,dest):dest.write_bytes(b'fixture')
+            values=array('f',[14.0])*(129**2)
+            with patch.dict(os.environ,POCKET_TERRAIN_ON_DEMAND='1'), \
+                 patch('data_paths.rainier_cache',return_value=root), \
+                 patch.object(pack,'write_tile',side_effect=save_tile) as write, \
+                 patch.object(ground,'window_raster',return_value=b''), \
+                 patch.object(ground,'raster_samples',return_value=values):
+                self.assertEqual(ground.pinned_samples(manifest,(0,0))[0],14.)
+                self.assertEqual(ground.pinned_samples(manifest,(1/64,0))[0],14.)
+                with patch.dict(os.environ,POCKET_TERRAIN_ON_DEMAND=''):
+                    self.assertEqual(ground.pinned_samples(manifest,(2/64,0))[0],14.)
+                write.assert_called_once()

@@ -139,11 +139,13 @@ def use_installed_pack():
     except (OSError,KeyError,TypeError,ValueError):
         return
     os.environ.update({key:str(path) for key,path in sources.items() if path.is_file()})
+    manifest=folder/f'{area}-inventory-v2.json'
+    if manifest.is_file():os.environ['TERRAIN_SURVEY_INDEX']=str(manifest)
     os.environ.update(POCKET_TERRAIN_STREAM='1',POCKET_TERRAIN_OFFLINE='1')
 
 
 def offline():
-    return os.environ.get('POCKET_TERRAIN_OFFLINE')=='1'
+    return os.environ.get('POCKET_TERRAIN_OFFLINE')=='1' or os.environ.get('POCKET_TERRAIN_ON_DEMAND')=='1'
 
 
 def sound_aerial():
@@ -342,7 +344,7 @@ def flight_patch(key,field=None,pixels=1024,width=PATCH_WIDTH):
         folder=Path(tmp)
         image=folder/'image.jpg'
         source=os.environ.get('TERRAIN_AERIAL')
-        if source:
+        if source and not (target.is_file() and width/pixels<4):
             rgb=installed_aerial(source,key,pixels,width,folder)
         else:
             cached=True

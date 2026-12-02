@@ -85,7 +85,21 @@ files stay on disk and are independent of cache eviction. Use
 
 ### Downloading a region for offline play
 
-From the repository root, run the install once and launch from disk thereafter.
+For 1 m terrain as you explore, run `make terrain-on-demand` from the repo
+root. It prepares the regional imagery, medium elevation, and a small survey
+catalog once. Near the ground, the game downloads a missing USGS survey tile
+in the background and keeps it in the pack. Typical 1 m source tiles cover
+about 10 by 10 km. Crossing into a new survey can transfer hundreds of MB.
+Later windows in the same tile read from disk. `make terrain-offline` uses
+the installed tiles and falls back to medium terrain in unvisited areas.
+
+Both modes share files with the full installer. Previously cached exact 1 m
+windows can satisfy on-demand reads. If you already downloaded original USGS
+GeoTIFFs elsewhere, set `TERRAIN_SOURCE_DIR` to their directory to reuse files
+with matching USGS filenames. Aerial imports can reuse matching 2048 px flight
+cache tiles. Smaller images and different footprints provide different coverage.
+
+To install all available fine surveys before playing, run:
 
 ```sh
 make terrain-download
