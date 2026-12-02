@@ -1,6 +1,9 @@
 """Planar vehicle contacts. Distances are metres and velocities are m/s."""
 from dataclasses import dataclass
+from array import array
+from functools import lru_cache
 import math
+from struct import Struct
 
 
 @dataclass
@@ -89,30 +92,47 @@ def collide(a, b):
     return closing
 
 
+# Three interleaved xyz/RGBA vertices. Only the first material is needed.
+_collision_triangle=Struct('=3f12xf3f16x3f16x')
+
+
+def collision_triangles(mesh,vertices):
+    if isinstance(mesh,array) and mesh.typecode=='f' and mesh.itemsize==4:
+        return _collision_triangle.iter_unpack(memoryview(mesh)[:vertices*7])
+    return ((*mesh[i:i+3],mesh[i+6],*mesh[i+7:i+10],*mesh[i+14:i+17])
+            for i in range(0,vertices*7,21))
+
+
+@lru_cache(maxsize=256)
+def paved_material(material):
+    return round(material,3) in (.249,.260,.521)
+
+
 class StreetObstacles:
     """Index upright faces of the same local meshes used for rendering."""
     def __init__(self, mesh, vertices):
         from pnw.homes import ROOF_MATERIAL
         self.cells = {}
+        self.wall_tops = {}
         self.roofs = {}
         self.pavement = {}
         self.height_offset = None
-        for i in range(0, vertices * 7, 21):
-            ax, ay, az = mesh[i:i+3]
-            bx, by, bz = mesh[i+7:i+10]
-            cx, cy, cz = mesh[i+14:i+17]
+        previous_wall=None
+        for ax,ay,az,material,bx,by,bz,cx,cy,cz in collision_triangles(mesh,vertices):
             low, high = min(ay, by, cy), max(ay, by, cy)
             # Flat hard surfaces include roof decks on both authored and paged meshes.
-            paved=round(mesh[i+6],3) in (.249,.260,.521)
-            if paved or (high-low < .005 and mesh[i+6]==0) or abs(mesh[i+6]-ROOF_MATERIAL)<1e-7:
+            paved=paved_material(material)
+            if paved or (high-low < .005 and material==0) or abs(material-ROOF_MATERIAL)<1e-7:
                 dx,dz=bx-ax,bz-az
                 ex,ez=cx-ax,cz-az
                 det=dx*ez-dz*ex
                 if abs(det)>.01 and max(abs(dx),abs(dz),abs(ex),abs(ez))<1000:
                     triangle=(ax,az,dx,dz,ex,ez,det,ay,by-ay,cy-ay)
+                    z_cells=range(math.floor(min(az,bz,cz)/32),math.floor(max(az,bz,cz)/32)+1)
+                    index=self.pavement if paved else self.roofs
                     for u in range(math.floor(min(ax,bx,cx)/32),math.floor(max(ax,bx,cx)/32)+1):
-                        for v in range(math.floor(min(az,bz,cz)/32),math.floor(max(az,bz,cz)/32)+1):
-                            (self.pavement if paved else self.roofs).setdefault((u,v),[]).append(triangle)
+                        for v in z_cells:
+                            index.setdefault((u,v),[]).append(triangle)
             if high-low < .65:
                 continue
             # Each wall quad has a vertical edge. Also accept tapered trunks.
@@ -122,16 +142,22 @@ class StreetObstacles:
                 pass
             elif abs(bx-cx)+abs(bz-cz) >= .35 or abs(by-cy) <= .6:
                 continue
-            self.add_wall(ax,az,bx,bz,low,high)
+            # Both triangles of a vertical quad often index the same wall.
+            wall=(ax,az,bx,bz,low,high)
+            if wall!=previous_wall:
+                self.add_wall(*wall)
+                previous_wall=wall
 
     def add_wall(self,ax,az,bx,bz,low,high):
+        self.wall_tops.clear()
         edge=(ax,az,bx-ax,bz-az,low,high)
+        z_cells=range(math.floor((min(az,bz)-1.4)/16),math.floor((max(az,bz)+1.4)/16)+1)
         for u in range(math.floor((min(ax,bx)-1.4)/16),math.floor((max(ax,bx)+1.4)/16)+1):
-            for v in range(math.floor((min(az,bz)-1.4)/16),math.floor((max(az,bz)+1.4)/16)+1):
+            for v in z_cells:
                 self.cells.setdefault((u,v),set()).add(edge)
 
-    def roof_height(self,x,z):
-        return self.top_surface(self.roofs,x,z)
+    def roof_height(self,x,z,ceiling=math.inf):
+        return self.top_surface(self.roofs,x,z,ceiling=ceiling)
 
     def top_surface(self,index,x,z,bed=-math.inf,ceiling=math.inf):
         top=bed
@@ -144,9 +170,14 @@ class StreetObstacles:
         return top
 
     def contact(self, x, z, y, radius):
-        walls=self.cells.get((math.floor(x/16),math.floor(z/16)))
+        cell=math.floor(x/16),math.floor(z/16)
+        walls=self.cells.get(cell)
         if not walls:return None
         if self.height_offset:y-=self.height_offset(x,z)
+        top=self.wall_tops.get(cell)
+        if top is None:
+            top=self.wall_tops[cell]=max(edge[5] for edge in walls)
+        if y>top+.1:return None
         for ax,az,dx,dz,low,high in walls:
             if not low-.1 <= y <= high+.1:
                 continue

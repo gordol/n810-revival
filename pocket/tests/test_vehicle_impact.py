@@ -1,13 +1,36 @@
+from array import array
 import math
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
-from pnw.vehicle_impact import Body, collide
+from pnw.vehicle_impact import Body, StreetObstacles, collide
 
 
 class ImpactTests(unittest.TestCase):
+    def test_collision_index_reads_only_the_static_mesh_prefix(self):
+        mesh=array('f')
+        def face(points,material):
+            for x,y,z in points:mesh.extend((x,y,z,.2,.3,.4,material))
+        face(((0,0,0),(0,3,0),(4,0,0)),0)
+        face(((0,0,0),(4,0,0),(0,0,4)),.249)
+        face(((32,0,32),(32,3,32),(40,0,32)),0)
+        packed=StreetObstacles(mesh,6)
+        generic=StreetObstacles(mesh.tolist(),6)
+        self.assertEqual((packed.cells,packed.pavement),(generic.cells,generic.pavement))
+        self.assertIsNotNone(packed.contact(2,.3,1,.5))
+        self.assertIsNone(packed.contact(34,32.3,1,.5))
+        self.assertEqual(packed.top_surface(packed.pavement,1,1),0)
+
+    def test_high_altitude_wall_rejection_tracks_added_walls_and_survey(self):
+        walls=StreetObstacles([],0)
+        walls.add_wall(0,0,4,0,0,3)
+        walls.height_offset=lambda x,z:5.
+        self.assertIsNone(walls.contact(2,.3,10,.5))
+        walls.add_wall(0,0,4,0,3,6)
+        self.assertIsNotNone(walls.contact(2,.3,10,.5))
+
     def test_offset_hit_transfers_momentum_and_spins(self):
         car=Body(.6,0,0,0,25,0,1500,2.2,.95)
         other=Body(0,3.9,0,0,0,0,1500,2.2,.95)

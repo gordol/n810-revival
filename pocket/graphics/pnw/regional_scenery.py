@@ -188,6 +188,9 @@ class Neighborhood:
                           key=lambda door:math.hypot(door.x-x,door.z-z),default=None)
         if self.cell==cell and room==self.room and self.loaded_revision==self.ground_revision:return None
         self.loaded_revision=self.ground_revision
+        # Road and building faces share corners. Scope the height cache to this
+        # mesh so the next survey revision always starts from fresh samples.
+        ground=lru_cache(maxsize=1024)(ground)
         self.room=None
         self.escapes=[]
         self.doors=[]

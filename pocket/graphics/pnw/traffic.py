@@ -279,29 +279,6 @@ class Traffic:
         self.network_keys=None
         self.window=None
         self.yielding=set()
-        self.wall_tiles=()
-        self.lane_clear={}
-
-    def clear_approach(self,route,at,home,direction,lane,radius,lane_height,walls,lane_point):
-        """Cache wall clearance along each lane before admitting a new driver."""
-        spans,ends,_=route
-        first=int(at//24)
-        last=min(int(ends[-1]//24),first+math.ceil((2*radius+64)/24))
-        for block in range(first,last+1):
-            cache_key=direction,lane,block
-            if cache_key not in self.lane_clear:
-                clear=True
-                for step in range(24):
-                    pos=min(ends[-1],24*block+step)
-                    u,v,angle_at,deck,ax,az=lane_point(direction,route,pos,home)
-                    level=lane_height(ax,az,angle_at,deck) if lane_height else 0.
-                    if any(w.contact(u,v,level+.75,1.35) for w in walls):
-                        clear=False
-                        break
-                self.lane_clear[cache_key]=clear
-            if not self.lane_clear[cache_key]:
-                return False
-        return True
 
     @staticmethod
     def crossing_clearance(space,key,x,z,level,angle,speed,extent,clearance):
@@ -327,7 +304,7 @@ class Traffic:
                         clearance=min(clearance,ahead-margin)
         return clearance
 
-    def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,walls=()):
+    def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.):
         first_frame=self.last is None
         dt=min(.15,max(0.,age-self.last)) if self.last is not None else 0.
         old_center=self.center
@@ -335,9 +312,6 @@ class Traffic:
         self.last=age
         visible=[];active={};offsets={};yielding=set()
         occupied={}
-        if tuple(walls)!=self.wall_tiles:
-            self.wall_tiles=tuple(walls)
-            self.lane_clear.clear()
         previous=self.bodies
         path=database_path().resolve()
         extent=tuple(math.floor(v/256) for v in (x-radius,x+radius,z-radius,z+radius))
@@ -567,9 +541,6 @@ class Traffic:
                                 clearance=min(clearance,station-at-18)
                     obstacle=driver or pedestrian
                     py=lane_height(ax,az,angle,deck) if lane_height else 0.
-                    if walls and key not in previous and not self.clear_approach(
-                            route,at,home,direction,lane,radius,lane_height,walls,lane_point):
-                        continue
                     clearance=self.crossing_clearance(space,key,px,pz,py,angle,speed,half_length(n+direction),clearance)
                     clearance=min(clearance,gates.get(key,math.inf))
                     for (u,v),who in crossings.items():
@@ -644,14 +615,6 @@ class Traffic:
                     body.elevation=lane_height(ax,az,angle,deck) if lane_height else py
                     blocked_by_traffic=any(abs(body.elevation-other.elevation)<2.7 and contact(body,other) for u in range(cx-1,cx+2)
                         for v in range(cz-1,cz+2) for k,other in space.get((u,v),{}).items() if k!=key)
-                    if walls and not blocked_by_traffic:
-                        # Check the leading edge at each step. A new body also
-                        # needs a clear footprint before it can enter the scene.
-                        sn,cs=math.sin(angle),math.cos(angle)
-                        front=body.length-body.radius
-                        probes=body.discs() if key not in previous else ((px+sn*front,pz+cs*front),)
-                        blocked_by_traffic=any(layer.contact(u,v,body.elevation+.75,body.radius)
-                                               for u,v in probes for layer in walls)
                     if blocked_by_traffic:
                         if key not in previous:
                             del active[key]

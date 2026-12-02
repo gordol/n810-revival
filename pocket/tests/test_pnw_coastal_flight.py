@@ -39,6 +39,33 @@ class CoastalFlightTests(unittest.TestCase):
         for _ in range(165):plane.advance(.1,height,limits)
         self.assertGreater(plane.clearance,20.)
 
+    def test_helicopter_lands_on_support_below_even_with_a_higher_roof(self):
+        from pnw.light_craft import Helicopter
+        from pnw.vehicle_impact import StreetObstacles
+        from pnw.scene import RainierView
+        height=lambda x,z:0.
+        craft=Helicopter(SimpleNamespace(height=height))
+        craft.x=craft.z=2.
+        mesh=[value for y in (10.,30.) for x,z in ((0.,0.),(16.,0.),(0.,16.))
+              for value in (x,y,z,0.,0.,0.,0.)]
+        walls=StreetObstacles(mesh,6)
+        walls.height_offset=lambda x,z:2.
+        for start,expected in ((34.,32.),(15.,12.),(2.,0.)):
+            craft.altitude=start
+            craft.collective=-1.
+            craft.advance(1.,height,(-100,100,-100,100),[walls])
+            self.assertEqual((craft.altitude,craft.clearance),(expected,0.))
+        craft.altitude=12.
+        view=RainierView.__new__(RainierView)
+        view.age=0.
+        view.glider=craft
+        view.nearby_walls=walls
+        view.street_walls=None
+        view.terrain_height=height
+        view.leave_helicopter()
+        self.assertIs(view.parked_helicopter,craft)
+        self.assertEqual(view.roof_level,12.)
+
     def test_facilities_include_roof_markings_and_marina_craft(self):
         rows=coastal_sites.sites()
         self.assertEqual({r[0] for r in rows},{'marina','police','hospital','helipad'})

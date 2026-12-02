@@ -1031,7 +1031,7 @@ class RainierView:
                 x=craft.x+side*math.cos(craft.heading)
                 z=craft.z-side*math.sin(craft.heading)
                 bed=self.terrain_height(x,z)
-                top=max((w.roof_height(x,z) for w in layers),default=-math.inf)
+                top=max((w.roof_height(x,z,craft.altitude+.65) for w in layers),default=-math.inf)
                 on_roof=abs(top-craft.altitude)<.65 and top>bed+.65
                 if not on_roof and abs(bed-craft.altitude)>.65:continue
                 if any(w.contact(x,z,craft.altitude+.8,.32) for w in layers):continue
@@ -2442,8 +2442,9 @@ class RainierView:
             if t>=1:
                 self.climb_trip=None
                 self.roof_level=b[2] if kind=='Ladder' and b[2]>a[2] else None
-        elif self.roof_level is not None and self.nearby_walls and self.camera:
-            top=self.nearby_walls.roof_height(owner.x,owner.z)
+        elif self.roof_level is not None and (self.street_walls or self.nearby_walls) and self.camera:
+            top=max(w.roof_height(owner.x,owner.z,self.roof_level+.35)
+                    for w in (self.street_walls,self.nearby_walls) if w)
             if abs(top-self.roof_level)>.35:owner.x,owner.z=self.camera[:2]
         if self.outing in ferries.SERVICES:
             sailing=ferries.SERVICES[self.outing]
@@ -3022,7 +3023,7 @@ class RainierView:
                             if walker:stops.append((walker[1],walker[3],stop[2],None,stop[4]))
                     signals.extend(stops)
                 cars=self.traffic.update(x,z,self.age,radius,self.road,lane_height,stationary,pedestrian,signals,ground(x,z) if self.road else None,
-                                         (12.,17.5,2.,(12.+self.age/30.)%24.)[self.time_mode],walls=walls)
+                                         (12.,17.5,2.,(12.+self.age/30.)%24.)[self.time_mode])
                 for distance,px,pz,angle,index,braking,turn,road_y,curve,speed in cars[:actor_limit]:
                     self.traffic_gain=max(self.traffic_gain,1./(1.+distance/12.)**2)
                     lamps=int(braking)+2*int(daylight<.65 or bool(self.weather))

@@ -49,7 +49,7 @@ class Helicopter(HangGlider):
         sn,cs=math.sin(self.heading),math.cos(self.heading)
         dx=(sn*self.speed+cs*self.side_speed)*dt
         dz=(cs*self.speed-sn*self.side_speed)*dt
-        steps=max(1,math.ceil(math.hypot(dx,dz)))
+        steps=math.ceil(math.hypot(dx,dz))
         for _ in range(steps):
             x=max(west,min(east,self.x+dx/steps))
             z=max(south,min(north,self.z+dz/steps))
@@ -59,8 +59,7 @@ class Helicopter(HangGlider):
             self.x,self.z=x,z
         ground=height(self.x,self.z)
         for layer in layers:
-            roof=layer.roof_height(self.x,self.z)
-            if roof<=self.altitude+.05:ground=max(ground,roof)
+            ground=max(ground,layer.roof_height(self.x,self.z,self.altitude+.05))
         climb=lift*(6. if lift>0. else 4.)
         self.altitude=max(ground,self.altitude+climb*dt)
         self.clearance=self.altitude-ground
