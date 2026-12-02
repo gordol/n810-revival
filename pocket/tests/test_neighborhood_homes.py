@@ -25,6 +25,25 @@ class HousingTests(unittest.TestCase):
             district.finish(db)
             self.assertEqual([x for x, in db.execute('select model from features')],['house','building','building'])
 
+    def test_flight_tile_keeps_largest_building_when_dense(self):
+        import json
+        import tempfile
+        import zlib
+        from pnw.regional_scenery import flight_silhouettes
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'buildings.sqlite'
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE features(tx,tz,model,data)')
+                for i in range(61):
+                    h=80 if i==60 else 4
+                    row=[h,[[0,0],[100,0],[100,100],[0,100]],i*15,50,1]
+                    db.execute("INSERT INTO features VALUES(0,0,'building',?)",
+                               (zlib.compress(json.dumps(row).encode()),))
+            selected=flight_silhouettes(path,1,0,0)
+            self.assertEqual(selected[0][2][0],80)
+            self.assertLess(len(selected),61)
+            self.assertIs(selected,flight_silhouettes(path,1,0,0))
+
     def test_roof_surface_survives_lod_change(self):
         points=[(0,0),(12,0),(12,8),(0,8)]
         counts=[]

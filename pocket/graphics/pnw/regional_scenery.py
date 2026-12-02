@@ -38,6 +38,38 @@ def roof_faces(points):
             ring.pop(i);break
         else:return
 
+@lru_cache(maxsize=128)
+def flight_silhouettes(path,revision,tx,tz):
+    """Select a repeatable set of low-detail features for each 512 m cell."""
+    from contextlib import closing
+    buildings=[]
+    trees=[]
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+        rows=db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','garage','house','tree') ORDER BY rowid",(tx,tz))
+        for rowid,kind,blob in rows:
+            if kind=='tree':
+                trees.append((rowid,blob))
+                continue
+            row=json.loads(zlib.decompress(blob))
+            h,ring,cx,cz=row[:4]
+            if not 3<=len(ring)<=64 or (round(cx/40),round(cz/40)) in authored_sites():continue
+            area=abs(sum(a*d-b*c for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1])))
+            buildings.append((-area*h,rowid,kind,row))
+    selected=[]
+    remaining=1320
+    for _,rowid,kind,row in sorted(buildings):
+        cost=9*len(row[1])-6
+        if cost<=remaining:
+            selected.append((rowid,kind,row))
+            remaining-=cost
+            if remaining<21:break
+    count=min(16,len(trees))
+    for i in range(count):
+        rowid,blob=trees[i*len(trees)//count]
+        selected.append((rowid,'tree',json.loads(zlib.decompress(blob))))
+    return tuple(selected)
+
+
 def database_path():
     configured=os.environ.get('POCKET_REGION_SCENERY')
     folder=Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local/share')
@@ -103,6 +135,8 @@ class Neighborhood:
         self.loader=self.pending=self.pending_cell=None
         self.air_lead=3.
         self.air_snapshots=OrderedDict()
+        self.flight_tile_meshes=OrderedDict()
+        self.flight_tile_base=None
         self.air_cache_limit=2 if os.environ.get("POCKET_TERMUX")=="1" else 4
         self.loaded_key=None
         self.cell=None
@@ -124,12 +158,12 @@ class Neighborhood:
         self.db.close()
 
     @staticmethod
-    def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None):
+    def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None,tile_meshes=None):
         from pnw.street_furniture import fence_colliders
         from pnw.vehicle_impact import StreetObstacles
         staging=Neighborhood()
         try:
-            mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,obsolete=obsolete)
+            mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,obsolete=obsolete,tile_meshes=tile_meshes)
             if mesh is None or (obsolete and obsolete.is_set()):return None
             from pnw import foot_traffic
             path=database_path().resolve()
@@ -186,16 +220,20 @@ class Neighborhood:
                     return result
             self.pending=None
         current_key=mesh_key(here)
-        if airborne and self.cell is None and current_key not in self.air_snapshots:
-            # During a cold start the aircraft can cross a cell before its
-            # worker finishes. Use a matching survey whose detailed streets
-            # still cover the aircraft, then continue toward the current cell.
+        if airborne and current_key not in self.air_snapshots:
+            # The plane can pass the requested cell before its mesh is ready.
+            # Use a closer, current-survey neighbor while the exact cell builds.
+            def distance(cell):
+                cx,cz=cell[:2]
+                return max(abs(x-(cx+.5)*512),abs(z-(cz+.5)*512))
+            reach=768.
+            if self.cell and self.loaded_key==mesh_key(self.cell):
+                reach=min(reach,distance(self.cell)-128.)
             for cached_cell,signature in reversed(self.air_snapshots):
-                if (cached_cell,signature)!=mesh_key(cached_cell):continue
-                cx,cz=cached_cell[:2]
-                if max(abs(x-(cx+.5)*512),abs(z-(cz+.5)*512))<768:
+                delta=distance(cached_cell)
+                if delta<reach and (cached_cell,signature)==mesh_key(cached_cell):
                     current_key=(cached_cell,signature)
-                    break
+                    reach=delta
         if airborne and current_key in self.air_snapshots and self.loaded_key!=current_key:
             mesh,walls,state=self.air_snapshots[current_key]
             self.air_snapshots.move_to_end(current_key)
@@ -215,10 +253,13 @@ class Neighborhood:
             self.pending_cell=key
             self.submitted_at=time.monotonic()
             self.obsolete=Event()
-            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete)
+            if field is not self.flight_tile_base:
+                self.flight_tile_base=field
+                self.flight_tile_meshes=OrderedDict()
+            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes if airborne else None)
         return result
 
-    def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None,obsolete=None):
+    def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None,obsolete=None,tile_meshes=None):
         cell=(math.floor(x/512),math.floor(z/512),airborne)
         # Keep the room resident until the walker has left its storefront.
         room=None
@@ -605,15 +646,30 @@ class Neighborhood:
                         ladder=escape(points,ground,top,face)
                         if ladder:self.escapes.append(ladder)
                     for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
-        for tile_index,(tx,tz) in enumerate(cells):
+        if airborne:revision=path.stat().st_mtime_ns
+        for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
-            budget=max(0,(246000-len(mesh)//7)//(len(cells)-tile_index)) if airborne else 1000
-            if budget<12 or len(mesh)//7>=246000:continue
-            rows=self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house','tree')",(tx,tz))
-            for rowid,kind,blob in rows:
+            tile_key=None
+            if tile_meshes is not None and (tx,tz) not in nearby and detail:
+                # Outer cells contain only their repeatable low-detail selection.
+                # Reuse finished vertices across overlapping flight neighborhoods.
+                tile_key=(path,revision,tx,tz,detail(tx,tz)[1])
+                if tile_key in tile_meshes:
+                    mesh.extend(tile_meshes[tile_key])
+                    tile_meshes.move_to_end(tile_key)
+                    continue
+                tile_start=len(mesh)
+            if airborne:
+                rows=flight_silhouettes(path,revision,tx,tz)
+                budget=1600
+            else:
+                budget=min(1000,246000-len(mesh)//7)
+                if budget<12:continue
+                blobs=self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house','tree')",(tx,tz))
+                rows=((i,kind,json.loads(zlib.decompress(blob))) for i,kind,blob in blobs if i not in drawn)
+            for rowid,kind,row in rows:
                 if rowid in drawn:continue
-                if budget<12 or len(mesh)//7>=246000:break
-                row=json.loads(zlib.decompress(blob))
+                if budget<12:break
                 if kind=='tree':
                     positions=[(row[0]/10,row[1]/10)]
                     for u,v in positions:
@@ -629,20 +685,26 @@ class Neighborhood:
                         budget-=12
                     continue
                 h,outline,cx,cz,*_=row
-                if not 3<=len(outline)<=24 or (round(cx/40),round(cz/40)) in authored_sites():continue
-                if 9*len(outline)>budget:continue
+                if not 3<=len(outline)<=(64 if airborne else 24) or (round(cx/40),round(cz/40)) in authored_sites():continue
+                if 9*len(outline)-6>budget:continue
                 ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
                 from pnw.pike_market import occupies_arcade
                 from pnw.seattle_places import arcade_origin
                 if occupies_arcade(ring,arcade_origin()):continue
                 top=ground(cx/10,cz/10)+h
+                tone=((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60))[(cx+cz)%4]
                 for a,b in zip(ring,ring[1:]+ring[:1]):
                     lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
                     roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
-                    face((lo,hi,roof_b,lo,roof_b,roof_a),(.52,.50,.47),.228)
+                    material=.229 if h>28 else .228
+                    if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
+                    face((lo,hi,roof_b,lo,roof_b,roof_a),tone,material)
                 for tri in roof_faces(ring):
                     face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
                 budget-=9*len(outline)-6
+            if tile_key is not None:
+                tile_meshes[tile_key]=mesh[tile_start:]
+                if len(tile_meshes)>96:tile_meshes.popitem(last=False)
         from pnw.park_wildlife import habitat_sites
         from pnw.seattle_places import nearby_driving_segments
         def blocked(px,pz,radius):

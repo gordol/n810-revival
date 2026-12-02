@@ -250,7 +250,7 @@ class FlightGrid(array):
 
 def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
     from pnw.hiking import bounds
-    from pnw.elevation import BaseCrop,surface,triangle_height
+    from pnw.elevation import AlignedRelief,BaseCrop,surface,triangle_height
     from geometry import HeightField,Vec
     from struct import Struct
     west,east,south,north=bounds(field)
@@ -277,6 +277,7 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
             origin=Vec(west+ix*field.dx,0,south+iz*field.dz)
             dem=HeightField(129,129,Vec(x0,0,z0),width/128,width/128,values,'meters')
             heights=[]
+            changed=[]
             for j in range(nz):
                 z=origin.z+j*dz
                 for i in range(nx):
@@ -285,9 +286,15 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
                     if y>400:
                         edge=min(x-x0,z-z0,x0+width-x,z0+width-z)
                         weight=max(0.,min(1.,(y-400.)/250.,edge/(5*dem.dx)))
-                        y+=weight*(triangle_height(dem,values,x,z)-y)
+                        if weight:
+                            changed.append((x,z))
+                            y+=weight*(triangle_height(dem,values,x,z)-y)
                     heights.append(y)
-            grid=HeightField(nx,nz,origin,dx,dz,tuple(heights),'meters')
+            limits=()
+            if changed:
+                xs,zs=zip(*changed)
+                limits=(min(xs)-dx,max(xs)+dx,min(zs)-dz,max(zs)+dz)
+            grid=AlignedRelief(nx,nz,origin,dx,dz,tuple(heights),'meters',limits)
             mesh=FlightGrid(nx)
             mesh.extend(terrain_grid_mesh(grid,heights,None,'sound',photo=True,indexed=True))
             return grid,mesh

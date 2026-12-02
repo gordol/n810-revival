@@ -1,4 +1,5 @@
 """Ground elevations for a loaded world, in world-space metres."""
+from dataclasses import dataclass
 from functools import lru_cache
 from math import floor
 from types import MappingProxyType
@@ -7,6 +8,12 @@ from geometry import HeightField
 
 class BaseCrop(HeightField):
     """Imagery mesh with vertices copied from the base DEM on its original grid."""
+
+
+@dataclass(frozen=True)
+class AlignedRelief(HeightField):
+    """Only cells touching a modified vertex differ from the regional DEM."""
+    changed_bounds: tuple=()
 
 
 def surface(field,x,z):
@@ -78,8 +85,19 @@ class Elevation:
         def cell_detail(i,j):
             # Covers the seven-cell scenery mesh and its approach geometry.
             x,z=(i+.5)*512,(j+.5)*512
-            patches=tuple(row for row in detail if abs(row[1]-x)<=row[3]+2600 and abs(row[2]-z)<=row[3]+2600)
-            signature=tuple((rank,u,v,half,versions_by_rank[rank]) for rank,u,v,half,_ in patches)
+            local=[]
+            for rank,u,v,half,grid in reversed(detail):
+                if abs(u-x)>half+2600 or abs(v-z)>half+2600:continue
+                if isinstance(grid,AlignedRelief):
+                    limits=grid.changed_bounds
+                    if not limits or (limits[0]>x+2600 or limits[1]<x-2600 or
+                                      limits[2]>z+2600 or limits[3]<z-2600):grid=base
+                if grid is base and not any(other is not base and
+                        abs(u-a)<=half+r and abs(v-b)<=half+r for _,a,b,r,other in local):continue
+                local.append((rank,u,v,half,grid))
+            patches=tuple(reversed(local))
+            signature=tuple((rank,u,v,half,None if grid is base else versions_by_rank[rank])
+                            for rank,u,v,half,grid in patches)
             return patches,signature
         self.cell_detail=cell_detail
 

@@ -90,6 +90,18 @@ class OutingTests(unittest.TestCase):
         view._elevation=view.elevation.with_tile(110,None)
         self.assertEqual(view.terrain_height(0,0),85.)
 
+    def test_distant_relief_does_not_invalidate_lowland_buildings(self):
+        from geometry import HeightField,Vec
+        from pnw.elevation import AlignedRelief,Elevation
+        base=HeightField(2,2,Vec(-8192,0,-8192),16384,16384,(0.,)*4)
+        service=Elevation(base)
+        mixed=AlignedRelief(2,2,base.origin,base.dx,base.dz,base.values,'meters',
+                            (6000,8192,6000,8192))
+        updated=service.with_tile(28,(0,0,8192,mixed))
+        self.assertEqual(updated.cell_detail(0,0),service.cell_detail(0,0))
+        self.assertTrue(updated.cell_detail(12,12)[1])
+        self.assertFalse(updated.with_tile(3,(6400,6400,4096,base)).cell_detail(0,0)[1])
+
     def test_one_elevation_snapshot_for_surveys_imagery_and_mesh_workers(self):
         from array import array
         from geometry import HeightField,Vec
@@ -302,6 +314,24 @@ class OutingTests(unittest.TestCase):
         self.assertEqual(fly(525),(None,None))
         self.assertFalse(neighborhood.obsolete.is_set())
         self.assertEqual(neighborhood.pending_key[1],('later survey',))
+
+    def test_fast_flight_uses_completed_neighbor_after_passing_it(self):
+        from unittest.mock import Mock,patch
+        from pnw.regional_scenery import Neighborhood
+        with patch('pnw.regional_scenery.sqlite3.connect'):
+            neighborhood=Neighborhood()
+        ground=Mock()
+        ground.cell_detail.return_value=(),()
+        neighborhood.cell=(0,0,True)
+        neighborhood.loaded_key=(neighborhood.cell,())
+        intermediate=(1,0,True)
+        mesh,walls=object(),object()
+        neighborhood.air_snapshots[intermediate,()]=(mesh,walls,{'cell':intermediate})
+        neighborhood.loader=Mock()
+        self.assertEqual(neighborhood.drive(1070,256,math.pi/2,40,ground,None,None,True),
+                         (mesh,walls))
+        self.assertEqual(neighborhood.cell,intermediate)
+        self.assertEqual(neighborhood.pending_cell,(2,0,True))
 
     def test_slow_survey_extends_prefetch_lead(self):
         import os
