@@ -621,13 +621,19 @@ int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsi
  struct gpu_scene *s=ptr;
  if(!s||slot>=111||((columns || rows) && (columns<2 || columns>129 || rows<2 || rows>129 || count<columns*rows || (count-columns*rows)%3))||(pixels!=512 && pixels!=1024 && pixels!=2048)||!mesh||!count||count>(128*128+4*128)*6||!rgb||scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
  if(columns && !s->grid_indices[columns]){
-  GLushort *indices=malloc((columns-1)*128*6*sizeof(*indices));
+  /* Keep the original cell diagonal and winding. Two connector indices
+   * between adjacent rows produce only degenerate triangles. */
+  GLushort *indices=malloc((2*columns+2)*128*sizeof(*indices));
   if(!indices)return SDL_OutOfMemory();
   unsigned n=0;
-  for(unsigned z=0;z<128;z++)for(unsigned x=0;x<columns-1;x++){
-   GLushort a=(GLushort)(columns*z+x),b=a+columns;
-   indices[n++]=a;indices[n++]=b;indices[n++]=a+1;
-   indices[n++]=a+1;indices[n++]=b;indices[n++]=b+1;
+  for(unsigned z=0;z<128;z++){
+   unsigned start=z*columns;
+   for(unsigned x=0;x<columns;x++){
+    indices[n++]=start+x;
+    indices[n++]=start+x+columns;
+   }
+   indices[n++]=start+2*columns-1;
+   indices[n++]=start+columns;
   }
   GLint bound;glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING,&bound);
   glGenBuffers(1,&s->grid_indices[columns]);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->grid_indices[columns]);
@@ -706,6 +712,17 @@ int pocket_scene_sound_water(void *ptr,const unsigned char *pixels,unsigned byte
  GLint w;glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&w);
  glPopClientAttrib();glPopAttrib();
  if(w!=4096){glDeleteTextures(1,&s->sound_water);s->sound_water=0;return -1;}
+ /* Nearest filtering keeps the per-pixel shoreline exact. The regional
+  * coast pass accepts only mask values greater than .83. */
+ memset(s->sea_columns,0,sizeof s->sea_columns);
+ for(unsigned row=0;row<4096;row++)for(unsigned cell=0;cell<16;cell++){
+  unsigned bit=1u<<cell;
+  if(s->sea_columns[row/256]&bit)continue;
+  const unsigned char *line=pixels+row*4096+cell*256;
+  for(unsigned i=0;i<256;i++)if(line[i]>=212){
+   s->sea_columns[row/256]|=bit;break;
+  }
+ }
  return 0;
 }
 int pocket_scene_survey_delta(void *ptr,unsigned slot,const float *delta){
@@ -1383,7 +1400,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glUniform1i(coast_pass,1);glPushAttrib(GL_CURRENT_BIT);
   glColor4f(.06f,.21f,.24f,.195f);
   glBegin(GL_QUADS);
-  for(int z=-49152;z<81920;z+=8192)for(int x=-65536;x<65536;x+=8192){
+  for(int row=0;row<16 && s->sound_water;row++)for(int col=0;col<16;col++){
+   if(!(s->sea_columns[row]&(1u<<col)))continue;
+   int x=col*8192-65536,z=row*8192-49152;
+   struct river_bounds cell={{x+4096,0,z+4096},{4096,0,4096}};
+   if(river_outside_view(&frustum,&cell,0))continue;
    glVertex3f(x,0,z);glVertex3f(x,0,z+8192);
    glVertex3f(x+8192,0,z+8192);glVertex3f(x+8192,0,z);
   }
@@ -1402,7 +1423,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    unsigned columns=s->flight_columns[slot],rows=s->flight_rows[slot];
    if(columns){
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->grid_indices[columns]);
-    glDrawElements(GL_TRIANGLES,(columns-1)*(rows-1)*6,GL_UNSIGNED_SHORT,0);
+    glDrawElements(GL_TRIANGLE_STRIP,(2*columns+2)*(rows-1),GL_UNSIGNED_SHORT,0);
     unsigned surface=columns*rows;
     if((unsigned)s->flight_count[slot]>surface)glDrawArrays(GL_TRIANGLES,surface,s->flight_count[slot]-surface);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);

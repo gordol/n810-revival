@@ -45,6 +45,7 @@ struct gpu_scene {
  int motion_actor;float fork_angle,bank_angle,door_angle,pedal_phase;
  float marine_fog;float headlamps[4][8];int headlamp_count;
  float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish,trailer_grade,part_pass,part_bounds;
+ unsigned short sea_columns[16]; /* Occupied 8 km cells in each regional mask row. */
  GLuint ground_maps[2];
  GLuint quad_tree,quad_textures[2];unsigned quad_wood,quad_cards;
  GLuint vehicle_mesh[15];unsigned vehicle_groups[15][29];
