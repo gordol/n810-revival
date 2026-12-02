@@ -6,7 +6,10 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+from threading import Lock
 import zlib
+
+_read_lock=Lock()
 
 LIMITS=(-202000,76000,-60000,116000)
 STEP=256
@@ -25,7 +28,8 @@ def connection():
 @lru_cache(maxsize=64)
 def heights(i,j):
     db=connection()
-    row=db.execute('SELECT samples FROM elevations WHERE i=? AND j=?',(i,j)).fetchone() if db else None
+    with _read_lock:
+        row=db.execute('SELECT samples FROM elevations WHERE i=? AND j=?',(i,j)).fetchone() if db else None
     if row:
         grid=array('h')
         grid.frombytes(zlib.decompress(row[0]))
@@ -46,7 +50,8 @@ def height(x,z):
 @lru_cache(maxsize=128)
 def segments(i,j):
     db=connection()
-    return tuple(db.execute('SELECT x,z,u,v,ref FROM roads WHERE i=? AND j=?',(i,j))) if db else ()
+    with _read_lock:
+        return tuple(db.execute('SELECT x,z,u,v,ref FROM roads WHERE i=? AND j=?',(i,j))) if db else ()
 
 def nearby(x,z):
     i,j=math.floor(x/512),math.floor(z/512)
