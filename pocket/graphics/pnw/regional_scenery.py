@@ -235,15 +235,15 @@ class Neighborhood:
         self.doors=[]
         self.cell=cell
         mesh=array('f');self.places=[];self.signals=[];self.parking={}
-        triangle=Struct('=21f').pack
-        vertex=Struct('=7f').pack
+        pack_triangle=Struct('=21f').pack
+        pack_vertex=Struct('=7f').pack
         def face(vertices,color,material):
             tint=(*color,material)
             if isinstance(vertices,(tuple,list)) and len(vertices)==3:
                 a,b,c=vertices
-                mesh.frombytes(triangle(*a,*tint,*b,*tint,*c,*tint))
+                mesh.frombytes(pack_triangle(*a,*tint,*b,*tint,*c,*tint))
             else:
-                mesh.frombytes(b''.join(vertex(*point,*tint) for point in vertices))
+                mesh.frombytes(b''.join(pack_vertex(*point,*tint) for point in vertices))
         if field is not None:
             from pnw import scenic_highways
             scenic_highways.mesh(x,z,field,ground,face)
