@@ -250,7 +250,7 @@ class FlightGrid(array):
 
 def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
     from pnw.hiking import bounds
-    from pnw.scene import surface
+    from pnw.elevation import BaseCrop,surface
     from geometry import HeightField,Vec
     from struct import Struct
     west,east,south,north=bounds(field)
@@ -287,7 +287,7 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
                 mesh=array('f')
                 for a,b in zip(rows,rows[1:]):
                     mesh.frombytes(b''.join(v for i in range(ex-ix) for v in (a[i],b[i],a[i+1],a[i+1],b[i],b[i+1])))
-            return HeightField(ex-ix+1,ez-iz+1,Vec(west+ix*field.dx,0,south+iz*field.dz),
+            return BaseCrop(ex-ix+1,ez-iz+1,Vec(west+ix*field.dx,0,south+iz*field.dz),
                                field.dx,field.dz,tuple(samples),'meters'),mesh
     cells=128 if values is not None and (width>PATCH_WIDTH or not inside or max(values)>=400) else 32
     heights=[]
@@ -444,7 +444,7 @@ def map_patch(key,field,*,fetch_missing=False):
     from types import SimpleNamespace
     import map_geography
     import map_hydrography
-    from pnw.scene import surface
+    from pnw.elevation import surface
     x0,z0=(v*PATCH_STEP-PATCH_WIDTH/2 for v in key)
     bounds=(*patch_corner(x0,z0),*patch_corner(x0+PATCH_WIDTH,z0+PATCH_WIDTH))
     relief=flight_relief(key,field,local_only=True)

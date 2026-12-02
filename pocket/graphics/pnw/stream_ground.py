@@ -209,7 +209,7 @@ class SurveyWindow(HeightField):
 def streamed_patch(key,parent,width,base=None):
     from data_paths import rainier_cache
     from pnw.outings import terrain_grid_mesh
-    from pnw.scene import surface
+    from pnw.elevation import surface
     fine=width==FINE_WIDTH
     source=os.environ.get('TERRAIN_FINE_DEM' if fine else 'TERRAIN_MEDIUM_DEM')
     if source:

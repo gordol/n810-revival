@@ -79,13 +79,63 @@ class OutingTests(unittest.TestCase):
             return HeightField(2,2,Vec(-100,0,-100),200,200,(level,)*4,'meters')
         view=RainierView.__new__(RainierView)
         view.world=(grid(10.),)
-        view.flight_surfaces={3:(0,0,80,grid(40.)),109:(0,0,40,grid(85.)),110:(0,0,20,grid(130.))}
+        from pnw.elevation import Elevation
+        view._elevation=Elevation(view.world[0],{3:(0,0,80,grid(40.)),109:(0,0,40,grid(85.)),110:(0,0,20,grid(130.))})
         self.assertEqual([view.terrain_height(x,0) for x in (0,30,60,90)],[130.,85.,40.,10.])
         # The footprint includes its edges. Ordinary slots can arrive out of order.
-        view.flight_surfaces[1]=(60,0,10,grid(31.))
+        old=view.elevation
+        view._elevation=old.with_tile(1,(60,0,10,grid(31.)))
+        self.assertEqual(old(60,0),40.)
         self.assertEqual([view.terrain_height(x,0) for x in (20,40,50,70,80)],[130.,85.,31.,31.,40.])
-        del view.flight_surfaces[110]
+        view._elevation=view.elevation.with_tile(110,None)
         self.assertEqual(view.terrain_height(0,0),85.)
+
+    def test_one_elevation_snapshot_for_surveys_imagery_and_mesh_workers(self):
+        from array import array
+        from geometry import HeightField,Vec
+        from pnw.elevation import BaseCrop,Elevation
+        from pnw.stream_ground import SurveyWindow
+        base=HeightField(2,2,Vec(0,0,0),10,10,(0.,0.,0.,40.))
+        overview=Elevation(base)
+        # The point lies inside the first rendered triangle.
+        self.assertEqual(overview(2.,2.),0.)
+        crop=BaseCrop(2,2,base.origin,10,10,base.values)
+        imagery=overview.with_tile(0,(5,5,5,crop))
+        self.assertEqual(imagery.cell_detail(0,0),overview.cell_detail(0,0))
+        offsets=array('f',(4,8,12,16)).tobytes()
+        grid=SurveyWindow(2,2,base.origin,10,10,(4.,8.,12.,56.),'meters',offsets)
+        survey=imagery.with_tile(110,(5,5,5,grid))
+        self.assertEqual(survey.grid_at(2,2),grid)
+        self.assertAlmostEqual(survey(2,2),6.4)
+        self.assertAlmostEqual(survey.baked_offset(2,2),6.4)
+        self.assertNotEqual(survey.cell_detail(0,0)[1],imagery.cell_detail(0,0)[1])
+        self.assertEqual(survey.cell_detail(20,20),imagery.cell_detail(20,20))
+        self.assertEqual(imagery(2,2),0.)
+        self.assertEqual(survey.with_tile(110,None)(2,2),0.)
+
+    def test_publish_relief_only_when_matching_neighborhood_is_ready(self):
+        from array import array
+        from unittest.mock import Mock
+        from geometry import HeightField,Vec
+        from pnw.scene import RainierView
+        view=RainierView.__new__(RainierView)
+        view.world=(HeightField(2,2,Vec(0,0,0),10,10,(0.,)*4),)
+        original=view.elevation
+        grid=HeightField(2,2,Vec(0,0,0),10,10,(4.,)*4)
+        candidate=original.with_tile(109,(5,5,5,grid))
+        view.pending_relief=candidate,{109:(5,5,10,bytes(3),grid,array('f',[0.]*21))}
+        view.neighborhood=SimpleNamespace(loaded_key=((0,0,True),original.cell_detail(0,0)[1]))
+        ctx=Mock()
+        view.present_flight_elevation(ctx)
+        self.assertIs(view.elevation,original)
+        self.assertIs(view.prepare_flight_elevation(5,5,50),candidate)
+        ctx.lib.pocket_scene_flight_photo.assert_not_called()
+        view.neighborhood.loaded_key=((0,0,True),candidate.cell_detail(0,0)[1])
+        view.present_flight_elevation(ctx)
+        view.present_flight_elevation(ctx)
+        ctx.lib.pocket_scene_flight_photo.assert_called_once()
+        self.assertEqual(view.elevation(5,5),4.)
+        self.assertIsNone(view.pending_relief)
 
     def test_aircraft_samples_extension_before_detail_is_resident(self):
         from unittest.mock import patch
@@ -97,7 +147,6 @@ class OutingTests(unittest.TestCase):
         view.road=view.walk_bridges=view.vehicle_slip=None
         view.glider=object()
         view.outing='jet'
-        view.flight_surfaces={}
         with patch('pnw.scenic_highways.height',return_value=620.) as sample:
             self.assertEqual(view.walk_height(13000.,0),620.)
             sample.assert_called_once_with(13000.,0)
@@ -210,8 +259,10 @@ class OutingTests(unittest.TestCase):
             future.set_running_or_notify_cancel()
             return future
         neighborhood.loader.submit.side_effect=submit
+        ground=Mock()
+        ground.cell_detail.return_value=(),()
         def fly(x,speed=0):
-            return neighborhood.drive(x,20,math.pi/2,speed,None,None,None,airborne=True)
+            return neighborhood.drive(x,20,math.pi/2,speed,ground,None,None,airborne=True)
         def finish():
             mesh,walls=object(),object()
             neighborhood.pending.set_result((mesh,walls,{'cell':neighborhood.pending_cell}))
@@ -229,7 +280,8 @@ class OutingTests(unittest.TestCase):
         self.assertEqual(neighborhood.loader.submit.call_count,2)
         self.assertEqual(neighborhood.loader.submit.call_args.args[1:3],(768,256))
         fly(1140,60)
-        neighborhood.invalidate_ground(('new survey',))
+        ground.cell_detail.return_value=(),('new survey',)
+        fly(980)
         self.assertTrue(neighborhood.obsolete.is_set())
         finish()
         self.assertEqual(fly(980),(None,None))
@@ -244,11 +296,12 @@ class OutingTests(unittest.TestCase):
         overlapping=finish()
         self.assertEqual(fly(525),overlapping)
         self.assertEqual(neighborhood.cell,(0,0,True))
-        neighborhood.invalidate_ground(('later survey',))
+        ground.cell_detail.return_value=(),('later survey',)
+        fly(525)
         neighborhood.pending.set_result(None)  # Worker stopped at a tile boundary.
         self.assertEqual(fly(525),(None,None))
         self.assertFalse(neighborhood.obsolete.is_set())
-        self.assertEqual(neighborhood.pending_revision,neighborhood.ground_revision)
+        self.assertEqual(neighborhood.pending_key[1],('later survey',))
 
     def test_slow_survey_extends_prefetch_lead(self):
         import os

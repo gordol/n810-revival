@@ -19,7 +19,7 @@ class SurveyGround(RegionalTerrain):
     covered: tuple=()
 
     def height(self,x,z):
-        from pnw.scene import surface
+        from pnw.elevation import surface
         if self.survey:
             child=self.survey
             if (child.origin.x<=x<=child.origin.x+(child.nx-1)*child.dx and
@@ -29,7 +29,7 @@ class SurveyGround(RegionalTerrain):
 
 
 def attach(field):
-    from pnw.scene import surface
+    from pnw.elevation import surface
     levels=json.loads((ASSETS/'uw-ground.json').read_text())['levels']
     samples=array('h')
     samples.frombytes(zlib.decompress((ASSETS/'uw-ground.cm.zlib').read_bytes()))

@@ -104,9 +104,7 @@ class Neighborhood:
         self.air_lead=3.
         self.air_snapshots=OrderedDict()
         self.air_cache_limit=2 if os.environ.get("POCKET_TERMUX")=="1" else 4
-        self.ground_signature=()
-        self.ground_revision=0
-        self.loaded_revision=0
+        self.loaded_key=None
         self.cell=None
         self.escapes=[]
         self.doors=[]
@@ -118,13 +116,6 @@ class Neighborhood:
         self.signals=[]
         self.parking={}
         self.foot_routes=()
-
-    def invalidate_ground(self,signature):
-        self.ground_signature=signature
-        self.ground_revision+=1
-        if self.pending:
-            self.obsolete.set()
-            if self.pending.cancel():self.pending=None
 
     def close(self):
         if self.pending:self.obsolete.set()
@@ -166,10 +157,16 @@ class Neighborhood:
                 if max(abs(p[0]-(cx+.5)*512),abs(p[1]-(cz+.5)*512))<=384:
                     return self.cell
             return math.floor(p[0]/512),math.floor(p[1]/512),airborne
+        detail=getattr(ground,'cell_detail',None)
+        def mesh_key(cell):
+            return cell,detail(*cell[:2])[1] if detail else ()
         here=tile_at((x,z))
         result=None,None
         if not airborne and (not self.cell or max(abs(a-b) for a,b in zip(here[:2],self.cell[:2]))>1):
             result=self.update(x,z,ground,field=field,bridges=bridges),None
+        if self.pending and self.pending_key!=mesh_key(self.pending_cell):
+            self.obsolete.set()
+            if self.pending.cancel():self.pending=None
         future=self.pending
         if future and future.done():
             snapshot=future.result()
@@ -179,39 +176,39 @@ class Neighborhood:
                 self.air_snapshots[self.pending_key]=snapshot
                 if len(self.air_snapshots)>self.air_cache_limit:
                     self.air_snapshots.popitem(last=False)
-            elif snapshot is not None and self.pending_revision==self.ground_revision:
+            elif snapshot is not None and self.pending_key==mesh_key(self.pending_cell):
                 if self.pending_cell==here:
                     mesh,walls,state=snapshot
                     self.__dict__.update(state)
-                    self.loaded_revision=self.pending_revision
+                    self.loaded_key=self.pending_key
                     result=mesh,walls
                 elif self.cell==here and self.pending_cell in (tile_at(ahead(3.)),tile_at(ahead(14.))):
                     return result
             self.pending=None
-        current_key=(here,self.ground_signature)
+        current_key=mesh_key(here)
         if airborne and self.cell is None and current_key not in self.air_snapshots:
             # During a cold start the aircraft can cross a cell before its
             # worker finishes. Use a matching survey whose detailed streets
             # still cover the aircraft, then continue toward the current cell.
             for cached_cell,signature in reversed(self.air_snapshots):
-                if signature!=self.ground_signature:continue
+                if (cached_cell,signature)!=mesh_key(cached_cell):continue
                 cx,cz=cached_cell[:2]
                 if max(abs(x-(cx+.5)*512),abs(z-(cz+.5)*512))<768:
                     current_key=(cached_cell,signature)
                     break
-        if airborne and current_key in self.air_snapshots and (self.cell!=here or self.loaded_revision!=self.ground_revision):
+        if airborne and current_key in self.air_snapshots and self.loaded_key!=current_key:
             mesh,walls,state=self.air_snapshots[current_key]
             self.air_snapshots.move_to_end(current_key)
             self.__dict__.update(state)
-            self.loaded_revision=self.ground_revision
+            self.loaded_key=current_key
             result=mesh,walls
         if self.pending:return result
         if airborne:aim=ahead(self.air_lead)
         else:aim=ahead(3.) if tile_at(ahead(3.))!=here else ahead(14.)
         key=tile_at(aim)
-        if self.cell!=here or self.loaded_revision!=self.ground_revision:aim,key=(x,z),here
-        if key!=self.cell or self.loaded_revision!=self.ground_revision:
-            self.pending_key=(key,self.ground_signature)
+        if self.loaded_key!=mesh_key(here):aim,key=(x,z),here
+        if mesh_key(key)!=self.loaded_key:
+            self.pending_key=mesh_key(key)
             if airborne and self.pending_key in self.air_snapshots:return result
             if not self.loader:self.loader=ThreadPoolExecutor(max_workers=1,thread_name_prefix='city-scenery')
             if airborne:aim=((key[0]+.5)*512,(key[1]+.5)*512)
@@ -219,7 +216,6 @@ class Neighborhood:
             self.submitted_at=time.monotonic()
             self.obsolete=Event()
             self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete)
-            self.pending_revision=self.ground_revision
         return result
 
     def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None,obsolete=None):
@@ -230,8 +226,11 @@ class Neighborhood:
             if self.room and self.room.contains(x,z):room=self.room
             else:room=min((door for door in self.doors if math.hypot(door.x-x,door.z-z)<7),
                           key=lambda door:math.hypot(door.x-x,door.z-z),default=None)
-        if self.cell==cell and room==self.room and self.loaded_revision==self.ground_revision:return None
-        self.loaded_revision=self.ground_revision
+        detail=getattr(ground,'cell_detail',None)
+        patches,signature=detail(*cell[:2]) if detail else (getattr(ground,'patches',()),())
+        key=(cell,signature)
+        if self.loaded_key==key and room==self.room:return None
+        self.loaded_key=key
         # Road and building faces share corners. Scope the height cache to this
         # mesh so the next survey revision always starts from fresh samples.
         ground=lru_cache(maxsize=1024)(ground)
@@ -284,7 +283,6 @@ class Neighborhood:
         from pnw.regional_roads import tile
         from pnw import carriageways
         from pnw.seattle_places import pavement_faces
-        patches=getattr(ground,'patches',())
         radius=3 if airborne else 2
         cells=sorted(((cell[0]+dx,cell[1]+dz) for dx in range(-radius,radius+1)
                       for dz in range(-radius,radius+1)),

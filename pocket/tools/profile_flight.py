@@ -69,11 +69,11 @@ def replay(args):
         before = time.monotonic()
         rect = draw_scene(view,ctx)
         if rect:
-            published.append((view.neighborhood.cell,view.neighborhood.loaded_revision) if view.neighborhood else None)
+            published.append(view.neighborhood.loaded_key if view.neighborhood else None)
             starts.append(before)
             draws.append(time.monotonic()-before)
             for i,slot in enumerate((109,110)):
-                patch=view.flight_surfaces.get(slot)
+                patch=view.elevation.tiles.get(slot)
                 survey_frames[i]+=bool(patch and getattr(patch[3],'offsets',None))
         if len(draws)==180:
             renderer=ctx.renderer_description

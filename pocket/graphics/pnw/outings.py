@@ -155,7 +155,7 @@ def build_world(outing,*,require_cache=False,prepare=False):
 def build_mesh(region,field,raw,aerial):
     mesh = terrain_grid_mesh(field, raw, aerial, region)
     if region=='sound':
-        from pnw.scene import surface
+        from pnw.elevation import surface
         def quad(points,color,material=0.):
             materials=material if isinstance(material,tuple) else (material,)*4
             a,b,c,d = (_VERTEX.pack(*point,*color,m) for point,m in zip(points,materials))
