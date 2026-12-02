@@ -60,8 +60,13 @@ def surface(field,x,z):
     i,j=min(int(fx),field.nx-2),min(int(fz),field.nz-2)
     u,v=fx-i,fz-j
     k=j*field.nx+i
-    a,b,c,d=(field.values[k+n] for n in (0,1,field.nx,field.nx+1))
-    return a+(b-a)*u+(c-a)*v if u+v<=1 else d+(c-d)*(1-u)+(b-d)*(1-v)
+    values=field.values
+    b,c=values[k+1],values[k+field.nx]
+    if u+v<=1:
+        a=values[k]
+        return a+(b-a)*u+(c-a)*v
+    d=values[k+field.nx+1]
+    return d+(c-d)*(1-u)+(b-d)*(1-v)
 
 
 
