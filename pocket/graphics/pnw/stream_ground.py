@@ -29,6 +29,23 @@ def window_key(x,z,width):
     return tuple(round(v/stride)*stride/PATCH_STEP for v in (x,z))
 
 
+def next_window(x,z,velocity,width,current):
+    """Return travel time and tile across the first boundary on the velocity ray."""
+    stride=width/2
+    times=[]
+    for position,key,speed in zip((x,z),current,velocity):
+        if speed:
+            edge=key*PATCH_STEP+math.copysign(stride/2,speed)
+            times.append(max(0.,(edge-position)/speed))
+        else:
+            times.append(math.inf)
+    arrival=min(times)
+    if not math.isfinite(arrival):return None
+    key=tuple(k+math.copysign(stride/PATCH_STEP,speed) if math.isclose(t,arrival,abs_tol=1e-9) else k
+              for k,speed,t in zip(current,velocity,times))
+    return arrival,key
+
+
 def raster_samples(raw):
     from PIL import Image
     with Image.open(BytesIO(raw)) as image:

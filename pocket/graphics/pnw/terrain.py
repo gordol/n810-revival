@@ -536,6 +536,9 @@ class FlightHorizon:
         self.stream_parent=None
         self.ahead=None
         self.pending_parent=None
+        self.submitted_at=0.
+        self.survey_seconds=0.
+        self.horizon_seconds=0.
 
     def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,flight_speed=0.,velocity=(0.,0.)):
         now=time.monotonic()
@@ -563,24 +566,25 @@ class FlightHorizon:
             stream=False
         prediction=None
         if stream:
-            from pnw.stream_ground import MEDIUM_WIDTH,FINE_WIDTH,window_key,streamed_patch,fine_available
+            from pnw.stream_ground import MEDIUM_WIDTH,FINE_WIDTH,window_key,next_window,streamed_patch,fine_available
             medium=window_key(x,z,MEDIUM_WIDTH)
             # At cruise the plane crosses a half-window before a new survey
             # can be prepared. Keep the 1.28 km parent in view until approach.
             fine=window_key(x,z,FINE_WIDTH) if flight_speed*3<FINE_WIDTH/2 and fine_available(x,z) else None
             # Prepare at most one upcoming window. Keep its CPU mesh out of the
             # renderer and height queries until the actual position calls for it.
-            speed=math.hypot(*velocity)
-            if speed:
+            if any(velocity):
+                # A running horizon job cannot be preempted. Allow time for
+                # that job and the survey build before the next crossing.
+                lead=min(12.,max(3.,self.horizon_seconds+self.survey_seconds))
+                earliest=math.inf
                 for slot,width,current in ((109,MEDIUM_WIDTH,medium),(110,FINE_WIDTH,fine)):
                     if current is None:continue
-                    lead=min(3.,width/(2*speed))
-                    tx,tz=x+velocity[0]*lead,z+velocity[1]*lead
-                    key=window_key(tx,tz,width)
-                    if key==current:continue
-                    if slot==110 and (window_key(tx,tz,MEDIUM_WIDTH)!=medium or not fine_available(tx,tz)):continue
+                    arrival,key=next_window(x,z,velocity,width,current)
+                    if arrival>lead or arrival>=earliest:continue
+                    if slot==110 and not fine_available(key[0]*PATCH_STEP,key[1]*PATCH_STEP):continue
                     prediction=(slot,(key,width))
-                    break
+                    earliest=arrival
         neighborhood=(west,east,south,north,radius,(medium,fine,prediction) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
         if self.settled==neighborhood:return [],None
         self.settled=None
@@ -611,6 +615,11 @@ class FlightHorizon:
                     ready=self.ahead
                 self.ahead=None
         if ready is None and self.job and self.job.done():
+            elapsed=now-self.submitted_at
+            if self.pending[0]>=109:
+                self.survey_seconds=max(elapsed,.9*self.survey_seconds)
+            else:
+                self.horizon_seconds=max(elapsed,.9*self.horizon_seconds)
             try:rgb,relief=self.job.result()
             except (ValueError,OSError,ImportError,subprocess.SubprocessError,sqlite3.Error):
                 self.retry[self.pending]=now+60.
@@ -642,6 +651,7 @@ class FlightHorizon:
                 if stream and slot==110 and self.resident.get(109)!=wanted[109]:continue
                 self.pending_parent=wanted.get(109) if stream and slot==110 else None
                 self.pending=slot,entry
+                self.submitted_at=now
                 if stream and slot>=109:
                     parent=self.stream_parent if slot==110 else field
                     self.job=self.pool.submit(streamed_patch,entry[0],parent,entry[1],field)

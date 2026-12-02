@@ -177,6 +177,25 @@ class OutingTests(unittest.TestCase):
             self.assertIsNone(horizon.ahead)
             self.assertEqual(horizon.resident[109][0],crossing[1])
 
+    def test_slow_survey_extends_prefetch_lead(self):
+        import os
+        from unittest.mock import patch
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium'}), patch(
+                'pnw.stream_ground.fine_available',return_value=False), patch(
+                'pnw.stream_ground.streamed_patch',return_value=(b'image',('height','mesh'))), patch(
+                'pnw.terrain.time.monotonic') as clock:
+            clock.return_value=0.
+            horizon.update(160,0,None,'Local',velocity=(40,0))
+            horizon.job.result()
+            clock.return_value=5.
+            horizon.update(160,0,None,'Local',velocity=(40,0))
+            horizon.update(160,0,None,'Local',velocity=(40,0))
+            # Four seconds from this boundary, beyond the initial three-second lead.
+            self.assertEqual(horizon.pending,(109,((640/pnw_terrain.PATCH_STEP,0),1280)))
+            horizon.job.result()
+
     def test_prefetched_fine_window_uses_its_active_parent(self):
         import os
         from unittest.mock import patch
