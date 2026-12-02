@@ -74,19 +74,21 @@ def replay(args):
     draws,starts = [],[]
     survey_frames = [0,0]
 
+    tile_uploads=tile_reuses=upload_vertices=resident_vertices=residual_vertices=0
     builds=[]
     published=[]
     prepare=Neighborhood.prepare_drive
     def prepare_neighborhood(*args):
         start=time.monotonic()
         snapshot=prepare(*args)
-        if snapshot is not None:builds.append((time.monotonic()-start,len(snapshot[0])//7))
+        if snapshot is not None:builds.append((time.monotonic()-start,(len(snapshot[0])+sum(map(len,snapshot[2]["render_tiles"])))//7))
         return snapshot
     Neighborhood.prepare_drive=staticmethod(prepare_neighborhood)
 
     def draw(view,ctx):
         if not view.glider or not view.world or view.outing!='seaplane':
             return draw_scene(view,ctx)
+        nonlocal tile_uploads,tile_reuses,upload_vertices,resident_vertices,residual_vertices
         index = len(draws)
         # Cross several scenery cells, then slow to exercise the 1 m window.
         along = min(index,120)*12 + max(0,index-120)
@@ -109,10 +111,22 @@ def replay(args):
         craft.altitude = 160. if tour else view.terrain_height(craft.x,craft.z)+65
         craft.throttle,craft.roll_state = .8,'airborne'
         view.camera = craft.x,craft.z,craft.heading,-.07
+        prior=view.city_tile_slots
         before = time.monotonic()
         rect = draw_scene(view,ctx)
         if rect:
-            published.append(view.neighborhood.loaded_key if view.neighborhood else None)
+            if prior is not view.city_tile_slots:
+                for tile in view.neighborhood.render_tiles:
+                    if tile.serial in prior:
+                        tile_reuses+=1
+                        resident_vertices+=len(tile)//7
+                    else:
+                        tile_uploads+=1
+                        upload_vertices+=len(tile)//7
+            state=view.neighborhood.loaded_key if view.neighborhood else None
+            if state and (not published or state!=published[-1]):
+                residual_vertices+=view.stand_count
+            published.append(state)
             starts.append(before)
             draws.append(time.monotonic()-before)
             for i,slot in enumerate((109,110)):
@@ -138,6 +152,8 @@ def replay(args):
                 neighborhood_build_ms=distribution([seconds for seconds,_ in completed]) if completed else None,
                 largest_neighborhood_vertices=max((count for _,count in completed),default=0),
                 frames_with_neighborhood=sum(bool(state and state[0]) for state in published),
+                tile_uploads=tile_uploads,tile_reuses=tile_reuses,uploaded_tile_vertices=upload_vertices,reused_tile_vertices=resident_vertices,
+                uploaded_neighborhood_vertices=residual_vertices+upload_vertices,
                 neighborhood_changes=sum(a!=b for a,b in zip(published,published[1:])),
                 medium_frames=survey_frames[0],fine_frames=survey_frames[1])),flush=True)
             raise SystemExit(0)

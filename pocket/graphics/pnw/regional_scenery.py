@@ -2,6 +2,7 @@
 from array import array
 from collections import OrderedDict,deque
 from functools import lru_cache
+from itertools import count
 import json
 import math
 import os
@@ -9,11 +10,47 @@ from pathlib import Path
 import sqlite3
 from struct import Struct
 from threading import Event
+from weakref import WeakValueDictionary
 import time
 import zlib
 from pnw.terrain import location
 
 ASSETS=Path(__file__).resolve().parents[1]/'assets/seattle'
+
+class FlightTile(array):
+    serials=count(1)
+
+    def __new__(cls,vertices):
+        tile=super().__new__(cls,'f')
+        tile.frombytes(vertices.cast('B'))
+        tile.serial=next(cls.serials)
+        tile.obstacles=None
+        return tile
+
+
+class FlightTileCache(OrderedDict):
+    def __init__(self):
+        super().__init__()
+        self.identical=WeakValueDictionary()
+        self.bytes=0
+        self.limit=(8 if os.environ.get('POCKET_TERMUX')=='1' else 24)*1024**2
+
+    def capture(self,key,vertices):
+        # A survey revision may cover a tile without changing its geometry.
+        # Reuse resident buffers and collision indices after checking every byte.
+        data=vertices.cast('B')
+        fingerprint=(len(data),zlib.crc32(data))
+        mesh=self.identical.get(fingerprint)
+        if mesh is None or memoryview(mesh).cast('B')!=data:
+            mesh=FlightTile(vertices)
+            self.identical[fingerprint]=mesh
+        self[key]=mesh
+        self.bytes+=len(mesh)*mesh.itemsize
+        while len(self)>192 or self.bytes>self.limit:
+            _,removed=self.popitem(last=False)
+            self.bytes-=len(removed)*removed.itemsize
+        return mesh
+
 
 @lru_cache(maxsize=1)
 def authored_footprints():
@@ -163,10 +200,11 @@ class Neighborhood:
         self.loader=self.pending=self.pending_cell=None
         self.air_lead=3.
         self.air_snapshots=OrderedDict()
-        self.flight_tile_meshes=OrderedDict()
+        self.flight_tile_meshes=FlightTileCache()
         self.flight_tile_base=None
         self.air_cache_limit=2 if os.environ.get("POCKET_TERMUX")=="1" else 4
         self.loaded_key=None
+        self.render_tiles=[]
         self.cell=None
         self.escapes=[]
         self.doors=[]
@@ -199,7 +237,10 @@ class Neighborhood:
             staging.foot_routes=foot_traffic.neighborhood_routes(path,cx,cz)
             walls=StreetObstacles(mesh,len(mesh)//7)
             fence_colliders(x,z,ground,walls)
-            state={k:getattr(staging,k) for k in ('cell','escapes','doors','room','places','signals','parking','wildlife','foot_routes')}
+            for tile in staging.render_tiles:
+                if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
+                walls.include(tile.obstacles)
+            state={k:getattr(staging,k) for k in ('cell','escapes','doors','room','places','signals','parking','wildlife','foot_routes','render_tiles')}
             return mesh,walls,state
         finally:staging.close()
 
@@ -283,7 +324,7 @@ class Neighborhood:
             self.obsolete=Event()
             if field is not self.flight_tile_base:
                 self.flight_tile_base=field
-                self.flight_tile_meshes=OrderedDict()
+                self.flight_tile_meshes=FlightTileCache()
             self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes if airborne else None)
         return result
 
@@ -307,6 +348,7 @@ class Neighborhood:
         self.escapes=[]
         self.doors=[]
         self.cell=cell
+        self.render_tiles=[]
         mesh=array('f');self.places=[];self.signals=[];self.parking={}
         pack_triangle=Struct('=21f').pack
         pack_vertex=Struct('=7f').pack
@@ -389,10 +431,30 @@ class Neighborhood:
         detail_limit=180000 if airborne else 219000
         path=database_path().resolve()
         # Give every nearby street priority over buildings and distant pavement.
+        revision=path.stat().st_mtime_ns if airborne else None
+        retained_vertices=0
+        def retain(chunk):
+            nonlocal retained_vertices
+            if chunk:
+                self.render_tiles.append(chunk)
+                retained_vertices+=len(chunk)//7
         drawn_junctions=set()
         for tx,tz in nearby+[ij for ij in cells if ij not in nearby]:
             if obsolete and obsolete.is_set():return None
             local=(tx,tz) in nearby
+            road_key=None
+            road_patches=patches
+            start_road=len(mesh)
+            if tile_meshes is not None and detail:
+                # Segments are <=48 m and assigned by midpoint. Include a
+                # margin for their widths, miters and junction mouths.
+                road_patches,road_surface=detail(tx,tz,512)
+                road_key=('roads',path,revision,tx,tz,local,road_surface)
+                if road_key in tile_meshes:
+                    chunk=tile_meshes[road_key]
+                    tile_meshes.move_to_end(road_key)
+                    retain(chunk)
+                    continue
             road_quads=list(airport_road_cells().get((tx,tz),()))
             segments=tile(path,tx,tz)
             # In flight the same outer tile should show the same streets
@@ -400,7 +462,7 @@ class Neighborhood:
             distant_roads=not local and (len(segments)>64 if airborne else len(mesh)//7>=90000)
             if distant_roads:
                 segments=tuple(row for row in segments if row[-1]>=4.5)
-            if not segments and not road_quads:continue
+            if not segments and not road_quads and road_key is None:continue
             style_row=self.db.execute('SELECT data FROM road_styles WHERE tx=? AND tz=?',(tx,tz)).fetchone() if self.road_styles and local else None
             styles=zlib.decompress(style_row[0]) if style_row else ()
             from pnw.regional_roads import road_joints
@@ -415,7 +477,7 @@ class Neighborhood:
                 enx,enz=-enx,-enz
                 if trim_a:junctions[a]=True
                 if trim_b:junctions[b]=True
-                if index<len(styles) and len(mesh)//7<88000:
+                if index<len(styles) and ((len(mesh)-start_road)//7<9800 if airborne else len(mesh)//7<88000):
                     lanes=styles[index]&15
                     directed=styles[index]&16
                     for divider in range(1,lanes):
@@ -432,11 +494,15 @@ class Neighborhood:
                                 cross=offset+edge/w
                                 corners.append((sx+(ex-sx)*f+(snx+(enx-snx)*f)*cross,
                                                 sz+(ez-sz)*f+(snz+(enz-snz)*f)*cross))
-                            for poly in pavement_faces(corners,field,patches):
+                            for poly in pavement_faces(corners,field,road_patches):
                                 vs=[(u,ground(u,v)+.064,v) for u,v in poly]
                                 for k in range(1,len(vs)-1):
                                     face((vs[0],vs[k],vs[k+1]),(.85,.70,.36) if center else (.85,.85,.8),0.)
                 road_quads.append(((sx-snx,sz-snz),(ex-enx,ez-enz),(ex+enx,ez+enz),(sx+snx,sz+snz)))
+            if road_key is not None:
+                # Junction centers belong to the tile containing the node, even
+                # when its connecting segments are stored across the boundary.
+                junctions=(p for p in mouths if (math.floor(p[0]/512),math.floor(p[1]/512))==(tx,tz))
             for p in junctions:
                 if p in drawn_junctions:continue
                 drawn_junctions.add(p)
@@ -446,16 +512,22 @@ class Neighborhood:
                 rim.sort(key=lambda q:math.atan2(q[1]-p[1],q[0]-p[0]))
                 road_quads.extend((p,q,r) for q,r in zip(rim,rim[1:]+rim[:1]))
             for corners in road_quads:
-                for polygon in pavement_faces(corners,field,patches):
+                for polygon in pavement_faces(corners,field,road_patches):
                     vertices=[(u,ground(u,v)+.031,v) for u,v in polygon]
                     for i in range(1,len(vertices)-1):
                         face((vertices[0],vertices[i],vertices[i+1]),(.27,.28,.28),.249)
-        sidewalk_limit=min(148000,len(mesh)//7+54000)
+            if road_key is not None:
+                chunk=tile_meshes.capture(road_key,memoryview(mesh)[start_road:])
+                del mesh[start_road:]
+                retain(chunk)
+        def vertex_count():
+            return len(mesh)//7+retained_vertices
+        sidewalk_limit=min(148000,vertex_count()+54000)
         for tx,tz in nearby:
             if obsolete and obsolete.is_set():return None
             for (blob,) in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='sidewalk'",(tx,tz)):
                 for corners in json.loads(zlib.decompress(blob)):
-                    if len(mesh)//7>=sidewalk_limit:break
+                    if vertex_count()>=sidewalk_limit:break
                     if math.hypot(corners[0][0]/10-x,corners[0][1]/10-z)>530:continue
                     pieces=carriageways.sidewalk([(u/10,v/10) for u,v in corners],path)
                     for piece in pieces:
@@ -468,8 +540,8 @@ class Neighborhood:
                             face((verts[0],verts[i],verts[i+1]),(.68,.66,.61),.260)
         if not airborne:
             from pnw.foot_traffic import draw_paths
-            draw_paths(path,nearby,x,z,ground,face,min(12000,246000-len(mesh)//7))
-            street_name_signs(nearby,x,z,ground,face,min(16000,240000-len(mesh)//7))
+            draw_paths(path,nearby,x,z,ground,face,min(12000,246000-vertex_count()))
+            street_name_signs(nearby,x,z,ground,face,min(16000,240000-vertex_count()))
         # Reserve crowns in each occupied tile before close-up detail can
         # exhaust the mesh. A dense stand should thin across its whole area.
         woodland={}
@@ -480,7 +552,7 @@ class Neighborhood:
             if points:woodland[tx,tz]=points
         weights={cell_key:4 if cell_key in nearby else 1 for cell_key in woodland}
         total=sum(weights.values())
-        forest_budget=min(70000 if airborne else 106000,max(0,detail_limit-18000-len(mesh)//7))
+        forest_budget=min(70000 if airborne else 106000,max(0,detail_limit-18000-vertex_count()))
         for key,points in woodland.items():
             budget=forest_budget*weights[key]//total
             # Each low canopy costs twelve vertices. Divide the tile into
@@ -540,7 +612,7 @@ class Neighborhood:
                                 buildings.setdefault((i,j),[]).append((l,r,b,t))
                 if kind=='signal':
                     self.signals.append((row[0]/10,row[1]/10));continue
-                if len(mesh)//7>detail_limit:continue
+                if vertex_count()>detail_limit:continue
                 drawn.add(rowid)
                 if kind=='garden':
                     points=[(u/10,v/10) for u,v in row]
@@ -552,7 +624,7 @@ class Neighborhood:
                     from pnw.quad import TREE_KEYS
                     for px,pz in positions:
                         if kind=='tree' and (row[0],row[1]) in TREE_KEYS:continue
-                        if len(mesh)//7>detail_limit:break
+                        if vertex_count()>detail_limit:break
                         if carriageways.contains(px,pz,path):continue
                         seed=(int(px*10)*73+int(pz*10)*19)&255
                         y=ground(px,pz)
@@ -602,16 +674,16 @@ class Neighborhood:
                     doors=[] if not authored and roof and height>3.4 else None
                     frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
                                    doors,room)
-                    if doors and len(mesh)//7<=246000:
+                    if doors and vertex_count()<=246000:
                         self.doors.extend(doors)
                         if room in doors:self.room=room
-                    if len(mesh)//7>246000:del mesh[start:]
+                    if vertex_count()>246000:del mesh[start:]
                     storefront_vertices+=(len(mesh)-start)//7
                     if authored:continue
                 if (kind=='house' or metadata and metadata[0].get('home')) and roof and not doors:
                     from pnw.homes import house
                     house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0] if metadata else {},
-                          ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and len(mesh)//7<240000)
+                          ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and vertex_count()<240000)
                     continue
                 top=ground(px,pz)+height
                 if kind=='garage':
@@ -644,7 +716,7 @@ class Neighborhood:
                 for a,b in zip(points,points[1:]+points[:1]):
                     av=(a[0],ground(*a)-1,a[1]);bv=(b[0],ground(*b)-1,b[1])
                     at=(a[0],top,a[1]);bt=(b[0],top,b[1])
-                    if not airborne and height>=5 and math.hypot(x-px,z-pz)<360 and len(mesh)//7<224000:
+                    if not airborne and height>=5 and math.hypot(x-px,z-pz)<360 and vertex_count()<224000:
                         for piece in carriageways.frontage_pavement(a,b,path):
                             for polygon in pavement_faces(piece,field,patches):
                                 vs=[(u,ground(u,v)+.122,v) for u,v in polygon]
@@ -676,7 +748,6 @@ class Neighborhood:
                         ladder=escape(points,ground,top,face)
                         if ladder:self.escapes.append(ladder)
                     for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
-        if airborne:revision=path.stat().st_mtime_ns
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
             tile_key=None
@@ -685,7 +756,7 @@ class Neighborhood:
                 # Reuse finished vertices across overlapping flight neighborhoods.
                 tile_key=(path,revision,tx,tz,detail(tx,tz)[1])
                 if tile_key in tile_meshes:
-                    mesh.extend(tile_meshes[tile_key])
+                    retain(tile_meshes[tile_key])
                     tile_meshes.move_to_end(tile_key)
                     continue
                 tile_start=len(mesh)
@@ -693,7 +764,7 @@ class Neighborhood:
                 rows=flight_silhouettes(path,revision,tx,tz)
                 budget=1600
             else:
-                budget=min(1000,246000-len(mesh)//7)
+                budget=min(1000,246000-vertex_count())
                 if budget<12:continue
                 blobs=self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house','tree')",(tx,tz))
                 rows=((i,kind,json.loads(zlib.decompress(blob))) for i,kind,blob in blobs if i not in drawn)
@@ -733,8 +804,9 @@ class Neighborhood:
                     face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
                 budget-=9*len(outline)-6
             if tile_key is not None:
-                tile_meshes[tile_key]=mesh[tile_start:]
-                if len(tile_meshes)>96:tile_meshes.popitem(last=False)
+                chunk=tile_meshes.capture(tile_key,memoryview(mesh)[tile_start:])
+                del mesh[tile_start:]
+                retain(chunk)
         from pnw.park_wildlife import habitat_sites
         from pnw.seattle_places import nearby_driving_segments
         def blocked(px,pz,radius):

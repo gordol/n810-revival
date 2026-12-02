@@ -31,7 +31,8 @@ class OutingTests(unittest.TestCase):
                 'pnw.terrain.urlopen',side_effect=lambda url,timeout:BytesIO(tile if 'terrarium' in url else aerial)),patch(
                 'pnw.terrain.subprocess.run',side_effect=AssertionError('unexpected worker process')):
             for region in ('sound','hoh'):
-                self.assertEqual(set(pnw_terrain.elevations(region)),{12})
+                decoded=pnw_terrain.elevations(region)
+                self.assertEqual(set(decoded[:241]),{12})
             self.assertEqual(len(pnw_terrain.sound_aerial()),1280*1536*3)
             panel.cache_clear()
             try:
@@ -183,6 +184,48 @@ class OutingTests(unittest.TestCase):
             vehicle.advance(.5,ground,(-1.,1.,-1.,1.))
             if mode=='boat':self.assertEqual(vehicle.z,1.)
             else:self.assertGreater(vehicle.z,1.)
+
+    def test_rebuilt_identical_tile_retains_its_collision_index_and_gpu_identity(self):
+        from array import array
+        from pnw.regional_scenery import FlightTileCache
+        cache=FlightTileCache()
+        values=array('f',range(21))
+        first=cache.capture('first',memoryview(values))
+        first.obstacles=object()
+        self.assertIs(cache.capture('new survey',memoryview(values)),first)
+        values[1]+=1
+        self.assertIsNot(cache.capture('changed surface',memoryview(values)),first)
+
+    def test_flight_swaps_only_changed_gpu_tiles(self):
+        from array import array
+        from unittest.mock import Mock
+        from pnw.regional_scenery import FlightTile
+        from pnw.scene import RainierView
+        vertices=array('f',[0.,1.,0.,.2,.3,.4,0.]*3)
+        a,b,c=(FlightTile(memoryview(vertices)) for _ in range(3))
+        self.assertEqual(a,vertices)
+        calls=[]
+        upload=Mock(side_effect=lambda handle,n,slots,ptrs,counts:calls.append(list(zip(slots,counts))))
+        ctx=SimpleNamespace(handle=None,check=lambda _:None,lib=SimpleNamespace(pocket_scene_city_tiles=upload))
+        view=SimpleNamespace(city_tile_slots={})
+        for wanted in ((a,b),(b,c),(c,b),()):
+            RainierView.present_city_tiles(view,ctx,wanted)
+        self.assertEqual(calls,[[(0,3),(1,3)],[(0,3)],[(0,0),(1,0)]])
+
+    def test_sand_point_legacy_spike_is_corrected_on_cached_load(self):
+        from array import array
+        import tempfile,zlib
+        from unittest.mock import patch
+        _,_,_,_,nx,nz=pnw_terrain.GRIDS['sound']
+        index=264*nx+107
+        with tempfile.TemporaryDirectory() as tmp,patch('data_paths.rainier_cache',return_value=Path(tmp)):
+            samples=array('h',[5])*(nx*nz)
+            samples[index]=292
+            if sys.byteorder!='little':samples.byteswap()
+            (Path(tmp)/'sound-terrarium-v1.i16.zlib').write_bytes(zlib.compress(samples.tobytes()))
+            loaded=pnw_terrain.elevations('sound')
+            self.assertEqual(loaded[index],7)
+            self.assertEqual(loaded[0],5)
 
     def test_neighborhood_prioritizes_center_and_reuses_tiles_after_crossing(self):
         from unittest.mock import patch

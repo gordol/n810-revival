@@ -148,6 +148,15 @@ class StreetObstacles:
                 self.add_wall(*wall)
                 previous_wall=wall
 
+    def include(self,other):
+        """Combine finished tile indices, sharing their immutable cell contents."""
+        for key,edges in other.cells.items():
+            self.cells.setdefault(key,set()).update(edges)
+        for target,source in ((self.roofs,other.roofs),(self.pavement,other.pavement)):
+            for key,triangles in source.items():
+                target[key]=target[key]+triangles if key in target else triangles
+        self.wall_tops.clear()
+
     def add_wall(self,ax,az,bx,bz,low,high):
         self.wall_tops.clear()
         edge=(ax,az,bx-ax,bz-az,low,high)

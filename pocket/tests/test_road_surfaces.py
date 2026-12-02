@@ -32,6 +32,19 @@ class RoadSurfaceTests(unittest.TestCase):
                 self.assertAlmostEqual(surface(parent,x,z),sum(surface(parent,*p) for p in (a,b,c))/3)
         self.assertAlmostEqual(area,10.)
 
+    def test_shared_tile_keeps_roof_and_wall_contacts_after_crossing(self):
+        from array import array
+        roof=array('f',(v for x,z in ((0,0),(8,0),(0,8)) for v in (x,3.,z,.3,.3,.3,0.)))
+        tile=StreetObstacles(roof,3)
+        tile.add_wall(0,0,0,8,0,3)
+        for _ in range(2):
+            neighborhood=StreetObstacles([],0)
+            neighborhood.include(tile)
+            self.assertEqual(neighborhood.roof_height(1,1),3)
+            self.assertIsNotNone(neighborhood.contact(.1,1,1,.3))
+            neighborhood.add_wall(4,0,4,8,0,3)
+            self.assertIsNone(tile.contact(4.1,1,1,.3))
+
     def test_elliott_way_width_follows_the_mapped_lane_count(self):
         from pnw.seattle_places import street_lines
         widths={width for name,_,_,width,_ in street_lines('seattle') if name=='Elliott Way'}

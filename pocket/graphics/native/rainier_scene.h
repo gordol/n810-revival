@@ -609,6 +609,33 @@ static void flight_sail_vertex(int powered,float u,float chord,float puff,float 
  glVertex3f(3.65f*u,height,-depth+chord*length);
 }
 
+/* Publish the changed slots once per neighborhood swap. All other VBOs and
+ * their culling bounds remain resident. A zero count evicts a slot. */
+int pocket_scene_city_tiles(void *ptr,unsigned n,const unsigned *slots,const float *const *meshes,const unsigned *counts){
+ struct gpu_scene *s=ptr;
+ if(!s || n>98 || !slots || !meshes || !counts)return SDL_SetError("Invalid regional tile update");
+ if(scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
+ for(unsigned i=0;i<n;i++){
+  unsigned slot=slots[i],count=counts[i];const float *mesh=meshes[i];
+  if(slot>=98 || count%3 || count>INT_MAX/(7*sizeof(float)) || (count && !mesh))
+   return SDL_SetError("Invalid regional tile buffer");
+  struct city_tile *tile=&s->city_tiles[slot];
+  if(!count){
+   glDeleteBuffers(1,&tile->buffer);free(tile->bounds);memset(tile,0,sizeof *tile);continue;
+  }
+  if(!tile->buffer)glGenBuffers(1,&tile->buffer);
+  glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
+  GLint bytes=count*7*sizeof(float),allocated=0;
+  glBufferData(GL_ARRAY_BUFFER,bytes,mesh,GL_STATIC_DRAW);
+  glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&allocated);
+  if(allocated!=bytes){glBindBuffer(GL_ARRAY_BUFFER,0);return SDL_SetError("Could not allocate regional tile buffer");}
+  river_bounds_build(&tile->bounds,mesh,count);
+  tile->extent=river_vertex_bounds(mesh,count);tile->count=count;
+ }
+ glBindBuffer(GL_ARRAY_BUFFER,0);
+ return 0;
+}
+
 int pocket_scene_drop_flight_photo(void *ptr,unsigned slot){
  struct gpu_scene *s=ptr;
  if(!s||slot>=111||scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
@@ -1456,6 +1483,15 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   river_draw_land(s->grove_blocks,0,grove_count,0,&frustum,0);
   glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  }
+ for(unsigned slot=0;slot<98;slot++){
+  struct city_tile *tile=&s->city_tiles[slot];
+  if(!tile->count || river_outside_view(&frustum,&tile->extent,0))continue;
+  glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
+  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
+  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
+  river_draw_land(tile->bounds,0,tile->count,0,&frustum,0);
+ }
+ glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  if(high){
   glUseProgram(0);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
   for(unsigned i=0;i<na;i++){

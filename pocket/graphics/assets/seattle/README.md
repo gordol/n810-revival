@@ -222,3 +222,5 @@ The street-lanes.json supplement records mapped lane counts and one-way status b
 
 Freight container dimensions and end hardware follow the [40-foot standard container drawing](https://www.americanconex.com/wp-content/uploads/2025/06/40FT-STANDARD-SHIPPING-CONTAINER-AMERICAN-CONEX.pdf).
 The locomotive is a generic North American wide-nose diesel with three axles per truck. Its radiator, cab and hood use [BNSF road locomotives](https://m.bnsf.com/news-media/railtalk/heritage/bnsf-america-250-locomotives.html) as visual references. The geometry, paint and steel textures are procedural.
+
+The Lake Washington overview uses USGS 3DEP 1/3 arc-second bare-earth elevations, sampled at the existing Sound mesh vertices and rounded to metres. The compressed grid is stored south-first. Regenerate it with `python3 pocket/tools/bake_lake_overview.py /path/to/sound-medium.vrt` using Python with GDAL. [USGS 3DEP elevation products](https://www.usgs.gov/3d-elevation-program/about-3dep-products-services)

@@ -66,6 +66,17 @@ def elevations(region):
         data.frombytes(zlib.decompress(path.read_bytes()))
         if len(data)!=nx*nz:raise ValueError('Incomplete outing grid')
         if sys.byteorder!='little':data.byteswap()
+        if region=='sound':
+            from struct import unpack_from
+            overview=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle/lake-overview.i16.zlib').read_bytes())
+            left,bottom,width,height=unpack_from('<4H',overview)
+            values=array('h')
+            values.frombytes(overview[8:])
+            if sys.byteorder!='little':values.byteswap()
+            if len(values)!=width*height or left+width>nx or bottom+height>nz:raise ValueError('Invalid lake overview')
+            for j in range(height):
+                start=(bottom+j)*nx+left
+                data[start:start+width]=values[j*width:(j+1)*width]
         return data
     try:return read(dest)
     except (FileNotFoundError,zlib.error,ValueError):pass

@@ -81,17 +81,17 @@ class Elevation:
                 self._versions[slot]=getattr(grid,'offsets',None) or (None if grid is base else object())
             versions_by_rank[rank]=self._versions[slot]
 
-        @lru_cache(maxsize=32)
-        def cell_detail(i,j):
+        @lru_cache(maxsize=192)
+        def cell_detail(i,j,radius=2600):
             # Covers the seven-cell scenery mesh and its approach geometry.
             x,z=(i+.5)*512,(j+.5)*512
             local=[]
             for rank,u,v,half,grid in reversed(detail):
-                if abs(u-x)>half+2600 or abs(v-z)>half+2600:continue
+                if abs(u-x)>half+radius or abs(v-z)>half+radius:continue
                 if isinstance(grid,AlignedRelief):
                     limits=grid.changed_bounds
-                    if not limits or (limits[0]>x+2600 or limits[1]<x-2600 or
-                                      limits[2]>z+2600 or limits[3]<z-2600):grid=base
+                    if not limits or (limits[0]>x+radius or limits[1]<x-radius or
+                                      limits[2]>z+radius or limits[3]<z-radius):grid=base
                 if grid is base and not any(other is not base and
                         abs(u-a)<=half+r and abs(v-b)<=half+r for _,a,b,r,other in local):continue
                 local.append((rank,u,v,half,grid))

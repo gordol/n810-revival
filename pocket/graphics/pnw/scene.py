@@ -795,6 +795,7 @@ class RainierView:
         self.gait=FootGait()
         self.parked_bike=None
         self.third_person=False
+        self.city_tile_slots={}
         self.neighborhood=None
         self.notebook=None
         self.lens=self.binoculars=False
@@ -1795,6 +1796,7 @@ class RainierView:
             release=self.context.lib.pocket_scene_rainier_release
             release.argtypes=[C.c_void_p];release.restype=None
             release(self.context.handle)
+        self.city_tile_slots.clear()
         self.context=None
         self.album=[]
         self.album_book=None
@@ -2525,6 +2527,26 @@ class RainierView:
         if changes:self.pending_relief=candidate,changes
         return candidate
 
+    def present_city_tiles(self,ctx,tiles):
+        resident=self.city_tile_slots
+        wanted={tile.serial:tile for tile in tiles}
+        if wanted.keys()==resident.keys():return
+        retained={key:slot for key,slot in resident.items() if key in wanted}
+        available=iter(sorted(set(range(98))-set(retained.values())))
+        updates=[]
+        for key,tile in wanted.items():
+            if key in retained:continue
+            slot=next(available)
+            updates.append((slot,tile.buffer_info()[0],len(tile)//7))
+            retained[key]=slot
+        updates.extend((slot,None,0) for slot in sorted(set(resident.values())-set(retained.values())))
+        slots,buffers,counts=zip(*updates)
+        n=len(updates)
+        upload=ctx.lib.pocket_scene_city_tiles
+        upload.argtypes=[C.c_void_p,C.c_uint,C.POINTER(C.c_uint),C.POINTER(C.c_void_p),C.POINTER(C.c_uint)]
+        ctx.check(upload(ctx.handle,n,(C.c_uint*n)(*slots),(C.c_void_p*n)(*buffers),(C.c_uint*n)(*counts)))
+        self.city_tile_slots=retained
+
     def present_flight_elevation(self,ctx):
         if not self.pending_relief:return
         candidate,changes=self.pending_relief
@@ -2764,6 +2786,7 @@ class RainierView:
         photo_index=next((i for i,p in enumerate(self.subjects) if p[0]==self.shutter),-1)
         sun_angle=(.64,-.82,.64,.64-self.age*math.tau/720)[self.time_mode]
         center=(0,0)
+        if self.upload:self.present_city_tiles(ctx,())
         stand_ptr=None
         upload_shade=self.upload
         sound_region=self.outing is not None and self.outing!='hoh'
@@ -2827,6 +2850,7 @@ class RainierView:
             self.present_flight_elevation(ctx)
             terrain=self.elevation
             if stand is not None:
+                self.present_city_tiles(ctx,self.neighborhood.render_tiles)
                 self.refresh_parked_cars(x,z)
                 self.nearby_walls=prepared_walls or StreetObstacles(stand,len(stand)//7)
                 if not airborne and prepared_walls is None:
