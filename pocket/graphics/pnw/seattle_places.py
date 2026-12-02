@@ -711,7 +711,8 @@ class BridgeRoads:
         # Resolve by tangent and lateral distance independently of the camera.
         best=None
         sn,cs=math.sin(heading),math.cos(heading)
-        for bridge,kind,width,(ax,az),(bx,bz),length,y,grade in self.spans_at(x,z):
+        for span in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+            bridge,kind,width,(ax,az),(bx,bz),length,_,_=span
             dx,dz=(bx-ax)/length,(bz-az)/length
             if kind=='footway' and not self.allow_paths:continue
             if deck is not None and bridge!=deck:continue
@@ -720,6 +721,8 @@ class BridgeRoads:
             along=max(0.,min(length,(x-ax)*dx+(z-az)*dz))
             gap=math.hypot(x-ax-dx*along,z-az-dz*along)
             if gap<=width:
+                # Survey elevation affects the deck height only after the lane matches in plan.
+                y,grade=self.fitted_span(span,self.live_height)[-2:]
                 top=y+grade*along
                 bed=self.live_height(ax+dx*along,az+dz*along)
                 candidate=(gap+8*(1-alignment),top+approach_crossfall(top,bed)*(ground-bed))

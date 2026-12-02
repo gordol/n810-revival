@@ -69,6 +69,15 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertAlmostEqual(roads.lane_height(0,z,0,surveyed(0,z),1),expected)
             self.assertEqual(roads.lane_height(0,z,0,surveyed(0,z),-1),surveyed(0,z))
 
+    def test_irrelevant_bridge_spans_skip_survey_lookups(self):
+        span=(1,'motorway',4.,(0,0),(0,20),20.,.055,0.)
+        with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
+            roads=BridgeRoads(lambda x,z:0.)
+        with patch.object(roads,'live_height',side_effect=AssertionError('unneeded survey lookup')):
+            self.assertEqual(roads.lane_height(0,10,math.pi/2,12.),12.)
+            self.assertEqual(roads.lane_height(12,10,0.,12.),12.)
+            self.assertEqual(roads.lane_height(0,10,0.,12.,2),12.)
+
     def test_ground_median_opens_only_on_ground_ramp(self):
         from pnw.seattle_places import ground_ramp_cells,inside_ground_ramp
         points=[(0,0),(16,0),(32,0)]
