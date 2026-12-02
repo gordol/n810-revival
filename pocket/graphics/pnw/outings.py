@@ -157,7 +157,8 @@ def build_mesh(region,field,raw,aerial):
     if region=='sound':
         from pnw.scene import surface
         def quad(points,color,material=0.):
-            a,b,c,d = (_VERTEX.pack(*point,*color,material) for point in points)
+            materials=material if isinstance(material,tuple) else (material,)*4
+            a,b,c,d = (_VERTEX.pack(*point,*color,m) for point,m in zip(points,materials))
             mesh.frombytes(a+b+c if c==d else a+b+c+a+c+d)
         def box(x,z,y,width,depth,height,color,material=0.,rotation=None):
             base=[(x+sx*width/2,y,z+sz*depth/2) for sx,sz in ((-1,-1),(1,-1),(1,1),(-1,1))]
@@ -170,6 +171,8 @@ def build_mesh(region,field,raw,aerial):
                 j=(i+1)%4
                 shade=(.78,.91,.84,.69)[i]
                 quad((base[i],base[j],top[j],top[i]),tuple(c*shade for c in color),material)
+        from pnw.inland_water import shore_banks
+        shore_banks(lambda x,z:surface(field,x,z),quad)
         hx,hz=HANGAR
         grey=(.54,.58,.58)
         for dx in (-17.,17.):box(hx+dx,hz,surface(field,hx+dx,hz)-1,.3,23,9,grey)
@@ -237,16 +240,8 @@ def build_mesh(region,field,raw,aerial):
                         px,pz=x+t*dx+side*width*dz,z+t*dz-side*width*dx
                         corners.append((px,surface(field,px,pz)+offset,pz))
                     quad(corners,color)
-        # Game scenery at named locations. Runway paint follows the sampled terrain.
-        for x,z,a,length,width in runway_geometry():
-            def strip(width,start,end,color,lift):
-                for side,t in ((-1,start),(1,start),(-1,end),(-1,end),(1,start),(1,end)):
-                    xx=x+t*math.sin(a)+side*width*math.cos(a)
-                    zz=z+t*math.cos(a)-side*width*math.sin(a)
-                    mesh.extend((xx,surface(field,xx,zz)+lift,zz,*color,0.))
-            for t in range(0,math.ceil(length),25):
-                strip(width/2,t,min(length,t+25),(.19,.20,.21),.14)
-                if t%50==0:strip(.65,t,min(length,t+15),(.94,.93,.80),.18)
+        # Runway asphalt and paint are projected onto the active terrain in
+        # rainier_scene, using the same threshold geometry as aircraft rollout.
         from pnw.seattle_places import sound_landmarks
         sound_landmarks(lambda x,z:surface(field,x,z),quad,box)
         from pnw.freight import track_mesh
@@ -279,7 +274,7 @@ def build_mesh(region,field,raw,aerial):
             box(x,zz,y+1.15,3.5,2.,1.05,(.24,.38,.45))
             box(x,zz,y+2.2,3.8,2.3,.18,(.84,.85,.80))
         from pnw import pike_market
-        from pnw.seattle_places import arcade_origin,bridge_mesh,buildings,roadside_trees,space_needle,streets
+        from pnw.seattle_places import arcade_origin,buildings,roadside_trees,space_needle,streets
         def ground(x,z):return surface(field,x,z)
         pike_market.build(arcade_origin(),ground,quad)
         streets(ground,quad,field)
@@ -296,7 +291,6 @@ def build_mesh(region,field,raw,aerial):
                 box(px-dz*.65,pz+dx*.65,py+7.15,.13,1.55,.13,(.40,.43,.44),rotation=(dx,-dz))
                 box(px-dz*1.35,pz+dx*1.35,py+7.04,.54,.42,.12,(.98,.84,.59),.247)
                 last_lamp=at;at+=spacing
-        bridge_mesh(ground,quad,box)
         roadside_trees(ground,quad)
         buildings(ground,quad)
         space_needle(ground,quad)
@@ -325,7 +319,7 @@ def build_mesh(region,field,raw,aerial):
                 fern(px,pz,field.height(px,pz),rng.uniform(.6,1.4),face,rng,compact=True)
     return mesh
 
-def terrain_grid_mesh(field, raw, aerial, region, *, photo=False):
+def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False):
     nx,nz=field.nx,field.nz
     d=field.dx
     mesh=array('f')
@@ -347,6 +341,9 @@ def terrain_grid_mesh(field, raw, aerial, region, *, photo=False):
             row.append(_VERTEX.pack(field.origin.x+i*d,y,field.origin.z+j*d,
                                     r*shade,g*shade,b*shade,material))
         rows.append(row)
+    if indexed:
+        for row in rows:mesh.frombytes(b"".join(row))
+        return mesh
     # Keep 384-vertex culling batches spatially compact in both dimensions.
     for z0 in range(0,nz-1,8):
         for x0 in range(0,nx-1,8):
@@ -860,12 +857,18 @@ class PauseMenu:
         hints=(('Left stick: roll / pitch','Right stick: look','A/D or LB/RB: rudder'),
                ('LT / RT: throttle','D-pad down/up: flaps out/in','D-pad left/right: glance'),
                ('A: takeoff / approach','X: waypoint   Y: cruise','Stall: nose down, add power'))
+        if self.view.outing=='helicopter':
+            hints=(('Left stick: forward / strafe','Right stick: look around','LB / RB: yaw'),
+                   ('RT / LT: climb / descend','Release triggers to hover','L3: cruise speed   R3: view'),
+                   ('Top face: exit after landing','Top face near cabin: board','Start: pause / navigation'))
         footer=hints[self.guide_page] if self.page=='Flight guide' else ('A: select   B: back',)
+        if self.page=='Controller':
+            footer=('Hold RB + tap Back: UI pointer','Left stick: move   A: click/drag','D-pad up/down: scroll','Repeat RB + Back to resume')
         if self.page=='Driving controls':
             footer=('W/S or up/down: gas / brake','A/D or left/right: steer','Space or Go: hold accelerator')
             if self.view.road.has_car_camera:footer+=('H / L3: horn',)
-            if self.view.road.actor_kind==9:footer+=('J / X: lights and siren','K / Y: stop or release car ahead')
-            if self.view.road.has_car_camera:footer+=('0 or View: switch camera','E or Exit: leave vehicle',)
+            if self.view.road.actor_kind==9:footer+=('J / X: lights and siren','K / RB: stop or release car ahead')
+            if self.view.road.has_car_camera:footer+=('0 or View: switch camera','E / top face: enter or exit',)
         y=2+2*len(self.rows())
         for i,line in enumerate(footer):
             if y+i<height:ink.label(1,y+i,line[:panel-1],0xC3D2CA)

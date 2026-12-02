@@ -1,5 +1,6 @@
 """Windowed 3DEP elevation for the near-ground imagery worker."""
 from array import array
+from dataclasses import dataclass
 from io import BytesIO
 from functools import lru_cache
 import json
@@ -177,7 +178,13 @@ def window_raster(sources,key,width):
         return target.read_bytes()
 
 
-def streamed_patch(key,parent,width):
+@dataclass(frozen=True)
+class SurveyWindow(HeightField):
+    # Vertical correction for geometry baked on the regional DEM, in metres.
+    offsets: bytes=b''
+
+
+def streamed_patch(key,parent,width,base=None):
     from data_paths import rainier_cache
     from pnw.outings import terrain_grid_mesh
     from pnw.scene import surface
@@ -204,8 +211,11 @@ def streamed_patch(key,parent,width):
                 t=min(1.,edge/8)
                 values[k]=bed+(values[k]-bed)*t*t*(3-2*t) if measured else bed
     if not valid:raise ValueError('No survey coverage in this window')
-    grid=HeightField(GRID,GRID,Vec(left,0.,bottom),step,step,tuple(values),'meters')
-    mesh=terrain_grid_mesh(grid,values,None,'sound',photo=True)
+    if base is None:base=parent
+    offsets=array('f',(v-surface(base,left+(k%GRID)*step,bottom+(k//GRID)*step)
+                       for k,v in enumerate(values)))
+    grid=SurveyWindow(GRID,GRID,Vec(left,0.,bottom),step,step,tuple(values),'meters',offsets.tobytes())
+    mesh=terrain_grid_mesh(grid,values,None,'sound',photo=True,indexed=True)
     pixels=512
     try:rgb,_=flight_patch(key,None,pixels,width)
     except (OSError,ValueError,subprocess.SubprocessError):

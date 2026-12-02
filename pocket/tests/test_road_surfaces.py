@@ -53,6 +53,22 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertAlmostEqual(roads.sample(x,z,terrain(x,z),True),y)
             self.assertAlmostEqual(roads.lane_height(x,z,0.,terrain(x,z),5),y)
 
+    def test_bridge_uses_surveyed_abutments_for_mesh_driver_and_traffic(self):
+        flat=lambda x,z:0.
+        surveyed=lambda x,z:32.+.05*z+.1*x
+        spans=[(1,'motorway',4.,(0,0),(0,20),20.,.055,.25),
+               (1,'motorway',4.,(0,20),(0,40),20.,5.055,-.25)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=spans):
+            roads=BridgeRoads(flat,surveyed)
+        mesh=[roads.fitted_span(span,surveyed) for span in spans]
+        self.assertAlmostEqual(mesh[0][6],surveyed(0,0)+.055)
+        for z in range(41):
+            _,_,_,a,_,_,y,grade=mesh[int(z>=20)]
+            expected=y+(z-a[1])*grade
+            self.assertAlmostEqual(roads.sample(0,z,surveyed(0,z),True),expected)
+            self.assertAlmostEqual(roads.lane_height(0,z,0,surveyed(0,z),1),expected)
+            self.assertEqual(roads.lane_height(0,z,0,surveyed(0,z),-1),surveyed(0,z))
+
     def test_ground_median_opens_only_on_ground_ramp(self):
         from pnw.seattle_places import ground_ramp_cells,inside_ground_ramp
         points=[(0,0),(16,0),(32,0)]

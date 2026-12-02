@@ -13,30 +13,38 @@ class Helicopter(HangGlider):
         super().__init__(SimpleNamespace(x=x,z=z,heading=0.),field.height,True)
         self.altitude=field.height(x,z)
         self.clearance=self.speed=0.
-        self.side_speed=self.strafe=0.
+        self.side_speed=self.strafe=self.collective=0.
+        self.look=(0.,0.)
+        self.look_yaw=self.look_pitch=0.
         self.external=False
         self.motor=False  # collective climb command starts in hold
 
     def cancel_input(self):
         super().cancel_input()
-        self.strafe=0.
+        self.strafe=self.collective=0.
+        self.look=(0.,0.)
 
     def toggle_motor(self):
         self.motor=not (self.motor or self.descending)
         self.descending=False
 
     def advance(self,dt,height,limits,layers=()):
+        self.look_yaw=math.remainder(self.look_yaw+self.look[0]*2.4*dt,math.tau)
+        self.look_pitch=max(-1.1,min(1.1,self.look_pitch+self.look[1]*1.6*dt))
+        if self.collective:
+            self.motor=self.descending=False
+        lift=self.collective or (-1. if self.descending else float(self.motor))
         turn=self.stick+self.drag[0]+('right' in self.keys)-('left' in self.keys)
         forward=self.pitch_stick+self.drag[1]+('up' in self.keys)-('down' in self.keys)
         response=-math.expm1(-2*dt)
         self.bank+=(max(-1.,min(1.,turn))-self.bank)*response
         self.heading+=1.15*self.bank*dt
         target=max(-.35,min(1.,forward))*(52. if self.fast else 27.)
-        if self.clearance<=.01 and (not self.motor or self.descending):target=0.
+        if self.clearance<=.01 and lift<=0.:target=0.
         self.speed+=(target-self.speed)*response
         west,east,south,north=limits
         side=max(-1.,min(1.,self.strafe+('d' in self.keys)-('a' in self.keys)))
-        if self.clearance<=.01 and not self.motor:side=0.
+        if self.clearance<=.01 and lift<=0.:side=0.
         self.side_speed+=(12.*side-self.side_speed)*response
         sn,cs=math.sin(self.heading),math.cos(self.heading)
         dx=(sn*self.speed+cs*self.side_speed)*dt
@@ -53,7 +61,7 @@ class Helicopter(HangGlider):
         for layer in layers:
             roof=layer.roof_height(self.x,self.z)
             if roof<=self.altitude+.05:ground=max(ground,roof)
-        climb=-4. if self.descending else 6. if self.motor else 0.
+        climb=lift*(6. if lift>0. else 4.)
         self.altitude=max(ground,self.altitude+climb*dt)
         self.clearance=self.altitude-ground
         return self.x,self.z,self.heading,.04

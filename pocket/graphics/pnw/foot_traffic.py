@@ -42,18 +42,22 @@ def journey(path,way,points):
     return route,distances
 
 
-def actors(x,z,age,ground,path):
-    from pnw.market_life import shopper
-    cx,cz=math.floor(x/512),math.floor(z/512)
+@lru_cache(maxsize=12)
+def neighborhood_routes(path,cx,cz):
     candidates={}
     for i in range(cx-1,cx+2):
         for j in range(cz-1,cz+2):
             for way,kind,points in tile(path,i,j):
                 if way%7 or kind in ('crossing','rail','cycleway') or way in candidates:continue
                 candidates[way]=points
+    return tuple((way,*journey(path,way,points)) for way,points in candidates.items())
+
+
+def actors(x,z,age,ground,path,routes=None):
+    from pnw.market_life import shopper
+    if routes is None:routes=neighborhood_routes(path,math.floor(x/512),math.floor(z/512))
     walkers=[]
-    for way,points in candidates.items():
-        line,ends=journey(path,way,points)
+    for way,line,ends in routes:
         length=ends[-1]
         if length<14:continue
         speed=1.15+(way%19)*.025

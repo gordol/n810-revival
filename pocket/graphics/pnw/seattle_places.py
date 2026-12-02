@@ -238,27 +238,54 @@ def inside_ground_ramp(x,z,cells):
         if 0<=t<=1 and math.hypot(x-ax-t*dx,z-az-t*dz)<width-.2:return True
     return False
 
-def pavement_faces(points,field):
-    # Split where the DEM changes slope, including the diagonal inside each cell.
-    faces=[points]
-    if field:
-        origin=field.origin;step=field.dx
-        for a,b,offset in ((1,0,origin.x),(0,1,origin.z),(1,1,origin.x+origin.z)):
-            values=[a*x+b*z-offset for x,z in points]
-            for k in range(math.floor(min(values)/step)+1,math.ceil(max(values)/step)):
-                split=[]
-                for face in faces:
-                    parts=([],[])
-                    for (x,z),(ex,ez) in zip(face,face[1:]+face[:1]):
-                        d=a*x+b*z-offset-k*step;e=a*ex+b*ez-offset-k*step
-                        if d<=0:parts[0].append((x,z))
-                        if d>=0:parts[1].append((x,z))
-                        if d*e<0:
-                            t=d/(d-e);point=(x+t*(ex-x),z+t*(ez-z))
-                            for part in parts:part.append(point)
-                    split.extend(part for part in parts if len(part)>=3)
-                faces=split
-    return faces
+def split_pavement(points,a,b,offset):
+    low,high=[],[]
+    for (x,z),(u,v) in zip(points,points[1:]+points[:1]):
+        d=a*x+b*z-offset
+        e=a*u+b*v-offset
+        if d<=0:low.append((x,z))
+        if d>=0:high.append((x,z))
+        if d*e<0:
+            f=d/(d-e)
+            point=(x+f*(u-x),z+f*(v-z))
+            low.append(point)
+            high.append(point)
+    return low,high
+
+
+def pavement_faces(points,field,patches=()):
+    # Clip to each visible survey footprint before following the DEM triangles.
+    remaining=[points]
+    faces=[]
+    for _,cx,cz,half,grid in patches:
+        outside=[]
+        for piece in remaining:
+            for a,b,offset in ((1,0,cx-half),(-1,0,-cx-half),(0,1,cz-half),(0,-1,-cz-half)):
+                distances=[a*x+b*z-offset for x,z in piece]
+                if max(distances)<=0:
+                    outside.append(piece)
+                    piece=[]
+                    break
+                if min(distances)<0:
+                    cut,piece=split_pavement(piece,a,b,offset)
+                    outside.append(cut)
+            if piece:faces.extend(pavement_faces(piece,grid))
+        remaining=outside
+        if not remaining:break
+    if not field:return faces+remaining
+    for a,b,offset in ((1/field.dx,0,field.origin.x/field.dx),
+                       (0,1/field.dz,field.origin.z/field.dz),
+                       (1/field.dx,1/field.dz,field.origin.x/field.dx+field.origin.z/field.dz)):
+        strips=[]
+        for piece in remaining:
+            values=[a*x+b*z-offset for x,z in piece]
+            for k in range(math.floor(min(values))+1,math.ceil(max(values))):
+                cut,piece=split_pavement(piece,a,b,offset+k)
+                if len(cut)>=3:strips.append(cut)
+                if len(piece)<3:break
+            if len(piece)>=3:strips.append(piece)
+        remaining=strips
+    return faces+remaining
 
 def streets(height,quad,field=None):
     from pnw import carriageways
@@ -605,25 +632,35 @@ def approach_crossfall(deck,center_ground):
 
 class BridgeRoads:
     """Track which road surface a car entered at a stacked crossing."""
-    def __init__(self,height):
+    def __init__(self,height,live_height=None):
         self.height=height
+        self.live_height=live_height or height
         self.cells={}
         self.allow_paths=False
         self.regional_tiles={}
         self.regional_spans={}
-        bundled=len(overpasses(False))
         terminals={}
         for span in bridge_spans(height):
             bridge,kind,w,(x,z),(u,v),length,y,grade=span
-            if bridge>=bundled:
-                self.regional_spans.setdefault(bridge,[]).append(span)
-                cell=(math.floor((x+u)/1024),math.floor((z+v)/1024))
-                self.regional_tiles.setdefault(cell,set()).add(bridge)
+            self.regional_spans.setdefault(bridge,[]).append(span)
+            cell=(math.floor((x+u)/1024),math.floor((z+v)/1024))
+            self.regional_tiles.setdefault(cell,set()).add(bridge)
             ends=terminals.setdefault(bridge,[(x,z,y),None])
             ends[1]=(u,v,y+length*grade)
             for i in range(math.floor((min(x,u)-w)/32),math.floor((max(x,u)+w)/32)+1):
                 for j in range(math.floor((min(z,v)-w)/32),math.floor((max(z,v)+w)/32)+1):
                     self.cells.setdefault((i,j),[]).append(span)
+        # Refit each whole deck between its surveyed endpoints. Adjacent
+        # mapped ways share endpoint corrections even when split across tiles.
+        self.anchors={}
+        for bridge,spans in self.regional_spans.items():
+            start,end=spans[0][3],spans[-1][4]
+            total=sum(row[5] for row in spans)
+            at=0.
+            anchors=(start,end,height(*start),height(*end))
+            for row in spans:
+                self.anchors[bridge,row[3]]=(*anchors,at/total,row[5]/total)
+                at+=row[5]
         self.joins={}
         self.entries={}
         for bridge,ends in terminals.items():
@@ -635,6 +672,18 @@ class BridgeRoads:
         self.deck=None
         self.last_height=None
         self.last_position=None
+
+    def fitted_span(self,span,ground):
+        if ground is self.height:return span
+        bridge,kind,width,a,b,length,y,grade=span
+        start,end,base_start,base_end,f,df=self.anchors[bridge,a]
+        da=ground(*start)-base_start
+        db=ground(*end)-base_end
+        return bridge,kind,width,a,b,length,y+da+(db-da)*f,grade+(db-da)*df/length
+
+    def spans_at(self,x,z):
+        for span in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+            yield self.fitted_span(span,self.live_height)
 
     def joint_offset(self,x,z):
         """Small expansion seam at either abutment of the occupied bridge."""
@@ -649,7 +698,7 @@ class BridgeRoads:
         return 0.
 
     def overhead(self,x,z,height):
-        for _,_,width,(ax,az),(bx,bz),length,y,grade in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+        for _,_,width,(ax,az),(bx,bz),length,y,grade in self.spans_at(x,z):
             dx,dz=(bx-ax)/length,(bz-az)/length
             along=(x-ax)*dx+(z-az)*dz
             if 0<=along<=length and abs((x-ax)*dz-(z-az)*dx)<width and y+along*grade>height+1:
@@ -662,7 +711,7 @@ class BridgeRoads:
         # Resolve by tangent and lateral distance independently of the camera.
         best=None
         sn,cs=math.sin(heading),math.cos(heading)
-        for bridge,kind,width,(ax,az),(bx,bz),length,y,grade in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+        for bridge,kind,width,(ax,az),(bx,bz),length,y,grade in self.spans_at(x,z):
             dx,dz=(bx-ax)/length,(bz-az)/length
             if kind=='footway' and not self.allow_paths:continue
             if deck is not None and bridge!=deck:continue
@@ -672,14 +721,14 @@ class BridgeRoads:
             gap=math.hypot(x-ax-dx*along,z-az-dz*along)
             if gap<=width:
                 top=y+grade*along
-                bed=self.height(ax+dx*along,az+dz*along)
+                bed=self.live_height(ax+dx*along,az+dz*along)
                 candidate=(gap+8*(1-alignment),top+approach_crossfall(top,bed)*(ground-bed))
                 if best is None or candidate<best:best=candidate
         return best[1] if best else ground
 
     def sample(self,x,z,ground,update=False):
         best=None
-        for bridge,kind,width,(ax,az),(bx,bz),length,y,grade in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+        for bridge,kind,width,(ax,az),(bx,bz),length,y,grade in self.spans_at(x,z):
             if kind=='footway' and not self.allow_paths:continue
             dx,dz=(bx-ax)/length,(bz-az)/length
             projected=(x-ax)*dx+(z-az)*dz
@@ -687,7 +736,7 @@ class BridgeRoads:
             gap=math.hypot(x-ax-dx*along,z-az-dz*along)
             top=y+grade*along
             if gap>width:continue
-            bed=self.height(ax+dx*along,az+dz*along)
+            bed=self.live_height(ax+dx*along,az+dz*along)
             top+=approach_crossfall(top,bed)*(ground-bed)
             connected=bridge==self.deck
             if update and not connected:
@@ -710,6 +759,7 @@ class BridgeRoads:
 
 def bridge_mesh(height,quad,box,spans=None):
     from itertools import groupby
+    height=lru_cache(maxsize=16384)(height)
     if spans is None:spans=list(bridge_spans(height,False))
     neighboring={}
     for span in spans:
@@ -718,7 +768,13 @@ def bridge_mesh(height,quad,box,spans=None):
             for j in range(math.floor((min(a[1],b[1])-w)/32),math.floor((max(a[1],b[1])+w)/32)+1):
                 neighboring.setdefault((i,j),[]).append(span)
     for _,parts in groupby(spans,key=lambda row:row[0]):
-        bridge_sections(list(parts),height,quad,box,neighboring)
+        connected=[]
+        for span in parts:
+            if connected and span[3]!=connected[-1][4]:
+                bridge_sections(connected,height,quad,box,neighboring)
+                connected=[]
+            connected.append(span)
+        bridge_sections(connected,height,quad,box,neighboring)
 
 
 @lru_cache(maxsize=1)

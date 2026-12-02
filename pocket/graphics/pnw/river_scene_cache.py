@@ -158,12 +158,13 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
     """Keep one validated, atomically replaceable vertex buffer per region."""
     here=Path(__file__).resolve().parent
     graphics=here.parent
-    sources=('outings','terrain','scene','pike_market','market_visit','seattle_places','carriageways','regional_roads','rail','freight','forest_floor')
+    sources=('outings','terrain','scene','pike_market','market_visit','seattle_places','carriageways','inland_water','regional_roads','rail','freight','forest_floor')
     digest=hashlib.sha256(f'{sys.byteorder}/{region}/{textured}'.encode())
     digest.update(elevation)
     inputs=[here/(name+'.py') for name in sources]
     inputs.extend(graphics.parent/'shell'/name for name in ('geometry.py','vegetation.py'))
     if region!='hoh':
+        inputs.append(graphics/'assets/seattle/water.mask.zlib')
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.json')))
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.csv')))
     if pilot:inputs.extend((here/'survey_ground.py',graphics/'assets/seattle/uw-ground.cm.zlib'))

@@ -197,8 +197,8 @@ n810-check-ab:
 n810-write-ab:
 	python3 platform/bootstrap/ab_media.py --kit "$(AB_KIT)" --disk "$(N810_DISK)" $(if $(filter 1,$(N810_ERASE)),--erase)
 
-.PHONY: gui explore jet uw-terrain terrain-stream terrain-index terrain-download terrain-on-demand terrain-live terrain-offline mobile mobile-update scenery regional-scenery scenic-highways terrain-prepare mobile-prepare-terrain
-gui explore jet uw-terrain terrain-stream terrain-index terrain-download terrain-on-demand terrain-live terrain-offline mobile mobile-update scenery regional-scenery scenic-highways terrain-prepare mobile-prepare-terrain:
+.PHONY: gui explore jet uw-terrain terrain-stream terrain-index terrain-download terrain-on-demand terrain-live terrain-profile terrain-offline mobile mobile-update scenery regional-scenery scenic-highways terrain-prepare mobile-prepare-terrain
+gui explore jet uw-terrain terrain-stream terrain-index terrain-download terrain-on-demand terrain-live terrain-profile terrain-offline mobile mobile-update scenery regional-scenery scenic-highways terrain-prepare mobile-prepare-terrain:
 	$(MAKE) -C pocket $@
 
 .PHONY: family

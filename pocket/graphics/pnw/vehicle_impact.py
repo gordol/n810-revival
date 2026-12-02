@@ -96,6 +96,7 @@ class StreetObstacles:
         self.cells = {}
         self.roofs = {}
         self.pavement = {}
+        self.height_offset = None
         for i in range(0, vertices * 7, 21):
             ax, ay, az = mesh[i:i+3]
             bx, by, bz = mesh[i+7:i+10]
@@ -132,18 +133,18 @@ class StreetObstacles:
     def roof_height(self,x,z):
         return self.top_surface(self.roofs,x,z)
 
-    @staticmethod
-    def top_surface(index,x,z,bed=-math.inf,ceiling=math.inf):
+    def top_surface(self,index,x,z,bed=-math.inf,ceiling=math.inf):
         top=bed
         for ax,az,dx,dz,ex,ez,det,h,du,dv in index.get((math.floor(x/32),math.floor(z/32)),()):
             u=((x-ax)*ez-(z-az)*ex)/det
             v=(dx*(z-az)-dz*(x-ax))/det
             if min(u,v)>=-1e-7 and u+v<=1.0000001:
-                height=h+du*u+dv*v
+                height=h+du*u+dv*v+(self.height_offset(x,z) if self.height_offset else 0.)
                 if height<=ceiling:top=max(top,height)
         return top
 
     def contact(self, x, z, y, radius):
+        if self.height_offset:y-=self.height_offset(x,z)
         for ax,az,dx,dz,low,high in self.cells.get((math.floor(x/16),math.floor(z/16)), ()):
             if not low-.1 <= y <= high+.1:
                 continue

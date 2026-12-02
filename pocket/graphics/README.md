@@ -83,6 +83,18 @@ has data. The same index works for a park or a region-sized archive. Source
 files stay on disk and are independent of cache eviction. Use
 `TERRAIN_MEDIUM_DEM=/absolute/path/to/medium.vrt` for local 10 m coverage as well.
 
+### Comparing flight performance
+
+Run `make terrain-profile` with an installed Sound pack. It flies the same
+180 camera positions over Seattle twice using local imagery, first with
+regional terrain and then with survey windows. Each pass reports first-draw
+time, frame intervals and draw times in milliseconds, plus the number of
+frames with a survey resident. The route crosses multiple streaming cells
+at cruise speed and slows for the last 60 frames to exercise the 1 m window.
+Use `TERRAIN_PACK=/absolute/path` for a custom pack. Compare repeated runs on
+the same hardware and window size because filesystem and driver caches affect
+the first pass.
+
 ### Downloading a region for offline play
 
 For 1 m terrain as you explore, run `make terrain-on-demand` from the repo

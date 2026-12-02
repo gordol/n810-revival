@@ -377,7 +377,7 @@ def flight_patch(key,field=None,pixels=1024,width=PATCH_WIDTH):
             if cached and target.exists():os.utime(target,None)
             else:image.replace(target)
         relief=None
-        if field is not None and width<PATCH_WIDTH:
+        if field is not None and width<=PATCH_WIDTH:
             try:relief=relief_mesh(key,field,width=width)
             except ValueError:pass  # Outside the overview, 3DEP supplies the surface.
             if relief is not None and max(relief[0].values)>400:relief=None
@@ -527,7 +527,7 @@ class FlightHorizon:
         self.auto=90
         self.stream_parent=None
 
-    def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True):
+    def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,flight_speed=0.):
         now=time.monotonic()
         if setting=='Auto' and now>=self.next_sample:
             free=available_memory()
@@ -536,6 +536,8 @@ class FlightHorizon:
                 self.auto=0 if free<512*1024**2 else 50
             self.next_sample=now+30.
         radius={'Street':0,'Local':0,'50 km':50,'80 km':80,'90 km':90,'120 km':120}.get(setting,self.auto)
+        if near_ground and setting=='Auto':
+            radius=min(radius,50)
         if radius in (0,50,80):
             rings={0:0,50:1,80:2}[radius]
             cx,cz=(round(v/HORIZON_WIDTH) for v in (x,z))
@@ -552,7 +554,9 @@ class FlightHorizon:
         if stream:
             from pnw.stream_ground import MEDIUM_WIDTH,FINE_WIDTH,window_key,streamed_patch,fine_available
             medium=window_key(x,z,MEDIUM_WIDTH)
-            fine=window_key(x,z,FINE_WIDTH) if fine_available(x,z) else None
+            # At cruise the plane crosses a half-window before a new survey
+            # can be prepared. Keep the 1.28 km parent in view until approach.
+            fine=window_key(x,z,FINE_WIDTH) if flight_speed*3<FINE_WIDTH/2 and fine_available(x,z) else None
         neighborhood=(west,east,south,north,radius,(medium,fine) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
         if self.settled==neighborhood:return [],None
         self.settled=None
@@ -591,7 +595,7 @@ class FlightHorizon:
                 self.pending=slot,entry
                 if stream and slot>=109:
                     parent=self.stream_parent if slot==110 else field
-                    self.job=self.pool.submit(streamed_patch,entry[0],parent,entry[1])
+                    self.job=self.pool.submit(streamed_patch,entry[0],parent,entry[1],field)
                 else:self.job=self.pool.submit(flight_patch,entry[0],field,2048 if slot>=109 else 1024,entry[1])
                 break
         if not self.job and not self.retry:self.settled=neighborhood

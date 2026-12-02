@@ -35,6 +35,17 @@ from pnw.river_walk import BERRY_BLUFF, BUSHES, FOX, BerryTrail, blueberry_patch
 from pnw.river_walk import hiking_paths, hiking_segments, trail_surface
 from vegetation import ground_color, noise
 
+def prepare_outing(outing):
+    from pnw.outings import build_world
+    world=build_world(outing)
+    if outing in ('hoh','scuba',*market_visit.FLOORS):return world,None,None
+    from pnw.seattle_places import BridgeRoads
+    from pnw.vehicle_impact import StreetObstacles
+    field,_,mesh,count=world[:4]
+    @lru_cache(maxsize=32768)
+    def ground(x,z):return surface(field,x,z)
+    return world,BridgeRoads(ground),StreetObstacles(mesh,count)
+
 def surface(field,x,z):
     """Height on the two actual rendered triangles in this DEM cell."""
     if field.nx==241 and field.nz==289 and (abs(x)>120*field.dx or abs(z)>144*field.dz):
@@ -986,7 +997,7 @@ class RainierView:
             self.parked_cars.append(car)
 
     def parked_level(self,car):
-        ground=surface(self.world[0],car.x,car.z)
+        ground=self.terrain_height(car.x,car.z)
         if car.bridge_roads:return car.bridge_roads.sample(car.x,car.z,ground)
         slot=getattr(car,'garage_slot',None)
         if slot==fremont_troll.BEETLE_SLOT:return ground
@@ -1079,7 +1090,7 @@ class RainierView:
                     u,v=road.x+cs*side+sn*along,road.z-sn*side+cs*along
                     if self.walk_bridges and self.walk_bridges.deck is not None:
                         probe=copy(self.walk_bridges)
-                        probe.sample(u,v,surface(self.world[0],u,v),True)
+                        probe.sample(u,v,self.terrain_height(u,v),True)
                         if probe.deck is None:continue
                     if (u,v)!=(road.x,road.z) and any(w and w.contact(u,v,self.walk_height(u,v)+.65,.32)
                                                      for w in (self.street_walls,self.nearby_walls)):continue
@@ -1096,7 +1107,7 @@ class RainierView:
             parked_dist=math.inf if parked is None else math.hypot(x-parked.x,z-parked.z)
             patrol=self.patrol_owner
             patrol_dist=math.dist((x,z),patrol.patrol) if patrol and patrol.patrol else math.inf
-            if patrol_dist<math.inf and abs(surface(self.world[0],*patrol.patrol)-level)>=1.5:patrol_dist=math.inf
+            if patrol_dist<math.inf and abs(self.terrain_height(*patrol.patrol)-level)>=1.5:patrol_dist=math.inf
             if patrol_dist<=min(5.,parked_dist,distance):
                 road=StreetRide('sports-car')
                 road.x,road.z=patrol.patrol
@@ -1623,15 +1634,15 @@ class RainierView:
             return
         if button==0 and self.ferry_seat():return
         if self.road:
-            if button in (7,2,3):self.vehicle_signal({7:'h',2:'j',3:'k'}[button])
+            if button in (7,2,10):self.vehicle_signal({7:'h',2:'j',10:'k'}[button])
             if button==0:self.road.cruise=not self.road.cruise
             if button==8:self.toggle_ground_view()
-            if button==1:self.change_car()
+            if button in (1,3):self.change_car()
             self.pixel_dirty=True
             return
         if self.bike:
             if button==0:self.bike.pedaling=not self.bike.pedaling
-            if button==1:self.dismount_bike()
+            if button in (1,3):self.dismount_bike()
             if button==8:self.toggle_ground_view()
             return
         if self.glider:
@@ -1653,7 +1664,8 @@ class RainierView:
                 self.glider.menu=False
             elif self.outing in AIRCRAFT and button in (11,12):
                 self.glider.flaps=max(0,min(2,self.glider.flaps+(1 if button==12 else -1)))
-            elif button==1 and self.outing=='helicopter':self.leave_helicopter()
+            elif self.outing=='helicopter' and button in (1,3):self.leave_helicopter()
+            elif self.outing=='helicopter' and button==7:self.glider.toggle_speed()
             elif button==1:self.end_flight()
             elif button==3:self.glider.toggle_speed()
             elif button==2 and self.glider.powered:self.glider.toggle_motor()
@@ -1677,13 +1689,16 @@ class RainierView:
                 bay=self.hangar_bay()
                 if bay:self.start_outing(bay,self.camera)
                 return
+            if button==3 and self.on_city_foot() and not self.lens:
+                self.change_car()
+                return
             if button==0 and self.on_city_foot() and not self.lens:
                 if self.near_helicopter() or self.near_rental() or self.shop_counter() or self.climb_target():self.change_car()
                 else:self.jump()
                 return
             if button==0:action='shutter' if self.lens else 'fish'
             elif button==1:action='book'
-            else:action={2:'camera',3:'binoculars',10:'zoom'}.get(button)
+            else:action={2:'camera',3:'binoculars',9:'binoculars',10:'zoom'}.get(button)
             if not action:return
             window=self.host.window(self.name)
             available={tool for tool,_,_ in self.walk_tools(window.w-2,window.h-3,True)}
@@ -1767,6 +1782,7 @@ class RainierView:
         self.ski=None
 
     def release(self):
+        self.street_walls=self.nearby_walls=self.traffic_bridges=None
         if self.neighborhood:self.neighborhood.close();self.neighborhood=None
         self.flight_surfaces={}
         if self.flight_imagery:self.flight_imagery.close();self.flight_imagery=None
@@ -1986,16 +2002,15 @@ class RainierView:
         self.vehicle_slip=None
         self.ferry_vehicle=self.arriving_vehicle=None
         self.boarding_time=0.
-        from pnw.outings import build_world as build_outing
         self.pending_outing=outing
         self.travel_error=''
         if self.outing and self.outing not in ('hoh','scuba') and outing not in ('hoh','scuba') and self.world and not (
                 self.outing in market_visit.FLOORS or outing in market_visit.FLOORS):
             self.travel_job=Future()
-            self.travel_job.set_result(self.world)
+            self.travel_job.set_result((self.world,self.traffic_bridges,self.street_walls))
             return
         self.travel_pool=ThreadPoolExecutor(max_workers=1)
-        self.travel_job=self.travel_pool.submit(build_outing,outing)
+        self.travel_job=self.travel_pool.submit(prepare_outing,outing)
 
     def start_region(self,lookout_arrival=False,meadow_arrival=False):
         self.pending_outing=self.pending_sport=None
@@ -2030,7 +2045,10 @@ class RainierView:
     def poll(self,owner):
         arrived=False
         if self.travel_job and self.travel_job.done():
-            try:world=self.travel_job.result()
+            try:
+                prepared=self.travel_job.result()
+                if self.pending_outing:world,bridges,walls=prepared
+                else:world=prepared
             except Exception as error:
                 self.travel_error=str(error)
                 if self.world is None:self.error=self.travel_error
@@ -2042,6 +2060,10 @@ class RainierView:
                 else:self.release()
                 self.photo_hint=''
                 self.world=world
+                if self.pending_outing:
+                    self.traffic_bridges,self.street_walls=bridges,walls
+                    if bridges:bridges.live_height=self.terrain_height
+                    if walls:walls.height_offset=self.baked_offset
                 arrived=True
                 self.walk_bridges=None
                 self.regional=True
@@ -2260,7 +2282,7 @@ class RainierView:
             if self.road.bridge_roads is None:
                 from pnw.seattle_places import BridgeRoads
                 from copy import copy
-                self.road.bridge_roads=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda x,z:surface(field,x,z))
+                self.road.bridge_roads=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda x,z:surface(field,x,z),self.terrain_height)
                 self.road.bridge_roads.allow_paths=self.road.kind in ('bicycle','scooter')
             from pnw.inland_water import shore_stop
             def supported(u,v):
@@ -2278,7 +2300,7 @@ class RainierView:
                 road.cruise=False
             deck=road.bridge_roads
             old_deck,old_level=deck.deck,deck.last_height
-            level=deck.sample(owner.x,owner.z,surface(field,owner.x,owner.z),update=True)
+            level=deck.sample(owner.x,owner.z,self.terrain_height(owner.x,owner.z),update=True)
             if old_deck is not None and deck.deck is None and abs(level-old_level)>1.:
                 # A barrier is a contact, not an exit onto the road far below.
                 deck.deck,deck.last_height=old_deck,old_level
@@ -2396,7 +2418,7 @@ class RainierView:
             if self.walk_bridges is None:
                 from pnw.seattle_places import BridgeRoads
                 from copy import copy
-                self.walk_bridges=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda u,v:surface(self.world[0],u,v))
+                self.walk_bridges=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda u,v:surface(self.world[0],u,v),self.terrain_height)
             self.walk_bridges.allow_paths=True
             from pnw.foot_contacts import separate
             owner.x,owner.z=separate(owner.x,owner.z,self.walk_height(owner.x,owner.z),self.foot_contacts.people.values())
@@ -2405,7 +2427,7 @@ class RainierView:
                 from pnw.vehicle_impact import walk_past_obstacles
                 layers=[w for w in (self.street_walls,self.nearby_walls) if w]
                 owner.x,owner.z=walk_past_obstacles(self.camera[:2],(owner.x,owner.z),self.walk_height,layers)
-            self.walk_bridges.sample(owner.x,owner.z,surface(self.world[0],owner.x,owner.z),update=True)
+            self.walk_bridges.sample(owner.x,owner.z,self.terrain_height(owner.x,owner.z),update=True)
         if self.climb_trip:
             started,a,b,kind=self.climb_trip
             duration=1.2 if kind=='Vault' else max(1.2,abs(a[2]-b[2])/2.)
@@ -2455,6 +2477,15 @@ class RainierView:
             patches.append((priority,cx,cz,half,grid))
         return sorted(patches,key=lambda row:row[0])
 
+    def baked_offset(self,x,z):
+        for slot in (110,109):
+            patch=self.flight_surfaces.get(slot)
+            if patch:
+                cx,cz,half,grid=patch
+                if abs(x-cx)<=half and abs(z-cz)<=half and getattr(grid,'offsets',None):
+                    return surface(grid,x,z)-surface(self.world[0],x,z)
+        return 0.
+
     def terrain_height(self,x,z):
         patches=self.local_relief(x,z,0)
         return surface(patches[0][-1] if patches else self.world[0],x,z)
@@ -2467,12 +2498,10 @@ class RainierView:
         if self.outing=='needle' and self.needle_deck:
             from pnw.seattle_places import DECK_HEIGHT,places
             return surface(self.world[0],*places()['Space Needle'])+DECK_HEIGHT
-        if self.road:
-            ground=surface(self.world[0],x,z)
-            if self.road.bridge_roads and self.road.bridge_roads.deck is not None:
-                return self.road.bridge_roads.sample(x,z,ground)
+        if self.road and self.road.bridge_roads and self.road.bridge_roads.deck is not None:
+            return self.road.bridge_roads.sample(x,z,self.terrain_height(x,z))
         if self.on_city_foot() and self.walk_bridges and self.walk_bridges.deck is not None:
-            bed=surface(self.world[0],x,z)
+            bed=self.terrain_height(x,z)
             return self.walk_bridges.sample(x,z,bed)
         if (self.on_city_foot() or self.road or self.outing in market_visit.STREETS):
             from pnw.pike_market import floor_height
@@ -2486,6 +2515,9 @@ class RainierView:
             for walls in (self.street_walls,self.nearby_walls):
                 if walls:bed=walls.top_surface(walls.pavement,x,z,bed,bed+.24)
             return bed
+        if self.outing in AIRCRAFT:
+            from pnw.inland_water import water_class
+            if water_class(x,z)==255:return 0.
         for _,cx,cz,half,patch in self.local_relief(x,z,0):
             return surface(patch,x,z)
         if self.outing in AIRCRAFT and (self.world[0].nx,self.world[0].nz)!=(241,289):
@@ -2682,9 +2714,17 @@ class RainierView:
                 from pnw.seattle_places import arcade_origin
                 from pnw.pike_market import offset
                 from pathlib import Path
+                from pnw.outings import runway_geometry
+                strips=list(runway_geometry())
+                frames=(C.c_float*(4*len(strips)))(*(v for u,w,a,_,_ in strips for v in (u,w,math.sin(a),math.cos(a))))
+                sizes=(C.c_float*(2*len(strips)))(*(v for _,_,_,length,width in strips for v in (length,width/2)))
+                runways=ctx.lib.pocket_scene_runways
+                runways.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_float),C.c_int]
+                ctx.check(runways(ctx.handle,frames,sizes,len(strips)))
                 self.uploaded_vehicle_slots=set()
                 self.uploaded_quad=False
-                water_mask=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle/water.mask.zlib').read_bytes())
+                from pnw.inland_water import mask as hydrography
+                water_mask=hydrography()
                 upload=ctx.lib.pocket_scene_sound_water
                 upload.argtypes=[C.c_void_p,C.c_char_p,C.c_uint]
                 ctx.check(upload(ctx.handle,water_mask,len(water_mask)))
@@ -2719,9 +2759,10 @@ class RainierView:
             if self.flight_horizon is None:self.flight_horizon=FlightHorizon()
             setting=self.horizon_range if self.outing in AIRCRAFT and self.ground_source=='Aerial' else 'Local'
             if self.road and self.ground_source=='Aerial':setting='Street'
-            low_flight=(self.outing in AIRCRAFT and self.ground_source=='Aerial' and
+            airborne_flight=self.outing in AIRCRAFT
+            low_flight=(airborne_flight and self.ground_source=='Aerial' and
                         eye+origin.y-self.walk_height(x,z)<600)
-            removed,distant=self.flight_horizon.update(x,z,field,setting,low_flight,allow_survey=self.ground_source=='Aerial' and (self.outing not in AIRCRAFT or low_flight))
+            removed,distant=self.flight_horizon.update(x,z,field,setting,low_flight,flight_speed=abs(forward) if airborne_flight else 0.,allow_survey=self.ground_source=='Aerial' and (self.outing not in AIRCRAFT or low_flight))
             if removed:
                 drop=ctx.lib.pocket_scene_drop_flight_photo
                 drop.argtypes=[C.c_void_p,C.c_uint]
@@ -2732,7 +2773,7 @@ class RainierView:
                 if tile is None:continue
                 slot,(ix,iz),rgb,(heights,mesh)=tile
                 upload=ctx.lib.pocket_scene_flight_photo
-                upload.argtypes=[C.c_void_p,C.c_uint,C.c_uint,C.c_char_p,C.c_float,C.c_float,C.c_float,C.c_void_p,C.c_uint]
+                upload.argtypes=[C.c_void_p,C.c_uint,C.c_uint,C.c_char_p,C.c_float,C.c_float,C.c_float,C.c_void_p,C.c_uint,C.c_int]
                 width=self.flight_horizon.resident[slot][1] if tile is distant else 2*PATCH_STEP
                 survey=getattr(field,'survey',None)
                 if survey and not getattr(heights,'survey',None):
@@ -2746,7 +2787,11 @@ class RainierView:
                         ctx.check(drop(ctx.handle,slot))
                         self.flight_surfaces.pop(slot,None)
                         continue
-                ctx.check(upload(ctx.handle,slot,math.isqrt(len(rgb)//3),rgb,ix*PATCH_STEP,iz*PATCH_STEP,width,mesh.buffer_info()[0],len(mesh)//7))
+                ctx.check(upload(ctx.handle,slot,math.isqrt(len(rgb)//3),rgb,ix*PATCH_STEP,iz*PATCH_STEP,width,mesh.buffer_info()[0],len(mesh)//7,bool(getattr(heights,"offsets",None))))
+                if slot>=109:
+                    delta=ctx.lib.pocket_scene_survey_delta
+                    delta.argtypes=[C.c_void_p,C.c_uint,C.c_char_p]
+                    ctx.check(delta(ctx.handle,slot,getattr(heights,'offsets',None)))
                 footprint=(ix*PATCH_STEP,iz*PATCH_STEP,width/2.)
                 previous=self.flight_surfaces.get(slot)
                 if previous is None or previous[:3]!=footprint or previous[3]!=heights:
@@ -2755,19 +2800,18 @@ class RainierView:
             from pnw.regional_scenery import Neighborhood
             if self.neighborhood is None:self.neighborhood=Neighborhood()
             from pnw.vehicle_impact import StreetObstacles
-            if self.upload:self.street_walls=StreetObstacles(data,terrain_count)
+            if self.street_walls is None:self.street_walls=StreetObstacles(data,terrain_count)
             airborne=self.outing in AIRCRAFT and bool(self.glider)
             if self.traffic_bridges is None:
                 from pnw.seattle_places import BridgeRoads
-                self.traffic_bridges=BridgeRoads(lambda u,v:surface(field,u,v))
+                self.traffic_bridges=BridgeRoads(lambda u,v:surface(field,u,v),self.terrain_height)
             terrain=lambda px,pz:surface(field,px,pz)
             if self.flight_surfaces or getattr(self,'scenery_relief',()):
                 patches=self.local_relief(x,z,2200.)
-                signature=tuple((rank,cx,cz,half,id(grid)) for rank,cx,cz,half,grid in patches)
+                signature=tuple((rank,cx,cz,half,id(grid)) for rank,cx,cz,half,grid in patches
+                                if grid.dx!=field.dx or grid.dz!=field.dz)
                 # Lowland imagery reuses the base DEM's original triangles.
                 # Texture arrivals alone do not require rebuilding street meshes.
-                if all(grid.dx==field.dx and grid.dz==field.dz for _,_,_,_,grid in patches):
-                    signature=()
                 if getattr(self,'scenery_relief',())!=signature:
                     self.neighborhood.invalidate_ground()
                     self.scenery_relief=signature
@@ -2775,14 +2819,15 @@ class RainierView:
                     for _,cx,cz,half,grid in patches:
                         if abs(px-cx)<=half and abs(pz-cz)<=half:return surface(grid,px,pz)
                     return surface(field,px,pz)
+                terrain.patches=tuple(row for row in patches if row[-1].dx!=field.dx or row[-1].dz!=field.dz)
             prepared_walls=None
-            mover=self.road or (self.glider if self.outing=='helicopter' else None)
+            mover=self.road or (self.glider if airborne or self.outing=='helicopter' else None)
             if mover:
                 heading,speed=mover.heading,mover.speed
-                if mover is self.glider:
+                if mover is self.glider and self.outing=='helicopter':
                     heading+=math.atan2(mover.side_speed,speed)
                     speed=math.hypot(mover.side_speed,speed)
-                stand,prepared_walls=self.neighborhood.drive(x,z,heading,speed,terrain,field,self.traffic_bridges)
+                stand,prepared_walls=self.neighborhood.drive(x,z,heading,speed,terrain,field,self.traffic_bridges,airborne=airborne)
             else:
                 stand=self.neighborhood.update(x,z,terrain,bool(airborne),field,self.on_city_foot(),self.traffic_bridges)
             if stand is not None:
@@ -2790,7 +2835,7 @@ class RainierView:
                 self.nearby_walls=prepared_walls or StreetObstacles(stand,len(stand)//7)
                 if not airborne and prepared_walls is None:
                     from pnw.street_furniture import fence_colliders
-                    fence_colliders(x,z,lambda u,v:surface(field,u,v),self.nearby_walls)
+                    fence_colliders(x,z,terrain,self.nearby_walls)
                 stand_ptr=stand.buffer_info()[0];self.stand_count=len(stand)//7
         if sound_region:center=((field.nx-1)*field.dx,(field.nz-1)*field.dz)
         if self.regional and self.outing in (None,'hoh'):
@@ -2910,10 +2955,8 @@ class RainierView:
             altitude=max(0.,eye+origin.y-ground(x,z))
             radius=400. if self.outing not in AIRCRAFT else min(2400.,650.+altitude)
             if altitude<4000.:
-                from pnw.seattle_places import BridgeRoads
                 from pnw.vehicle_impact import Body
-                terrain=lambda u,v:surface(field,u,v)
-                if self.traffic_bridges is None:self.traffic_bridges=BridgeRoads(terrain)
+                # Traffic and pavement must use the same loaded survey snapshot.
                 def lane_height(u,v,heading,deck=None):
                     return self.traffic_bridges.lane_height(u,v,heading,terrain(u,v),deck)
                 stationary=list(self.foot_contacts.people.values())
@@ -2987,9 +3030,9 @@ class RainierView:
                 reserved.append((20,craft.x,craft.altitude,craft.z,math.degrees(craft.heading),0.,0))
             if self.outing!='scuba':
                 from pnw.freight import nearby as freight_near
-                trains,rail_gain=freight_near(x,eye+origin.y,z,self.age,lambda u,v:surface(field,u,v))
+                trains,rail_gain=freight_near(x,eye+origin.y,z,self.age,terrain)
                 from pnw.port_work import actors as port_actors
-                reserved.extend(port_actors(x,z,self.age,lambda u,v:surface(field,u,v)))
+                reserved.extend(port_actors(x,z,self.age,terrain))
                 reserved.extend(trains)
                 from pnw import timetables
                 reserved.extend(timetables.actors(x,z,ground))
@@ -3001,11 +3044,12 @@ class RainierView:
                         reserved.extend(((49,gx,ground(gx,gz),gz,0,0,0),(50,bx,ground(bx,bz)+lift,bz,0,0,0)))
                     from pnw.foot_traffic import actors as foot_trips
                     from pnw.regional_scenery import database_path
-                    reserved.extend(foot_trips(x,z,self.age,ground,database_path().resolve()))
+                    routes=self.neighborhood.foot_routes if airborne else None
+                    reserved.extend(foot_trips(x,z,self.age,ground,database_path().resolve(),routes))
                     reserved.extend(neighbors(x,z,self.age,self.season,ground,self.outing=='gameday'))
-                reserved.extend(coastal_sites.actors(x,z,self.age,lambda u,v:surface(field,u,v),(self.street_walls,self.nearby_walls)))
+                reserved.extend(coastal_sites.actors(x,z,self.age,terrain,(self.street_walls,self.nearby_walls)))
                 from pnw.airport_traffic import aircraft_near
-                flights=aircraft_near(x,z,self.age,lambda u,v:surface(field,u,v),self.airport_traffic,eye+origin.y)
+                flights=aircraft_near(x,z,self.age,terrain,self.airport_traffic,eye+origin.y)
                 reserved.extend(flights)
                 previous=getattr(self,'aircraft_ranges',{})
                 ranges={}
@@ -3071,14 +3115,20 @@ class RainierView:
                 identity=shopper('flower delivery',0)|(BOUQUET if self.road.delivered else 0)
                 poses.append((0,rx+1.8,ground(rx+1.8,rz),rz,225.,12.5,identity))
         camera_x,camera_z=x,z
+        if self.outing=='helicopter' and self.glider:
+            yaw+=self.glider.look_yaw
+            pitch+=self.glider.look_pitch
         if self.outing=='helicopter' and self.glider and self.glider.external:
             equipment=None
             target=self.glider.altitude-origin.y
-            poses=poses[:actor_limit-1]+[(20,x,target,z,math.degrees(yaw),(self.age*720)%360,0)]
+            poses=poses[:actor_limit-1]+[(20,x,target,z,math.degrees(self.glider.heading),(self.age*720)%360,0)]
             pullback=15.+min(abs(self.glider.speed)*.08,4.)
+            orbit=math.atan2(5.6,pullback)+self.glider.look_pitch
+            radius=math.hypot(pullback,5.6)
+            pullback=radius*math.cos(orbit)
             camera_x=x-pullback*math.sin(yaw)
             camera_z=z-pullback*math.cos(yaw)
-            eye=max(target+7.,ground(camera_x,camera_z)-origin.y+1.2)
+            eye=max(target+1.4+radius*math.sin(orbit),ground(camera_x,camera_z)-origin.y+1.2)
             pitch=math.atan2(eye-target-1.4,pullback)
         if self.outing=='seaplane' and self.glider:
             equipment=None
@@ -3202,7 +3252,7 @@ class RainierView:
                     axle=BODY_SIZE.get(pose[0],(2.2,1.45))[0]*.71
                     samples=(-6.2,2.7,6.55) if pose[0]==12 else (-axle,axle)
                     def wheel_height(u,v):
-                        bed=surface(field,u,v)
+                        bed=self.terrain_height(u,v)
                         # Continue the surface under this axle only when it is
                         # close to the vehicle's actual elevation.
                         deck=self.traffic_bridges.lane_height(u,v,angle,bed) if self.traffic_bridges else bed

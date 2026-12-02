@@ -61,7 +61,29 @@ class DesktopWindow(Window):
             room=self.active_room();target=self.active_pointer()
             if self.captured and getattr(self,'captured_target',None) is not target:self.release_capture()
             if kind==1:yield {'action':'quit'}
-            elif kind==10:
+            elif kind in (10,12):
+                if kind==10 and x==4 and self.lib.pocket_window_flight_rudder()>0:
+                    if getattr(self,'pad_pointer',False) and self.pad_pressed:
+                        yield dict(action='pointer',x=int(self.pad_x),y=int(self.pad_y),button=0,released=True)
+                    self.release_capture()
+                    self.pad_pointer=not getattr(self,'pad_pointer',False)
+                    self.pad_pressed=False
+                    self.pad_x,self.pad_y=(size/2 for size in self.canvas_size)
+                    self.lib.pocket_window_pad_cursor(int(self.pad_x),int(self.pad_y))
+                    self.pad_time=time.monotonic()
+                    yield {'action':'cancel-input'}
+                    continue
+                if getattr(self,'pad_pointer',False):
+                    if x==0:
+                        self.pad_pressed=kind==10
+                        yield dict(action='pointer',x=int(self.pad_x),y=int(self.pad_y),button=0,released=not self.pad_pressed)
+                    elif kind==10 and x in (11,12):
+                        yield dict(action='pointer',x=int(self.pad_x),y=int(self.pad_y),button=64 if x==11 else 65,released=False)
+                    elif kind==10 and x==1:
+                        yield dict(action='key',key='\x1b',released=False)
+                        yield dict(action='key',key='\x1b',released=True)
+                    continue
+                if kind==12:continue
                 scene=self.controller_scene()
                 if scene:scene.controller_button(x)
                 else:
@@ -128,11 +150,30 @@ class DesktopWindow(Window):
                     if hasattr(target,'pointer_motion'):target.pointer_motion(x,y)
                     elif room:self.controls_for(room).look(x,y,room)
             elif kind==6:
+                self.pad_pointer=self.pad_pressed=False
                 self.release_capture()
                 for control in getattr(self,'controls',{}).values():control.clear(time.monotonic())
                 yield {'action':'cancel-input'}
             elif kind==8:yield dict(action='resize',width=x,height=y)
         scene=self.controller_scene()
+        if getattr(self,'pad_pointer',False):
+            scene=None
+            axes=(C.c_int*4)()
+            self.lib.pocket_window_pad_sticks(axes)
+            now=time.monotonic()
+            dt=min(.08,now-self.pad_time)
+            self.pad_time=now
+            width,height=self.canvas_size
+            def travel(value):
+                strength=max(0.,(abs(value)/32768.-.15)/.85)
+                return math.copysign(strength**2,value)*dt*max(width,height)
+            position=(max(0,min(width-1,self.pad_x+travel(axes[0]))),
+                      max(0,min(height-1,self.pad_y+travel(axes[1]))))
+            if position!=(self.pad_x,self.pad_y):
+                self.pad_x,self.pad_y=position
+                self.lib.pocket_window_pad_cursor(int(self.pad_x),int(self.pad_y))
+                if self.pad_pressed:
+                    yield dict(action='pointer',x=int(self.pad_x),y=int(self.pad_y),button=32,released=False)
         if scene and scene.notebook:scene=None
         previous=getattr(self,'pad_scene',None)
         if previous is not None and previous is not scene:
@@ -165,6 +206,9 @@ class DesktopWindow(Window):
                     rate=self.lib.pocket_window_flight_throttle()/32767.
                     scene.glider.throttle_rate=rate if abs(rate)>.035 else 0.
                 elif scene.outing=='helicopter':
+                    scene.glider.look=tuple(axis*scene.look_gain for axis in scene.pad_sticks[2:])
+                    lift=self.lib.pocket_window_flight_throttle()/32767.
+                    scene.glider.collective=lift if abs(lift)>.035 else 0.
                     scene.glider.strafe=scene.pad_sticks[0]
                     scene.glider.stick=dpad or self.lib.pocket_window_flight_rudder()
                 elif dpad:scene.glider.stick=dpad

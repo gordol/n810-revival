@@ -34,10 +34,12 @@ struct gpu_scene {
  float tyre_phase,engine_hz,engine_phase,engine_pitch,passing_gain,passing_phase,horn_phase,siren_phase,siren_cycle,horn_env,crash_env;
  float rail_gain,rail_phase,flyby_gain,flyby_hz,flyby_phase,rain_exposure,street_traffic,blade_swipe;int enclosed;
  float river_level,animal_gain,wind_level,ski_level;
- struct river_bounds {float x,y,z,r;} *river_blocks;
+ struct river_bounds {float x,y,z,r;} *river_blocks,*grove_blocks;
  SDL_Texture *river_print;int print_w,print_h;
  struct posed_person {GLuint program,mesh,atlas;unsigned nv,ni,skin_tile;unsigned frames;float sole[37][2][3],attachments[37][2][3];} people[2];
- GLuint flight_photo[111],flight_mesh[111];GLsizei flight_count[111];GLfloat flight_areas[111][3];
+ GLuint survey_indices,empty_map,survey_delta[2];GLfloat survey_window[2][3],survey_extent[2];
+ GLfloat runway_frames[8][4],runway_sizes[8][2];int runway_count;
+ GLuint flight_photo[111],flight_mesh[111];GLsizei flight_count[111];unsigned char flight_indexed[111];GLfloat flight_areas[111][3];
  float casualty[96][11][2];
  float avatar_motion[7];
  int motion_actor;float fork_angle,bank_angle,door_angle,pedal_phase;
@@ -580,6 +582,10 @@ void pocket_scene_rainier_release(void *ptr){
  pocket_scene_river_sound(s,0,0,0,0,0);s->river_audio_failed=0;
  if(s->river_print){SDL_DestroyTexture(s->river_print);s->river_print=NULL;}
  for(int i=0;i<2;i++)market_person_release(&s->people[i]);
+ glDeleteBuffers(1,&s->survey_indices);s->survey_indices=0;
+ glDeleteTextures(1,&s->empty_map);s->empty_map=0;
+ glDeleteTextures(2,s->survey_delta);memset(s->survey_delta,0,sizeof s->survey_delta);
+ memset(s->survey_window,0,sizeof s->survey_window);memset(s->survey_extent,0,sizeof s->survey_extent);
  glDeleteTextures(111,s->flight_photo);memset(s->flight_photo,0,sizeof s->flight_photo);
  glDeleteBuffers(111,s->flight_mesh);memset(s->flight_mesh,0,sizeof s->flight_mesh);
  memset(s->flight_count,0,sizeof s->flight_count);memset(s->flight_areas,0,sizeof s->flight_areas);
@@ -595,6 +601,7 @@ void pocket_scene_rainier_release(void *ptr){
  if(!s->rainier_program)return;
  SDL_RenderFlush(s->device);
  free(s->river_blocks);s->river_blocks=NULL;
+ free(s->grove_blocks);s->grove_blocks=NULL;
  glDeleteTextures(1,&s->rainier_shadow);glDeleteTextures(1,&s->rainier_color);glDeleteProgram(s->rainier_bloom);
  s->rainier_color=s->rainier_shadow=s->rainier_bloom=0;s->bloom_w=s->bloom_h=s->rainier_bloom_failed=0;
  glDeleteBuffers(1,&s->rainier_grove);s->rainier_grove=s->rainier_grove_count=0;

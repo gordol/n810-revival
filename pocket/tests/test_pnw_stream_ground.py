@@ -49,4 +49,4 @@ class StreamGroundTests(unittest.TestCase):
         self.assertEqual(grid.values[0],44)
         self.assertEqual(grid.values[64*129+64],44)
         self.assertEqual(grid.values[64*129+63],51)
-        self.assertEqual(len(mesh)//7,128*128*6)
+        self.assertEqual(len(mesh)//7,129*129)

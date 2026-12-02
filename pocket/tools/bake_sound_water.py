@@ -66,8 +66,13 @@ def bake(source,output):
         if ids:where+=" AND HYDROID NOT IN ('"+"','".join(ids)+"')"
         if layer.SetAttributeFilter(where)!=ogr.OGRERR_NONE:
             raise ValueError('Invalid hydrography filter')
-        if gdal.RasterizeLayer(grid,[1],layer,burn_values=[255]):
+        if gdal.RasterizeLayer(grid,[1],layer,burn_values=[160]):
             raise RuntimeError('Failed to rasterize county '+county)
+        # Preserve the tidal class for the sea-level mesh. Inland water
+        # retains the elevation of its own basin or channel.
+        layer.SetAttributeFilter("MTFCC IN ('H2051','H2053')")
+        if gdal.RasterizeLayer(grid,[1],layer,burn_values=[255]):
+            raise RuntimeError('Failed to rasterize tidal water in '+county)
     output.write_bytes(zlib.compress(grid.ReadRaster(),9))
 
 if __name__=='__main__':

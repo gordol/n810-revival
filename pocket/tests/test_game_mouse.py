@@ -1,5 +1,5 @@
 """The GUI dispatcher scopes pointer capture to a clicked game viewport."""
-import ast,ctypes as C,sys,time,unittest
+import ast,ctypes as C,math,sys,time,unittest
 from pathlib import Path
 from types import SimpleNamespace
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'graphics'),str(ROOT/'shell')]
@@ -13,7 +13,7 @@ class Events:
   if not self.queue:return 0
   for i,value in enumerate(self.queue.pop(0)):raw[i]=value
   return 1
-scope={'Window':Base,'C':C,'time':time};exec(compile(ast.fix_missing_locations(ast.Module(body=[node],type_ignores=[])),'run.py','exec'),scope)
+scope={'Window':Base,'C':C,'time':time,'math':math};exec(compile(ast.fix_missing_locations(ast.Module(body=[node],type_ignores=[])),'run.py','exec'),scope)
 class GameMouse(unittest.TestCase):
  def setUp(self):
   self.active=True;self.motion=[];self.buttons=[];self.releases=[]
@@ -27,6 +27,24 @@ class GameMouse(unittest.TestCase):
   self.window.platform.host.launcher_lines=('Apps',)
   self.assertEqual(self.event(10,0,0,0,0,0),[
    dict(action='key',key='\r',released=False),dict(action='key',key='\r',released=True)])
+ def test_pad_pointer_click_drag_scroll_and_resume(self):
+  win=self.window
+  win.canvas_size=(800,480)
+  win.lib.pocket_window_flight_rudder=lambda:1
+  win.lib.pocket_window_pad_cursor=lambda *args:None
+  win.lib.pocket_window_pad_sticks=lambda axes:None
+  self.assertEqual(self.event(10,4),[{'action':'cancel-input'}])
+  down=self.event(10,0)
+  self.assertEqual(down,[dict(action='pointer',x=400,y=240,button=0,released=False)])
+  win.lib.pocket_window_pad_sticks=lambda axes:axes.__setitem__(0,32767)
+  win.pad_time-=.05
+  drag=list(win.events())
+  self.assertGreater(drag[0]['x'],400)
+  self.assertEqual(drag[0]['button'],32)
+  self.assertTrue(self.event(12,0)[0]['released'])
+  self.assertEqual(self.event(10,12)[0]['button'],65)
+  self.event(10,4)
+  self.assertFalse(win.pad_pointer)
  def test_capture_motion_fire_and_escape_stays_in_app(self):
   self.assertFalse(self.window.captured)
   self.assertEqual(self.event(2,400,240,0,0,0),[]);self.assertTrue(self.window.captured)

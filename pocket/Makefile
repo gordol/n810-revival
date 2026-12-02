@@ -40,7 +40,7 @@ $(MAC_GUI_BOOTSTRAP): requirements-graphics-macos.txt Makefile
 	"$$(brew --prefix python@3.12)/bin/python3.12" -m venv build/mac-gui
 	$(GUI_PYTHON) -m pip install Pillow -r requirements-graphics-macos.txt
 	touch $@
-gui explore jet uw-terrain terrain-stream terrain-on-demand terrain-live terrain-live-gui terrain-offline: export SDL_RENDER_DRIVER ?= opengl
+gui explore jet uw-terrain terrain-stream terrain-on-demand terrain-live terrain-live-gui terrain-profile terrain-offline: export SDL_RENDER_DRIVER ?= opengl
 endif
 
 .PHONY: scenery regional-scenery scenic-highways regional-scenery-launch
@@ -209,3 +209,8 @@ terrain-offline: $(SURVEY_BOOTSTRAP)
 	TERRAIN_SURVEY_INDEX="$$(if test -f "$(TERRAIN_PACK)/$(TERRAIN_AREA)-inventory-v2.json"; then echo "$(abspath $(TERRAIN_PACK))/$(TERRAIN_AREA)-inventory-v2.json"; fi)" \
 	TERRAIN_AERIAL="$(abspath $(TERRAIN_PACK))/$(TERRAIN_AREA)-aerial.vrt" \
 	$(SURVEY_PYTHON) graphics/gui.py --outing "$(OUTING)" $(EXTRA)
+
+.PHONY: terrain-profile
+terrain-profile: $(SURVEY_BOOTSTRAP)
+	$(SURVEY_PYTHON) graphics/build.py --runtime-only
+	$(SURVEY_PYTHON) tools/profile_flight.py --pack "$(abspath $(TERRAIN_PACK))" --area "$(TERRAIN_AREA)" $(EXTRA)

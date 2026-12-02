@@ -82,6 +82,12 @@ class FerryTests(unittest.TestCase):
             x,z=ferries.location('sound',lat,lon)
             self.assertEqual(bool(mask[int((z+49152)/32)*4096+int((x+65536)/32)]),water)
 
+    def test_tidal_water_owns_a_level_surface_only_in_the_sound(self):
+        from pnw.inland_water import water_class
+        for lat,lon,classification in [(47.60,-122.41,255),(47.332,-122.38,255),
+                                        (47.60,-122.25,160),(47.59,-122.23,0)]:
+            self.assertEqual(water_class(*ferries.location('sound',lat,lon)),classification)
+
     def test_passenger_can_climb_dine_and_return_to_the_same_car_deck(self):
         walk=ferries.CabinWalk()
         walk.move(-5.,-12.)

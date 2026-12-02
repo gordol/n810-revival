@@ -27,6 +27,14 @@ void pocket_window_pad_sticks(int axes[4]){
  if(!pad || !input_window || SDL_GetKeyboardFocus()!=input_window->window)return;
  for(int i=0;i<4;i++)axes[i]=SDL_GameControllerGetAxis(pad,(SDL_GameControllerAxis)i);
 }
+/* Keep the system pointer visible over the logical, letterboxed game canvas. */
+void pocket_window_pad_cursor(int x,int y){
+ if(!input_window)return;
+ int wx,wy;
+ SDL_RenderLogicalToWindow(input_window->renderer,(float)x,(float)y,&wx,&wy);
+ SDL_ShowCursor(SDL_ENABLE);
+ SDL_WarpMouseInWindow(input_window->window,wx,wy);
+}
 int pocket_window_flight_throttle(void){
  if(!pad || !input_window || SDL_GetKeyboardFocus()!=input_window->window)return 0;
  return SDL_GameControllerGetAxis(pad,SDL_CONTROLLER_AXIS_TRIGGERRIGHT)
@@ -106,13 +114,13 @@ int pocket_window_event(int out[6]){
   memset(out,0,6*sizeof(int));
   if(e.type==SDL_CONTROLLERDEVICEADDED){find_pad();continue;}
   if(e.type==SDL_CONTROLLERDEVICEREMOVED){
-   if(pad && !SDL_GameControllerGetAttached(pad)){SDL_GameControllerClose(pad);pad=NULL;find_pad();}
+   if(pad && !SDL_GameControllerGetAttached(pad)){SDL_GameControllerClose(pad);pad=NULL;find_pad();out[0]=6;return 1;}
    continue;
   }
-  if(e.type==SDL_CONTROLLERBUTTONDOWN && pad && input_window &&
+  if((e.type==SDL_CONTROLLERBUTTONDOWN || e.type==SDL_CONTROLLERBUTTONUP) && pad && input_window &&
      SDL_GetKeyboardFocus()==input_window->window &&
      e.cbutton.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))){
-   out[0]=10;out[1]=e.cbutton.button;
+   out[0]=e.type==SDL_CONTROLLERBUTTONDOWN?10:12;out[1]=e.cbutton.button;
    return 1;
   }
   if(e.type==SDL_QUIT){out[0]=1;return 1;}

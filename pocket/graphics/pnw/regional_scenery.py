@@ -97,6 +97,8 @@ class Neighborhood:
         self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.loader=self.pending=self.pending_cell=None
+        self.ground_revision=0
+        self.loaded_revision=0
         self.cell=None
         self.escapes=[]
         self.doors=[]
@@ -107,12 +109,12 @@ class Neighborhood:
         self.places=[]
         self.signals=[]
         self.parking={}
+        self.foot_routes=()
 
     def invalidate_ground(self):
-        self.cell=None
+        self.ground_revision+=1
         if self.pending:
-            self.pending.cancel()
-            self.pending=None
+            if self.pending.cancel():self.pending=None
 
     def close(self):
         if self.loader:
@@ -120,12 +122,12 @@ class Neighborhood:
         self.db.close()
 
     @staticmethod
-    def prepare_drive(x,z,ground,field,bridges):
+    def prepare_drive(x,z,ground,field,bridges,airborne=False):
         from pnw.street_furniture import fence_colliders
         from pnw.vehicle_impact import StreetObstacles
         staging=Neighborhood()
         try:
-            mesh=staging.update(x,z,ground,field=field,bridges=bridges)
+            mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges)
             from pnw import traffic,foot_traffic
             path=database_path().resolve()
             cx,cz=staging.cell[:2]
@@ -133,13 +135,14 @@ class Neighborhood:
                 for j in range(cz-1,cz+2):
                     traffic.traffic_tile(path,i,j)
                     foot_traffic.tile(path,i,j)
+            staging.foot_routes=foot_traffic.neighborhood_routes(path,cx,cz)
             walls=StreetObstacles(mesh,len(mesh)//7)
             fence_colliders(x,z,ground,walls)
-            state={k:getattr(staging,k) for k in ('cell','escapes','doors','room','places','signals','parking','wildlife')}
+            state={k:getattr(staging,k) for k in ('cell','escapes','doors','room','places','signals','parking','wildlife','foot_routes')}
             return mesh,walls,state
         finally:staging.close()
 
-    def drive(self,x,z,heading,speed,ground,field,bridges):
+    def drive(self,x,z,heading,speed,ground,field,bridges,airborne=False):
         from concurrent.futures import ThreadPoolExecutor
         # Publish a complete visual and collision snapshot together. Keep the
         # occupied neighborhood resident while the adjacent one is preparing.
@@ -147,17 +150,18 @@ class Neighborhood:
         def ahead(seconds):
             lead=max(-460.,min(460.,speed*seconds))
             return x+sn*lead,z+cs*lead
-        def tile_at(p):return math.floor(p[0]/512),math.floor(p[1]/512),False
+        def tile_at(p):return math.floor(p[0]/512),math.floor(p[1]/512),airborne
         here=tile_at((x,z))
         target=tile_at(ahead(3.))
         result=None,None
-        if not self.cell or max(abs(a-b) for a,b in zip(here[:2],self.cell[:2]))>1:
+        if not airborne and (not self.cell or max(abs(a-b) for a,b in zip(here[:2],self.cell[:2]))>1):
             result=self.update(x,z,ground,field=field,bridges=bridges),None
         future=self.pending
         if future and future.done():
-            if self.pending_cell in (target,here) and self.pending_cell!=self.cell:
+            if self.pending_cell in (target,here) and (self.pending_cell!=self.cell or self.pending_revision!=self.loaded_revision):
                 mesh,walls,state=future.result()
                 self.__dict__.update(state)
+                self.loaded_revision=self.pending_revision
                 result=mesh,walls
                 self.pending=None
             elif self.pending_cell!=tile_at(ahead(14.)) or self.pending_cell==self.cell:
@@ -166,10 +170,12 @@ class Neighborhood:
         if self.pending:return result
         aim=ahead(3.) if target!=self.cell else ahead(14.)
         key=tile_at(aim)
-        if key!=self.cell:
+        if self.cell is None or self.loaded_revision!=self.ground_revision:aim,key=(x,z),here
+        if key!=self.cell or self.loaded_revision!=self.ground_revision:
             if not self.loader:self.loader=ThreadPoolExecutor(max_workers=1,thread_name_prefix='city-scenery')
             self.pending_cell=key
-            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges)
+            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne)
+            self.pending_revision=self.ground_revision
         return result
 
     def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None):
@@ -180,7 +186,8 @@ class Neighborhood:
             if self.room and self.room.contains(x,z):room=self.room
             else:room=min((door for door in self.doors if math.hypot(door.x-x,door.z-z)<7),
                           key=lambda door:math.hypot(door.x-x,door.z-z),default=None)
-        if self.cell==cell and room==self.room:return None
+        if self.cell==cell and room==self.room and self.loaded_revision==self.ground_revision:return None
+        self.loaded_revision=self.ground_revision
         self.room=None
         self.escapes=[]
         self.doors=[]
@@ -223,6 +230,7 @@ class Neighborhood:
         from pnw.regional_roads import tile
         from pnw import carriageways
         from pnw.seattle_places import pavement_faces
+        patches=getattr(ground,'patches',())
         radius=3 if airborne else 2
         cells=sorted(((cell[0]+dx,cell[1]+dz) for dx in range(-radius,radius+1)
                       for dz in range(-radius,radius+1)),
@@ -247,11 +255,15 @@ class Neighborhood:
                 ring=[(x+c*u-s*v,z+s*u+c*v) for u,v in ((-w/2,-d/2),(w/2,-d/2),(w/2,d/2),(-w/2,d/2))]
                 for (a,b),(e,f) in zip(ring,ring[1:]+ring[:1]):
                     deck_quad(((a,y,b),(e,y,f),(e,y+h,f),(a,y+h,b)),color)
-            bridge_mesh(ground,deck_quad,pier,[span for i in sorted(ids) for span in bridges.regional_spans[i]])
+            footprint=set(cells)
+            spans=(span for i in sorted(ids) for span in bridges.regional_spans[i]
+                   if (math.floor((span[3][0]+span[4][0])/1024),
+                       math.floor((span[3][1]+span[4][1])/1024)) in footprint)
+            bridge_mesh(ground,deck_quad,pier,[bridges.fitted_span(span,ground) for span in spans])
         # Keep a share of the vertex budget for individual tile silhouettes.
         # Fill omissions after drawing detail, so each building has one mesh.
         drawn=set()
-        detail_limit=247000 if airborne else 219000
+        detail_limit=180000 if airborne else 219000
         path=database_path().resolve()
         # Give every nearby street priority over buildings and distant pavement.
         drawn_junctions=set()
@@ -291,7 +303,7 @@ class Neighborhood:
                                 cross=offset+edge/w
                                 corners.append((sx+(ex-sx)*f+(snx+(enx-snx)*f)*cross,
                                                 sz+(ez-sz)*f+(snz+(enz-snz)*f)*cross))
-                            for poly in pavement_faces(corners,field):
+                            for poly in pavement_faces(corners,field,patches):
                                 vs=[(u,ground(u,v)+.064,v) for u,v in poly]
                                 for k in range(1,len(vs)-1):
                                     face((vs[0],vs[k],vs[k+1]),(.85,.70,.36) if center else (.85,.85,.8),0.)
@@ -306,7 +318,7 @@ class Neighborhood:
                 road_quads.extend((p,q,r) for q,r in zip(rim,rim[1:]+rim[:1]))
             for corners in road_quads:
                 if len(mesh)//7>=(96000 if local else 90000):break
-                for polygon in pavement_faces(corners,field):
+                for polygon in pavement_faces(corners,field,patches):
                     vertices=[(u,ground(u,v)+.031,v) for u,v in polygon]
                     for i in range(1,len(vertices)-1):
                         face((vertices[0],vertices[i],vertices[i+1]),(.27,.28,.28),.249)
@@ -321,7 +333,7 @@ class Neighborhood:
                         for (a,b),(c,d) in zip(piece,piece[1:]+piece[:1]):
                             ya,yb=ground(a,b),ground(c,d)
                             face(((a,ya+.02,b),(c,yb+.02,d),(c,yb+.13,d),(a,ya+.02,b),(c,yb+.13,d),(a,ya+.13,b)),(.48,.47,.44),0.)
-                    for polygon in (poly for piece in pieces for poly in pavement_faces(piece,field)):
+                    for polygon in (poly for piece in pieces for poly in pavement_faces(piece,field,patches)):
                         verts=[(u,ground(u,v)+.13,v) for u,v in polygon]
                         for i in range(1,len(verts)-1):
                             face((verts[0],verts[i],verts[i+1]),(.68,.66,.61),.260)
@@ -338,7 +350,7 @@ class Neighborhood:
             if points:woodland[tx,tz]=points
         weights={cell_key:4 if cell_key in nearby else 1 for cell_key in woodland}
         total=sum(weights.values())
-        forest_budget=min(106000,max(0,222000-len(mesh)//7))
+        forest_budget=min(70000 if airborne else 106000,max(0,detail_limit-18000-len(mesh)//7))
         for key,points in woodland.items():
             budget=forest_budget*weights[key]//total
             # Each low canopy costs twelve vertices. Divide the tile into
@@ -502,7 +514,7 @@ class Neighborhood:
                     at=(a[0],top,a[1]);bt=(b[0],top,b[1])
                     if not airborne and height>=5 and math.hypot(x-px,z-pz)<360 and len(mesh)//7<224000:
                         for piece in carriageways.frontage_pavement(a,b,path):
-                            for polygon in pavement_faces(piece,field):
+                            for polygon in pavement_faces(piece,field,patches):
                                 vs=[(u,ground(u,v)+.122,v) for u,v in polygon]
                                 for i in range(1,len(vs)-1):face((vs[0],vs[i],vs[i+1]),(.67,.65,.60),.260)
                     material=.229 if height>28 else .228
@@ -532,43 +544,42 @@ class Neighborhood:
                         ladder=escape(points,ground,top,face)
                         if ladder:self.escapes.append(ladder)
                     for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
-        if not airborne:
-            for tx,tz in cells:
-                budget=1000
-                rows=self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house','tree')",(tx,tz))
-                for rowid,kind,blob in rows:
-                    if rowid in drawn:continue
-                    if budget<12 or len(mesh)//7>=246000:break
-                    row=json.loads(zlib.decompress(blob))
-                    if kind=='tree':
-                        positions=[(row[0]/10,row[1]/10)]
-                        for u,v in positions:
-                            if budget<12:break
-                            if carriageways.contains(u,v,path):continue
-                            y=ground(u,v)
-                            seed=(int(u*10)*73+int(v*10)*19)&255
-                            height=5.8+seed/28.
-                            radius=1.7+seed/110.
-                            skirt=y+.20*height
-                            ring=((u-radius,skirt,v),(u,skirt,v+radius),(u+radius,skirt,v),(u,skirt,v-radius))
-                            for a,b in zip(ring,ring[1:]+ring[:1]):face((a,b,(u,y+height,v)),(.16,.28,.16),.512)
-                            budget-=12
-                        continue
-                    h,outline,cx,cz,*_=row
-                    if not 3<=len(outline)<=24 or (round(cx/40),round(cz/40)) in authored_sites():continue
-                    if 9*len(outline)>budget:continue
-                    ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
-                    from pnw.pike_market import occupies_arcade
-                    from pnw.seattle_places import arcade_origin
-                    if occupies_arcade(ring,arcade_origin()):continue
-                    top=ground(cx/10,cz/10)+h
-                    for a,b in zip(ring,ring[1:]+ring[:1]):
-                        lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
-                        roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
-                        face((lo,hi,roof_b,lo,roof_b,roof_a),(.52,.50,.47),.228)
-                    for tri in roof_faces(ring):
-                        face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
-                    budget-=9*len(outline)-6
+        for tile_index,(tx,tz) in enumerate(cells):
+            budget=max(0,(246000-len(mesh)//7)//(len(cells)-tile_index)) if airborne else 1000
+            rows=self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house','tree')",(tx,tz))
+            for rowid,kind,blob in rows:
+                if rowid in drawn:continue
+                if budget<12 or len(mesh)//7>=246000:break
+                row=json.loads(zlib.decompress(blob))
+                if kind=='tree':
+                    positions=[(row[0]/10,row[1]/10)]
+                    for u,v in positions:
+                        if budget<12:break
+                        if carriageways.contains(u,v,path):continue
+                        y=ground(u,v)
+                        seed=(int(u*10)*73+int(v*10)*19)&255
+                        height=5.8+seed/28.
+                        radius=1.7+seed/110.
+                        skirt=y+.20*height
+                        ring=((u-radius,skirt,v),(u,skirt,v+radius),(u+radius,skirt,v),(u,skirt,v-radius))
+                        for a,b in zip(ring,ring[1:]+ring[:1]):face((a,b,(u,y+height,v)),(.16,.28,.16),.512)
+                        budget-=12
+                    continue
+                h,outline,cx,cz,*_=row
+                if not 3<=len(outline)<=24 or (round(cx/40),round(cz/40)) in authored_sites():continue
+                if 9*len(outline)>budget:continue
+                ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
+                from pnw.pike_market import occupies_arcade
+                from pnw.seattle_places import arcade_origin
+                if occupies_arcade(ring,arcade_origin()):continue
+                top=ground(cx/10,cz/10)+h
+                for a,b in zip(ring,ring[1:]+ring[:1]):
+                    lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
+                    roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
+                    face((lo,hi,roof_b,lo,roof_b,roof_a),(.52,.50,.47),.228)
+                for tri in roof_faces(ring):
+                    face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
+                budget-=9*len(outline)-6
         from pnw.park_wildlife import habitat_sites
         from pnw.seattle_places import nearby_driving_segments
         def blocked(px,pz,radius):

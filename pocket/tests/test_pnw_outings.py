@@ -481,6 +481,27 @@ class OutingTests(unittest.TestCase):
         craft.advance(5,ground,bounds)
         self.assertEqual(craft.altitude,12.)
 
+    def test_helicopter_analog_lift_strafe_and_independent_camera(self):
+        ground=lambda x,z:0.
+        craft=pnw.regional_vehicle('helicopter',SimpleNamespace(height=ground))
+        craft.x=craft.z=craft.heading=0.
+        limits=(-50,50,-50,50)
+        craft.look=(.5,-.25)
+        craft.strafe=.5
+        craft.collective=.25
+        craft.advance(1,ground,limits)
+        self.assertAlmostEqual(craft.altitude,1.5)
+        self.assertGreater(craft.x,0.)
+        self.assertEqual((craft.z,craft.heading),(0.,0.))
+        self.assertGreater(craft.look_yaw,0.)
+        self.assertLess(craft.look_pitch,0.)
+        craft.cancel_input()
+        craft.advance(1,ground,limits)
+        self.assertEqual(craft.altitude,1.5)
+        craft.collective=-.25
+        craft.advance(1,ground,limits)
+        self.assertEqual(craft.altitude,.5)
+
     def test_helicopter_lands_on_a_roof_and_can_lift_off(self):
         from pnw.vehicle_impact import StreetObstacles
         ground=lambda x,z:0.
@@ -514,7 +535,7 @@ class OutingTests(unittest.TestCase):
         self.assertIs(view.glider,craft)
         craft.descending=True
         craft.advance(2,field.height,(0,100,0,100))
-        view.change_car()
+        view.controller_button(3)
         self.assertIsNone(view.glider)
         self.assertIs(view.parked_helicopter,craft)
         view.camera=view.trip_pose
@@ -525,7 +546,7 @@ class OutingTests(unittest.TestCase):
         view.camera=(60.,25.,0.,0.)
         self.assertFalse(view.near_helicopter())
         view.camera=view.trip_pose
-        view.change_car()
+        view.controller_button(3)
         self.assertIs(view.glider,craft)
         self.assertIsNone(view.parked_helicopter)
         self.assertEqual((craft.x,craft.z,craft.altitude),(25.,25.,0.))
