@@ -1,0 +1,151 @@
+"""Install USGS Sound region terrain and aerial imagery for offline play."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import math
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from http.client import IncompleteRead
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import urlopen
+
+POCKET = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(POCKET/'graphics'), str(POCKET/'shell')]
+from data_paths import rainier_cache
+from pnw.terrain import GRIDS, PATCH_WIDTH, aerial_url, layout, location, patch_corner
+
+CATALOG = 'https://tnmaccess.nationalmap.gov/api/v1/products'
+S3 = 'https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current'
+
+
+def download(url, path):
+    for attempt in range(3):
+        try:
+            with urlopen(url, timeout=90) as response, path.open('wb') as output:
+                shutil.copyfileobj(response, output, 1024**2)
+                length = response.headers.get('Content-Length')
+                if length and output.tell() != int(length):
+                    raise OSError('Incomplete download')
+            return
+        except (OSError, IncompleteRead):
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
+
+
+def region_bounds(area):
+    if area == 'uw':
+        x, z = location('sound', 47.655, -122.308)
+        return x-1000, z-1000, x+1000, z+1000
+    nx, nz = GRIDS['sound'][-2:]
+    dx = layout('sound')[2] * (nx-1)/2
+    dz = layout('sound')[2] * (nz-1)/2
+    return -dx, -dz, dx, dz
+
+
+def inventory(area, tmp):
+    left, bottom, right, top = region_bounds(area)
+    west, south = patch_corner(left, bottom)
+    east, north = patch_corner(right, top)
+    entries = []
+    for lat in range(math.ceil(south), math.ceil(north)+1):
+        for lon in range(math.floor(west), math.floor(east)+1):
+            name = f'n{lat}w{-lon:03d}'
+            entries.append(dict(layer='medium', name=name, url=f'{S3}/{name}/USGS_13_{name}.tif'))
+    for i in range(math.floor(left/PATCH_WIDTH), math.ceil(right/PATCH_WIDTH)):
+        for j in range(math.floor(bottom/PATCH_WIDTH), math.ceil(top/PATCH_WIDTH)):
+            url = aerial_url((2*i+1, 2*j+1), pixels=2048)
+            bounds = parse_qs(urlsplit(url).query)['bbox'][0].split(',')
+            entries.append(dict(layer='aerial', name=f'{i}_{j}', url=url, bounds=bounds))
+    items = []
+    while True:
+        query = urlencode(dict(datasets='Digital Elevation Model (DEM) 1 meter',
+                               bbox=','.join(map(str,(west,south,east,north))),
+                               max=100, offset=len(items)))
+        download(CATALOG+'?'+query, tmp/'page')
+        page = json.loads((tmp/'page').read_bytes())
+        items.extend(page['items'])
+        if len(items) >= page['total']:
+            break
+        if not page['items']:
+            raise ValueError('Incomplete USGS catalog')
+    # GDAL overlays the newest survey last, retaining older coverage in gaps.
+    for item in sorted(items, key=lambda i: (i['publicationDate'] or '', i['sourceId'])):
+        entries.append(dict(layer='fine', name=item['sourceId'], url=item['downloadURL']))
+    return entries
+
+
+def install(root, entry):
+    folder = root/entry['layer']
+    folder.mkdir(exist_ok=True)
+    dest = folder/(entry['name']+'.tif')
+    if dest.is_file():
+        return
+    if shutil.disk_usage(root).free < 2*1024**3:
+        raise OSError('Less than 2 GiB free. Move the pack to a larger disk and resume.')
+    with tempfile.TemporaryDirectory(dir=folder) as work:
+        tmp = Path(work)
+        src = tmp/'source'
+        download(entry['url'], src)
+        options = ['-co','TILED=YES']
+        if entry['layer'] == 'aerial':
+            from PIL import Image
+            with Image.open(src) as im:
+                if im.size != (2048,2048) or im.format != 'JPEG':
+                    raise ValueError('Unexpected USGS aerial tile')
+                im.load()
+            west,south,east,north = entry['bounds']
+            options += ['-a_srs','EPSG:3857','-a_ullr',west,north,east,south,
+                        '-co','COMPRESS=JPEG','-co','PHOTOMETRIC=YCBCR']
+        else:
+            options += ['-co','COMPRESS=LERC_DEFLATE','-co','MAX_Z_ERROR=0.1']
+        subprocess.run(['gdal_translate','-q',*options,str(src),str(tmp/'tile.tif')],check=True)
+        (tmp/'tile.tif').replace(dest)
+        print(f'Installed {dest.relative_to(root)}', flush=True)
+
+
+def build(root, area):
+    print(f'Installing {area} terrain and imagery in {root}', flush=True)
+    root.mkdir(parents=True, exist_ok=True)
+    manifest = root/f'{area}-inventory-v1.json'
+    with tempfile.TemporaryDirectory(dir=root) as work:
+        tmp = Path(work)
+        if not manifest.exists():
+            (tmp/'inventory').write_text(json.dumps(inventory(area,tmp), indent=2))
+            (tmp/'inventory').replace(manifest)
+        entries = json.loads(manifest.read_text())
+        for layer in ('aerial','medium','fine'):
+            group = [e for e in entries if e['layer']==layer]
+            if not group:
+                continue
+            present = sum((root/layer/(e['name']+'.tif')).is_file() for e in group)
+            print(f'{layer}: {present} of {len(group)} tiles already on disk', flush=True)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda e: install(root,e),group))
+            sources = tmp/'sources'
+            sources.write_text(''.join(str(root/layer/(e['name']+'.tif'))+'\n' for e in group))
+            # Keep VRT alongside its final path for relocatable relative references.
+            with tempfile.NamedTemporaryFile(dir=root, suffix='.vrt', delete=False) as staged:
+                vrt = Path(staged.name)
+            try:
+                subprocess.run(['gdalbuildvrt','-overwrite','-strict','-q','-input_file_list',str(sources),str(vrt)],check=True)
+                vrt.replace(root/f'{area}-{layer}.vrt')
+            finally:
+                vrt.unlink(missing_ok=True)
+    settings = rainier_cache()
+    settings.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile('w', dir=settings, delete=False) as output:
+        json.dump(dict(directory=str(root),area=area), output)
+    Path(output.name).replace(settings/'terrain-pack.json')
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory',type=Path)
+    parser.add_argument('--area',choices=('sound','uw'),default='sound')
+    args=parser.parse_args()
+    build(args.directory.expanduser().resolve(),args.area)

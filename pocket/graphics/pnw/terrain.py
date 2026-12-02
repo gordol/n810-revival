@@ -68,6 +68,7 @@ def elevations(region):
         return data
     try:return read(dest)
     except (FileNotFoundError,zlib.error,ValueError):pass
+    if region=='sound' and offline():raise FileNotFoundError(f'Missing regional elevation overview: {dest}')
     dest.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         folder=Path(tmp)
@@ -121,6 +122,30 @@ def decode_aerial(folder,size=IMAGE_SIZE):
         rgb=im.convert('RGB').transpose(Image.Transpose.FLIP_TOP_BOTTOM)
         (folder/'rgb').write_bytes(rgb.tobytes())
 
+def use_installed_pack():
+    """Prefer the last installed Sound pack on ordinary desktop launches."""
+    from data_paths import rainier_cache
+    if any(k in os.environ for k in ('POCKET_TERRAIN_STREAM','POCKET_TERRAIN_OFFLINE',
+                                      'TERRAIN_AERIAL','TERRAIN_MEDIUM_DEM','TERRAIN_FINE_DEM')):
+        return
+    try:
+        config=json.loads((rainier_cache()/'terrain-pack.json').read_text())
+        folder=Path(config['directory'])
+        area=config['area']
+        if area not in ('sound','uw'):return
+        sources={key:folder/f'{area}-{layer}.vrt' for key,layer in
+                 (('TERRAIN_AERIAL','aerial'),('TERRAIN_MEDIUM_DEM','medium'),('TERRAIN_FINE_DEM','fine'))}
+        if not all(sources[key].is_file() for key in ('TERRAIN_AERIAL','TERRAIN_MEDIUM_DEM')):return
+    except (OSError,KeyError,TypeError,ValueError):
+        return
+    os.environ.update({key:str(path) for key,path in sources.items() if path.is_file()})
+    os.environ.update(POCKET_TERRAIN_STREAM='1',POCKET_TERRAIN_OFFLINE='1')
+
+
+def offline():
+    return os.environ.get('POCKET_TERRAIN_OFFLINE')=='1'
+
+
 def sound_aerial():
     from data_paths import rainier_cache
     dest=rainier_cache()/'sound-usgs-1280x1536-v1.rgb'
@@ -130,6 +155,7 @@ def sound_aerial():
         return bytearray(path.read_bytes())
     try:return read(dest)
     except (FileNotFoundError,ValueError):pass
+    if offline():return None
     # A cached heightfield remains playable when the imagery server is offline.
     try:
         with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
@@ -174,6 +200,14 @@ def flight_relief(key,field,*,local_only=False,width=PATCH_WIDTH):
     try:data=dest.read_bytes()
     except FileNotFoundError:data=b''
     if len(data)!=129*129*2:
+        if offline():
+            source=os.environ.get('TERRAIN_MEDIUM_DEM')
+            if source:
+                from pnw.stream_ground import raster_samples,window_raster
+                values=raster_samples(window_raster([source],key,width))
+                if all(math.isfinite(v) and -500<v<6000 for v in values):
+                    return relief_mesh(key,field,values,width)
+            return None
         if local_only:return None
         cache.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
@@ -269,6 +303,34 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
                 last=pair
     return HeightField(cells+1,cells+1,Vec(x0,0,z0),step,step,tuple(heights),'meters'),mesh
 
+def installed_aerial(source,key,pixels,width,folder):
+    from PIL import Image
+    from urllib.parse import parse_qs,urlsplit
+    bounds=parse_qs(urlsplit(aerial_url(key,pixels,width)).query)['bbox'][0].split(',')
+    out=folder/'aerial.tif'
+    subprocess.run(['gdalwarp','-q','-t_srs','EPSG:3857','-te',*bounds,'-ts',str(pixels),
+                    str(pixels),'-r','bilinear','-dstalpha',source,str(out)],
+                   check=True,capture_output=True,timeout=45)
+    with Image.open(out) as im:
+        rgba=im.convert('RGBA').transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    alpha=rgba.getchannel('A')
+    if alpha.getextrema()==(255,255):
+        return rgba.convert('RGB').tobytes()
+    overview=sound_aerial()
+    if overview is None:raise ValueError('Aerial window extends beyond installed imagery')
+    nx,nz=GRIDS['sound'][-2:]
+    spacing=layout('sound')[2]
+    x,z=(v*PATCH_STEP for v in key)
+    w,h=IMAGE_SIZE
+    box=tuple((.5+v/span)*size for v,span,size in (
+        (x-width/2,(nx-1)*spacing,w),(z-width/2,(nz-1)*spacing,h),
+        (x+width/2,(nx-1)*spacing,w),(z+width/2,(nz-1)*spacing,h)))
+    base=Image.frombytes('RGB',IMAGE_SIZE,bytes(overview))
+    base=base.transform((pixels,pixels),Image.Transform.EXTENT,box,Image.Resampling.BILINEAR)
+    base.paste(rgba.convert('RGB'),mask=alpha)
+    return base.tobytes()
+
+
 def flight_patch(key,field=None,pixels=1024,width=PATCH_WIDTH):
     from data_paths import rainier_cache
     cache=rainier_cache()/'flight-imagery-v1'
@@ -279,21 +341,26 @@ def flight_patch(key,field=None,pixels=1024,width=PATCH_WIDTH):
     with tempfile.TemporaryDirectory(dir=cache) as tmp:
         folder=Path(tmp)
         image=folder/'image.jpg'
-        cached=True
-        try:image.write_bytes(target.read_bytes())
-        except FileNotFoundError:
-            cached=False
-            with urlopen(aerial_url(key,pixels,width),timeout=8) as stream:data=stream.read(4*1024**2+1)
-            if len(data)>4*1024**2:raise ValueError('Oversized aerial patch')
-            image.write_bytes(data)
-        try:decode_aerial(folder,(pixels,pixels))
-        except (OSError,ValueError,ImportError,subprocess.SubprocessError):
-            target.unlink(missing_ok=True)
-            raise
-        rgb=(folder/'rgb').read_bytes()
-        if len(rgb)!=pixels*pixels*3:raise ValueError('Incomplete aerial patch')
-        if cached and target.exists():os.utime(target,None)
-        else:image.replace(target)
+        source=os.environ.get('TERRAIN_AERIAL')
+        if source:
+            rgb=installed_aerial(source,key,pixels,width,folder)
+        else:
+            cached=True
+            try:image.write_bytes(target.read_bytes())
+            except FileNotFoundError:
+                if offline():raise
+                cached=False
+                with urlopen(aerial_url(key,pixels,width),timeout=8) as stream:data=stream.read(4*1024**2+1)
+                if len(data)>4*1024**2:raise ValueError('Oversized aerial patch')
+                image.write_bytes(data)
+            try:decode_aerial(folder,(pixels,pixels))
+            except (OSError,ValueError,ImportError,subprocess.SubprocessError):
+                target.unlink(missing_ok=True)
+                raise
+            rgb=(folder/'rgb').read_bytes()
+            if len(rgb)!=pixels*pixels*3:raise ValueError('Incomplete aerial patch')
+            if cached and target.exists():os.utime(target,None)
+            else:image.replace(target)
         relief=None
         if field is not None and width<PATCH_WIDTH:
             try:relief=relief_mesh(key,field,width=width)
@@ -302,7 +369,7 @@ def flight_patch(key,field=None,pixels=1024,width=PATCH_WIDTH):
         if field is not None and relief is None:
             try:relief=flight_relief(key,field,width=width)
             except (OSError,ValueError,ImportError,subprocess.SubprocessError):pass
-        trim_patch_cache(cache)
+        if not source and not offline():trim_patch_cache(cache)
         if field is not None and relief is None:relief=relief_mesh(key,field,width=width)
         return rgb,relief
 
@@ -362,6 +429,7 @@ def map_patch(key,field,*,fetch_missing=False):
         except ValueError:
             if not fetch_missing:raise
             relief=flight_relief(key,field)
+            if relief is None:raise ValueError('Outside installed terrain')
     heights=relief[0]
     step=PATCH_WIDTH/128
     base=bytearray()

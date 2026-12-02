@@ -16,7 +16,7 @@ from urllib.request import urlopen
 import zlib
 
 from geometry import HeightField,Vec
-from pnw.terrain import IMAGE_SIZE,PATCH_STEP,flight_patch,layout,patch_corner,relief_url
+from pnw.terrain import IMAGE_SIZE,PATCH_STEP,flight_patch,layout,offline,patch_corner,relief_url
 
 GRID=129
 MEDIUM_WIDTH=1280
@@ -46,6 +46,7 @@ def online_fine_survey():
 
 def fine_available(x,z):
     if os.environ.get('TERRAIN_FINE_DEM'):return True
+    if offline():return False
     lon,lat=patch_corner(x,z)
     # Geographic envelope of USGS King County x55y528; nodata is checked per sample.
     return -122.3352<=lon<=-122.2006 and 47.5805<=lat<=47.6716 and bool(online_fine_survey())
@@ -98,6 +99,7 @@ def cached_samples(key,width):
                 else:
                     db.execute('UPDATE tiles SET t=? WHERE x=? AND z=? AND w=?',(time.time_ns(),*tile))
                     return cached
+        if offline():raise FileNotFoundError("Window outside installed terrain")
         raw=fetch_raster(key,width)
         if len(raw)>1024**2:raise ValueError('Oversized 3DEP response')
         values=raster_samples(raw)

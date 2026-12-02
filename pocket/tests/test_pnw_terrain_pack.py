@@ -1,0 +1,57 @@
+"""Small fictional rasters exercise offline playback and resumable installs."""
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from PIL import Image
+
+pocket=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(pocket/'tools'),str(pocket/'shell'),str(pocket/'graphics')]
+import download_terrain_pack as pack
+from pnw import terrain
+
+
+class TerrainPackTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('gdalwarp') and shutil.which('gdalbuildvrt'), 'requires GDAL')
+    def test_installed_aerial_reads_offline_after_restart_and_move(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'original'
+            settings=Path(tmp)/'settings'
+            root.mkdir()
+            # Use the real projection math with fictional north/south colours.
+            from urllib.parse import parse_qs,urlsplit
+            bounds=parse_qs(urlsplit(terrain.aerial_url((0,0))).query)['bbox'][0].split(',')
+            entry=dict(layer='aerial',name='sample',url='fixture',bounds=bounds)
+            (root/'uw-inventory-v1.json').write_text(json.dumps([entry]))
+            def source(url,path):
+                image=Image.new('RGB',(2048,2048),(0,0,250))
+                image.paste((250,0,0),(0,0,2048,1024))
+                image.save(path,format='JPEG')
+
+            with patch.object(pack,'rainier_cache',return_value=settings), patch.object(pack,'download',side_effect=source) as fetch:
+                pack.build(root,'uw')
+                moved=root.rename(Path(tmp)/'moved')
+                pack.build(moved,'uw')
+                self.assertEqual(fetch.call_count,1)
+            with patch.dict(os.environ,POCKET_TERRAIN_OFFLINE='1',TERRAIN_AERIAL=str(moved/'uw-aerial.vrt')), \
+                 patch('data_paths.rainier_cache',return_value=settings), \
+                 patch.object(terrain,'urlopen',side_effect=AssertionError('network')):
+                rgb,_=terrain.flight_patch((0,0),pixels=32)
+                self.assertGreater(rgb[2],240)
+                self.assertGreater(rgb[-3],240)
+
+    def test_offline_misses_never_request_tiles(self):
+        from pnw import stream_ground
+        with tempfile.TemporaryDirectory() as tmp, patch('data_paths.rainier_cache',return_value=Path(tmp)), \
+             patch.dict(os.environ,POCKET_TERRAIN_OFFLINE='1',TERRAIN_AERIAL='',TERRAIN_MEDIUM_DEM=''), \
+             patch.object(terrain,'urlopen',side_effect=AssertionError('network')), \
+             patch.object(stream_ground,'fetch_raster',side_effect=AssertionError('network')):
+            self.assertIsNone(terrain.sound_aerial())
+            self.assertIsNone(terrain.flight_relief((0,0),None))
+            with self.assertRaises(FileNotFoundError):terrain.flight_patch((0,0))
+            with self.assertRaises(FileNotFoundError):stream_ground.cached_samples((0,0),1280)

@@ -52,7 +52,7 @@ regional-scenery:
 
 SCENIC_OUTING = $(filter olympic-drive mountain-drive oyster-saloon,$(EXTRA))
 ifneq ($(REGIONAL_SCENERY),bundled)
-gui explore jet uw-terrain terrain-stream mobile termux-gui: regional-scenery-launch
+gui explore jet uw-terrain terrain-stream terrain-download mobile termux-gui: regional-scenery-launch
 regional-scenery-launch: $(if $(SCENIC_OUTING),$(MAC_GUI_BOOTSTRAP))
 	$(if $(SCENIC_OUTING),$(GUI_PYTHON),$(PYTHON)) tools/prepare_region.py --launch $(if $(SCENIC_OUTING),--scenic)
 else ifneq ($(SCENIC_OUTING),)
@@ -89,7 +89,7 @@ OUTING ?= uw
 uw-terrain: export POCKET_UW_TERRAIN_PILOT=1
 terrain-stream: export POCKET_TERRAIN_STREAM=1
 ifeq ($(shell uname -s),Darwin)
-terrain-stream terrain-index: terrain-gdal
+terrain-stream terrain-index terrain-download terrain-offline: terrain-gdal
 .PHONY: terrain-gdal
 terrain-gdal:
 	@command -v gdalwarp >/dev/null || brew install gdal
@@ -173,3 +173,20 @@ mobile-update:
 	esac
 	$(MAKE) mobile-prepare-terrain || echo "Terrain preparation incomplete. Retry with make mobile-prepare-terrain." >&2
 	$(MAKE) mobile
+
+# Regional source rasters are persistent user data. Only the install target fetches.
+TERRAIN_PACK ?= $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/pocket/terrain-pack
+TERRAIN_AREA ?= sound
+.PHONY: terrain-download terrain-offline
+terrain-download: $(SURVEY_BOOTSTRAP)
+	@command -v gdal_translate >/dev/null || { echo 'Install gdal-bin for terrain downloads.' >&2; exit 1; }
+	$(MAKE) terrain-prepare TERRAIN_REGIONS=sound PYTHON="$(SURVEY_PYTHON)"
+	$(SURVEY_PYTHON) tools/download_terrain_pack.py "$(TERRAIN_PACK)" --area "$(TERRAIN_AREA)"
+
+terrain-offline: $(SURVEY_BOOTSTRAP)
+	@for layer in medium aerial; do test -r "$(TERRAIN_PACK)/$(TERRAIN_AREA)-$$layer.vrt" || { echo 'Run make terrain-download for this area first.' >&2; exit 1; }; done
+	POCKET_TERRAIN_STREAM=1 POCKET_TERRAIN_OFFLINE=1 \
+	TERRAIN_MEDIUM_DEM="$(abspath $(TERRAIN_PACK))/$(TERRAIN_AREA)-medium.vrt" \
+	TERRAIN_FINE_DEM="$$(if test -f "$(TERRAIN_PACK)/$(TERRAIN_AREA)-fine.vrt"; then echo "$(abspath $(TERRAIN_PACK))/$(TERRAIN_AREA)-fine.vrt"; fi)" \
+	TERRAIN_AERIAL="$(abspath $(TERRAIN_PACK))/$(TERRAIN_AREA)-aerial.vrt" \
+	$(SURVEY_PYTHON) graphics/gui.py --outing "$(OUTING)" $(EXTRA)

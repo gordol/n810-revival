@@ -82,3 +82,32 @@ in place. The worker reads a 128 m fine window at 1 m spacing where the survey
 has data. The same index works for a park or a region-sized archive. Source
 files stay on disk and are independent of cache eviction. Use
 `TERRAIN_MEDIUM_DEM=/absolute/path/to/medium.vrt` for local 10 m coverage as well.
+
+### Downloading a region for offline play
+
+From the repository root, run the install once and launch from disk thereafter.
+
+```sh
+make terrain-download
+make terrain-offline OUTING=tacoma-car
+```
+
+The default area is the full Puget Sound game grid (roughly 100 by 120 km).
+The installer saves USGS 3DEP elevation at about 10 m spacing, the available
+1 m bare-earth surveys, and National Map aerial imagery at 4 game metres per
+pixel. Elevation compression allows at most 10 cm error per source sample.
+Survey coverage and compression determine the installed size. Network transfer
+can be substantially larger because the installer reads the original GeoTIFFs.
+
+The pack lives in `$XDG_DATA_HOME/pocket/terrain-pack` (normally
+`~/.local/share/pocket/terrain-pack`). To use a larger drive, pass the same
+`TERRAIN_PACK=/absolute/path` to both commands. Use `TERRAIN_AREA=uw` on both
+for a smaller installation around the Quad. Interrupted downloads resume at
+tile boundaries. Completed tiles stay on disk and are shared between areas.
+The installer also prepares the regional overview in Pocket's user data.
+
+Ordinary desktop launches also select the last successfully installed pack.
+The offline launcher reads nearby raster windows from the pack as you travel.
+Terrain and aerial imagery need no network during play. Outside fine survey
+coverage the coarser terrain stays visible. Other Pocket services have their
+own connectivity settings.

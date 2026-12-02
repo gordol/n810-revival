@@ -170,6 +170,8 @@ class DesktopWindow(Window):
                 elif dpad:scene.glider.stick=dpad
 
 def main():
+    from pnw.terrain import use_installed_pack
+    use_installed_pack()
     p=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     p.add_argument('--state',type=Path,default=Path.home()/'.local/state/current-world/graphics')
     from pnw.neighborhood_visits import VISITS
