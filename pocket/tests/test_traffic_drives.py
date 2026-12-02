@@ -24,6 +24,34 @@ def distance_on_route(route, x, z):
 
 
 class TrafficDriveTests(unittest.TestCase):
+    def test_streaming_keeps_last_window_and_discards_obsolete_requests(self):
+        from concurrent.futures import Future
+        requests=[]
+        def submit(fn,path,extent):
+            job=Future()
+            requests.append((extent,job))
+            return job
+        sim=traffic.Traffic(submit)
+        empty=({}, {}, [], frozenset())
+        sim.update(0,0,0,100)
+        sim.update(0,0,.1,100)
+        self.assertEqual(len(requests),1)
+        self.assertIsNone(sim.window)
+        requests[0][1].set_result(empty)
+        sim.update(0,0,.2,100)
+        original=sim.window
+        self.assertEqual(original[1],requests[0][0])
+        sim.update(256,0,.3,100)
+        sim.update(4096,0,.4,100)
+        self.assertEqual(sim.window,original)
+        requests[1][1].set_result(empty)
+        sim.update(4096,0,.5,100)
+        self.assertEqual(sim.window,original)
+        self.assertEqual(len(requests),3)
+        requests[2][1].set_result(empty)
+        sim.update(4096,0,.6,100)
+        self.assertEqual(sim.window[1],requests[2][0])
+
     def test_connected_lane_keeps_vehicle_and_siren_yields_on_its_level(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

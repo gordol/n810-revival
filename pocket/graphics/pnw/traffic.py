@@ -262,8 +262,34 @@ def next_road(direction,route,network,index=-1,by_cell=None):
     return best[1:] if best else None
 
 
+def prepare_window(path,extent):
+    left,right,bottom,top=extent
+    nearby=[(i,j) for i in range(left,right+1) for j in range(bottom,top+1)]
+    network={}
+    version=pack_version(path)
+    if version<18:
+        end=len(routes())-len(local_streets()) if version>=13 else len(routes())
+        network={d:routes()[d] for cell in nearby for d in road_cells().get(cell,()) if d<end}
+    for i,j in {(cx//2,cz//2) for cx,cz in nearby}:
+        network.update(traffic_tile(path,i,j))
+    by_cell={}
+    sections=[]
+    near=set(nearby)
+    for direction,route in sorted(network.items()):
+        for cell in route[2]:
+            by_cell.setdefault(cell,[]).append(direction)
+        indices={i for cell in near.intersection(route[2]) for i in route[2][cell]}
+        if indices:sections.append((direction,route,indices))
+    return network,by_cell,sections,frozenset(network)
+
+
 class Traffic:
-    def __init__(self):
+    def __init__(self,submit=None):
+        self.submit=submit
+        self.pending=None
+        self.network={}
+        self.by_cell={}
+        self.sections=[]
         self.cars={}
         self.offsets={}
         self.last=None
@@ -279,6 +305,13 @@ class Traffic:
         self.network_keys=None
         self.window=None
         self.yielding=set()
+
+    def install_window(self,window,prepared):
+        self.network,self.by_cell,self.sections,keys=prepared
+        if keys!=self.network_keys:
+            self.turns.clear()
+        self.network_keys=keys
+        self.window=window
 
     @staticmethod
     def crossing_clearance(space,key,x,z,level,angle,speed,extent,clearance):
@@ -305,7 +338,7 @@ class Traffic:
         return clearance
 
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.):
-        first_frame=self.last is None
+        first_frame=self.window is None
         dt=min(.15,max(0.,age-self.last)) if self.last is not None else 0.
         old_center=self.center
         self.center=(x,z)
@@ -317,29 +350,19 @@ class Traffic:
         extent=tuple(math.floor(v/256) for v in (x-radius,x+radius,z-radius,z+radius))
         window=path,extent
         if window!=self.window:
-            left,right,bottom,top=extent
-            nearby=[(i,j) for i in range(left,right+1) for j in range(bottom,top+1)]
-            network={}
-            version=pack_version(path)
-            if version<18:
-                end=len(routes())-len(local_streets()) if version>=13 else len(routes())
-                network={d:routes()[d] for cell in nearby for d in road_cells().get(cell,()) if d<end}
-            for i,j in {(cx//2,cz//2) for cx,cz in nearby}:
-                network.update(traffic_tile(path,i,j))
-            keys=frozenset(network)
-            if keys!=self.network_keys:
-                self.network_keys=keys
-                self.turns.clear()
-            self.by_cell={}
-            self.sections=[]
-            near=set(nearby)
-            for direction,route in sorted(network.items()):
-                for cell in route[2]:
-                    self.by_cell.setdefault(cell,[]).append(direction)
-                indices={i for cell in near.intersection(route[2]) for i in route[2][cell]}
-                if indices:self.sections.append((direction,route,indices))
-            self.network=network
-            self.window=window
+            if self.submit is None:
+                self.install_window(window,prepare_window(*window))
+            else:
+                if self.pending and self.pending.done():
+                    prepared=self.pending.result()
+                    self.pending=None
+                    old_path,(a,b,c,d)=self.requested
+                    left,right,bottom,top=extent
+                    if old_path==path and a<=right and left<=b and c<=top and bottom<=d:
+                        self.install_window(self.requested,prepared)
+                if self.pending is None and self.window!=window:
+                    self.requested=window
+                    self.pending=self.submit(prepare_window,*window)
         network=self.network
         def departure(direction,route):
             if direction not in self.turns:

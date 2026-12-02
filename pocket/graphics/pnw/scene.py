@@ -721,6 +721,13 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
     return field,origin,triangles,terrain_count,indices,spans,base_count,shadows
 
 
+def load_person_mesh(slot):
+    from pathlib import Path
+    name=('sam','maya')[slot]
+    path=Path(__file__).resolve().parents[1]/f'assets/people/{name}.zlib'
+    return zlib.decompress(path.read_bytes())
+
+
 class RainierView:
     outing=pending_outing=stair_goal=None
     ride_time=0.
@@ -787,7 +794,9 @@ class RainierView:
         self.sound=True
         self.landing_sound=False
         from pnw.traffic import Traffic
-        self.traffic=Traffic()
+        self.asset_pool=None
+        self.person_jobs={}
+        self.traffic=Traffic(self.submit_asset)
         from pnw.foot_contacts import FootContacts
         self.foot_contacts=FootContacts()
         from pnw.airport_traffic import RunwayTraffic
@@ -1786,7 +1795,17 @@ class RainierView:
         if self.ski and self.ski.tilt:self.ski.tilt.stop.set()
         self.ski=None
 
+    def submit_asset(self,fn,*args):
+        if self.asset_pool is None:
+            self.asset_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="regional-assets")
+        return self.asset_pool.submit(fn,*args)
+
     def release(self):
+        if self.asset_pool:
+            self.asset_pool.shutdown(wait=False,cancel_futures=True)
+            self.asset_pool=None
+        self.person_jobs.clear()
+        self.traffic.pending=None
         self.street_walls=self.nearby_walls=self.traffic_bridges=None
         if self.neighborhood:self.neighborhood.close();self.neighborhood=None
         self.flight_surfaces={}
@@ -3311,16 +3330,18 @@ class RainierView:
         needed=set(range(min(2,len(hikers)//3)))
         if actor_count:needed.update(int(p[6])%2 if p[0]==0 else 0 for p in poses if p[0]<=1)
         if any(p[0] in (13,19,39,40,41,42,43,57) and int(p[5])&32 for p in poses):needed.add(0)
-        if needed-self.person_slots:
-            from pathlib import Path
-            upload=ctx.lib.pocket_scene_market_person
-            upload.argtypes=[C.c_void_p,C.c_uint,C.c_void_p,C.c_uint]
-            for slot in sorted(needed-self.person_slots):
-                name=('sam','maya')[slot]
-                mesh=zlib.decompress((Path(__file__).resolve().parents[1]/f'assets/people/{name}.zlib').read_bytes())
+        for slot in sorted(needed-self.person_slots):
+            if slot not in self.person_jobs:
+                self.person_jobs[slot]=self.submit_asset(load_person_mesh,slot)
+        for slot,job in self.person_jobs.items():
+            if job.done():
+                upload=ctx.lib.pocket_scene_market_person
+                upload.argtypes=[C.c_void_p,C.c_uint,C.c_void_p,C.c_uint]
+                mesh=job.result()
                 ctx.check(upload(ctx.handle,slot,mesh,len(mesh)))
-                del mesh
                 self.person_slots.add(slot)
+                del self.person_jobs[slot]
+                break  # Limit new GPU model uploads to one per draw.
         from pnw.weather import marine_fog
         fog=ctx.lib.pocket_scene_marine_fog
         fog.argtypes=[C.c_void_p,C.c_float]
