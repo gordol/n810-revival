@@ -2486,9 +2486,22 @@ class RainierView:
                     return surface(grid,x,z)-surface(self.world[0],x,z)
         return 0.
 
+    def relief_at(self,x,z):
+        for slot in (110,109):
+            patch=self.flight_surfaces.get(slot)
+            if patch:
+                cx,cz,half,grid=patch
+                if abs(cx-x)<=half and abs(cz-z)<=half:return grid
+        lowest=109
+        selected=None
+        for slot,(cx,cz,half,grid) in self.flight_surfaces.items():
+            if slot<lowest and abs(cx-x)<=half and abs(cz-z)<=half:
+                selected,lowest=grid,slot
+        return selected
+
     def terrain_height(self,x,z):
-        patches=self.local_relief(x,z,0)
-        return surface(patches[0][-1] if patches else self.world[0],x,z)
+        patch=self.relief_at(x,z)
+        return surface(self.world[0] if patch is None else patch,x,z)
 
     def walk_height(self,x,z):
         if self.vehicle_slip:
@@ -2518,8 +2531,8 @@ class RainierView:
         if self.outing in AIRCRAFT:
             from pnw.inland_water import water_class
             if water_class(x,z)==255:return 0.
-        for _,cx,cz,half,patch in self.local_relief(x,z,0):
-            return surface(patch,x,z)
+        patch=self.relief_at(x,z)
+        if patch is not None:return surface(patch,x,z)
         if self.outing in AIRCRAFT and (self.world[0].nx,self.world[0].nz)!=(241,289):
             west,east,south,north=bounds(self.world[0])
             if not (west<=x<=east and south<=z<=north):return 0.

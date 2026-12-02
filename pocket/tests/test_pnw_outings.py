@@ -81,6 +81,9 @@ class OutingTests(unittest.TestCase):
         view.world=(grid(10.),)
         view.flight_surfaces={3:(0,0,80,grid(40.)),109:(0,0,40,grid(85.)),110:(0,0,20,grid(130.))}
         self.assertEqual([view.terrain_height(x,0) for x in (0,30,60,90)],[130.,85.,40.,10.])
+        # The footprint includes its edges. Ordinary slots can arrive out of order.
+        view.flight_surfaces[1]=(60,0,10,grid(31.))
+        self.assertEqual([view.terrain_height(x,0) for x in (20,40,50,70,80)],[130.,85.,31.,31.,40.])
         del view.flight_surfaces[110]
         self.assertEqual(view.terrain_height(0,0),85.)
 
