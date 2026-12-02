@@ -148,6 +148,68 @@ class OutingTests(unittest.TestCase):
             self.assertEqual(load.call_count,5)
             self.assertEqual(len(imagery.resident),25)
 
+    def test_survey_prefetch_is_staged_until_crossing_and_reused(self):
+        import os
+        from unittest.mock import patch
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        def step(x,v):
+            result=horizon.update(x,0,None,'Local',flight_speed=abs(v),velocity=(v,0))
+            if horizon.job:horizon.job.result()
+            return result[1]
+        with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium'}), patch(
+                'pnw.stream_ground.fine_available',return_value=False), patch(
+                'pnw.stream_ground.streamed_patch',return_value=(b'image',('height','mesh'))) as load:
+            step(270,0)
+            current=step(270,0)
+            self.assertEqual(current[0],109)
+            self.assertEqual(load.call_count,1)
+            self.assertIsNone(step(270,40))
+            self.assertIsNone(step(280,40))
+            self.assertEqual(load.call_count,2)
+            self.assertEqual(horizon.resident[109][0],current[1])
+            crossing=step(330,40)
+            self.assertNotEqual(crossing[1],current[1])
+            self.assertEqual(horizon.resident[109][0],crossing[1])
+            self.assertEqual(load.call_count,2)
+            step(330,-40)
+            step(330,0)
+            self.assertIsNone(horizon.ahead)
+            self.assertEqual(horizon.resident[109][0],crossing[1])
+
+    def test_prefetched_fine_window_uses_its_active_parent(self):
+        import os
+        from unittest.mock import patch
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        def step(x,speed):
+            removed,tile=horizon.update(x,0,None,'Local',flight_speed=speed,velocity=(speed,0))
+            if horizon.job:horizon.job.result()
+            return removed,tile
+        def build(key,parent,width,field):
+            return b'image',((key,width),'mesh')
+        with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium'}), patch(
+                'pnw.stream_ground.fine_available',return_value=True), patch(
+                'pnw.stream_ground.streamed_patch',side_effect=build) as load:
+            step(15,10)
+            step(15,10)
+            step(15,10)
+            step(15,10)
+            _,tile=step(36,10)
+            self.assertEqual(tile[0],110)
+            self.assertEqual(load.call_count,3)
+            self.assertEqual(load.call_args.args[1],horizon.stream_parent)
+            step(310,0)
+            step(310,0)
+            step(310,10)
+            step(310,10)
+            removed,parent=step(325,10)
+            self.assertEqual(parent[0],109)
+            self.assertIn(110,removed)
+            _,child=step(325,10)
+            self.assertEqual(child[0],110)
+            self.assertEqual(load.call_args.args[1],horizon.stream_parent)
+
     def test_horizon_keeps_landmarks_and_releases_tiles_under_memory_pressure(self):
         from unittest.mock import patch
         horizon=pnw_terrain.FlightHorizon()

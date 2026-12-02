@@ -2800,7 +2800,7 @@ class RainierView:
             airborne_flight=self.outing in AIRCRAFT
             low_flight=(airborne_flight and self.ground_source=='Aerial' and
                         eye+origin.y-self.walk_height(x,z)<600)
-            removed,distant=self.flight_horizon.update(x,z,field,setting,low_flight,flight_speed=abs(forward) if airborne_flight else 0.,allow_survey=self.ground_source=='Aerial' and (self.outing not in AIRCRAFT or low_flight))
+            removed,distant=self.flight_horizon.update(x,z,field,setting,low_flight,velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight else 0.,allow_survey=self.ground_source=='Aerial' and (self.outing not in AIRCRAFT or low_flight))
             if removed:
                 drop=ctx.lib.pocket_scene_drop_flight_photo
                 drop.argtypes=[C.c_void_p,C.c_uint]

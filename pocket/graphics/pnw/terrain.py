@@ -534,8 +534,10 @@ class FlightHorizon:
         self.next_sample=0.
         self.auto=90
         self.stream_parent=None
+        self.ahead=None
+        self.pending_parent=None
 
-    def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,flight_speed=0.):
+    def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,flight_speed=0.,velocity=(0.,0.)):
         now=time.monotonic()
         if setting=='Auto' and now>=self.next_sample:
             free=available_memory()
@@ -559,13 +561,27 @@ class FlightHorizon:
         stream=allow_survey and os.environ.get('POCKET_TERRAIN_STREAM')=='1' and not getattr(field,'survey',None)
         if os.environ.get('TERRAIN_LIVE_PACK') and not os.environ.get('TERRAIN_MEDIUM_DEM'):
             stream=False
+        prediction=None
         if stream:
             from pnw.stream_ground import MEDIUM_WIDTH,FINE_WIDTH,window_key,streamed_patch,fine_available
             medium=window_key(x,z,MEDIUM_WIDTH)
             # At cruise the plane crosses a half-window before a new survey
             # can be prepared. Keep the 1.28 km parent in view until approach.
             fine=window_key(x,z,FINE_WIDTH) if flight_speed*3<FINE_WIDTH/2 and fine_available(x,z) else None
-        neighborhood=(west,east,south,north,radius,(medium,fine) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
+            # Prepare at most one upcoming window. Keep its CPU mesh out of the
+            # renderer and height queries until the actual position calls for it.
+            speed=math.hypot(*velocity)
+            if speed:
+                for slot,width,current in ((109,MEDIUM_WIDTH,medium),(110,FINE_WIDTH,fine)):
+                    if current is None:continue
+                    lead=min(3.,width/(2*speed))
+                    tx,tz=x+velocity[0]*lead,z+velocity[1]*lead
+                    key=window_key(tx,tz,width)
+                    if key==current:continue
+                    if slot==110 and (window_key(tx,tz,MEDIUM_WIDTH)!=medium or not fine_available(tx,tz)):continue
+                    prediction=(slot,(key,width))
+                    break
+        neighborhood=(west,east,south,north,radius,(medium,fine,prediction) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
         if self.settled==neighborhood:return [],None
         self.settled=None
         wanted={} if street_key is None else {
@@ -583,23 +599,48 @@ class FlightHorizon:
             for i,j in grid:wanted[28+i%9+9*(j%9)]=((8*i,8*j),HORIZON_WIDTH)
         removed=[slot for slot in self.resident if slot not in wanted]
         for slot in removed:del self.resident[slot]
-        self.retry={item:t for item,t in self.retry.items() if t>now and wanted.get(item[0])==item[1]}
-        patch=None
-        if self.job and self.job.done():
-            slot,entry=self.pending
+        self.retry={item:t for item,t in self.retry.items() if t>now and (wanted.get(item[0])==item[1] or item==prediction)}
+        ready=None
+        if self.ahead:
+            item,_,_,parent=self.ahead
+            slot,entry=item
+            if slot==110 and parent!=wanted.get(109):
+                self.ahead=None
+            elif item!=prediction:
+                if stream and wanted.get(slot)==entry:
+                    ready=self.ahead
+                self.ahead=None
+        if ready is None and self.job and self.job.done():
             try:rgb,relief=self.job.result()
             except (ValueError,OSError,ImportError,subprocess.SubprocessError,sqlite3.Error):
                 self.retry[self.pending]=now+60.
             else:
-                if wanted.get(slot)==entry:
-                    self.resident[slot]=entry
-                    if stream and slot==109:self.stream_parent=relief[0]
-                    patch=(slot,entry[0],rgb,relief)
+                slot,entry=self.pending
+                if slot!=110 or self.pending_parent==(wanted.get(109) if stream else None):
+                    completed=(self.pending,rgb,relief,self.pending_parent)
+                    if self.pending==prediction:self.ahead=completed
+                    elif wanted.get(slot)==entry:ready=completed
             self.job=None
+        patch=None
+        if ready:
+            (slot,entry),rgb,relief,_=ready
+            self.resident[slot]=entry
+            if stream and slot==109:
+                self.stream_parent=relief[0]
+                # Fine edges were blended against the previous parent grid.
+                if 110 in self.resident:
+                    del self.resident[110]
+                    removed.append(110)
+            patch=(slot,entry[0],rgb,relief)
         if self.job is None:
-            for slot,entry in wanted.items():
+            requests=list(wanted.items())
+            if prediction and self.ahead is None:
+                requests.insert(1+int(fine is not None),prediction)
+            for slot,entry in requests:
+                if self.ahead and self.ahead[0]==(slot,entry):continue
                 if self.resident.get(slot)==entry or (slot,entry) in self.retry:continue
                 if stream and slot==110 and self.resident.get(109)!=wanted[109]:continue
+                self.pending_parent=wanted.get(109) if stream and slot==110 else None
                 self.pending=slot,entry
                 if stream and slot>=109:
                     parent=self.stream_parent if slot==110 else field
