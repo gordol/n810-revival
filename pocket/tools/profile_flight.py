@@ -21,6 +21,10 @@ def distribution(seconds):
 
 def replay(args):
     sys.path.insert(0,str(GRAPHICS))
+    if os.environ.get("POCKET_TERMUX")=="1":
+        from termux_display import configure_zink,ensure_display
+        ensure_display()
+        configure_zink()
     import run
     from pnw.scene import RainierView
     from pnw.terrain import location
@@ -65,7 +69,7 @@ def replay(args):
                 steady_fps=round((len(starts)-2)/(starts[-1]-starts[1]),2),
                 first_draw_ms=round(draws[0]*1000,1),
                 draw_ms=distribution(draws[1:]),
-                frame_interval_ms=distribution([b-a for a,b in zip(starts,starts[1:])]),
+                frame_interval_ms=distribution([b-a for a,b in zip(starts[1:],starts[2:])]),
                 medium_frames=survey_frames[0],fine_frames=survey_frames[1])),flush=True)
             raise SystemExit(0)
         return rect
@@ -96,7 +100,7 @@ def main():
                          ('TERRAIN_FINE_DEM','fine.vrt'),('TERRAIN_SURVEY_INDEX','inventory-v2.json')]:
         source=args.pack/f'{args.area}-{suffix}'
         if source.is_file():os.environ[name]=str(source)
-        elif name in ('TERRAIN_AERIAL','TERRAIN_MEDIUM_DEM'):parser.error(f'Missing {source}')
+        elif args.mode=='survey' and name in ('TERRAIN_AERIAL','TERRAIN_MEDIUM_DEM'):parser.error(f'Missing {source}')
         else:os.environ.pop(name,None)
     replay(args)
 

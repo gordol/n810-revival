@@ -7,6 +7,13 @@ import subprocess
 import time
 
 
+def configure_zink():
+    # Zink on Android can assert in zink_clear when tracking render passes.
+    flags=os.environ.get('ZINK_DEBUG','').split(',')
+    if not {'rp','norp'}.intersection(flags):
+        os.environ['ZINK_DEBUG']=','.join(filter(None,(*flags,'norp')))
+
+
 def ensure_display():
     display = os.environ.get('DISPLAY') or ':1'
     os.environ['DISPLAY'] = display

@@ -93,7 +93,11 @@ frames with a survey resident. The route crosses multiple streaming cells
 at cruise speed and slows for the last 60 frames to exercise the 1 m window.
 Use `TERRAIN_PACK=/absolute/path` for a custom pack. Compare repeated runs on
 the same hardware and window size because filesystem and driver caches affect
-the first pass.
+the first pass. For an offline baseline without the survey pack, run
+`make terrain-profile EXTRA="--mode regional"` on a prepared game install.
+On Termux the profile and live survey launcher use the same Termux:X11 display
+and graphics driver selection as the mobile launcher. Check the reported renderer
+and viewport before comparing results.
 
 ### Downloading a region for offline play
 

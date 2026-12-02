@@ -132,8 +132,7 @@ symbian-install:
 termux:
 	POCKET_TERMUX=1 POCKET_PHONE_RADIO="$(PHONE_RADIO)" $(PYTHON) shell/launch.py --instance "$(INSTANCE)" --no-native --no-animation $(if $(strip $(ADDRESS)),--connection-address "$(ADDRESS)") $(if $(strip $(SSH_KEY)),--connection-key "$(SSH_KEY)") $(EXTRA)
 
-termux-gui mobile:
-	@set -e; \
+TERMUX_GRAPHICS = set -e; \
 	export DISPLAY="$${DISPLAY:-:1}"; \
 	if [ -z "$${VK_DRIVER_FILES:-}$${VK_ICD_FILENAMES:-}$${GALLIUM_DRIVER:-}$${MESA_LOADER_DRIVER_OVERRIDE:-}" ]; then \
 		for icd in "$$PREFIX"/share/vulkan/icd.d/freedreno_icd*.json; do \
@@ -146,7 +145,10 @@ termux-gui mobile:
 			echo "Fairphone 4 Vulkan driver missing. Run pkg install mesa-vulkan-icd-freedreno." >&2; exit 1; \
 		fi; \
 	fi; \
-	POCKET_TERMUX=1 POCKET_PHONE_RADIO="$(PHONE_RADIO)" SDL_VIDEODRIVER=x11 $(PYTHON) graphics/gui.py $(if $(strip $(ADDRESS)),--connection-address "$(ADDRESS)") $(if $(strip $(SSH_KEY)),--connection-key "$(SSH_KEY)") $(EXTRA)
+	POCKET_TERMUX=1 POCKET_PHONE_RADIO="$(PHONE_RADIO)" SDL_VIDEODRIVER=x11
+
+termux-gui mobile:
+	@$(TERMUX_GRAPHICS) $(PYTHON) graphics/gui.py $(if $(strip $(ADDRESS)),--connection-address "$(ADDRESS)") $(if $(strip $(SSH_KEY)),--connection-key "$(SSH_KEY)") $(EXTRA)
 
 .PHONY: mobile
 mobile: override EXTRA += --mobile-shell
@@ -198,7 +200,7 @@ terrain-base-worker:
 	$(SURVEY_PYTHON) tools/download_terrain_pack.py "$(TERRAIN_PACK)" --area "$(TERRAIN_AREA)" --aerial-jobs "$(TERRAIN_AERIAL_JOBS)" --elevation-jobs "$(TERRAIN_ELEVATION_JOBS)" $(if $(filter 1,$(TERRAIN_ALL)),,--base-only)
 
 terrain-live-gui:
-	POCKET_TERRAIN_STREAM=1 POCKET_TERRAIN_ON_DEMAND=1 TERRAIN_LIVE_PACK="$(abspath $(TERRAIN_PACK))" TERRAIN_AREA="$(TERRAIN_AREA)" \
+	$(TERRAIN_GUI_ENV) POCKET_TERRAIN_STREAM=1 POCKET_TERRAIN_ON_DEMAND=1 TERRAIN_LIVE_PACK="$(abspath $(TERRAIN_PACK))" TERRAIN_AREA="$(TERRAIN_AREA)" \
 	$(SURVEY_PYTHON) graphics/gui.py --outing "$(OUTING)" $(EXTRA)
 
 terrain-offline: $(SURVEY_BOOTSTRAP)
@@ -210,7 +212,11 @@ terrain-offline: $(SURVEY_BOOTSTRAP)
 	TERRAIN_AERIAL="$(abspath $(TERRAIN_PACK))/$(TERRAIN_AREA)-aerial.vrt" \
 	$(SURVEY_PYTHON) graphics/gui.py --outing "$(OUTING)" $(EXTRA)
 
+ifneq ($(findstring com.termux,$(PREFIX)),)
+terrain-profile terrain-live-gui: TERRAIN_GUI_ENV = $(TERMUX_GRAPHICS)
+endif
+
 .PHONY: terrain-profile
 terrain-profile: $(SURVEY_BOOTSTRAP)
 	$(SURVEY_PYTHON) graphics/build.py --runtime-only
-	$(SURVEY_PYTHON) tools/profile_flight.py --pack "$(abspath $(TERRAIN_PACK))" --area "$(TERRAIN_AREA)" $(EXTRA)
+	$(TERRAIN_GUI_ENV) $(SURVEY_PYTHON) tools/profile_flight.py --pack "$(abspath $(TERRAIN_PACK))" --area "$(TERRAIN_AREA)" $(EXTRA)
