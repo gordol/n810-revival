@@ -108,14 +108,14 @@ def replay(args):
     import run
     from pnw.scene import RainierView
     from pnw.terrain import location
-    from pnw.regional_scenery import Neighborhood
+    from pnw.regional_scenery import Neighborhood,database_path
 
     tour,needle=landmark_tour() if args.route=='landmark-tour' else ([],None)
     from flight_worker_comparison import WorkerComparison
-    comparison=WorkerComparison() if args.compare_workers else None
-    frame_count=comparison.frame_count if comparison else len(tour) or 180
     center={'approach':(47.6398,-122.3512),'lake-orbit':(47.636,-122.338),'downtown-orbit':(47.618,-122.337),'waterfront':(47.602,-122.335),'landmark-tour':(47.6294,-122.3387)}[args.route]
     start_x,start_z = location('sound',*center)
+    comparison=WorkerComparison((math.floor(start_x/512),math.floor(start_z/512),True)) if args.compare_workers else None
+    frame_count=comparison.frame_count if comparison else len(tour) or 180
     heading = math.radians(169 if args.route=='waterfront' else 135)
     trace=FlightTrace() if args.trace else None
     draw_scene = RainierView.draw_rainier
@@ -126,6 +126,7 @@ def replay(args):
         Neighborhood.drive=trace.timed(Neighborhood.drive,'Select neighborhood')
     draws,starts = [],[]
     survey_frames = [0,0]
+    local_coverage_frames=0
 
     tile_uploads=tile_reuses=upload_vertices=resident_vertices=residual_vertices=0
     cell_builds=0
@@ -150,12 +151,12 @@ def replay(args):
         if not view.glider or not view.world or view.outing!='seaplane':
             return draw_scene(view,ctx)
         nonlocal tile_uploads,tile_reuses,upload_vertices,resident_vertices,residual_vertices
+        nonlocal local_coverage_frames
         index = len(draws)
         # Cross several scenery cells, then slow to exercise the 1 m window.
         along = min(index,120)*12 + max(0,index-120)
         craft = view.glider
         if comparison:
-            comparison.begin_frame(index)
             craft.x,craft.z=start_x,start_z
             craft.heading,craft.speed=heading,0
         elif tour:
@@ -193,6 +194,9 @@ def replay(args):
             state=view.neighborhood.loaded_key if view.neighborhood else None
             if state and (not published or state!=published[-1]):
                 residual_vertices+=view.stand_count
+            if state and view.city_tile_slots:
+                cx,cz,airborne=state[0]
+                local_coverage_frames+=bool(airborne and max(abs(math.floor(craft.x/512)-cx),abs(math.floor(craft.z/512)-cz))<=1)
             if comparison:comparison.record(index,before,state,view.city_tile_slots)
             published.append(state)
             starts.append(before)
@@ -200,7 +204,8 @@ def replay(args):
             for i,slot in enumerate((109,110)):
                 patch=view.elevation.tiles.get(slot)
                 survey_frames[i]+=bool(patch and getattr(patch[3],'offsets',None))
-        if len(draws)==frame_count:
+        finished=comparison.done if comparison else len(draws)==frame_count
+        if finished:
             renderer=ctx.renderer_description
             driver=getattr(ctx.lib,"glGetString",None)
             if driver is not None:
@@ -216,7 +221,9 @@ def replay(args):
             if trace:
                 args.trace.write_text(json.dumps({'traceEvents':trace.events.copy()}))
             if comparison:
-                print(json.dumps(dict(renderer=renderer,viewport=rect[2:4],worker_comparison=comparison.summary(distribution))),flush=True)
+                print(json.dumps(dict(renderer=renderer,viewport=rect[2:4],workload='fixed-camera',camera_lat_lon=center,
+                    scenery_database=str(database_path()),first_resident_frame=comparison.first_resident_frame,all_frame_interval_ms=distribution([b-a for a,b in zip(starts,starts[1:])]),
+                    worker_comparison=comparison.summary(distribution))),flush=True)
                 raise SystemExit(0)
             completed=list(builds)
             print(json.dumps(dict(mode=args.mode,route=args.route,frames=len(draws),renderer=renderer,
@@ -228,6 +235,7 @@ def replay(args):
                 draw_ms=distribution(draws[1:]),
                 frame_interval_ms=distribution([b-a for a,b in zip(starts[1:],starts[2:])]),
                 between_draws_ms=distribution([b-a-d for a,b,d in zip(starts[1:],starts[2:],draws[1:])]),
+                scenery_database=str(database_path()),frames_with_local_city_coverage=local_coverage_frames,
                 neighborhood_builds=len(completed),cell_builds=cell_builds,
                 neighborhood_build_ms=distribution([seconds for seconds,_ in completed]) if completed else None,
                 largest_neighborhood_vertices=max((count for _,count in completed),default=0),
