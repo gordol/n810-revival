@@ -259,9 +259,49 @@ class FlightGrid(array):
         return mesh
 
 
+def aligned_photo(field,origin,nx,nz,dx,dz,x0,z0,width,values):
+    from geometry import HeightField,Vec
+    from pnw.elevation import AlignedRelief,BaseCrop,surface,triangle_height
+    from pnw.hiking import bounds
+    from struct import Struct
+    west,east,south,north=bounds(field)
+    dem=HeightField(129,129,Vec(x0,0,z0),width/128,width/128,values) if values is not None else None
+    heights=[]
+    changed=[]
+    for j in range(nz):
+        z=origin.z+j*dz
+        for i in range(nx):
+            x=origin.x+i*dx
+            y=surface(field,x,z)
+            if dem and (y>400 or not (west<=x<=east and south<=z<=north)):
+                weight=1.
+                if west<=x<=east and south<=z<=north:
+                    edge=min(x-x0,z-z0,x0+width-x,z0+width-z)
+                    weight=max(0.,min(1.,(y-400.)/250.,edge/(5*dem.dx)))
+                if weight:
+                    y+=weight*(triangle_height(dem,values,x,z)-y)
+                    changed.append((x,z))
+            heights.append(y)
+    args=(nx,nz,origin,dx,dz,tuple(heights),'meters')
+    if changed:
+        from pnw.outings import terrain_grid_mesh
+        xs,zs=zip(*changed)
+        grid=AlignedRelief(*args,(min(xs)-dx,max(xs)+dx,min(zs)-dz,max(zs)+dz))
+        mesh=FlightGrid(nx)
+        mesh.extend(terrain_grid_mesh(grid,heights,None,'sound',photo=True,indexed=True))
+        return grid,mesh
+    grid=BaseCrop(*args)
+    vertex=Struct('=7f').pack
+    mesh=FlightGrid(nx)
+    for j in range(nz):
+        z=origin.z+j*dz
+        mesh.frombytes(b''.join(vertex(origin.x+i*dx,heights[j*nx+i],z,.28,.39,.24,.219) for i in range(nx)))
+    return grid,mesh
+
+
 def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
     from pnw.hiking import bounds
-    from pnw.elevation import AlignedRelief,BaseCrop,surface,triangle_height
+    from pnw.elevation import BaseCrop,surface
     from geometry import HeightField,Vec
     from struct import Struct
     west,east,south,north=bounds(field)
@@ -269,6 +309,20 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
     inside=west<=x0 and x0+width<=east and south<=z0 and z0+width<=north
     if not inside and values is None:
         raise ValueError('Elevation is unavailable beyond the prepared map')
+    inset=getattr(field,'inset',None)
+    if inset and hasattr(field,'covered'):
+        left,right,bottom,top=bounds(inset)
+        if left<=x0 and x0+width<=right and bottom<=z0 and z0+width<=top:
+            return relief_mesh(key,inset,values,width)
+        if x0<right and x0+width>left and z0<top and z0+width>bottom:
+            # Snap the photo to the fixed survey triangles. Beyond its rectangle
+            # this grid subdivides the parent triangles on the same diagonal.
+            dx,dz=inset.dx,inset.dz
+            ix,iz=math.floor((x0-west)/dx),math.floor((z0-south)/dz)
+            nx=math.ceil((x0+width-west)/dx)-ix+1
+            nz=math.ceil((z0+width-south)/dz)-iz+1
+            origin=Vec(west+ix*dx,0,south+iz*dz)
+            return aligned_photo(field,origin,nx,nz,dx,dz,x0,z0,width,values)
     if inside:
         # Use the source DEM triangles where roads are baked onto that surface.
         # An independently sampled regular grid cuts across its ridges and valleys.
@@ -281,34 +335,10 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
             # Align mixed lowland/upland tiles to the original DEM edges AND
             # diagonals. A regular grid aligned only to the photo footprint
             # interpolates across ridges even where survey weight is zero.
-            from pnw.outings import terrain_grid_mesh
             n=max(1,128//max(ex-ix,ez-iz))
-            nx,nz=(ex-ix)*n+1,(ez-iz)*n+1
-            dx,dz=field.dx/n,field.dz/n
             origin=Vec(west+ix*field.dx,0,south+iz*field.dz)
-            dem=HeightField(129,129,Vec(x0,0,z0),width/128,width/128,values,'meters')
-            heights=[]
-            changed=[]
-            for j in range(nz):
-                z=origin.z+j*dz
-                for i in range(nx):
-                    x=origin.x+i*dx
-                    y=surface(field,x,z)
-                    if y>400:
-                        edge=min(x-x0,z-z0,x0+width-x,z0+width-z)
-                        weight=max(0.,min(1.,(y-400.)/250.,edge/(5*dem.dx)))
-                        if weight:
-                            changed.append((x,z))
-                            y+=weight*(triangle_height(dem,values,x,z)-y)
-                    heights.append(y)
-            limits=()
-            if changed:
-                xs,zs=zip(*changed)
-                limits=(min(xs)-dx,max(xs)+dx,min(zs)-dz,max(zs)+dz)
-            grid=AlignedRelief(nx,nz,origin,dx,dz,tuple(heights),'meters',limits)
-            mesh=FlightGrid(nx)
-            mesh.extend(terrain_grid_mesh(grid,heights,None,'sound',photo=True,indexed=True))
-            return grid,mesh
+            return aligned_photo(field,origin,(ex-ix)*n+1,(ez-iz)*n+1,
+                                 field.dx/n,field.dz/n,x0,z0,width,values)
         if (values is None or max(samples)<=400) and (ex-ix)*(ez-iz)<=128*128:
             child=getattr(field,'survey',None)
             if child:

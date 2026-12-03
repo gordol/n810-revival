@@ -43,3 +43,40 @@ class SurveyGroundTests(unittest.TestCase):
         self.assertEqual(surface(photo,x,z),surface(field,x,z))
         self.assertLessEqual(len(mesh)//7,(128*128+4*128)*6)
         self.assertTrue(all(abs(m-.219)<1e-6 for m in mesh[6::7]))
+
+    def test_lowland_overview_is_seated_and_photos_keep_its_triangles(self):
+        from pnw.lowland_ground import attach as attach_lowlands
+        from pnw.terrain import location,relief_mesh,PATCH_STEP
+        from pnw.elevation import BaseCrop
+        step=layout('sound')[2]
+        parent=RegionalTerrain(241,289,Vec(-120*step,0,-144*step),step,step,(50.,)*(241*289))
+        field=attach_lowlands(parent)
+        child=field.inset
+        for j in range(child.nz):
+            self.assertEqual(child.values[j*child.nx],50.)
+        # The survey varies by under 0.3 m in a 104 m square around this point.
+        x,z=location('sound',47.302050,-122.259293)
+        self.assertAlmostEqual(surface(field,x,z),23.84,delta=2.)
+        self.assertEqual(surface(field,x,z),field.height(x,z))
+        # The local photo crosses the east edge. Test both sides of the join.
+        key=tuple(round(v/PATCH_STEP) for v in (x,z))
+        photo,mesh=relief_mesh(key,field)
+        self.assertIsInstance(photo,BaseCrop)
+        self.assertEqual(len(mesh)//7,photo.nx*photo.nz)
+        for j in range(photo.nz-1):
+            for i in range(photo.nx-1):
+                for fraction in (.25,.75):
+                    u=photo.origin.x+(i+fraction)*photo.dx
+                    v=photo.origin.z+(j+fraction)*photo.dz
+                    self.assertAlmostEqual(surface(photo,u,v),surface(field,u,v),places=7)
+
+    def test_lowland_triangles_replace_the_parent_cells(self):
+        from geometry import HeightField
+        from pnw.lowland_ground import LowlandTerrain
+        child=HeightField(3,3,Vec(0,0,0),5,5,(0,)*4+(7,)+(0,)*4)
+        field=LowlandTerrain(3,2,Vec(0,0,0),10,10,(0,)*6,inset=child,covered=(0,0,1,1))
+        mesh=terrain_grid_mesh(field,field.values,None,'sound')
+        self.assertEqual(len(mesh)//7,6*(4+1))
+        for k in range(0,len(mesh),21):
+            x,y,z=(sum(mesh[k+n:k+21:7])/3 for n in range(3))
+            self.assertAlmostEqual(y,surface(field,x,z))

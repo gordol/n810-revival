@@ -167,6 +167,7 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
         inputs.append(graphics/'assets/seattle/water-contours.zlib')
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.json')))
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.csv')))
+    if region=='sound' and not pilot:inputs.extend((here/'lowland_ground.py',graphics/'assets/seattle/lowland-overview.i16.zlib'))
     if pilot:inputs.extend((here/'survey_ground.py',graphics/'assets/seattle/uw-ground.cm.zlib'))
     for path in inputs:digest.update(hashlib.sha256(path.read_bytes()).digest())
     if region=='sound':

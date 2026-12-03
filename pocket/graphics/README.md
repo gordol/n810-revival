@@ -104,6 +104,12 @@ the profiler also monitors nine fixed ground positions. After the first medium
 survey appears, it reports the largest height change at those positions and
 how many terrain updates moved any of them by more than 10 cm.
 
+For the southbound I-5 flight from Seattle to Tacoma, run
+`make terrain-profile EXTRA="--mode survey --route tacoma-i5"`. The route advances
+32 m per frame. Whenever the published ground changes, the profiler compares the
+same points on the route up to 1.5 km ahead. It reports the largest change, its
+coordinates, distance ahead, and elevations before and after.
+
 With the local survey pack, a fresh low-altitude airplane outing prepares its
 10 m departure area before the first frame. A parked plane also uses installed
 1 m coverage at its starting point. In flight, the 10 m grid spans 2.48 km.

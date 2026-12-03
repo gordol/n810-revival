@@ -143,6 +143,9 @@ def build_world(outing,*,require_cache=False,prepare=False):
     if pilot:
         from pnw.survey_ground import attach
         field=attach(field)
+    elif region=='sound':
+        from pnw.lowland_ground import attach
+        field=attach(field)
     aerial=sound_aerial() if region=='sound' else None
     from pnw.river_scene_cache import regional_mesh
     mesh=regional_mesh(region,raw,aerial is not None,lambda:build_mesh(region,field,raw,aerial),require_cache=require_cache,prepare=prepare,pilot=pilot)
@@ -323,7 +326,7 @@ def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False)
     nx,nz=field.nx,field.nz
     d=field.dx
     mesh=array('f')
-    child=getattr(field,'survey',None)
+    child=getattr(field,'survey',None) or (getattr(field,'inset',None) if hasattr(field,'covered') else None)
     if child:left,bottom,right,top=field.covered
     rows=[]
     for j in range(nz):

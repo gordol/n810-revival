@@ -112,8 +112,13 @@ def replay(args):
     from pnw.regional_scenery import Neighborhood,database_path
 
     tour,needle=landmark_tour() if args.route=='landmark-tour' else ([],None)
+    highway=args.route=='tacoma-i5'
+    if highway:
+        from pnw.seattle_places import corridor_path,corridor_sample
+        end=corridor_path()[1][-1]
+        tour=[('I-5 south',corridor_sample(min(i*32,end),0)[:2]) for i in range(math.ceil(end/32)+1)]
     from flight_worker_comparison import WorkerComparison
-    center={'approach':(47.6398,-122.3512),'lake-orbit':(47.636,-122.338),'downtown-orbit':(47.618,-122.337),'waterfront':(47.602,-122.335),'landmark-tour':(47.6294,-122.3387)}[args.route]
+    center={'tacoma-i5':(47.608845,-122.340002),'approach':(47.6398,-122.3512),'lake-orbit':(47.636,-122.338),'downtown-orbit':(47.618,-122.337),'waterfront':(47.602,-122.335),'landmark-tour':(47.6294,-122.3387)}[args.route]
     start_x,start_z = location('sound',*center)
     comparison=WorkerComparison((math.floor(start_x/512),math.floor(start_z/512),True)) if args.compare_workers else None
     frame_count=comparison.frame_count if comparison else len(tour) or 180
@@ -141,6 +146,7 @@ def replay(args):
     previous_medium=None
     medium_publications=height_changes=0
     max_height_change=0.
+    worst_road_change=None
 
     tile_uploads=tile_reuses=upload_vertices=resident_vertices=residual_vertices=0
     cell_builds=0
@@ -166,6 +172,7 @@ def replay(args):
             return draw_scene(view,ctx)
         nonlocal tile_uploads,tile_reuses,upload_vertices,resident_vertices,residual_vertices
         nonlocal orbit_start,previous_elevation,previous_medium,medium_publications,height_changes,max_height_change
+        nonlocal worst_road_change
         index = len(draws)
         # The approach slows in the final section to exercise the 1 m window.
         along = min(index,120)*12 + max(0,index-120)
@@ -191,7 +198,7 @@ def replay(args):
             craft.x=start_x+520*math.sin(angle)
             craft.z=start_z+520*math.cos(angle)
             craft.heading,craft.speed=math.pi/2+angle,38
-        craft.altitude = 160. if tour else view.terrain_height(craft.x,craft.z)+65
+        craft.altitude = 160. if tour and not highway else view.terrain_height(craft.x,craft.z)+65
         craft.throttle,craft.roll_state = .8,'airborne'
         view.camera = craft.x,craft.z,craft.heading,-.07
         if trace and index==0 and not trace.native_installed:
@@ -222,13 +229,27 @@ def replay(args):
             starts.append(before)
             draws.append(time.monotonic()-before)
             elevation=view.elevation
-            if monitor_orbit and elevation is not previous_elevation:
+            if (monitor_orbit or highway) and elevation is not previous_elevation:
                 tile=elevation.tiles.get(109)
                 medium=tile[3] if tile and getattr(tile[3],'offsets',None) else None
                 if medium is not previous_medium and medium is not None:
                     medium_publications+=1
-                if previous_elevation is not None and previous_medium is not None:
-                    jump=max(abs(elevation(x,z)-previous_elevation(x,z)) for x,z in probes)
+                if previous_elevation is not None and (previous_medium is not None or highway):
+                    if highway:
+                        # Compare the same road points in consecutive published surfaces.
+                        # Sample the next 1.5 km so a descending hill ahead is visible.
+                        from pnw.terrain import patch_corner
+                        jump=0.
+                        for j in range(index,min(len(tour),index+48)):
+                            x,z=tour[j][1]
+                            old,new=previous_elevation(x,z),elevation(x,z)
+                            jump=max(jump,abs(new-old))
+                            if abs(new-old)>max_height_change:
+                                max_height_change=abs(new-old)
+                                lon,lat=patch_corner(x,z)
+                                worst_road_change=dict(frame=index+1,latitude=round(lat,6),longitude=round(lon,6),
+                                    ahead_m=(j-index)*32,before_m=round(old,2),after_m=round(new,2))
+                    else:jump=max(abs(elevation(x,z)-previous_elevation(x,z)) for x,z in probes)
                     max_height_change=max(max_height_change,jump)
                     height_changes+=int(jump>.1)
                 previous_medium,previous_elevation=medium,elevation
@@ -263,6 +284,8 @@ def replay(args):
             orbit_stats=dict(medium_publications=medium_publications,
                 orbit_ground_changes_over_10cm=height_changes,
                 max_orbit_ground_change_m=round(max_height_change,3)) if monitor_orbit else {}
+            if highway:orbit_stats=dict(medium_publications=medium_publications,road_updates_over_10cm=height_changes,
+                max_road_change_m=round(max_height_change,3),worst_road_change=worst_road_change)
             print(json.dumps(dict(mode=args.mode,route=args.route,frames=len(draws),renderer=renderer,
                 viewport=rect[2:4],covered_ground_triangles_skipped=counter(ctx.lib.pocket_scene_skipped_ground_triangles),
                 covered_photo_triangles_skipped=counter(ctx.lib.pocket_scene_skipped_photo_triangles),
@@ -305,7 +328,7 @@ def replay(args):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pack',required=True,type=Path)
-    parser.add_argument('--route',choices=['approach','lake-orbit','downtown-orbit','waterfront','landmark-tour'],default='approach')
+    parser.add_argument('--route',choices=['approach','lake-orbit','downtown-orbit','waterfront','landmark-tour','tacoma-i5'],default='approach')
     parser.add_argument('--area',default='sound')
     parser.add_argument('--mode',choices=['regional','survey'])
     parser.add_argument('--allow-software',action='store_true')
