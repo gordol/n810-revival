@@ -151,10 +151,20 @@ class StreetObstacles:
     def include(self,other):
         """Combine finished tile indices, sharing their immutable cell contents."""
         for key,edges in other.cells.items():
-            self.cells.setdefault(key,set()).update(edges)
+            bucket=self.cells.get(key)
+            if bucket is None:
+                # Tuples containing only numeric wall tuples can also be
+                # untracked by CPython after collection. Share finished bins.
+                if isinstance(edges,set):edges=other.cells[key]=tuple(edges)
+                self.cells[key]=edges
+            else:
+                if isinstance(bucket,tuple):bucket=self.cells[key]=set(bucket)
+                bucket.update(edges)
         for target,source in ((self.roofs,other.roofs),(self.pavement,other.pavement)):
             for key,triangles in source.items():
-                target[key]=target[key]+triangles if key in target else triangles
+                if isinstance(triangles,list):triangles=source[key]=tuple(triangles)
+                if key in target:target[key]=tuple(target[key])+triangles
+                else:target[key]=triangles
         self.wall_tops.clear()
 
     def add_wall(self,ax,az,bx,bz,low,high):
@@ -163,7 +173,12 @@ class StreetObstacles:
         z_cells=range(math.floor((min(az,bz)-1.4)/16),math.floor((max(az,bz)+1.4)/16)+1)
         for u in range(math.floor((min(ax,bx)-1.4)/16),math.floor((max(ax,bx)+1.4)/16)+1):
             for v in z_cells:
-                self.cells.setdefault((u,v),set()).add(edge)
+                key=(u,v)
+                bucket=self.cells.get(key)
+                if bucket is None:self.cells[key]={edge}
+                else:
+                    if isinstance(bucket,tuple):bucket=self.cells[key]=set(bucket)
+                    bucket.add(edge)
 
     def roof_height(self,x,z,ceiling=math.inf):
         return self.top_surface(self.roofs,x,z,ceiling=ceiling)

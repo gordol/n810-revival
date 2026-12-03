@@ -31,6 +31,20 @@ class ImpactTests(unittest.TestCase):
         walls.add_wall(0,0,4,0,3,6)
         self.assertIsNotNone(walls.contact(2,.3,10,.5))
 
+    def test_combined_neighborhood_shares_finished_cells_until_a_wall_changes(self):
+        tile=StreetObstacles([],0)
+        tile.add_wall(3,3,7,3,0,4)
+        merged=StreetObstacles([],0)
+        merged.include(tile)
+        self.assertIs(merged.cells[0,0],tile.cells[0,0])
+        tile.add_wall(3,5,7,5,0,4)
+        self.assertIsNone(merged.contact(5,5.2,2,.4))
+        merged.add_wall(3,8,7,8,0,4)
+        self.assertIsNone(tile.contact(5,8.2,2,.4))
+        merged.include(tile)
+        self.assertEqual(len(merged.cells[0,0]),3)
+        self.assertIsNotNone(merged.contact(5,5.2,2,.4))
+
     def test_offset_hit_transfers_momentum_and_spins(self):
         car=Body(.6,0,0,0,25,0,1500,2.2,.95)
         other=Body(0,3.9,0,0,0,0,1500,2.2,.95)
