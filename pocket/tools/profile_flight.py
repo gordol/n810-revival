@@ -75,6 +75,13 @@ def replay(args):
     survey_frames = [0,0]
 
     tile_uploads=tile_reuses=upload_vertices=resident_vertices=residual_vertices=0
+    cell_builds=0
+    build_cell=Neighborhood.update
+    def count_cell(*args,**kwargs):
+        nonlocal cell_builds
+        if kwargs.get('flight_local') is not None:cell_builds+=1
+        return build_cell(*args,**kwargs)
+    Neighborhood.update=count_cell
     builds=[]
     published=[]
     prepare=Neighborhood.prepare_drive
@@ -155,7 +162,7 @@ def replay(args):
                 draw_ms=distribution(draws[1:]),
                 frame_interval_ms=distribution([b-a for a,b in zip(starts[1:],starts[2:])]),
                 between_draws_ms=distribution([b-a-d for a,b,d in zip(starts[1:],starts[2:],draws[1:])]),
-                neighborhood_builds=len(completed),
+                neighborhood_builds=len(completed),cell_builds=cell_builds,
                 neighborhood_build_ms=distribution([seconds for seconds,_ in completed]) if completed else None,
                 largest_neighborhood_vertices=max((count for _,count in completed),default=0),
                 frames_with_neighborhood=sum(bool(state and state[0]) for state in published),

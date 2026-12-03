@@ -46,14 +46,21 @@ def nearby(x,z,radius):
 def road_joints(path,tx,tz):
     """Shared road edges and junction mouths, including the adjacent tiles."""
     arms={}
+    west,east=tx*512-80,(tx+1)*512+80
+    south,north=tz*512-80,(tz+1)*512+80
     for i in range(tx-1,tx+2):
         for j in range(tz-1,tz+2):
             for x,z,dx,dz,l2,width in tile(path,i,j):
+                # Source endpoints are integer decimetres. Leave room for
+                # float rounding at the inclusive boundary before the exact test.
+                ex,ez=x+dx,z+dz
+                if ((x<west-.1 and ex<west-.1) or (x>east+.1 and ex>east+.1) or
+                    (z<south-.1 and ez<south-.1) or (z>north+.1 and ez>north+.1)):continue
                 length=math.sqrt(l2)
                 a=(round(x,1),round(z,1))
                 b=(round(x+dx,1),round(z+dz,1))
                 for p,q,sign in ((a,b,1),(b,a,-1)):
-                    if tx*512-80<=p[0]<=(tx+1)*512+80 and tz*512-80<=p[1]<=(tz+1)*512+80:
+                    if west<=p[0]<=east and south<=p[1]<=north:
                         arms.setdefault(p,{})[q]=(sign*dx/length,sign*dz/length,width,length)
     edges={}
     mouths={}

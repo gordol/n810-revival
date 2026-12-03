@@ -11,6 +11,7 @@ import sqlite3
 from struct import Struct
 from threading import Event
 from weakref import WeakValueDictionary
+from typing import NamedTuple
 import time
 import zlib
 from pnw.terrain import location
@@ -28,14 +29,23 @@ class FlightTile(array):
         return tile
 
 
+class FlightCell(NamedTuple):
+    mesh: FlightTile
+    radius: float
+    surface: tuple
+    features: dict
+    parking: dict
+
+
 class FlightTileCache(OrderedDict):
     def __init__(self):
         super().__init__()
         self.identical=WeakValueDictionary()
+        self.resident={}
         self.bytes=0
         self.limit=(8 if os.environ.get('POCKET_TERMUX')=='1' else 24)*1024**2
 
-    def capture(self,key,vertices):
+    def intern(self,vertices):
         # A survey revision may cover a tile without changing its geometry.
         # Reuse resident buffers and collision indices after checking every byte.
         data=vertices.cast('B')
@@ -44,12 +54,16 @@ class FlightTileCache(OrderedDict):
         if mesh is None or memoryview(mesh).cast('B')!=data:
             mesh=FlightTile(vertices)
             self.identical[fingerprint]=mesh
-        self[key]=mesh
-        self.bytes+=len(mesh)*mesh.itemsize
+        return mesh
+
+    def remember(self,key,cell):
+        old=self.pop(key,None)
+        if old:self.bytes-=len(old.mesh)*old.mesh.itemsize
+        self[key]=cell
+        self.bytes+=len(cell.mesh)*cell.mesh.itemsize
         while len(self)>192 or self.bytes>self.limit:
             _,removed=self.popitem(last=False)
-            self.bytes-=len(removed)*removed.itemsize
-        return mesh
+            self.bytes-=len(removed.mesh)*removed.mesh.itemsize
 
 
 @lru_cache(maxsize=1)
@@ -138,23 +152,6 @@ def flight_silhouettes(path,revision,tx,tz):
     return tuple(selected)
 
 
-@lru_cache(maxsize=128)
-def flight_silhouette_radius(path,revision,tx,tz):
-    """Bound the ground samples used by this cell, including overhanging footprints."""
-    x,z=(tx+.5)*512,(tz+.5)*512
-    radius=0
-    for _,kind,row in flight_silhouettes(path,revision,tx,tz):
-        if kind=='tree':
-            cx,cz=row[:2]
-            outline=()
-        else:
-            _,outline,cx,cz=row[:4]
-        radius=max(radius,abs(cx/10-x),abs(cz/10-z))
-        for dx,dz in outline:
-            radius=max(radius,abs((cx+dx)/10-x),abs((cz+dz)/10-z))
-    return math.ceil(radius)
-
-
 def woodland_samples(points,count):
     # Refinement adds trees between existing samples. Changing the surrounding
     # tiles' budgets must not move the trees already visible in this stand.
@@ -225,6 +222,51 @@ def outdoor_position(path,x,z):
     return next(((u,v) for _,u,v in sorted(candidates) if not occupied(u,v)),(x,z))
 
 
+def mesh_writer(mesh):
+    pack_triangle=Struct('=21f').pack
+    pack_vertex=Struct('=7f').pack
+    def face(vertices,color,material):
+        tint=(*color,material)
+        if isinstance(vertices,(tuple,list)) and len(vertices)==3:
+            a,b,c=vertices
+            mesh.frombytes(pack_triangle(*a,*tint,*b,*tint,*c,*tint))
+        else:
+            mesh.frombytes(b''.join(pack_vertex(*point,*tint) for point in vertices))
+    return face
+
+
+def regional_landmarks(x,z,cell,field,ground,face,mesh,bridges):
+    if field is not None:
+        from pnw import scenic_highways
+        scenic_highways.mesh(x,z,field,ground,face)
+    if abs(cell[0]-math.floor(-9702/512))<=1 and abs(cell[1]-math.floor(47670/512))<=1:
+        from pnw.quad import lawn_mesh
+        lawn_mesh(ground,face)
+    from pnw import fremont_troll
+    fremont_troll.append(mesh,x,z,ground,bridges)
+    return service_signs(x,z,ground,face)
+
+
+def regional_bridges(bridges,cells,nearby,ground,face,airborne):
+    if bridges:
+        from pnw.seattle_places import bridge_mesh
+        ids=set().union(*(bridges.regional_tiles.get(key,()) for key in cells))
+        def deck_quad(points,color,material=0.):
+            a,b,c,d=points
+            face((a,b,c,a,c,d),color,material)
+        def pier(x,z,y,w,d,h,color,rotation):
+            c,s=rotation
+            ring=[(x+c*u-s*v,z+s*u+c*v) for u,v in ((-w/2,-d/2),(w/2,-d/2),(w/2,d/2),(-w/2,d/2))]
+            for (a,b),(e,f) in zip(ring,ring[1:]+ring[:1]):
+                deck_quad(((a,y,b),(e,y,f),(e,y+h,f),(a,y+h,b)),color)
+        footprint=set(cells)
+        spans=(span for i in sorted(ids) for span in bridges.regional_spans[i]
+               if (math.floor((span[3][0]+span[4][0])/1024),
+                   math.floor((span[3][1]+span[4][1])/1024)) in footprint)
+        bridge_mesh(ground,deck_quad,pier,[bridges.fitted_span(span,ground) for span in spans],
+                    detail_cells=set(nearby) if airborne else None)
+
+
 class Neighborhood:
     def __init__(self):
         self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
@@ -261,7 +303,10 @@ class Neighborhood:
         from pnw.vehicle_impact import StreetObstacles
         staging=Neighborhood()
         try:
-            mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,obsolete=obsolete,tile_meshes=tile_meshes)
+            if airborne and tile_meshes is not None:
+                mesh=staging.flight_cells(x,z,ground,field,bridges,obsolete,tile_meshes)
+            else:
+                mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,obsolete=obsolete)
             if mesh is None or (obsolete and obsolete.is_set()):return None
             from pnw import foot_traffic
             path=database_path().resolve()
@@ -360,7 +405,58 @@ class Neighborhood:
             self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes if airborne else None)
         return result
 
-    def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None,obsolete=None,tile_meshes=None):
+    def flight_cells(self,x,z,ground,field,bridges,obsolete,cache):
+        cx,cz=math.floor(x/512),math.floor(z/512)
+        path=database_path().resolve()
+        revision=path.stat().st_mtime_ns
+        def signature(tx,tz,radius):
+            return ground.cell_detail(tx,tz,radius)[1] if hasattr(ground,'cell_detail') else ()
+        tiles=[]
+        names=('places','signals','doors','wildlife')
+        combined={name:[] for name in names}
+        parking={}
+        cells=[(cx+i,cz+j) for i in range(-3,4) for j in range(-3,4)]
+        resident={}
+        for tx,tz in cells:
+            if obsolete and obsolete.is_set():return None
+            local=max(abs(cx-tx),abs(cz-tz))<=1
+            key=(path,revision,tx,tz,local)
+            entry=cache.resident.get(key) or cache.get(key)
+            if entry is None or signature(tx,tz,entry.radius)!=entry.surface:
+                # Include long outlines and wires reaching outside the cell in
+                # its invalidation bounds. Pavement also depends on cut lines.
+                radius=512
+                u,v=(tx+.5)*512,(tz+.5)*512
+                def sample(a,b):
+                    nonlocal radius
+                    radius=max(radius,abs(a-u),abs(b-v))
+                    return ground(a,b)
+                if hasattr(ground,'cell_detail'):sample.cell_detail=ground.cell_detail
+                self.loaded_key=None
+                mesh=self.update(u,v,sample,True,field,bridges=bridges,obsolete=obsolete,flight_local=local)
+                if mesh is None:return None
+                entry=FlightCell(cache.intern(memoryview(mesh)),radius,signature(tx,tz,radius),
+                                 {name:getattr(self,name) for name in names},self.parking)
+                cache.remember(key,entry)
+            elif key in cache:
+                cache.move_to_end(key)
+            resident[key]=entry
+            if entry.mesh:tiles.append(entry.mesh)
+            for name in names:combined[name].extend(entry.features[name])
+            parking.update(entry.parking)
+        cache.resident=resident
+        mesh=array('f')
+        face=mesh_writer(mesh)
+        regional_landmarks(x,z,(cx,cz),field,ground,face,mesh,bridges)
+        nearby=[(tx,tz) for tx,tz in cells if max(abs(cx-tx),abs(cz-tz))<=1]
+        regional_bridges(bridges,cells,nearby,ground,face,True)
+        self.render_tiles=tiles
+        self.__dict__.update(combined)
+        self.parking=parking
+        self.cell=(cx,cz,True)
+        return mesh
+
+    def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None,obsolete=None,flight_local=None):
         cell=(math.floor(x/512),math.floor(z/512),airborne)
         # Keep the room resident until the walker has left its storefront.
         room=None
@@ -382,111 +478,68 @@ class Neighborhood:
         self.cell=cell
         self.render_tiles=[]
         mesh=array('f');self.places=[];self.signals=[];self.parking={}
-        pack_triangle=Struct('=21f').pack
-        pack_vertex=Struct('=7f').pack
-        def face(vertices,color,material):
-            tint=(*color,material)
-            if isinstance(vertices,(tuple,list)) and len(vertices)==3:
-                a,b,c=vertices
-                mesh.frombytes(pack_triangle(*a,*tint,*b,*tint,*c,*tint))
-            else:
-                mesh.frombytes(b''.join(pack_vertex(*point,*tint) for point in vertices))
-        if field is not None:
-            from pnw import scenic_highways
-            scenic_highways.mesh(x,z,field,ground,face)
-        if abs(cell[0]-math.floor(-9702/512))<=1 and abs(cell[1]-math.floor(47670/512))<=1:
-            from pnw.quad import lawn_mesh
-            lawn_mesh(ground,face)
+        face=mesh_writer(mesh)
+        if flight_local is None:
+            services=regional_landmarks(x,z,cell,field,ground,face,mesh,bridges)
+        else:
+            services=service_signs(x,z,ground,None) if flight_local else ()
         if not airborne:
             from pnw.street_furniture import mesh as furniture_mesh
             furniture_mesh(x,z,ground,face,field)
         # Low perennial crops occupy the mapped planting beds. Their small
         # crowns share a draw buffer with the rest of the neighborhood.
-        for tx in range(cell[0]-1,cell[0]+2):
-            for tz in range(cell[1]-1,cell[1]+2):
-                for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='ground_cover'",(tx,tz)):
-                    for crop,lo,hi,a,b,c,d in json.loads(zlib.decompress(blob)):
-                        if len(mesh)//7>=18000:break
-                        pts=[(u,ground(u,v)+.018,v) for u,v in ((a,lo),(b,lo),(d,hi),(c,hi))]
-                        face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),
-                             (.26,.32,.15) if crop else (.27,.40,.17),.505)
-                for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='berry_field'",(tx,tz)):
-                    points=json.loads(zlib.decompress(blob))
-                    stride=max(1,math.ceil(len(points)/320))
-                    for u,v in points[::stride]:
-                        y=ground(u,v)
-                        seed=(u*73^v*19)&255
-                        r=1.2+seed/650
-                        tip=(u+.18,y+1.15+seed/540,v)
-                        ring=((u-r,y+.32,v),(u,y+.26,v+r),(u+r,y+.38,v),(u,y+.30,v-r))
-                        for a,b in zip(ring,ring[1:]+ring[:1]):face((a,b,tip),(.20,.34+seed/2200,.17),.515)
-        from pnw import fremont_troll
-        fremont_troll.append(mesh,x,z,ground,bridges)
-        services=service_signs(x,z,ground,face)
+        if flight_local is None:
+            radius=3 if airborne else 2
+            cells=sorted(((cell[0]+dx,cell[1]+dz) for dx in range(-radius,radius+1)
+                          for dz in range(-radius,radius+1)),
+                         key=lambda ij:math.hypot(x-(ij[0]+.5)*512,z-(ij[1]+.5)*512))
+            nearby=[ij for ij in cells if max(abs(ij[0]-cell[0]),abs(ij[1]-cell[1]))<=1]
+        else:
+            cells=[cell[:2]]
+            nearby=cells if flight_local else []
+        for tx,tz in nearby:
+            for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='ground_cover'",(tx,tz)):
+                for crop,lo,hi,a,b,c,d in json.loads(zlib.decompress(blob)):
+                    if len(mesh)//7>=18000:break
+                    pts=[(u,ground(u,v)+.018,v) for u,v in ((a,lo),(b,lo),(d,hi),(c,hi))]
+                    face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),
+                         (.26,.32,.15) if crop else (.27,.40,.17),.505)
+            for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='berry_field'",(tx,tz)):
+                points=json.loads(zlib.decompress(blob))
+                stride=max(1,math.ceil(len(points)/320))
+                for u,v in points[::stride]:
+                    y=ground(u,v)
+                    seed=(u*73^v*19)&255
+                    r=1.2+seed/650
+                    tip=(u+.18,y+1.15+seed/540,v)
+                    ring=((u-r,y+.32,v),(u,y+.26,v+r),(u+r,y+.38,v),(u,y+.30,v-r))
+                    for a,b in zip(ring,ring[1:]+ring[:1]):face((a,b,tip),(.20,.34+seed/2200,.17),.515)
         from pnw.regional_roads import tile
         from pnw import carriageways
         from pnw.seattle_places import pavement_faces
-        radius=3 if airborne else 2
-        cells=sorted(((cell[0]+dx,cell[1]+dz) for dx in range(-radius,radius+1)
-                      for dz in range(-radius,radius+1)),
-                     key=lambda ij:math.hypot(x-(ij[0]+.5)*512,z-(ij[1]+.5)*512))
-        nearby=[ij for ij in cells if max(abs(ij[0]-cell[0]),abs(ij[1]-cell[1]))<=1]
         from pnw.utilities import draw as draw_utilities
-        utility_limit=len(mesh)//7+10000
+        utility_limit=len(mesh)//7+(1200 if flight_local is not None else 10000)
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
             for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='utilities'",(tx,tz)):
                 for row in json.loads(zlib.decompress(blob)):
                     if len(mesh)//7>=utility_limit:break
-                    if row[0]=='pole' and math.hypot(row[1]-x,row[2]-z)>450:continue
+                    if row[0]=='pole' and (flight_local is False or math.hypot(row[1]-x,row[2]-z)>450):continue
                     draw_utilities((row,),ground,face)
-        if bridges:
-            from pnw.seattle_places import bridge_mesh
-            ids=set().union(*(bridges.regional_tiles.get(key,()) for key in cells))
-            def deck_quad(points,color,material=0.):
-                a,b,c,d=points
-                face((a,b,c,a,c,d),color,material)
-            def pier(x,z,y,w,d,h,color,rotation):
-                c,s=rotation
-                ring=[(x+c*u-s*v,z+s*u+c*v) for u,v in ((-w/2,-d/2),(w/2,-d/2),(w/2,d/2),(-w/2,d/2))]
-                for (a,b),(e,f) in zip(ring,ring[1:]+ring[:1]):
-                    deck_quad(((a,y,b),(e,y,f),(e,y+h,f),(a,y+h,b)),color)
-            footprint=set(cells)
-            spans=(span for i in sorted(ids) for span in bridges.regional_spans[i]
-                   if (math.floor((span[3][0]+span[4][0])/1024),
-                       math.floor((span[3][1]+span[4][1])/1024)) in footprint)
-            bridge_mesh(ground,deck_quad,pier,[bridges.fitted_span(span,ground) for span in spans],
-                        detail_cells=set(nearby) if airborne else None)
+        if flight_local is None:regional_bridges(bridges,cells,nearby,ground,face,airborne)
         # Keep a share of the vertex budget for individual tile silhouettes.
         # Fill omissions after drawing detail, so each building has one mesh.
         drawn=set()
-        detail_limit=180000 if airborne else 219000
+        detail_limit=12000 if flight_local is not None else (180000 if airborne else 219000)
         path=database_path().resolve()
         # Give every nearby street priority over buildings and distant pavement.
         revision=path.stat().st_mtime_ns
-        retained_vertices=0
-        def retain(chunk):
-            nonlocal retained_vertices
-            if chunk:
-                self.render_tiles.append(chunk)
-                retained_vertices+=len(chunk)//7
         drawn_junctions=set()
         for tx,tz in nearby+[ij for ij in cells if ij not in nearby]:
             if obsolete and obsolete.is_set():return None
             local=(tx,tz) in nearby
-            road_key=None
-            road_patches=patches
             start_road=len(mesh)
-            if tile_meshes is not None and detail:
-                # Segments are <=48 m and assigned by midpoint. Include a
-                # margin for their widths, miters and junction mouths.
-                road_patches,road_surface=detail(tx,tz,512)
-                road_key=('roads',path,revision,tx,tz,local,road_surface)
-                if road_key in tile_meshes:
-                    chunk=tile_meshes[road_key]
-                    tile_meshes.move_to_end(road_key)
-                    retain(chunk)
-                    continue
+            road_patches=detail(tx,tz,512)[0] if flight_local is not None and detail else patches
             road_quads=list(airport_road_cells().get((tx,tz),()))
             segments=tile(path,tx,tz)
             # In flight the same outer tile should show the same streets
@@ -494,7 +547,7 @@ class Neighborhood:
             distant_roads=not local and (len(segments)>64 if airborne else len(mesh)//7>=90000)
             if distant_roads:
                 segments=tuple(row for row in segments if row[-1]>=4.5)
-            if not segments and not road_quads and road_key is None:continue
+            if not segments and not road_quads and flight_local is None:continue
             style_row=self.db.execute('SELECT data FROM road_styles WHERE tx=? AND tz=?',(tx,tz)).fetchone() if self.road_styles and local else None
             styles=zlib.decompress(style_row[0]) if style_row else ()
             from pnw.regional_roads import road_joints
@@ -531,7 +584,7 @@ class Neighborhood:
                                 for k in range(1,len(vs)-1):
                                     face((vs[0],vs[k],vs[k+1]),(.85,.70,.36) if center else (.85,.85,.8),0.)
                 road_quads.append(((sx-snx,sz-snz),(ex-enx,ez-enz),(ex+enx,ez+enz),(sx+snx,sz+snz)))
-            if road_key is not None:
+            if flight_local is not None:
                 # Junction centers belong to the tile containing the node, even
                 # when its connecting segments are stored across the boundary.
                 junctions=(p for p in mouths if (math.floor(p[0]/512),math.floor(p[1]/512))==(tx,tz))
@@ -548,13 +601,9 @@ class Neighborhood:
                     vertices=[(u,ground(u,v)+.031,v) for u,v in polygon]
                     for i in range(1,len(vertices)-1):
                         face((vertices[0],vertices[i],vertices[i+1]),(.27,.28,.28),.249)
-            if road_key is not None:
-                chunk=tile_meshes.capture(road_key,memoryview(mesh)[start_road:])
-                del mesh[start_road:]
-                retain(chunk)
         def vertex_count():
-            return len(mesh)//7+retained_vertices
-        sidewalk_limit=min(148000,vertex_count()+54000)
+            return len(mesh)//7
+        sidewalk_limit=min(10000,vertex_count()+6000) if flight_local is not None else min(148000,vertex_count()+54000)
         for tx,tz in nearby:
             if obsolete and obsolete.is_set():return None
             for (blob,) in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='sidewalk'",(tx,tz)):
@@ -585,6 +634,7 @@ class Neighborhood:
         weights={cell_key:4 if cell_key in nearby else 1 for cell_key in woodland}
         total=sum(weights.values())
         forest_budget=min(70000 if airborne else 106000,max(0,detail_limit-18000-vertex_count()))
+        if flight_local is not None:forest_budget=1700 if flight_local else 600
         for key,points in woodland.items():
             budget=forest_budget*weights[key]//total
             # Each low canopy costs twelve vertices. Divide the tile into
@@ -613,15 +663,21 @@ class Neighborhood:
         from pnw.storefronts import Frontages
         frontages=Frontages()
         storefront_vertices=0
-        for tx,tz in nearby:
-            if obsolete and obsolete.is_set():return None
+        frontage_cells=set()
+        def load_places(tx,tz,local):
+            if (tx,tz) in frontage_cells:return
+            frontage_cells.add((tx,tz))
             for (blob,) in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='place'",(tx,tz)):
                 px,pz,name,*tags=json.loads(zlib.decompress(blob))
                 category=tags[0] if tags else ''
-                label=category.partition('=')[2].replace('_',' ')
-                display=f'{name} · {label}' if label and label.casefold()!=name.casefold() else name
-                self.places.append((px/10,pz/10,display))
+                if local:
+                    label=category.partition('=')[2].replace('_',' ')
+                    display=f'{name} · {label}' if label and label.casefold()!=name.casefold() else name
+                    self.places.append((px/10,pz/10,display))
                 frontages.add(px/10,pz/10,name,category,tags[1] if len(tags)>1 else '')
+        for tx,tz in nearby:
+            if obsolete and obsolete.is_set():return None
+            load_places(tx,tz,True)
         woods=[point for key in nearby for point in woodland.get(key,())]
         trees=[];buildings={}
         for tx,tz in nearby:
@@ -699,6 +755,12 @@ class Neighborhood:
                 if kind!='garage':
                     # Preserve room for the ordinary building after adding signs.
                     start=len(mesh)
+                    # A shop and the centroid of its building can be owned by
+                    # adjacent cells. Read those tenants without publishing their POIs twice.
+                    if flight_local:
+                        for i in range(math.floor(l/512),math.floor(r/512)+1):
+                            for j in range(math.floor(b/512),math.floor(t/512)+1):
+                                load_places(i,j,False)
                     doors=[] if not authored and roof and height>3.4 else None
                     frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
                                    doors,room)
@@ -778,17 +840,6 @@ class Neighborhood:
                     for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
-            tile_key=None
-            if tile_meshes is not None and (tx,tz) not in nearby and detail:
-                # Outer cells contain only their repeatable low-detail selection.
-                # Reuse finished vertices across overlapping flight neighborhoods.
-                radius=flight_silhouette_radius(path,revision,tx,tz)
-                tile_key=(path,revision,tx,tz,detail(tx,tz,radius)[1])
-                if tile_key in tile_meshes:
-                    retain(tile_meshes[tile_key])
-                    tile_meshes.move_to_end(tile_key)
-                    continue
-                tile_start=len(mesh)
             if airborne:
                 rows=flight_silhouettes(path,revision,tx,tz)
                 budget=1600
@@ -832,10 +883,6 @@ class Neighborhood:
                 for tri in roof_faces(ring):
                     face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
                 budget-=9*len(outline)-6
-            if tile_key is not None:
-                chunk=tile_meshes.capture(tile_key,memoryview(mesh)[tile_start:])
-                del mesh[tile_start:]
-                retain(chunk)
         from pnw.park_wildlife import habitat_sites
         from pnw.seattle_places import nearby_driving_segments
         def blocked(px,pz,radius):
@@ -915,6 +962,7 @@ def service_signs(x,z,ground,face):
         if math.dist((x,z),point)>630:continue
         (u,v),(nx,nz)=service_frontage(point)
         services.append((point,(u,v)))
+        if face is None:continue
         y=ground(u,v)
         # Place the sign behind the curb; leave the service stop clear.
         def panel(vertices,color):

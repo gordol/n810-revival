@@ -69,13 +69,45 @@ class HousingTests(unittest.TestCase):
             self.assertLess(len(selected),61)
             self.assertIs(selected,flight_silhouettes(path,1,0,0))
 
-    def test_distant_building_signature_includes_corners_beyond_cell(self):
+    def test_flight_reuses_cells_and_tracks_samples_beyond_cell_edges(self):
         from unittest.mock import patch
-        from pnw.regional_scenery import flight_silhouette_radius
-        rows=((1,'building',(8,[(0,0),(2200,0),(0,50)],4900,2560)),
-              (2,'tree',(2560,2560)))
-        with patch('pnw.regional_scenery.flight_silhouettes',return_value=rows):
-            self.assertEqual(flight_silhouette_radius('fixture',1,0,0),454)
+        from pnw.regional_scenery import FlightTileCache,Neighborhood
+        region=Neighborhood.__new__(Neighborhood)
+        cache=FlightTileCache()
+        cache.limit=0  # Even an empty spare cache must retain the active cells.
+        built=[]
+        changed=False
+        def ground(x,z):return float(changed and x==2000)
+        def detail(i,j,r):
+            touched=abs((i+.5)*512-2000)<=r and abs((j+.5)*512-256)<=r
+            return (),changed and touched
+        ground.cell_detail=detail
+        def build(x,z,sample,*args,**kw):
+            built.append((x,z))
+            region.places=[(x,z,'test')]
+            region.signals=region.doors=region.wildlife=[]
+            region.parking={}
+            y=sample(2000 if x==256 and z==256 else x,z)
+            return array('f',[x,y,z,int(kw['flight_local']),1,1,0]*3)
+        region.update=build
+        def select(x):region.flight_cells(x,256,ground,None,None,None,cache)
+        with patch('pnw.regional_scenery.regional_landmarks'):
+            select(256)
+            first={tile.serial for tile in region.render_tiles}
+            self.assertEqual(len(built),49)
+            select(256)
+            self.assertEqual(len(built),49)
+            self.assertEqual({tile.serial for tile in region.render_tiles},first)
+            select(768)
+            # Seven entering cells and six crossing the near-detail boundary.
+            self.assertEqual(len(built),62)
+            self.assertEqual(len(first.intersection(t.serial for t in region.render_tiles)),36)
+            self.assertEqual(len(region.places),49)
+            built.clear()
+            changed=True
+            select(768)
+            self.assertIn((256,256),built)
+            self.assertNotIn((-768,256),built)
 
     def test_roof_surface_survives_lod_change(self):
         points=[(0,0),(12,0),(12,8),(0,8)]

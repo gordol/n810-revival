@@ -190,11 +190,11 @@ class OutingTests(unittest.TestCase):
         from pnw.regional_scenery import FlightTileCache
         cache=FlightTileCache()
         values=array('f',range(21))
-        first=cache.capture('first',memoryview(values))
+        first=cache.intern(memoryview(values))
         first.obstacles=object()
-        self.assertIs(cache.capture('new survey',memoryview(values)),first)
+        self.assertIs(cache.intern(memoryview(values)),first)
         values[1]+=1
-        self.assertIsNot(cache.capture('changed surface',memoryview(values)),first)
+        self.assertIsNot(cache.intern(memoryview(values)),first)
 
     def test_flight_swaps_only_changed_gpu_tiles(self):
         from array import array
