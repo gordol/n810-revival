@@ -549,8 +549,8 @@ static void river_upload_vertices(struct gpu_scene *s,const float *vertices,unsi
  }
 }
 
-/* Only skip an entire batch when every face is regional ground and a
- * resident photo covers its full bounds. Mixed and edge batches use hiddenGround. */
+/* Only skip an entire batch when every face is regional ground and
+ * resident photos cover its full bounds. Mixed and edge batches use hiddenGround. */
 static void mark_regional_ground(struct gpu_scene *s,const float *vertices,unsigned count){
  s->ground_blocks=0;
  if(!s->river_blocks)return;
@@ -568,11 +568,28 @@ static void mark_regional_ground(struct gpu_scene *s,const float *vertices,unsig
  s->coverage_changed=1;
 }
 
+/* The 9 by 9 horizon cache uses world cells modulo nine on both axes.
+ * Check the stored coordinates too: a recycled slot may cover another cell. */
+static int horizon_covers_bounds(const struct gpu_scene *s,const struct river_bounds *b){
+ const float width=32768.f;
+ int x0=(int)floorf((b->center[0]-b->extent[0])/width+.5f);
+ int x1=(int)floorf((b->center[0]+b->extent[0])/width+.5f);
+ int z0=(int)floorf((b->center[2]-b->extent[2])/width+.5f);
+ int z1=(int)floorf((b->center[2]+b->extent[2])/width+.5f);
+ if(x1-x0>=9 || z1-z0>=9)return 0;
+ for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++){
+  const float *area=s->flight_areas[28+(x%9+9)%9+9*((z%9+9)%9)];
+  if(area[0]!=x*width || area[1]!=z*width || area[2]!=width*.5f)return 0;
+ }
+ return 1;
+}
+
 static void refresh_ground_coverage(struct gpu_scene *s){
  for(unsigned i=0;i<s->ground_blocks;i++){
   struct river_bounds *b=&s->river_blocks[i];
   if(!b->ground_only)continue;
-  b->covered=0;
+  b->covered=horizon_covers_bounds(s,b);
+  if(b->covered)continue;
   for(int slot=0;slot<111;slot++){
    const float *area=s->flight_areas[slot];
    if(fabsf(b->center[0]-area[0])+b->extent[0]<=area[2] &&
