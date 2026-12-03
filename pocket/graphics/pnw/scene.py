@@ -2510,13 +2510,13 @@ class RainierView:
             tile=self.elevation.tiles.get(ix//2%5+5*(iz//2%5))
             if tile and tile[:3]==(ix*PATCH_STEP,iz*PATCH_STEP,PATCH_STEP):
                 local_landmarks.append((ix,iz))
-        removed,distant=self.flight_horizon.update(x,z,field,setting,low_flight,local_landmarks=tuple(local_landmarks),velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight else 0.,allow_survey=self.ground_source=='Aerial' and (not airborne_flight or low_flight))
+        removed,distant=self.flight_horizon.visible_updates(x,z,field,setting,low_flight,local_landmarks=tuple(local_landmarks),velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight else 0.,allow_survey=self.ground_source=='Aerial' and (not airborne_flight or low_flight))
         changes=dict.fromkeys(removed)
         candidate=self.elevation
-        for tile in (patch,distant):
+        for tile in (patch,*distant):
             if tile is None:continue
             slot,(ix,iz),rgb,(grid,mesh)=tile
-            width=self.flight_horizon.resident[slot][1] if tile is distant else 2*PATCH_STEP
+            width=self.flight_horizon.resident[slot][1] if tile is not patch else 2*PATCH_STEP
             cx,cz=ix*PATCH_STEP,iz*PATCH_STEP
             survey=getattr(field,'survey',None)
             if survey and not getattr(grid,'survey',None):
@@ -2525,13 +2525,11 @@ class RainierView:
                     changes[slot]=None
                     continue
             changes[slot]=(cx,cz,width,rgb,grid,mesh)
-        for slot,change in changes.items():
-            patch=None
-            if change:
-                cx,cz,width,_,grid,_=change
-                patch=(cx,cz,width/2,grid)
-            candidate=candidate.with_tile(slot,patch)
-        if changes:self.pending_relief=candidate,changes
+        if changes:
+            patches={slot:(change[0],change[1],change[2]/2,change[4]) if change else None
+                     for slot,change in changes.items()}
+            candidate=candidate.with_tiles(patches.items())
+            self.pending_relief=candidate,changes
         return candidate
 
     def present_city_tiles(self,ctx,tiles):

@@ -102,15 +102,22 @@ class Elevation:
         self.cell_detail=cell_detail
 
     def with_tile(self,slot,patch):
-        if patch is not None and isinstance(patch[3],BaseCrop):
-            patch=(*patch[:3],self.base)
-        if self.tiles.get(slot)==patch:return self
-        tiles=dict(self.tiles)
-        if patch is None:tiles.pop(slot)
-        else:tiles[slot]=patch
-        versions=dict(self._versions)
-        versions.pop(slot,None)
-        return Elevation(self.base,tiles,versions)
+        return self.with_tiles(((slot,patch),))
+
+    def with_tiles(self,changes):
+        tiles=versions=None
+        for slot,patch in changes:
+            if patch is not None and isinstance(patch[3],BaseCrop):
+                patch=(*patch[:3],self.base)
+            current=self.tiles if tiles is None else tiles
+            if current.get(slot)==patch:continue
+            if tiles is None:
+                tiles=dict(self.tiles)
+                versions=dict(self._versions)
+            if patch is None:tiles.pop(slot)
+            else:tiles[slot]=patch
+            versions.pop(slot,None)
+        return self if tiles is None else Elevation(self.base,tiles,versions)
 
     def __call__(self,x,z):
         return self.height(x,z)

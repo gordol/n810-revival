@@ -69,6 +69,14 @@ class HousingTests(unittest.TestCase):
             self.assertLess(len(selected),61)
             self.assertIs(selected,flight_silhouettes(path,1,0,0))
 
+    def test_distant_building_signature_includes_corners_beyond_cell(self):
+        from unittest.mock import patch
+        from pnw.regional_scenery import flight_silhouette_radius
+        rows=((1,'building',(8,[(0,0),(2200,0),(0,50)],4900,2560)),
+              (2,'tree',(2560,2560)))
+        with patch('pnw.regional_scenery.flight_silhouettes',return_value=rows):
+            self.assertEqual(flight_silhouette_radius('fixture',1,0,0),454)
+
     def test_roof_surface_survives_lod_change(self):
         points=[(0,0),(12,0),(12,8),(0,8)]
         counts=[]

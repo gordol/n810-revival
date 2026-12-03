@@ -138,6 +138,23 @@ def flight_silhouettes(path,revision,tx,tz):
     return tuple(selected)
 
 
+@lru_cache(maxsize=128)
+def flight_silhouette_radius(path,revision,tx,tz):
+    """Bound the ground samples used by this cell, including overhanging footprints."""
+    x,z=(tx+.5)*512,(tz+.5)*512
+    radius=0
+    for _,kind,row in flight_silhouettes(path,revision,tx,tz):
+        if kind=='tree':
+            cx,cz=row[:2]
+            outline=()
+        else:
+            _,outline,cx,cz=row[:4]
+        radius=max(radius,abs(cx/10-x),abs(cz/10-z))
+        for dx,dz in outline:
+            radius=max(radius,abs((cx+dx)/10-x),abs((cz+dz)/10-z))
+    return math.ceil(radius)
+
+
 def woodland_samples(points,count):
     # Refinement adds trees between existing samples. Changing the surrounding
     # tiles' budgets must not move the trees already visible in this stand.
@@ -765,7 +782,8 @@ class Neighborhood:
             if tile_meshes is not None and (tx,tz) not in nearby and detail:
                 # Outer cells contain only their repeatable low-detail selection.
                 # Reuse finished vertices across overlapping flight neighborhoods.
-                tile_key=(path,revision,tx,tz,detail(tx,tz)[1])
+                radius=flight_silhouette_radius(path,revision,tx,tz)
+                tile_key=(path,revision,tx,tz,detail(tx,tz,radius)[1])
                 if tile_key in tile_meshes:
                     retain(tile_meshes[tile_key])
                     tile_meshes.move_to_end(tile_key)

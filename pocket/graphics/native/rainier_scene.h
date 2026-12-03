@@ -1591,22 +1591,24 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glPushAttrib(GL_POLYGON_BIT);glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.f,1.f);
   for(unsigned slot=0;slot<111;slot++){
    if(!s->flight_count[slot]||river_outside_view(&frustum,&s->flight_bounds[slot],0))continue;
+   unsigned columns=s->flight_columns[slot],rows=s->flight_rows[slot];
+   struct flight_grid_cut *cut=&s->flight_cuts[slot];
+   if(cut->dirty)flight_cut_grid(s,slot);
+   s->skipped_photo_triangles+=2*cut->covered;
+   if(columns && cut->covered==(columns-1)*(rows-1)){
+    s->skipped_photo_triangles+=(s->flight_count[slot]-columns*rows)/3;
+    continue;
+   }
    glBindTexture(GL_TEXTURE_2D,s->flight_photo[slot]);
    glUniform1i(photo_slot,(GLint)slot);
    glUniform3f(photo_area,s->flight_areas[slot][0],s->flight_areas[slot][1],2*s->flight_areas[slot][2]);
    glBindBuffer(GL_ARRAY_BUFFER,s->flight_mesh[slot]);
    glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
    glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
-   unsigned columns=s->flight_columns[slot],rows=s->flight_rows[slot];
-   struct flight_grid_cut *cut=&s->flight_cuts[slot];
-   if(cut->dirty)flight_cut_grid(s,slot);
    glUniform1i(check_photo,cut->overlaps);
    if(columns){
-    s->skipped_photo_triangles+=2*cut->covered;
-    if(!cut->covered || cut->count){
-     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,cut->covered?cut->indices:s->grid_indices[columns]);
-     glDrawElements(GL_TRIANGLE_STRIP,cut->covered?cut->count:(2*columns+2)*(rows-1),GL_UNSIGNED_SHORT,0);
-    }
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,cut->covered?cut->indices:s->grid_indices[columns]);
+    glDrawElements(GL_TRIANGLE_STRIP,cut->covered?cut->count:(2*columns+2)*(rows-1),GL_UNSIGNED_SHORT,0);
     unsigned surface=columns*rows;
     if((unsigned)s->flight_count[slot]>surface)glDrawArrays(GL_TRIANGLES,surface,s->flight_count[slot]-surface);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);

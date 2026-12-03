@@ -428,6 +428,36 @@ class OutingTests(unittest.TestCase):
             self.assertEqual(child[0],110)
             self.assertEqual(load.call_args.args[1],horizon.stream_parent)
 
+    def test_crossing_with_visible_fine_mesh_publishes_replacements_together(self):
+        import os
+        from concurrent.futures import wait
+        from pnw.stream_ground import FINE_WIDTH
+        from unittest.mock import patch
+        for fail_child in (False,True):
+            with self.subTest(fail_child=fail_child):
+                horizon=pnw_terrain.FlightHorizon()
+                self.addCleanup(horizon.close)
+                def build(key,parent,width,field):
+                    if fail_child and width==FINE_WIDTH and parent[0]!=(0,0):
+                        raise OSError('survey unavailable')
+                    return b'image',((key,width),'mesh')
+                def step(x):
+                    removed,tiles=horizon.visible_updates(x,0,None,'Local')
+                    if horizon.job:
+                        # Wait deterministically, including the simulated read failure.
+                        wait([horizon.job])
+                    return removed,[tile[0] for tile in tiles]
+                with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium'}), patch(
+                        'pnw.stream_ground.fine_available',return_value=True), patch(
+                        'pnw.stream_ground.streamed_patch',side_effect=build):
+                    for _ in range(3):step(0)
+                    for _ in range(3):step(390)
+                    self.assertIn(110,horizon.resident)
+                    self.assertEqual(step(405),([],[]))
+                    self.assertEqual(step(405),([],[]))
+                    self.assertEqual(step(405),([110],[109]) if fail_child else ([],[109,110]))
+                    self.assertEqual(step(405),([],[]))
+
     def test_landmark_uses_resident_local_tile_and_returns_after_eviction(self):
         from unittest.mock import patch
         horizon=pnw_terrain.FlightHorizon()

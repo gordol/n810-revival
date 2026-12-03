@@ -578,6 +578,7 @@ class FlightHorizon:
         self.settled=None
         self.next_sample=0.
         self.auto=90
+        self.deferred_medium=None
         self.stream_parent=None
         self.ahead=None
         self.pending_parent=None
@@ -727,6 +728,26 @@ class FlightHorizon:
                 break
         if not self.job and not self.retry:self.settled=neighborhood
         return removed,patch
+
+    def visible_updates(self,*args,**kwargs):
+        removed,tile=self.update(*args,**kwargs)
+        if self.deferred_medium:
+            parent,child_job=self.deferred_medium
+            if self.job is child_job and 109 not in removed and tile is None:
+                return removed,()
+            self.deferred_medium=None
+            if tile and tile[0]==110:
+                return removed,(parent,tile)
+            # The fine request failed or became obsolete while flying.
+            if 110 not in removed:removed.append(110)
+            if 109 not in removed and (tile is None or tile[0]!=109):
+                return removed,(parent,tile) if tile else (parent,)
+        if tile and tile[0]==109 and 110 in removed and self.job and self.pending[0]==110:
+            # Keep the current pair visible until both replacements are ready.
+            self.deferred_medium=tile,self.job
+            removed.remove(110)
+            return removed,()
+        return removed,(tile,) if tile else ()
 
     def close(self):
         self.pool.shutdown(wait=False,cancel_futures=True)
