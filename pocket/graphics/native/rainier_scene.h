@@ -85,6 +85,17 @@ static GLuint rainier_program(void){
   "vec2 cell=mod(floor(pos.xz/8192.+.5),5.);if(covers(flightAreas[int(cell.x+5.*cell.y)]))return true;"
   "for(int i=25;i<28;i++){if(slot==i)return false;if(covers(flightAreas[i]))return true;}"
   "if(slot>=0)return false;cell=mod(floor(pos.xz/32768.+.5),9.);return covers(flightAreas[28+int(cell.x+9.*cell.y)]);}"
+  "vec2 waterPair(float i){return floor(255.*texture2D(soundWater,"
+  "(vec2(mod(i,2048.),floor(i/2048.))+.5)/vec2(2048.,4096.)).ra+.5);}"
+  "float waterCase(vec2 cell){vec2 tile=floor(cell/16.);vec2 id=waterPair(tile.y*1024.+tile.x);"
+  "float n=id.x+256.*id.y;if(n<3.)return n==2.?255.:(n==1.?15.:0.);"
+  "vec2 local=mod(cell,16.);vec2 pair=waterPair(1048576.+n*128.+local.y*8.+floor(local.x*.5));"
+  "return mod(local.x,2.)==0.?pair.x:pair.y;}"
+  "bool insideWater(float code,vec2 uv){"
+  "if(code==0. || code==15.)return code==15.;"
+  "if(code==3. || code==12. || code==5. || code==10. || dot(abs(uv-.5),vec2(1.))>=.5){"
+  "float bit=(uv.x>=.5?2.:1.)*(uv.y>=.5?4.:1.);return mod(floor(code/bit),2.)==1.;}"
+  "return code==7. || code==11. || code==13. || code==14.;}"
   "void main(){if(skyPass==0 && regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
   "if(tint.a<.218){if(hiddenGround(-1))discard;}else if(checkPhotoCoverage!=0 && hiddenGround(photoSlot))discard;}"
   "if(underwater!=0){vec3 fog=vec3(.035,.20,.21);"
@@ -254,12 +265,15 @@ static GLuint rainier_program(void){
   "col=texture2D(flightPhoto,(pos.xz-photoArea.xy)/photoArea.z+.5).rgb;}"
   "else if(regional==2 && tint.a>.2001 && tint.a<=.2191){vec3 photo=texture2D(forestShade,pos.xz/shadeCenter+.5).rgb;"
   "col=photo*(.93+.28*(tint.g-.30));}"
-  "vec2 hydroUV=(pos.xz+vec2(65536.,49152.))/131072.;"
-  "bool inMask=regional==2 && all(greaterThanEqual(hydroUV,vec2(0.))) && all(lessThan(hydroUV,vec2(1.)));"
   "bool waterSurface=regional!=0 && abs(tint.a-.20)<.0001;"
-  "bool ocean=coastPass!=0;float hydro=inMask?texture2D(soundWater,hydroUV).r:0.;"
-  "if(ocean){if(hydro<=.83)discard;waterSurface=true;}"
-  "else if(inMask && tint.a>=.1969 && tint.a<=.2191){if(hydro>.83 && animal==0)discard;waterSurface=hydro>.31;}"
+  "bool ocean=coastPass!=0;"
+  "if(ocean || (regional==2 && tint.a>=.1969 && tint.a<=.2191)){"
+  "vec2 grid=(pos.xz+vec2(65536.,49152.))/8.;"
+  "bool inMask=all(greaterThanEqual(grid,vec2(0.))) && all(lessThan(grid,vec2(16384.)));"
+  "grid=max(grid-.5,vec2(0.));float code=inMask?waterCase(floor(grid)):0.;"
+  "bool tidal=insideWater(floor(code/16.),fract(grid));"
+  "if(ocean){if(!tidal)discard;waterSurface=true;}"
+  "else if(inMask){if(tidal && animal==0)discard;waterSurface=insideWater(mod(code,16.),fract(grid));}}"
   "if(regional==2 && tint.a>=.1929 && tint.a<=.1941){vec3 bank=texture2D(forestShade,pos.xz/shadeCenter+.5).rgb;"
   "col=mix(col,bank,.62)*(.88+.16*noise(pos.xz*.08+pos.y*.2));}"
   "if(regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
@@ -867,23 +881,16 @@ int pocket_scene_sound_water(void *ptr,const unsigned char *pixels,unsigned byte
  glPixelStorei(GL_UNPACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
  glPixelStorei(GL_UNPACK_SKIP_ROWS,0);glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
  glGenTextures(1,&s->sound_water);glBindTexture(GL_TEXTURE_2D,s->sound_water);
- glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE8,4096,4096,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,pixels);
+ glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE8_ALPHA8,2048,4096,0,GL_LUMINANCE_ALPHA,GL_UNSIGNED_BYTE,pixels);
  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
  GLint w;glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&w);
  glPopClientAttrib();glPopAttrib();
- if(w!=4096){glDeleteTextures(1,&s->sound_water);s->sound_water=0;return -1;}
- /* Nearest filtering keeps the per-pixel shoreline exact. The regional
-  * coast pass accepts only mask values greater than .83. */
- memset(s->sea_columns,0,sizeof s->sea_columns);
- for(unsigned row=0;row<4096;row++)for(unsigned cell=0;cell<16;cell++){
-  unsigned bit=1u<<cell;
-  if(s->sea_columns[row/256]&bit)continue;
-  const unsigned char *line=pixels+row*4096+cell*256;
-  for(unsigned i=0;i<256;i++)if(line[i]>=212){
-   s->sea_columns[row/256]|=bit;break;
-  }
- }
+ if(w!=2048){glDeleteTextures(1,&s->sound_water);s->sound_water=0;return -1;}
+ /* The baker stores one tidal bit per 8192 m draw block in tile zero. */
+ const unsigned char *columns=pixels+(1u<<21);
+ for(unsigned row=0;row<16;row++)
+  s->sea_columns[row]=columns[2*row] | ((unsigned)columns[2*row+1]<<8);
  return 0;
 }
 int pocket_scene_survey_delta(void *ptr,unsigned slot,const float *delta){

@@ -2498,8 +2498,9 @@ class RainierView:
                   forward*math.cos(heading)-side*math.sin(heading))
         patch=self.flight_imagery.update(x,z,field,self.ground_source,velocity)
         if self.flight_horizon is None:self.flight_horizon=FlightHorizon()
-        airborne_flight=self.outing in AIRCRAFT or self.outing=='helicopter'
-        setting=self.horizon_range if airborne_flight and self.ground_source=='Aerial' else 'Local'
+        long_range=self.outing in AIRCRAFT or self.outing=='helicopter'
+        airborne_flight=long_range or self.outing in ('skydive','balloon')
+        setting=self.horizon_range if long_range and self.ground_source=='Aerial' else 'Local'
         if self.road and self.ground_source=='Aerial':setting='Street'
         low_flight=(airborne_flight and self.ground_source=='Aerial' and
                     altitude-self.walk_height(x,z)<600)
@@ -2510,7 +2511,7 @@ class RainierView:
             tile=self.elevation.tiles.get(ix//2%5+5*(iz//2%5))
             if tile and tile[:3]==(ix*PATCH_STEP,iz*PATCH_STEP,PATCH_STEP):
                 local_landmarks.append((ix,iz))
-        removed,distant=self.flight_horizon.visible_updates(x,z,field,setting,low_flight,local_landmarks=tuple(local_landmarks),velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight else 0.,allow_survey=self.ground_source=='Aerial' and (not airborne_flight or low_flight))
+        removed,distant=self.flight_horizon.visible_updates(x,z,field,setting,low_flight,local_landmarks=tuple(local_landmarks),velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight or self.road else 0.,allow_survey=self.ground_source=='Aerial' and (not airborne_flight or low_flight))
         changes=dict.fromkeys(removed)
         candidate=self.elevation
         for tile in (patch,*distant):
@@ -2816,7 +2817,7 @@ class RainierView:
                 ctx.check(runways(ctx.handle,frames,sizes,len(strips)))
                 self.uploaded_vehicle_slots=set()
                 self.uploaded_quad=False
-                from pnw.inland_water import mask as hydrography
+                from pnw.inland_water import contours as hydrography
                 water_mask=hydrography()
                 upload=ctx.lib.pocket_scene_sound_water
                 upload.argtypes=[C.c_void_p,C.c_char_p,C.c_uint]
@@ -2837,7 +2838,7 @@ class RainierView:
             if self.neighborhood is None:self.neighborhood=Neighborhood()
             from pnw.vehicle_impact import StreetObstacles
             if self.street_walls is None:self.street_walls=StreetObstacles(data,terrain_count)
-            airborne=(self.outing in AIRCRAFT or self.outing=='helicopter') and bool(self.glider)
+            airborne=(self.outing in AIRCRAFT or self.outing in ('helicopter','skydive','balloon')) and bool(self.glider)
             if self.traffic_bridges is None:
                 from pnw.seattle_places import BridgeRoads
                 self.traffic_bridges=BridgeRoads(lambda u,v:surface(field,u,v),self.terrain_height)

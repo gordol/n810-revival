@@ -88,6 +88,22 @@ class FerryTests(unittest.TestCase):
                                         (47.60,-122.25,160),(47.59,-122.23,0)]:
             self.assertEqual(water_class(*ferries.location('sound',lat,lon)),classification)
 
+    def test_diagonal_shoreline_and_draw_block_coverage(self):
+        from pnw.inland_water import contours,inside
+        from struct import unpack_from
+        self.assertTrue(inside(1,.05,.2))
+        self.assertFalse(inside(1,.35,.35))
+        self.assertFalse(inside(9,.5,.5))
+        self.assertTrue(inside(9,.8,.85))
+        self.assertTrue(inside(14,.35,.35))
+        # A sea tile touching a draw block boundary must enable both blocks.
+        atlas=contours()
+        self.assertEqual(len(atlas),16*1024**2)
+        for lat,lon in [(47.60,-122.41),(47.332,-122.38)]:
+            x,z=ferries.location('sound',lat,lon)
+            col,row=int((x+65536)//8192),int((z+49152)//8192)
+            self.assertTrue(unpack_from('<H',atlas,2**21+2*row)[0] & 1<<col)
+
     def test_passenger_can_climb_dine_and_return_to_the_same_car_deck(self):
         walk=ferries.CabinWalk()
         walk.move(-5.,-12.)

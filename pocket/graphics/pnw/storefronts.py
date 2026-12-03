@@ -43,7 +43,7 @@ class Frontages:
         kind=style(category)
         if kind:self.cells[math.floor(x/64),math.floor(z/64)].append((x,z,name,kind,cuisine))
 
-    def draw(self,points,ground,face,detail,doors=None,active=None):
+    def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False):
         walls=list(zip(points,points[1:]+points[:1]))
         xs,zs=zip(*points)
         tenants=defaultdict(set)
@@ -92,7 +92,7 @@ class Frontages:
                         if room==active:
                             room.render(ground,face)
                             continue
-                shopfront(kind,name,width,panel,detail)
+                shopfront(kind,name,width,panel,detail,airborne)
 
 
 def fascia(kind,name):
@@ -106,12 +106,15 @@ def fascia(kind,name):
     return next((color for brand,color in brands.items() if brand in name.casefold()),tones[kind])
 
 
-def shopfront(kind,name,w,panel,detail):
+def shopfront(kind,name,w,panel,detail,airborne=False):
     tone=fascia(kind,name)
     def rect(l,b,r,t,d,color):
         panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
     rect(-w,.12,w,3.25,.08,(.73,.70,.63))
     rect(-w+.12,.4,w-.12,2.38,.11,(.18,.29,.32))
+    if airborne:
+        rect(-w,2.52,w,3.25,.18,tone)
+        return
     if kind!='garage':
         for side in (-1,1):
             l,r=(-w+.15,-.5) if side<0 else (.5,w-.15)

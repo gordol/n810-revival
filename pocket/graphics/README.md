@@ -95,6 +95,11 @@ Use `TERRAIN_PACK=/absolute/path` for a custom pack. Compare repeated runs on
 the same hardware and window size because filesystem and driver caches affect
 the first pass. For an offline baseline without the survey pack, run
 `make terrain-profile EXTRA="--mode regional"` on a prepared game install.
+For two downtown laps at the seaplane's 38 m/s cruise speed, run
+`make terrain-profile EXTRA="--mode survey --route downtown-orbit --realtime"`.
+The fixed-step orbit advances 36 m per frame and stresses streaming at a speed
+that depends on the renderer. Both runs report the first frame with local city
+coverage and the longest consecutive run of frames without it.
 On Termux the profile and live survey launcher use the same Termux:X11 display
 and graphics driver selection as the mobile launcher. Check the reported renderer
 and viewport before comparing results.

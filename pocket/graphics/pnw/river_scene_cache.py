@@ -164,7 +164,7 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
     inputs=[here/(name+'.py') for name in sources]
     inputs.extend(graphics.parent/'shell'/name for name in ('geometry.py','vegetation.py'))
     if region!='hoh':
-        inputs.append(graphics/'assets/seattle/water.mask.zlib')
+        inputs.append(graphics/'assets/seattle/water-contours.zlib')
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.json')))
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.csv')))
     if pilot:inputs.extend((here/'survey_ground.py',graphics/'assets/seattle/uw-ground.cm.zlib'))

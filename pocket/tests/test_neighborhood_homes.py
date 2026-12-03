@@ -64,7 +64,13 @@ class HousingTests(unittest.TestCase):
                     row=[h,[[0,0],[100,0],[100,100],[0,100]],i*15,50,1]
                     db.execute("INSERT INTO features VALUES(0,0,'building',?)",
                                (zlib.compress(json.dumps(row).encode()),))
+                for i in range(8):
+                    row=[3,[[0,0],[60,0],[60,60],[0,60]],i*640,110,1]
+                    db.execute("INSERT INTO features VALUES(0,0,'house',?)",
+                               (zlib.compress(json.dumps(row).encode()),))
             selected=flight_silhouettes(path,1,0,0)
+            self.assertEqual(sum(kind=='house' for _,kind,_ in selected),8)
+            self.assertEqual(len({rowid for rowid,_,_ in selected}),len(selected))
             self.assertEqual(selected[0][2][0],80)
             self.assertLess(len(selected),61)
             self.assertIs(selected,flight_silhouettes(path,1,0,0))
@@ -92,7 +98,11 @@ class HousingTests(unittest.TestCase):
         region.update=build
         def select(x):region.flight_cells(x,256,ground,None,None,None,cache)
         with patch('pnw.regional_scenery.regional_landmarks'):
+            region.flight_cells(256,256,ground,None,None,None,cache,rings=1)
+            close={tile.serial for tile in region.render_tiles}
+            self.assertEqual(len(built),9)
             select(256)
+            self.assertTrue(close.issubset(tile.serial for tile in region.render_tiles))
             first={tile.serial for tile in region.render_tiles}
             self.assertEqual(len(built),49)
             select(256)

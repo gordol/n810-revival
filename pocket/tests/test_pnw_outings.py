@@ -358,6 +358,30 @@ class OutingTests(unittest.TestCase):
         self.assertFalse(neighborhood.obsolete.is_set())
         self.assertEqual(neighborhood.pending_key[1],('later survey',))
 
+    def test_first_nine_cells_publish_then_expand_without_moving(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock,patch
+        from pnw.regional_scenery import Neighborhood
+        with patch('pnw.regional_scenery.sqlite3.connect'):
+            neighborhood=Neighborhood()
+        neighborhood.loader=Mock()
+        neighborhood.loader.submit.side_effect=lambda *args:Future()
+        ground=lambda x,z:0.
+        def fly():return neighborhood.drive(256,256,0,0,ground,None,None,True)
+        def finish(radius):
+            mesh,walls=object(),object()
+            neighborhood.pending.set_result((mesh,walls,{'cell':(0,0,True),'flight_radius':radius}))
+            return mesh,walls
+        self.assertEqual(fly(),(None,None))
+        self.assertEqual(neighborhood.loader.submit.call_args.args[-1],1)
+        first=finish(1)
+        self.assertEqual(fly(),first)
+        self.assertEqual(neighborhood.loader.submit.call_args.args[-1],3)
+        full=finish(3)
+        self.assertEqual(fly(),full)
+        self.assertEqual(fly(),(None,None))
+        self.assertEqual(neighborhood.loader.submit.call_count,2)
+
     def test_fast_flight_uses_completed_neighbor_after_passing_it(self):
         from unittest.mock import Mock,patch
         from pnw.regional_scenery import Neighborhood

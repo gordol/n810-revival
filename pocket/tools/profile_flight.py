@@ -12,6 +12,7 @@ import tempfile
 import time
 import threading
 from functools import wraps
+from itertools import groupby
 
 GRAPHICS = Path(__file__).resolve().parents[1] / 'graphics'
 
@@ -126,7 +127,8 @@ def replay(args):
         Neighborhood.drive=trace.timed(Neighborhood.drive,'Select neighborhood')
     draws,starts = [],[]
     survey_frames = [0,0]
-    local_coverage_frames=0
+    coverage=[]
+    orbit_start=None
 
     tile_uploads=tile_reuses=upload_vertices=resident_vertices=residual_vertices=0
     cell_builds=0
@@ -151,9 +153,9 @@ def replay(args):
         if not view.glider or not view.world or view.outing!='seaplane':
             return draw_scene(view,ctx)
         nonlocal tile_uploads,tile_reuses,upload_vertices,resident_vertices,residual_vertices
-        nonlocal local_coverage_frames
+        nonlocal orbit_start
         index = len(draws)
-        # Cross several scenery cells, then slow to exercise the 1 m window.
+        # The approach slows in the final section to exercise the 1 m window.
         along = min(index,120)*12 + max(0,index-120)
         craft = view.glider
         if comparison:
@@ -171,6 +173,9 @@ def replay(args):
             craft.heading,craft.speed = heading,47 if index<120 else 10
         else:
             angle=index*math.tau/90
+            if args.realtime:
+                elapsed=0. if orbit_start is None else time.monotonic()-orbit_start
+                angle=min(2*math.tau,elapsed*38/520)
             craft.x=start_x+520*math.sin(angle)
             craft.z=start_z+520*math.cos(angle)
             craft.heading,craft.speed=math.pi/2+angle,38
@@ -192,11 +197,14 @@ def replay(args):
                         tile_uploads+=1
                         upload_vertices+=len(tile)//7
             state=view.neighborhood.loaded_key if view.neighborhood else None
-            if state and (not published or state!=published[-1]):
+            if state and (prior is not view.city_tile_slots or not published or state!=published[-1]):
                 residual_vertices+=view.stand_count
+            covered=False
             if state and view.city_tile_slots:
                 cx,cz,airborne=state[0]
-                local_coverage_frames+=bool(airborne and max(abs(math.floor(craft.x/512)-cx),abs(math.floor(craft.z/512)-cz))<=1)
+                covered=bool(airborne and max(abs(math.floor(craft.x/512)-cx),abs(math.floor(craft.z/512)-cz))<=1)
+            coverage.append(covered)
+            if args.realtime and orbit_start is None:orbit_start=time.monotonic()
             if comparison:comparison.record(index,before,state,view.city_tile_slots)
             published.append(state)
             starts.append(before)
@@ -205,6 +213,7 @@ def replay(args):
                 patch=view.elevation.tiles.get(slot)
                 survey_frames[i]+=bool(patch and getattr(patch[3],'offsets',None))
         finished=comparison.done if comparison else len(draws)==frame_count
+        if args.realtime:finished=rect and angle>=2*math.tau
         if finished:
             renderer=ctx.renderer_description
             driver=getattr(ctx.lib,"glGetString",None)
@@ -235,7 +244,10 @@ def replay(args):
                 draw_ms=distribution(draws[1:]),
                 frame_interval_ms=distribution([b-a for a,b in zip(starts[1:],starts[2:])]),
                 between_draws_ms=distribution([b-a-d for a,b,d in zip(starts[1:],starts[2:],draws[1:])]),
-                scenery_database=str(database_path()),frames_with_local_city_coverage=local_coverage_frames,
+                route_pacing='aircraft-speed' if args.realtime else 'per-frame',
+                scenery_database=str(database_path()),frames_with_local_city_coverage=sum(coverage),
+                first_local_coverage_frame=coverage.index(True)+1 if any(coverage) else None,
+                longest_uncovered_frames=max((sum(1 for _ in group) for loaded,group in groupby(coverage) if not loaded),default=0),
                 neighborhood_builds=len(completed),cell_builds=cell_builds,
                 neighborhood_build_ms=distribution([seconds for seconds,_ in completed]) if completed else None,
                 largest_neighborhood_vertices=max((count for _,count in completed),default=0),
@@ -268,8 +280,11 @@ def main():
     parser.add_argument('--mode',choices=['regional','survey'])
     parser.add_argument('--allow-software',action='store_true')
     parser.add_argument('--trace',type=Path,help='write a Perfetto trace of the render thread and scenery worker (choose one --mode)')
+    parser.add_argument('--realtime',action='store_true',help='fly two 520 m orbit laps at 38 m/s using elapsed time')
     parser.add_argument('--compare-workers',action='store_true',help='hold the approach camera still and compare idle, threaded and separate-process scenery preparation')
     args=parser.parse_args()
+    if args.realtime and args.route not in ('downtown-orbit','lake-orbit'):
+        parser.error('--realtime requires --route downtown-orbit or lake-orbit')
     if args.compare_workers and (args.mode!='regional' or args.route!='approach'):
         parser.error('--compare-workers requires --mode regional and --route approach')
     if args.trace and not args.mode:parser.error('--trace requires --mode regional or --mode survey')

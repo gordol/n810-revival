@@ -174,11 +174,15 @@ or mopeds 2.9%. The game normalizes these represented classes and uses authored
 weights within each class. Moving traffic adds a separate service vehicle mix.
 These nationwide ownership figures serve as a proxy for Puget Sound traffic.
 
-The 32-metre surface water mask covers the Sound and inland water in Island,
-King, Kitsap, Mason, Pierce, Snohomish and Thurston counties. It uses the U.S.
+The 8-metre game shoreline and the 32-metre coastal-site builder mask cover the Sound and inland water in Island,
+King, Kitsap, Mason, Pierce, Snohomish and Thurston counties. Both use the U.S.
 Census Bureau's [2024 TIGER/Line area hydrography](https://www2.census.gov/geo/tiger/TIGER2024/AREAWATER/).
-To regenerate it, give pocket/tools/bake_sound_water.py the directory of county
-ZIPs named by three-digit county code and the output water.mask.zlib path.
+Run `pocket/tools/bake_sound_water.py COUNTY_ZIPS water-contours.zlib --contours`
+to regenerate the game shoreline. Name each county ZIP by its three-digit code.
+The shipped contour atlas has SHA-256 `10dbd4604a259daae5b061005d64e4d6eecae01c07a2ad1202a5d49e85d8791c`.
+Uniform areas share entries in the lookup texture. Mixed tiles retain the tidal
+and inland contours. For the coastal-site builder, use `water.mask.zlib` as
+the output and omit `--contours`.
 
 The game alignment in port-rail.json derives from OpenStreetMap contributors
 (ODbL). Filter the regional extract with osmium tags-filter for w/railway=rail,

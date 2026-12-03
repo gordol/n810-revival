@@ -137,19 +137,58 @@ def flight_silhouettes(path,revision,tx,tz):
             if not 3<=len(ring)<=64 or authored_building(h,ring,cx,cz):continue
             area=abs(sum(a*d-b*c for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1])))
             buildings.append((-area*h,rowid,kind,row))
+    # A block of houses should survive beside a shopping center. Reserve
+    # residential silhouettes across 64 m squares before spending the rest
+    # on the largest buildings. Selection is independent of camera heading.
+    homes={}
+    for item in buildings:
+        _,rowid,kind,row=item
+        if kind=='house':
+            square=(row[2]//640,row[3]//640)
+            if square not in homes or item<homes[square]:homes[square]=item
+    residential=[]
+    remaining=1920
+    # Interleave squares across the cell, even if complex footprints use up
+    # the allowance before reaching the last street.
+    for _,rowid,kind,row in sorted(homes.values(),key=lambda item:(item[1]*2654435761)%2**32):
+        cost=9*len(row[1])-6
+        if cost<=remaining:
+            residential.append((rowid,kind,row))
+            remaining-=cost
+    included={rowid for rowid,_,_ in residential}
     selected=[]
     remaining=1320
     for _,rowid,kind,row in sorted(buildings):
         cost=9*len(row[1])-6
-        if cost<=remaining:
+        if rowid not in included and cost<=remaining:
             selected.append((rowid,kind,row))
             remaining-=cost
             if remaining<21:break
+    selected.extend(residential)
     count=min(16,len(trees))
     for i in range(count):
         rowid,blob=trees[i*len(trees)//count]
         selected.append((rowid,'tree',json.loads(zlib.decompress(blob))))
     return tuple(selected)
+
+
+def flight_tree(row,ground,face):
+    """Keep the same crown and trunk when a street tree crosses a flight tile ring."""
+    x,z=row[0]/10,row[1]/10
+    seed=(row[0]*73+row[1]*19)&255
+    leaf=row[3] if len(row)>3 else ''
+    cycle=row[4] if len(row)>4 else ''
+    broad=leaf=='broadleaved' or (not leaf and seed%4!=0)
+    material=.515 if cycle=='deciduous' or (broad and cycle!='evergreen') else .512
+    y=ground(x,z)
+    height=5.8+seed/28.
+    radius=(1.7+seed/110.)*(1.25 if broad else 1.)
+    skirt=y+(.43 if broad else .2)*height
+    ring=((x-radius,skirt,z),(x,skirt,z+radius),(x+radius,skirt,z),(x,skirt,z-radius))
+    for a,b in zip(ring,ring[1:]+ring[:1]):
+        face((a,b,(x,y+height,z)),(.20,.35,.17) if broad else (.16,.28,.16),material)
+    for dx,dz in ((.23,0.),(0.,.23)):
+        face(((x-dx,y-.18,z-dz),(x+dx,y-.18,z+dz),(x,skirt+.4,z)),(.32,.24,.18),0.)
 
 
 def woodland_samples(points,count):
@@ -288,6 +327,8 @@ class Neighborhood:
         self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.loader=self.pending=self.pending_cell=None
+        self.walking_detail=False
+        self.flight_radius=3
         self.air_lead=3.
         self.air_snapshots=OrderedDict()
         self.flight_tile_meshes=FlightTileCache()
@@ -314,13 +355,13 @@ class Neighborhood:
         self.db.close()
 
     @staticmethod
-    def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None,tile_meshes=None):
+    def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None,tile_meshes=None,flight_radius=3):
         from pnw.street_furniture import fence_colliders
         from pnw.vehicle_impact import StreetObstacles
         staging=Neighborhood()
         try:
             if airborne and tile_meshes is not None:
-                mesh=staging.flight_cells(x,z,ground,field,bridges,obsolete,tile_meshes)
+                mesh=staging.flight_cells(x,z,ground,field,bridges,obsolete,tile_meshes,flight_radius)
             else:
                 mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,obsolete=obsolete)
             if mesh is None or (obsolete and obsolete.is_set()):return None
@@ -334,6 +375,7 @@ class Neighborhood:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
                 walls.include(tile.obstacles)
             state={k:getattr(staging,k) for k in ('cell','escapes','doors','room','places','signals','parking','wildlife','foot_routes','render_tiles')}
+            state.update(flight_radius=flight_radius,walking_detail=False)
             return mesh,walls,state
         finally:staging.close()
 
@@ -366,7 +408,16 @@ class Neighborhood:
         future=self.pending
         if future and future.done():
             snapshot=future.result()
-            if snapshot is not None and self.pending_cell[2]:
+            if snapshot is not None and snapshot[2].get('flight_radius')==1:
+                # The first nine cells already cover the aircraft. Publish them
+                # while the same worker fills in the outer ring from its cache.
+                cell=self.pending_cell
+                if airborne and self.pending_key==mesh_key(cell) and max(abs(x-(cell[0]+.5)*512),abs(z-(cell[1]+.5)*512))<768:
+                    mesh,walls,state=snapshot
+                    self.__dict__.update(state)
+                    self.loaded_key=self.pending_key
+                    result=mesh,walls
+            elif snapshot is not None and self.pending_cell[2]:
                 seconds=time.monotonic()-self.submitted_at
                 self.air_lead=max(1.,min(8.,max(self.air_lead*.8,seconds*1.5)))
                 self.air_snapshots[self.pending_key]=snapshot
@@ -396,7 +447,7 @@ class Neighborhood:
                 if delta<reach and (cached_cell,signature)==mesh_key(cached_cell):
                     current_key=(cached_cell,signature)
                     reach=delta
-        if airborne and current_key in self.air_snapshots and self.loaded_key!=current_key:
+        if airborne and current_key in self.air_snapshots and (self.loaded_key!=current_key or self.flight_radius==1):
             mesh,walls,state=self.air_snapshots[current_key]
             self.air_snapshots.move_to_end(current_key)
             self.__dict__.update(state)
@@ -406,8 +457,9 @@ class Neighborhood:
         if airborne:aim=ahead(self.air_lead)
         else:aim=ahead(3.) if tile_at(ahead(3.))!=here else ahead(14.)
         key=tile_at(aim)
-        if self.loaded_key!=mesh_key(here):aim,key=(x,z),here
-        if mesh_key(key)!=self.loaded_key:
+        expand=airborne and self.flight_radius==1
+        if expand or self.loaded_key!=mesh_key(here):aim,key=(x,z),here
+        if expand or mesh_key(key)!=self.loaded_key:
             self.pending_key=mesh_key(key)
             if airborne and self.pending_key in self.air_snapshots:return result
             if not self.loader:self.loader=ThreadPoolExecutor(max_workers=1,thread_name_prefix='city-scenery')
@@ -418,10 +470,11 @@ class Neighborhood:
             if field is not self.flight_tile_base:
                 self.flight_tile_base=field
                 self.flight_tile_meshes=FlightTileCache()
-            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes if airborne else None)
+            radius=1 if airborne and (not self.cell or not self.cell[2]) else 3
+            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes if airborne else None,radius)
         return result
 
-    def flight_cells(self,x,z,ground,field,bridges,obsolete,cache):
+    def flight_cells(self,x,z,ground,field,bridges,obsolete,cache,rings=3):
         cx,cz=math.floor(x/512),math.floor(z/512)
         path=database_path().resolve()
         revision=path.stat().st_mtime_ns
@@ -431,7 +484,7 @@ class Neighborhood:
         names=('places','signals','doors','wildlife')
         combined={name:[] for name in names}
         parking={}
-        cells=[(cx+i,cz+j) for i in range(-3,4) for j in range(-3,4)]
+        cells=[(cx+i,cz+j) for i in range(-rings,rings+1) for j in range(-rings,rings+1)]
         resident={}
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
@@ -474,6 +527,10 @@ class Neighborhood:
 
     def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None,obsolete=None,flight_local=None):
         cell=(math.floor(x/512),math.floor(z/512),airborne)
+        if on_foot and self.walking_detail and self.cell and not self.cell[2]:
+            cx,cz=self.cell[:2]
+            if max(abs(x-(cx+.5)*512),abs(z-(cz+.5)*512))<288:
+                cell=self.cell
         # Keep the room resident until the walker has left its storefront.
         room=None
         if on_foot:
@@ -483,7 +540,8 @@ class Neighborhood:
         detail=getattr(ground,'cell_detail',None)
         patches,signature=detail(*cell[:2]) if detail else (getattr(ground,'patches',()),())
         key=(cell,signature)
-        if self.loaded_key==key and room==self.room:return None
+        if self.loaded_key==key and room==self.room and on_foot==self.walking_detail:return None
+        self.walking_detail=on_foot
         self.loaded_key=key
         # Road and building faces share corners. Scope the height cache to this
         # mesh so the next survey revision always starts from fresh samples.
@@ -696,169 +754,186 @@ class Neighborhood:
             load_places(tx,tz,True)
         woods=[point for key in nearby for point in woodland.get(key,())]
         trees=[];buildings={}
-        for tx,tz in nearby:
+        def features():
+            for tx,tz in nearby:
+                for rowid,kind,blob in self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('tree','building','garage','house','signal','garden') ORDER BY rowid",(tx,tz)):
+                    yield tx,tz,rowid,kind,json.loads(zlib.decompress(blob))
+        rows=features()
+        if on_foot:
+            def distance(feature):
+                kind,row=feature[3:]
+                if kind in ('building','house','garage'):px,pz=row[2:4]
+                elif kind=='garden':
+                    if not row:return math.inf
+                    px,pz=row[0]
+                else:px,pz=row[:2]
+                return (px/10-x)**2+(pz/10-z)**2
+            rows=sorted(rows,key=distance)
+        for tx,tz,rowid,kind,row in rows:
             if obsolete and obsolete.is_set():return None
-            for rowid,kind,blob in self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('tree','building','garage','house','signal','garden') ORDER BY rowid",(tx,tz)):
-                row=json.loads(zlib.decompress(blob))
-                if kind=='tree':trees.append((row[0]/10,row[1]/10))
-                elif kind in ('building','garage','house'):
-                    _,ring,cx,cz,*_=row
-                    if ring:
-                        xs,zs=zip(*ring)
-                        l,r=(cx+min(xs))/10,(cx+max(xs))/10
-                        b,t=(cz+min(zs))/10,(cz+max(zs))/10
-                        for i in range(math.floor((l-6)/128),math.floor((r+6)/128)+1):
-                            for j in range(math.floor((b-6)/128),math.floor((t+6)/128)+1):
-                                buildings.setdefault((i,j),[]).append((l,r,b,t))
-                if kind=='signal':
-                    self.signals.append((row[0]/10,row[1]/10));continue
-                if vertex_count()>detail_limit:continue
-                drawn.add(rowid)
-                if kind=='garden':
-                    points=[(u/10,v/10) for u,v in row]
-                    for tri in roof_faces(points):
-                        face([(u,ground(u,v)+.055,v) for u,v in tri],(.23,.38,.18),.512)
-                    continue
-                if kind=='tree':
-                    positions=[(row[0]/10,row[1]/10)]
-                    from pnw.quad import TREE_KEYS
-                    for px,pz in positions:
-                        if kind=='tree' and (row[0],row[1]) in TREE_KEYS:continue
-                        if vertex_count()>detail_limit:break
-                        if carriageways.contains(px,pz,path):continue
-                        seed=(int(px*10)*73+int(pz*10)*19)&255
-                        y=ground(px,pz)
-                        r=1.7+seed/110
-                        h=5.8+seed/28
-                        leaf=row[3] if kind=='tree' and len(row)>3 else ''
-                        cycle=row[4] if kind=='tree' and len(row)>4 else ''
-                        broad=leaf=='broadleaved' or (not leaf and seed%4!=0 and kind=='tree')
-                        deciduous=cycle=='deciduous' or (broad and cycle!='evergreen')
-                        green=(.21,.36+seed/1800,.17) if broad else (.14,.25+seed/1800,.16)
-                        bark=(.32,.24,.18)
-                        if broad:r*=1.25
-                        for i in range(6):
-                            a=i*math.tau/6;b=(i+1)*math.tau/6
-                            e=(px+r*math.cos(a),y+h*.42,pz+r*math.sin(a))
-                            f=(px+r*math.cos(b),y+h*.42,pz+r*math.sin(b))
-                            low=(px,y+h*.18,pz)
-                            if broad:
-                                upper=(px+.72*r*math.cos(a),y+h*.79,pz+.72*r*math.sin(a))
-                                other=(px+.72*r*math.cos(b),y+h*.79,pz+.72*r*math.sin(b))
-                                face((low,e,f,e,f,other,e,other,upper,upper,other,(px,y+h,pz)),
-                                     green,.515 if deciduous else .512)
-                            else:face((low,e,f,e,f,(px,y+h,pz)),green,.515 if deciduous else .512)
-                            if deciduous:
-                                branch=(px+r*.85*math.cos(a),y+h*(.68+.035*(i%3)),pz+r*.85*math.sin(a))
-                                face(((px-.12,y+h*.31,pz),(px+.12,y+h*.31,pz),branch,
-                                      (px,y+h*.31,pz-.12),(px,y+h*.31,pz+.12),branch),bark,0.)
-                            base=y-.18
-                            e=(px+.27*math.cos(a),base,pz+.27*math.sin(a))
-                            f=(px+.27*math.cos(b),base,pz+.27*math.sin(b))
-                            top=(px+.12*math.cos(a),y+h*.48,pz+.12*math.sin(a))
-                            end=(px+.12*math.cos(b),y+h*.48,pz+.12*math.sin(b))
-                            face((e,f,end,e,end,top),bark,0.)
-                    continue
-                height,ring,cx,cz,roof,*metadata=row
-                px,pz=cx/10,cz/10
-                if len(ring)>250:continue
-                points=[(px+a/10,pz+b/10) for a,b in ring]
-                from pnw.pike_market import occupies_arcade
-                from pnw.seattle_places import arcade_origin
-                if occupies_arcade(points,arcade_origin()):continue
-                authored=authored_building(height,ring,cx,cz)
-                if authored and kind=='garage':continue
-                if kind!='garage':
-                    # Preserve room for the ordinary building after adding signs.
-                    start=len(mesh)
-                    # A shop and the centroid of its building can be owned by
-                    # adjacent cells. Read those tenants without publishing their POIs twice.
-                    if flight_local:
-                        for i in range(math.floor(l/512),math.floor(r/512)+1):
-                            for j in range(math.floor(b/512),math.floor(t/512)+1):
-                                load_places(i,j,False)
-                    doors=[] if not authored and roof and height>3.4 else None
-                    frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
-                                   doors,room)
-                    if doors and vertex_count()<=246000:
-                        self.doors.extend(doors)
-                        if room in doors:self.room=room
-                    if vertex_count()>246000:del mesh[start:]
-                    storefront_vertices+=(len(mesh)-start)//7
-                    if authored:continue
-                if (kind=='house' or metadata and metadata[0].get('home')) and roof and not doors:
-                    from pnw.homes import house
-                    house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0] if metadata else {},
-                          ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and vertex_count()<240000)
-                    continue
-                top=ground(px,pz)+height
-                if kind=='garage':
-                    # Open ground floor with support columns around the perimeter.
-                    floor=ground(px,pz)
-                    top=floor+max(4.,height)
-                    for a,b in zip(points,points[1:]+points[:1]):
-                        length=math.dist(a,b)
-                        for j in range(max(1,math.ceil(length/9))):
-                            f=j/max(1,math.ceil(length/9))
-                            u,v=a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1])
-                            corners=[(u+i,v+k) for i,k in ((0,0),(.5,0),(.5,.5),(0,.5))]
-                            for l,r in zip(corners,corners[1:]+corners[:1]):
-                                lo=(l[0],ground(*l)-.25,l[1]);ro=(r[0],ground(*r)-.25,r[1])
-                                lt=(l[0],top,l[1]);rt=(r[0],top,r[1])
-                                face((lo,ro,rt,lo,rt,lt),(.48,.49,.47),0.)
-                    for tri in roof_faces(points):
-                        face([(u,top,v) for u,v in tri],(.49,.49,.48),0.)
-                    # Require all four corners of a stall to lie inside the outline.
-                    def inside(u,v):
-                        return sum((a[1]>v)!=(b[1]>v) and u<a[0]+(b[0]-a[0])*(v-a[1])/(b[1]-a[1])
-                                   for a,b in zip(points,points[1:]+points[:1]))%2
-                    for j,(du,dv) in enumerate(((-4,0),(0,0),(4,0),(0,7))):
-                        u,v=px+du,pz+dv
-                        if all(inside(u+i,v+k) for i in (-1.3,1.3) for k in (-2.8,2.8)):
-                            self.parking[cx,cz,j]=(u,v)
-                    continue
-                palette=((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60))
-                tone=palette[(cx+cz)%4]
+            if kind=='tree':trees.append((row[0]/10,row[1]/10))
+            elif kind in ('building','garage','house'):
+                _,ring,cx,cz,*_=row
+                if ring:
+                    xs,zs=zip(*ring)
+                    l,r=(cx+min(xs))/10,(cx+max(xs))/10
+                    b,t=(cz+min(zs))/10,(cz+max(zs))/10
+                    for i in range(math.floor((l-6)/128),math.floor((r+6)/128)+1):
+                        for j in range(math.floor((b-6)/128),math.floor((t+6)/128)+1):
+                            buildings.setdefault((i,j),[]).append((l,r,b,t))
+            if kind=='signal':
+                self.signals.append((row[0]/10,row[1]/10));continue
+            if vertex_count()>detail_limit:continue
+            drawn.add(rowid)
+            if kind=='garden':
+                points=[(u/10,v/10) for u,v in row]
+                for tri in roof_faces(points):
+                    face([(u,ground(u,v)+.055,v) for u,v in tri],(.23,.38,.18),.512)
+                continue
+            if kind=='tree':
+                positions=[(row[0]/10,row[1]/10)]
+                from pnw.quad import TREE_KEYS
+                for px,pz in positions:
+                    if kind=='tree' and (row[0],row[1]) in TREE_KEYS:continue
+                    if vertex_count()>detail_limit:break
+                    if carriageways.contains(px,pz,path):continue
+                    seed=(int(px*10)*73+int(pz*10)*19)&255
+                    if airborne:
+                        flight_tree(row,ground,face)
+                        continue
+                    y=ground(px,pz)
+                    r=1.7+seed/110
+                    h=5.8+seed/28
+                    leaf=row[3] if kind=='tree' and len(row)>3 else ''
+                    cycle=row[4] if kind=='tree' and len(row)>4 else ''
+                    broad=leaf=='broadleaved' or (not leaf and seed%4!=0 and kind=='tree')
+                    deciduous=cycle=='deciduous' or (broad and cycle!='evergreen')
+                    green=(.21,.36+seed/1800,.17) if broad else (.14,.25+seed/1800,.16)
+                    bark=(.32,.24,.18)
+                    if broad:r*=1.25
+                    for i in range(6):
+                        a=i*math.tau/6;b=(i+1)*math.tau/6
+                        e=(px+r*math.cos(a),y+h*.42,pz+r*math.sin(a))
+                        f=(px+r*math.cos(b),y+h*.42,pz+r*math.sin(b))
+                        low=(px,y+h*.18,pz)
+                        if broad:
+                            upper=(px+.72*r*math.cos(a),y+h*.79,pz+.72*r*math.sin(a))
+                            other=(px+.72*r*math.cos(b),y+h*.79,pz+.72*r*math.sin(b))
+                            face((low,e,f,e,f,other,e,other,upper,upper,other,(px,y+h,pz)),
+                                 green,.515 if deciduous else .512)
+                        else:face((low,e,f,e,f,(px,y+h,pz)),green,.515 if deciduous else .512)
+                        if deciduous:
+                            branch=(px+r*.85*math.cos(a),y+h*(.68+.035*(i%3)),pz+r*.85*math.sin(a))
+                            face(((px-.12,y+h*.31,pz),(px+.12,y+h*.31,pz),branch,
+                                  (px,y+h*.31,pz-.12),(px,y+h*.31,pz+.12),branch),bark,0.)
+                        base=y-.18
+                        e=(px+.27*math.cos(a),base,pz+.27*math.sin(a))
+                        f=(px+.27*math.cos(b),base,pz+.27*math.sin(b))
+                        top=(px+.12*math.cos(a),y+h*.48,pz+.12*math.sin(a))
+                        end=(px+.12*math.cos(b),y+h*.48,pz+.12*math.sin(b))
+                        face((e,f,end,e,end,top),bark,0.)
+                continue
+            height,ring,cx,cz,roof,*metadata=row
+            px,pz=cx/10,cz/10
+            if len(ring)>250:continue
+            points=[(px+a/10,pz+b/10) for a,b in ring]
+            from pnw.pike_market import occupies_arcade
+            from pnw.seattle_places import arcade_origin
+            if occupies_arcade(points,arcade_origin()):continue
+            authored=authored_building(height,ring,cx,cz)
+            doors=None
+            if authored and kind=='garage':continue
+            if kind!='garage':
+                # Preserve room for the ordinary building after adding signs.
+                start=len(mesh)
+                # A shop and the centroid of its building can be owned by
+                # adjacent cells. Read those tenants without publishing their POIs twice.
+                if flight_local:
+                    for i in range(math.floor(l/512),math.floor(r/512)+1):
+                        for j in range(math.floor(b/512),math.floor(t/512)+1):
+                            load_places(i,j,False)
+                doors=[] if not airborne and not authored and roof and height>3.4 else None
+                frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
+                               doors,room,airborne)
+                if doors and vertex_count()<=246000:
+                    self.doors.extend(doors)
+                    if room in doors:self.room=room
+                if vertex_count()>246000:del mesh[start:]
+                storefront_vertices+=(len(mesh)-start)//7
+                if authored:continue
+            if (kind=='house' or metadata and metadata[0].get('home')) and roof and not doors:
+                from pnw.homes import house
+                house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0] if metadata else {},
+                      not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and vertex_count()<240000)
+                continue
+            top=ground(px,pz)+height
+            if kind=='garage':
+                # Open ground floor with support columns around the perimeter.
+                floor=ground(px,pz)
+                top=floor+max(4.,height)
                 for a,b in zip(points,points[1:]+points[:1]):
-                    av=(a[0],ground(*a)-1,a[1]);bv=(b[0],ground(*b)-1,b[1])
-                    at=(a[0],top,a[1]);bt=(b[0],top,b[1])
-                    if not airborne and height>=5 and math.hypot(x-px,z-pz)<360 and vertex_count()<224000:
-                        for piece in carriageways.frontage_pavement(a,b,path):
-                            for polygon in pavement_faces(piece,field,patches):
-                                vs=[(u,ground(u,v)+.122,v) for u,v in polygon]
-                                for i in range(1,len(vs)-1):face((vs[0],vs[i],vs[i+1]),(.67,.65,.60),.260)
-                    material=.229 if height>28 else .228
-                    if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
-                    if self.room and doors and self.room in doors and self.room.edge==(a,b):
-                        length=math.dist(a,b)
-                        t=self.room.along
-                        l=t-self.room.width;r=t+self.room.width
-                        cuts=[a,*(tuple(a[k]+(b[k]-a[k])*d/length for k in (0,1)) for d in (l,r)),b]
-                        for i,(u,v) in enumerate(zip(cuts,cuts[1:])):
-                            sill=3.28 if i==1 else -1.
-                            low=(u[0],ground(*u)+sill,u[1]);end=(v[0],ground(*v)+sill,v[1])
-                            hi=(u[0],top,u[1]);far=(v[0],top,v[1])
-                            face((low,end,far,low,far,hi),tone,material)
-                    else:face((av,bv,bt,av,bt,at),tone,material)
-                # Attach the bay to the footprint that actually contains the POI.
-                for shop,curb in services:
-                    sx,sz=shop
-                    if not (min(a for a,_ in points)<=sx<=max(a for a,_ in points)
-                            and min(b for _,b in points)<=sz<=max(b for _,b in points)):continue
-                    inside=sum((a[1]>sz)!=(b[1]>sz) and sx<a[0]+(b[0]-a[0])*(sz-a[1])/(b[1]-a[1])
+                    length=math.dist(a,b)
+                    for j in range(max(1,math.ceil(length/9))):
+                        f=j/max(1,math.ceil(length/9))
+                        u,v=a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1])
+                        corners=[(u+i,v+k) for i,k in ((0,0),(.5,0),(.5,.5),(0,.5))]
+                        for l,r in zip(corners,corners[1:]+corners[:1]):
+                            lo=(l[0],ground(*l)-.25,l[1]);ro=(r[0],ground(*r)-.25,r[1])
+                            lt=(l[0],top,l[1]);rt=(r[0],top,r[1])
+                            face((lo,ro,rt,lo,rt,lt),(.48,.49,.47),0.)
+                for tri in roof_faces(points):
+                    face([(u,top,v) for u,v in tri],(.49,.49,.48),0.)
+                # Require all four corners of a stall to lie inside the outline.
+                def inside(u,v):
+                    return sum((a[1]>v)!=(b[1]>v) and u<a[0]+(b[0]-a[0])*(v-a[1])/(b[1]-a[1])
                                for a,b in zip(points,points[1:]+points[:1]))%2
-                    if inside:service_bay(points,curb,ground,face)
-                if roof:
-                    if not airborne and kind=='building' and not doors and (cx^cz)%7==0:
-                        from pnw.city_climbs import escape
-                        ladder=escape(points,ground,top,face)
-                        if ladder:self.escapes.append(ladder)
-                    for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
+                for j,(du,dv) in enumerate(((-4,0),(0,0),(4,0),(0,7))):
+                    u,v=px+du,pz+dv
+                    if all(inside(u+i,v+k) for i in (-1.3,1.3) for k in (-2.8,2.8)):
+                        self.parking[cx,cz,j]=(u,v)
+                continue
+            palette=((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60))
+            tone=palette[(cx+cz)%4]
+            for a,b in zip(points,points[1:]+points[:1]):
+                av=(a[0],ground(*a)-1,a[1]);bv=(b[0],ground(*b)-1,b[1])
+                at=(a[0],top,a[1]);bt=(b[0],top,b[1])
+                if not airborne and height>=5 and math.hypot(x-px,z-pz)<360 and vertex_count()<224000:
+                    for piece in carriageways.frontage_pavement(a,b,path):
+                        for polygon in pavement_faces(piece,field,patches):
+                            vs=[(u,ground(u,v)+.122,v) for u,v in polygon]
+                            for i in range(1,len(vs)-1):face((vs[0],vs[i],vs[i+1]),(.67,.65,.60),.260)
+                material=.229 if height>28 else .228
+                if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
+                if self.room and doors and self.room in doors and self.room.edge==(a,b):
+                    length=math.dist(a,b)
+                    t=self.room.along
+                    l=t-self.room.width;r=t+self.room.width
+                    cuts=[a,*(tuple(a[k]+(b[k]-a[k])*d/length for k in (0,1)) for d in (l,r)),b]
+                    for i,(u,v) in enumerate(zip(cuts,cuts[1:])):
+                        sill=3.28 if i==1 else -1.
+                        low=(u[0],ground(*u)+sill,u[1]);end=(v[0],ground(*v)+sill,v[1])
+                        hi=(u[0],top,u[1]);far=(v[0],top,v[1])
+                        face((low,end,far,low,far,hi),tone,material)
+                else:face((av,bv,bt,av,bt,at),tone,material)
+            # Attach the bay to the footprint that actually contains the POI.
+            for shop,curb in services:
+                sx,sz=shop
+                if not (min(a for a,_ in points)<=sx<=max(a for a,_ in points)
+                        and min(b for _,b in points)<=sz<=max(b for _,b in points)):continue
+                inside=sum((a[1]>sz)!=(b[1]>sz) and sx<a[0]+(b[0]-a[0])*(sz-a[1])/(b[1]-a[1])
+                           for a,b in zip(points,points[1:]+points[:1]))%2
+                if inside:service_bay(points,curb,ground,face)
+            if roof:
+                if not airborne and kind=='building' and not doors and (cx^cz)%7==0:
+                    from pnw.city_climbs import escape
+                    ladder=escape(points,ground,top,face)
+                    if ladder:self.escapes.append(ladder)
+                for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
             if airborne:
                 rows=flight_silhouettes(path,revision,tx,tz)
-                budget=1600
+                budget=1320+1920+16*18
             else:
                 budget=min(1000,246000-vertex_count())
                 if budget<12:continue
@@ -868,18 +943,11 @@ class Neighborhood:
                 if rowid in drawn:continue
                 if budget<12:break
                 if kind=='tree':
-                    positions=[(row[0]/10,row[1]/10)]
-                    for u,v in positions:
-                        if budget<12:break
-                        if carriageways.contains(u,v,path):continue
-                        y=ground(u,v)
-                        seed=(int(u*10)*73+int(v*10)*19)&255
-                        height=5.8+seed/28.
-                        radius=1.7+seed/110.
-                        skirt=y+.20*height
-                        ring=((u-radius,skirt,v),(u,skirt,v+radius),(u+radius,skirt,v),(u,skirt,v-radius))
-                        for a,b in zip(ring,ring[1:]+ring[:1]):face((a,b,(u,y+height,v)),(.16,.28,.16),.512)
-                        budget-=12
+                    from pnw.quad import TREE_KEYS
+                    if budget<18 or (row[0],row[1]) in TREE_KEYS:continue
+                    if carriageways.contains(row[0]/10,row[1]/10,path):continue
+                    flight_tree(row,ground,face)
+                    budget-=18
                     continue
                 h,outline,cx,cz,*_=row
                 if not 3<=len(outline)<=(64 if airborne else 24) or authored_building(h,outline,cx,cz):continue
@@ -890,14 +958,18 @@ class Neighborhood:
                 if occupies_arcade(ring,arcade_origin()):continue
                 top=ground(cx/10,cz/10)+h
                 tone=((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60))[(cx+cz)%4]
+                roof_color=(.42,.43,.42)
+                if kind=='house':
+                    tone=((.44,.53,.49),(.63,.58,.48),(.43,.49,.54),(.69,.66,.56))[(cx*73+cz*19)%4]
+                    roof_color=(.30,.28,.26)
                 for a,b in zip(ring,ring[1:]+ring[:1]):
                     lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
                     roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
                     material=.229 if h>28 else .228
                     if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
-                    face((lo,hi,roof_b,lo,roof_b,roof_a),tone,material)
+                    face((lo,hi,roof_b,lo,roof_b,roof_a),tone,0. if kind=='house' else material)
                 for tri in roof_faces(ring):
-                    face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
+                    face([(u,top,v) for u,v in tri],roof_color,0.)
                 budget-=9*len(outline)-6
         from pnw.park_wildlife import habitat_sites
         from pnw.seattle_places import nearby_driving_segments

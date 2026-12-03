@@ -42,9 +42,9 @@ def sloping_lakes(layer,assets):
     layer.SetSpatialFilter(None)
     return rejected
 
-def bake(source,output):
+def bake(source,output,contours=False):
     # Raster rows run northward, in the same orientation as the flight mesh.
-    width=4096
+    width=16384 if contours else 4096
     west,south=patch_corner(-65536,-49152)
     east,north=patch_corner(65536,81920)
     def mercator(lon,lat):
@@ -73,7 +73,58 @@ def bake(source,output):
         layer.SetAttributeFilter("MTFCC IN ('H2051','H2053')")
         if gdal.RasterizeLayer(grid,[1],layer,burn_values=[255]):
             raise RuntimeError('Failed to rasterize tidal water in '+county)
-    output.write_bytes(zlib.compress(grid.ReadRaster(),9))
+    if contours:
+        bake_contours(grid,output)
+    else:
+        output.write_bytes(zlib.compress(grid.ReadRaster(),9))
+
+
+def bake_contours(grid,output):
+    """Index uniform 128 m squares once, keep the 8 m samples along water edges."""
+    import numpy as np
+    index=np.empty((1024,1024),dtype='<u2')
+    tiles=bytearray(3*256)
+    known={}
+    sea=np.zeros((16,16),dtype=bool)
+    for row in range(1024):
+        start=row*16
+        count=min(17,16384-start)
+        strip=grid.ReadAsArray(0,start,16384,count)
+        samples=np.pad((strip!=0).astype('u1')+16*(strip==255).astype('u1'),
+                       ((0,17-count),(0,1)),mode='edge')
+        cases=samples[:-1,:-1] | samples[:-1,1:]<<1 | samples[1:,:-1]<<2 | samples[1:,1:]<<3
+        blocks=cases.reshape(16,1024,16).transpose(1,0,2)
+        lo,hi=blocks.min(axis=(1,2)),blocks.max(axis=(1,2))
+        # Each draw block is 8192 m across. A contour in the last half-cell
+        # can enter the block immediately to the north or east.
+        tidal=(cases>=16).reshape(16,16,1024)
+        block_row=row//64
+        sea[block_row]|=tidal.any(axis=(0,2))
+        sea[block_row,1:]|=tidal[:,:-1,-1].any(axis=0)
+        if row%64==63 and block_row<15:
+            sea[block_row+1]|=tidal[-1].any(axis=1)
+            sea[block_row+1,1:]|=tidal[-1,:-1,-1]
+        index[row]=np.where(lo==255,2,np.where(lo==15,1,0))
+        for col in np.flatnonzero((lo!=hi) | ~np.isin(lo,[0,15,255])):
+            block=blocks[col].tobytes()
+            tile=known.get(block)
+            if tile is None:
+                tile=len(tiles)//256
+                if tile>=57344:raise ValueError('Shoreline exceeds the 16 MiB texture budget')
+                known[block]=tile
+                tiles.extend(block)
+            index[row,col]=tile
+    # IDs 0, 1 and 2 are implicit uniform tiles. Store the coarse sea draw
+    # mask in the reserved bytes of tile zero.
+    tiles[:32]=np.packbits(sea,axis=1,bitorder='little').tobytes()
+    atlas=index.tobytes()+tiles
+    output.write_bytes(zlib.compress(atlas.ljust(1<<24,b'\0'),9))
 
 if __name__=='__main__':
-    bake(Path(sys.argv[1]),Path(sys.argv[2]))
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source',type=Path)
+    parser.add_argument('output',type=Path)
+    parser.add_argument('--contours',action='store_true',help='bake the 8 m game shoreline')
+    args=parser.parse_args()
+    bake(args.source,args.output,args.contours)

@@ -635,9 +635,14 @@ class FlightHorizon:
             # At cruise the plane crosses a half-window before a new survey
             # can be prepared. Keep the 1.28 km parent in view until approach.
             fine=None
-            if flight_speed*3<FINE_WIDTH/2:
+            approaching=flight_speed*3<FINE_WIDTH/2
+            if approaching:
                 key=window_key(x,z,FINE_WIDTH,self.resident.get(110))
                 if fine_available(key[0]*PATCH_STEP,key[1]*PATCH_STEP):fine=key
+            elif 110 in self.resident:
+                key,width=self.resident[110]
+                if width==FINE_WIDTH and max(abs(x-key[0]*PATCH_STEP),abs(z-key[1]*PATCH_STEP))<=width/2:
+                    fine=key
             street_key=None  # The survey windows replace the street imagery windows.
             # Prepare at most one upcoming window. Keep its CPU mesh out of the
             # renderer and height queries until the actual position calls for it.
@@ -647,7 +652,7 @@ class FlightHorizon:
                 lead=min(12.,max(3.,self.horizon_seconds+self.survey_seconds))
                 earliest=math.inf
                 for slot,width,current in ((109,MEDIUM_WIDTH,medium),(110,FINE_WIDTH,fine)):
-                    if current is None:continue
+                    if current is None or (slot==110 and not approaching):continue
                     arrival,key=next_window(x,z,velocity,width,current)
                     if arrival>lead or arrival>=earliest:continue
                     if slot==110 and not fine_available(key[0]*PATCH_STEP,key[1]*PATCH_STEP):continue
