@@ -99,7 +99,19 @@ For two downtown laps at the seaplane's 38 m/s cruise speed, run
 `make terrain-profile EXTRA="--mode survey --route downtown-orbit --realtime"`.
 The fixed-step orbit advances 36 m per frame and stresses streaming at a speed
 that depends on the renderer. Both runs report the first frame with local city
-coverage and the longest consecutive run of frames without it.
+coverage and the longest consecutive run of frames without it. On orbit routes,
+the profiler also monitors nine fixed ground positions. After the first medium
+survey appears, it reports the largest height change at those positions and
+how many terrain updates moved any of them by more than 10 cm.
+
+With the local survey pack, a fresh low-altitude airplane outing prepares its
+10 m departure area before the first frame. A parked plane also uses installed
+1 m coverage at its starting point. In flight, the 10 m grid spans 2.48 km.
+The loader prepares the next area ahead of the plane and keeps the two most
+recently evicted flight meshes and their elevation corrections in memory for a
+return pass. Pass `--trace /tmp/downtown-orbit.json` to the profiler to inspect
+individual draw, presentation and full Python collection times.
+
 On Termux the profile and live survey launcher use the same Termux:X11 display
 and graphics driver selection as the mobile launcher. Check the reported renderer
 and viewport before comparing results.

@@ -329,6 +329,7 @@ class Neighborhood:
         self.loader=self.pending=self.pending_cell=None
         self.walking_detail=False
         self.flight_radius=3
+        self.flight_detail=frozenset()
         self.air_lead=3.
         self.air_snapshots=OrderedDict()
         self.flight_tile_meshes=FlightTileCache()
@@ -355,13 +356,13 @@ class Neighborhood:
         self.db.close()
 
     @staticmethod
-    def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None,tile_meshes=None,flight_radius=3):
+    def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None,tile_meshes=None,flight_radius=3,retained_detail=()):
         from pnw.street_furniture import fence_colliders
         from pnw.vehicle_impact import StreetObstacles
         staging=Neighborhood()
         try:
             if airborne and tile_meshes is not None:
-                mesh=staging.flight_cells(x,z,ground,field,bridges,obsolete,tile_meshes,flight_radius)
+                mesh=staging.flight_cells(x,z,ground,field,bridges,obsolete,tile_meshes,flight_radius,retained_detail)
             else:
                 mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,obsolete=obsolete)
             if mesh is None or (obsolete and obsolete.is_set()):return None
@@ -375,7 +376,7 @@ class Neighborhood:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
                 walls.include(tile.obstacles)
             state={k:getattr(staging,k) for k in ('cell','escapes','doors','room','places','signals','parking','wildlife','foot_routes','render_tiles')}
-            state.update(flight_radius=flight_radius,walking_detail=False)
+            state.update(flight_radius=flight_radius,flight_detail=staging.flight_detail,walking_detail=False)
             return mesh,walls,state
         finally:staging.close()
 
@@ -417,13 +418,13 @@ class Neighborhood:
                     self.__dict__.update(state)
                     self.loaded_key=self.pending_key
                     result=mesh,walls
-            elif snapshot is not None and self.pending_cell[2]:
+            elif snapshot is not None and self.pending_cell[2] and self.keeps_flight_detail(snapshot[2]):
                 seconds=time.monotonic()-self.submitted_at
                 self.air_lead=max(1.,min(8.,max(self.air_lead*.8,seconds*1.5)))
                 self.air_snapshots[self.pending_key]=snapshot
                 if len(self.air_snapshots)>self.air_cache_limit:
                     self.air_snapshots.popitem(last=False)
-            elif snapshot is not None and self.pending_key==mesh_key(self.pending_cell):
+            elif snapshot is not None and not self.pending_cell[2] and self.pending_key==mesh_key(self.pending_cell):
                 if self.pending_cell==here:
                     mesh,walls,state=snapshot
                     self.__dict__.update(state)
@@ -452,6 +453,10 @@ class Neighborhood:
             self.air_snapshots.move_to_end(current_key)
             self.__dict__.update(state)
             self.loaded_key=current_key
+            # A cached view from the first lap can predate a nearby street's
+            # promotion. Keep the current detail on the return leg as well.
+            for saved,(_,_,other) in list(self.air_snapshots.items()):
+                if not self.keeps_flight_detail(other):del self.air_snapshots[saved]
             result=mesh,walls
         if self.pending:return result
         if airborne:aim=ahead(self.air_lead)
@@ -471,10 +476,15 @@ class Neighborhood:
                 self.flight_tile_base=field
                 self.flight_tile_meshes=FlightTileCache()
             radius=1 if airborne and (not self.cell or not self.cell[2]) else 3
-            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes if airborne else None,radius)
+            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes if airborne else None,radius,self.flight_detail)
         return result
 
-    def flight_cells(self,x,z,ground,field,bridges,obsolete,cache,rings=3):
+    def keeps_flight_detail(self,state):
+        cx,cz,_=state['cell']
+        detail=state.get('flight_detail',())
+        return all(tile in detail or abs(tile[0]-cx)>2 or abs(tile[1]-cz)>2 for tile in self.flight_detail)
+
+    def flight_cells(self,x,z,ground,field,bridges,obsolete,cache,rings=3,retained_detail=()):
         cx,cz=math.floor(x/512),math.floor(z/512)
         path=database_path().resolve()
         revision=path.stat().st_mtime_ns
@@ -486,9 +496,12 @@ class Neighborhood:
         parking={}
         cells=[(cx+i,cz+j) for i in range(-rings,rings+1) for j in range(-rings,rings+1)]
         resident={}
+        self.flight_detail=frozenset((tx,tz) for tx,tz in cells
+            if max(abs(cx-tx),abs(cz-tz))<=1 or
+            ((tx,tz) in retained_detail and max(abs(cx-tx),abs(cz-tz))<=2))
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
-            local=max(abs(cx-tx),abs(cz-tz))<=1
+            local=(tx,tz) in self.flight_detail
             key=(path,revision,tx,tz,local)
             entry=cache.resident.get(key) or cache.get(key)
             if entry is None or signature(tx,tz,entry.radius)!=entry.surface:
@@ -517,7 +530,7 @@ class Neighborhood:
         mesh=array('f')
         face=mesh_writer(mesh)
         regional_landmarks(x,z,(cx,cz),field,ground,face,mesh,bridges)
-        nearby=[(tx,tz) for tx,tz in cells if max(abs(cx-tx),abs(cz-tz))<=1]
+        nearby=self.flight_detail
         regional_bridges(bridges,cells,nearby,ground,face,True)
         self.render_tiles=tiles
         self.__dict__.update(combined)

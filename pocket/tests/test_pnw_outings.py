@@ -283,6 +283,60 @@ class OutingTests(unittest.TestCase):
             self.assertIsNone(horizon.ahead)
             self.assertEqual(horizon.resident[109][0],crossing[1])
 
+    def test_plane_can_move_while_first_installed_survey_builds(self):
+        import os
+        from concurrent.futures import Future
+        from unittest.mock import patch
+        from pnw.stream_ground import FLIGHT_WIDTH
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        first=Future()
+        with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium'}), \
+             patch.object(horizon.pool,'submit',return_value=first) as submit:
+            def fly(x):return horizon.update(x,0,None,'Local',aircraft=True,flight_speed=38)[1]
+            self.assertIsNone(fly(35))
+            self.assertIsNone(fly(85))
+            first.set_result((b'image',('height','mesh')))
+            self.assertEqual(fly(125)[:2],(109,(0.,0.)))
+            self.assertEqual(horizon.resident[109],((0.,0.),FLIGHT_WIDTH))
+            self.assertEqual(submit.call_count,1)
+
+    def test_departure_survey_is_visible_on_first_frame_and_return_reuses_geometry(self):
+        from pnw.stream_ground import FLIGHT_WIDTH
+        from unittest.mock import patch
+        import os
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        base=object()
+        with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium'}), patch(
+                'pnw.stream_ground.streamed_patch',side_effect=lambda *args:(b'image',(object(),object()))) as build, patch(
+                'pnw.stream_ground.survey_image',return_value=b'read image') as image:
+            horizon.prime_departure(0,0,base,38.)
+            _,tiles=horizon.visible_updates(0,0,base,'Local',aircraft=True,flight_speed=38.)
+            self.assertEqual([tile[0] for tile in tiles],[109])
+            for i in (1,2):horizon.prepare_survey(((i,0),FLIGHT_WIDTH),None,base,base)
+            rgb,relief=horizon.prepare_survey(((0,0),FLIGHT_WIDTH),None,base,base)
+            self.assertIs(relief,tiles[0][3])
+            self.assertEqual(rgb,b'read image')
+            self.assertEqual(build.call_count,3)
+            image.assert_called_once()
+            horizon.prepare_survey(((0,0),FLIGHT_WIDTH),None,base,object())
+            self.assertEqual(build.call_count,4)
+
+    def test_parked_plane_displays_both_installed_surveys_on_its_first_draw(self):
+        from unittest.mock import patch
+        import os
+        base=object()
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium','TERRAIN_FINE_DEM':'fine'}), patch(
+                'pnw.stream_ground.streamed_patch',side_effect=lambda *args:(b'image',(object(),object()))) as build:
+            horizon.prime_departure(0,0,base,0.)
+            _,tiles=horizon.visible_updates(0,0,base,'Local',aircraft=True)
+            self.assertEqual([t[0] for t in tiles],[109,110])
+            self.assertIs(build.call_args.args[1],tiles[0][3][0])
+            self.assertEqual(build.call_count,2)
+
     def test_orbit_reuses_completed_survey_after_reversing(self):
         from unittest.mock import patch
         import os
@@ -373,10 +427,10 @@ class OutingTests(unittest.TestCase):
             neighborhood.pending.set_result((mesh,walls,{'cell':(0,0,True),'flight_radius':radius}))
             return mesh,walls
         self.assertEqual(fly(),(None,None))
-        self.assertEqual(neighborhood.loader.submit.call_args.args[-1],1)
+        self.assertEqual(neighborhood.loader.submit.call_args.args[-2],1)
         first=finish(1)
         self.assertEqual(fly(),first)
-        self.assertEqual(neighborhood.loader.submit.call_args.args[-1],3)
+        self.assertEqual(neighborhood.loader.submit.call_args.args[-2],3)
         full=finish(3)
         self.assertEqual(fly(),full)
         self.assertEqual(fly(),(None,None))

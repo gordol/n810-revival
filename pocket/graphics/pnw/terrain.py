@@ -1,7 +1,7 @@
 """Offline georeferenced outings using Mapzen Terrarium elevation tiles."""
 from array import array
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 import json
 import math
 import os
@@ -197,14 +197,14 @@ def sound_aerial():
     except (OSError,ValueError,URLError,subprocess.SubprocessError):return None
 
 
-def relief_url(key,width=PATCH_WIDTH):
+def relief_url(key,width=PATCH_WIDTH,samples=129):
     from urllib.parse import parse_qs,urlsplit
     args=parse_qs(urlsplit(aerial_url(key,width=width)).query)
     left,bottom,right,top=map(float,args['bbox'][0].split(','))
     # ArcGIS samples pixel centres. Extend the box by half a grid step.
-    half=(right-left)/256
+    half=(right-left)/(2*(samples-1))
     query=dict(bbox=','.join(map(str,(left-half,bottom-half,right+half,top+half))),
-               bboxSR=3857,imageSR=3857,size='129,129',pixelType='F32',format='tiff',
+               bboxSR=3857,imageSR=3857,size=f'{samples},{samples}',pixelType='F32',format='tiff',
                adjustAspectRatio='false',interpolation='RSP_BilinearInterpolation',f='image')
     return 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?'+urlencode(query)
 
@@ -581,30 +581,58 @@ class FlightHorizon:
         self.deferred_medium=None
         self.stream_parent=None
         self.ahead=None
+        self.departure_fine=None
         self.pending_parent=None
         self.submitted_at=0.
         self.survey_seconds=0.
         self.horizon_seconds=0.
         self.survey_windows=OrderedDict()
+        self.previous_flight_relief=OrderedDict()
         self.survey_base=None
 
+    def prime_departure(self,x,z,field,speed):
+        """Prepare installed terrain on the outing loader before its first draw."""
+        from pnw.stream_ground import FLIGHT_WIDTH,FINE_WIDTH,window_key
+        entry=(window_key(x,z,FLIGHT_WIDTH),FLIGHT_WIDTH)
+        try:rgb,relief=self.prepare_survey(entry,None,field,field)
+        except (ValueError,OSError,ImportError,subprocess.SubprocessError,sqlite3.Error):
+            self.retry[109,entry]=time.monotonic()+60.
+            return
+        self.ahead=((109,entry),rgb,relief,None)
+        if speed*3<FINE_WIDTH/2 and os.environ.get('TERRAIN_FINE_DEM'):
+            child=(window_key(x,z,FINE_WIDTH),FINE_WIDTH)
+            try:fine=self.prepare_survey(child,entry,relief[0],field)
+            except (ValueError,OSError,ImportError,subprocess.SubprocessError,sqlite3.Error):
+                self.retry[110,child]=time.monotonic()+60.
+            else:self.departure_fine=child,entry,fine
+
     def prepare_survey(self,entry,parent_entry,parent,field):
-        # Accessed only by the single horizon worker. A fine mesh includes
+        # The outing loader hands ownership to the horizon worker. A fine mesh includes
         # its parent's blended border, so the parent is part of its cache key.
-        from pnw.stream_ground import streamed_patch
+        from pnw.stream_ground import FLIGHT_WIDTH,streamed_patch,survey_image
         if self.survey_base is not field:
             self.survey_windows.clear()
+            self.previous_flight_relief.clear()
             self.survey_base=field
         key=(entry,parent_entry)
         if key in self.survey_windows:
             self.survey_windows.move_to_end(key)
             return self.survey_windows[key]
-        result=streamed_patch(entry[0],parent,entry[1],field)
+        relief=self.previous_flight_relief.pop(key,None)
+        if relief is None:result=streamed_patch(entry[0],parent,entry[1],field)
+        else:result=survey_image(*entry),relief
         self.survey_windows[key]=result
-        if len(self.survey_windows)>6:self.survey_windows.popitem(last=False)
+        # A flight window uses about four times the bytes of a normal window.
+        # Bound retained area so a long flight cannot keep six large meshes.
+        while sum(4 if entry[1]==FLIGHT_WIDTH else 1 for entry,_ in self.survey_windows)>6:
+            old,(_,relief)=self.survey_windows.popitem(last=False)
+            if old[0][1]==FLIGHT_WIDTH:
+                # Retain corrections and mesh for a return pass. Drop the large RGB image.
+                self.previous_flight_relief[old]=relief
+                if len(self.previous_flight_relief)>2:self.previous_flight_relief.popitem(last=False)
         return result
 
-    def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,flight_speed=0.,velocity=(0.,0.),local_landmarks=()):
+    def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,aircraft=False,flight_speed=0.,velocity=(0.,0.),local_landmarks=()):
         now=time.monotonic()
         if setting=='Auto' and now>=self.next_sample:
             free=available_memory()
@@ -630,10 +658,21 @@ class FlightHorizon:
             stream=False
         prediction=None
         if stream:
-            from pnw.stream_ground import MEDIUM_WIDTH,FINE_WIDTH,window_key,next_window,fine_available
-            medium=window_key(x,z,MEDIUM_WIDTH,self.resident.get(109))
+            from pnw.stream_ground import MEDIUM_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,window_key,next_window,fine_available
+            medium_width=FLIGHT_WIDTH if aircraft and os.environ.get('TERRAIN_MEDIUM_DEM') else MEDIUM_WIDTH
+            resident_medium=self.resident.get(109)
+            medium=window_key(x,z,medium_width,resident_medium)
+            if medium_width==FLIGHT_WIDTH and (medium,medium_width)!=resident_medium:
+                # A plane may pass several 80 m anchors before the worker is
+                # ready. Accept the in-flight request while it covers us.
+                queued=self.pending if self.job else None
+                if self.ahead and self.ahead[0][0]==109:queued=self.ahead[0]
+                if queued and queued[0]==109 and queued[1][1]==FLIGHT_WIDTH:
+                    key=queued[1][0]
+                    if max(abs(x-key[0]*PATCH_STEP),abs(z-key[1]*PATCH_STEP))<medium_width/4:
+                        medium=key
             # At cruise the plane crosses a half-window before a new survey
-            # can be prepared. Keep the 1.28 km parent in view until approach.
+            # can be prepared. Keep the medium survey in view until approach.
             fine=None
             approaching=flight_speed*3<FINE_WIDTH/2
             if approaching:
@@ -651,14 +690,14 @@ class FlightHorizon:
                 # that job and the survey build before the next crossing.
                 lead=min(12.,max(3.,self.horizon_seconds+self.survey_seconds))
                 earliest=math.inf
-                for slot,width,current in ((109,MEDIUM_WIDTH,medium),(110,FINE_WIDTH,fine)):
+                for slot,width,current in ((109,medium_width,medium),(110,FINE_WIDTH,fine)):
                     if current is None or (slot==110 and not approaching):continue
                     arrival,key=next_window(x,z,velocity,width,current)
                     if arrival>lead or arrival>=earliest:continue
                     if slot==110 and not fine_available(key[0]*PATCH_STEP,key[1]*PATCH_STEP):continue
                     prediction=(slot,(key,width))
                     earliest=arrival
-        neighborhood=(west,east,south,north,radius,local_landmarks,(medium,fine,prediction) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
+        neighborhood=(west,east,south,north,radius,local_landmarks,(medium,medium_width,fine,prediction) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
         if self.settled==neighborhood:return [],None
         self.settled=None
         wanted={} if street_key is None else {
@@ -666,7 +705,7 @@ class FlightHorizon:
             109:(tuple(round(v/1024)/4 for v in (x,z)),1024),
         }
         if stream:
-            wanted={109:(medium,MEDIUM_WIDTH)}
+            wanted={109:(medium,medium_width)}
             if fine:wanted[110]=(fine,FINE_WIDTH)
         if radius:
             # Slots 25..27 are always reserved for detailed landmark scenery.
@@ -728,7 +767,10 @@ class FlightHorizon:
                 self.submitted_at=now
                 if stream and slot>=109:
                     parent=self.stream_parent if slot==110 else field
-                    self.job=self.pool.submit(self.prepare_survey,entry,self.pending_parent,parent,field)
+                    if slot==110 and self.departure_fine and self.departure_fine[:2]==(entry,self.pending_parent):
+                        self.job=Future()
+                        self.job.set_result(self.departure_fine[2])
+                    else:self.job=self.pool.submit(self.prepare_survey,entry,self.pending_parent,parent,field)
                 else:self.job=self.pool.submit(flight_patch,entry[0],field,2048 if slot>=109 else 1024,entry[1])
                 break
         if not self.job and not self.retry:self.settled=neighborhood
@@ -736,6 +778,13 @@ class FlightHorizon:
 
     def visible_updates(self,*args,**kwargs):
         removed,tile=self.update(*args,**kwargs)
+        if self.departure_fine:
+            child,parent,_=self.departure_fine
+            self.departure_fine=None
+            if (tile and tile[0]==109 and self.resident.get(109)==parent and self.job
+                    and self.pending==(110,child) and self.job.done()):
+                dropped,fine=self.update(*args,**kwargs)
+                if fine:return removed+dropped,(tile,fine)
         if self.deferred_medium:
             parent,child_job=self.deferred_medium
             if self.job is child_job and 109 not in removed and tile is None:

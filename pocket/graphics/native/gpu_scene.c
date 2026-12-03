@@ -13,6 +13,8 @@
 struct scene_texture {Scene_Texture *texture;unsigned width,height;int image_cache,x,y;unsigned replays;};
 struct scene_mark {uint32_t index,glyph;uint64_t ink;};
 struct scene_text_run {Scene_Texture *texture;unsigned count;uint32_t text[128];};
+/* Largest photo DEM is a 249 by 249 flight survey. Indices stay 16-bit. */
+#define FLIGHT_GRID_MAX 249
 struct gpu_scene {
  uint32_t *font_pixels;struct scene_text_run runs[32];unsigned next_run;uint64_t run_hits,run_builds,run_bytes;
  struct window *window;Scene_Renderer *device;Scene_Texture *base,*canvas,*font;uint32_t *codes;Scene_Rect *glyph_rects;
@@ -37,11 +39,11 @@ struct gpu_scene {
  struct river_bounds {float center[3],extent[3]; unsigned char ground_only,covered;} *river_blocks,*grove_blocks,flight_bounds[111];
  SDL_Texture *river_print;int print_w,print_h;
  struct posed_person {GLuint program,mesh,atlas;unsigned nv,ni,skin_tile;unsigned frames;float sole[37][2][3],attachments[37][2][3];} people[2];
- GLuint grid_indices[130],empty_map,survey_delta[2];GLfloat survey_window[2][3],survey_extent[2];
+ GLuint grid_indices[FLIGHT_GRID_MAX+1],empty_map,survey_delta[2];GLfloat survey_window[2][3],survey_extent[2];
  GLfloat runway_frames[8][4],runway_sizes[8][2];int runway_count;
  GLuint flight_photo[111],flight_mesh[111];GLsizei flight_count[111];unsigned char flight_columns[111],flight_rows[111];GLfloat flight_areas[111][3];
  struct flight_grid_cut {
-  float x[129],z[129];
+  float x[FLIGHT_GRID_MAX],z[FLIGHT_GRID_MAX];
   GLuint indices; unsigned count,covered;
   int dirty,overlaps;
  } flight_cuts[111];
@@ -592,7 +594,7 @@ void pocket_scene_rainier_release(void *ptr){
  pocket_scene_river_sound(s,0,0,0,0,0);s->river_audio_failed=0;
  if(s->river_print){SDL_DestroyTexture(s->river_print);s->river_print=NULL;}
  for(int i=0;i<2;i++)market_person_release(&s->people[i]);
- glDeleteBuffers(130,s->grid_indices);memset(s->grid_indices,0,sizeof s->grid_indices);
+ glDeleteBuffers(FLIGHT_GRID_MAX+1,s->grid_indices);memset(s->grid_indices,0,sizeof s->grid_indices);
  glDeleteTextures(1,&s->empty_map);s->empty_map=0;
  glDeleteTextures(2,s->survey_delta);memset(s->survey_delta,0,sizeof s->survey_delta);
  memset(s->survey_window,0,sizeof s->survey_window);memset(s->survey_extent,0,sizeof s->survey_extent);

@@ -26,6 +26,37 @@ class StreamGroundTests(unittest.TestCase):
         self.assertEqual(ground.next_window(-40,0,(-10,0),128,current),(0.,(-stride,0)))
         self.assertIsNone(ground.next_window(0,0,(0,0),128,current))
 
+    def test_flight_orbit_keeps_10m_survey_and_predicts_departure(self):
+        import math
+        width=ground.FLIGHT_WIDTH
+        x,z=-4104.,8437.
+        anchor=ground.window_key(x,z+520,width)
+        for index in range(180):
+            angle=index*math.tau/90
+            self.assertEqual(ground.window_key(x+520*math.sin(angle),z+520*math.cos(angle),
+                                               width,(anchor,width)),anchor)
+        x,z=(v*ground.PATCH_STEP for v in anchor)
+        elapsed,key=ground.next_window(x,z,(40,3),width,anchor)
+        self.assertEqual(ground.window_key(x+40*elapsed+.01,z+3*elapsed,width,(anchor,width)),key)
+        self.assertNotEqual(key,anchor)
+
+    def test_wide_installed_survey_keeps_sample_spacing_and_corrections(self):
+        from PIL import Image
+        width=ground.FLIGHT_WIDTH
+        size=width//10+1
+        buf=BytesIO()
+        Image.new('F',(size,size),51.).save(buf,format='TIFF')
+        base=HeightField(2,2,Vec(-2000,0,-2000),4000,4000,(44.,)*4)
+        with patch.dict(os.environ,TERRAIN_MEDIUM_DEM='installed.vrt'), \
+             patch.object(ground,'window_raster',return_value=buf.getvalue()) as read, \
+             patch.object(ground,'flight_patch',return_value=(bytes(1024*1024*3),None)), \
+             patch('pnw.seattle_places.survey_pavement',side_effect=lambda rgb,*_:rgb):
+            _,(grid,mesh)=ground.streamed_patch((0,0),base,width)
+        read.assert_called_once_with(['installed.vrt'],(0,0),width,size)
+        self.assertEqual((grid.nx,grid.dx,len(mesh)//7),(size,10,size**2))
+        offsets=memoryview(grid.offsets).cast('f')
+        self.assertEqual((offsets[0],offsets[len(offsets)//2]),(0.,7.))
+
     def test_survey_texture_marks_ground_roads_and_skips_bridge_deck(self):
         from PIL import Image
         from pnw import seattle_places as places

@@ -22,6 +22,14 @@ from pnw.terrain import IMAGE_SIZE,PATCH_STEP,flight_patch,layout,offline,patch_
 GRID=129
 MEDIUM_WIDTH=1280
 FINE_WIDTH=128
+# A circling plane keeps the local 10 m surface and its fitted streets in view.
+# This grid still fits in a 16-bit mesh index.
+FLIGHT_WIDTH=2480
+FLIGHT_STRIDE=80
+
+
+def window_reach(width):
+    return width/2-120 if width==FLIGHT_WIDTH else width*5/16
 
 
 def window_key(x,z,width,resident=None):
@@ -29,8 +37,8 @@ def window_key(x,z,width,resident=None):
     # overlap to avoid alternating DEMs when circling a shared boundary.
     if resident and resident[1]==width:
         cx,cz=(v*PATCH_STEP for v in resident[0])
-        if max(abs(x-cx),abs(z-cz))<width*5/16:return resident[0]
-    stride=width/2
+        if max(abs(x-cx),abs(z-cz))<window_reach(width):return resident[0]
+    stride=FLIGHT_STRIDE if width==FLIGHT_WIDTH else width/2
     return tuple(round(v/stride)*stride/PATCH_STEP for v in (x,z))
 
 
@@ -40,22 +48,24 @@ def next_window(x,z,velocity,width,current):
     times=[]
     for position,key,speed in zip((x,z),current,velocity):
         if speed:
-            edge=key*PATCH_STEP+math.copysign(width*5/16,speed)
+            edge=key*PATCH_STEP+math.copysign(window_reach(width),speed)
             times.append(max(0.,(edge-position)/speed))
         else:
             times.append(math.inf)
     arrival=min(times)
     if not math.isfinite(arrival):return None
+    if width==FLIGHT_WIDTH:
+        return arrival,window_key(x+velocity[0]*arrival,z+velocity[1]*arrival,width)
     key=tuple(k+math.copysign(stride/PATCH_STEP,speed) if math.isclose(t,arrival,abs_tol=1e-9) else k
               for k,speed,t in zip(current,velocity,times))
     return arrival,key
 
 
-def raster_samples(raw):
+def raster_samples(raw,size=GRID):
     from PIL import Image
     with Image.open(BytesIO(raw)) as image:
-        if image.size!=(GRID,GRID) or image.mode!='F':
-            raise ValueError('Expected a 129 by 129 float elevation raster')
+        if image.size!=(size,size) or image.mode!='F':
+            raise ValueError(f'Expected a {size} by {size} float elevation raster')
         values=array('f')
         values.frombytes(image.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
         return values
@@ -188,14 +198,14 @@ def prune(db,limit):
             if size<=limit:break
 
 
-def window_raster(sources,key,width):
+def window_raster(sources,key,width,size=GRID):
     # GDAL reads only intersecting blocks from a tiled GeoTIFF or VRT mosaic.
-    url=relief_url(key,width)
+    url=relief_url(key,width,size)
     bounds=parse_qs(urlsplit(url).query)['bbox'][0].split(',')
     with tempfile.TemporaryDirectory() as tmp:
         target=Path(tmp)/'height.tif'
         subprocess.run(['gdalwarp','--config','GDAL_DISABLE_READDIR_ON_OPEN','EMPTY_DIR','--config','GDAL_CACHEMAX','32','-q','-wm','32','-t_srs','EPSG:3857','-te',*bounds,
-                        '-ts',str(GRID),str(GRID),'-ot','Float32','-dstnodata','-999999',
+                        '-ts',str(size),str(size),'-ot','Float32','-dstnodata','-999999',
                         '-r','average',*sources,str(target)],check=True,capture_output=True,timeout=45)
         return target.read_bytes()
 
@@ -207,38 +217,47 @@ class SurveyWindow(HeightField):
 
 
 def streamed_patch(key,parent,width,base=None):
-    from data_paths import rainier_cache
     from pnw.outings import terrain_grid_mesh
     from pnw.elevation import surface
     fine=width==FINE_WIDTH
     source=os.environ.get('TERRAIN_FINE_DEM' if fine else 'TERRAIN_MEDIUM_DEM')
+    size=FLIGHT_WIDTH//10+1 if width==FLIGHT_WIDTH else GRID
     if source:
-        values=raster_samples(window_raster([source],key,width))
+        values=raster_samples(window_raster([source],key,width,size),size)
+    elif width==FLIGHT_WIDTH:
+        raise FileNotFoundError('Flight survey requires an installed medium DEM')
     elif fine and os.environ.get('TERRAIN_SURVEY_INDEX'):
         values=pinned_samples(os.environ['TERRAIN_SURVEY_INDEX'],key)
     else:
         values=cached_samples(key,width)
-    step=width/(GRID-1)
+    step=width/(size-1)
     cx,cz=(v*PATCH_STEP for v in key)
     left,bottom=cx-width/2,cz-width/2
     valid=False
-    for j in range(GRID):
-        for i in range(GRID):
-            k=j*GRID+i
+    for j in range(size):
+        for i in range(size):
+            k=j*size+i
             measured=math.isfinite(values[k]) and -500<values[k]<6000
             valid|=measured
-            edge=min(i,j,GRID-1-i,GRID-1-j)
+            edge=min(i,j,size-1-i,size-1-j)
             if edge<8 or not measured:
                 bed=surface(parent,left+i*step,bottom+j*step)
                 t=min(1.,edge/8)
                 values[k]=bed+(values[k]-bed)*t*t*(3-2*t) if measured else bed
     if not valid:raise ValueError('No survey coverage in this window')
     if base is None:base=parent
-    offsets=array('f',(v-surface(base,left+(k%GRID)*step,bottom+(k//GRID)*step)
+    offsets=array('f',(v-surface(base,left+(k%size)*step,bottom+(k//size)*step)
                        for k,v in enumerate(values)))
-    grid=SurveyWindow(GRID,GRID,Vec(left,0.,bottom),step,step,tuple(values),'meters',offsets.tobytes())
+    grid=SurveyWindow(size,size,Vec(left,0.,bottom),step,step,tuple(values),'meters',offsets.tobytes())
     mesh=terrain_grid_mesh(grid,values,None,'sound',photo=True,indexed=True)
-    pixels=512
+    return survey_image(key,width),(grid,mesh)
+
+
+def survey_image(key,width):
+    from data_paths import rainier_cache
+    pixels=1024 if width==FLIGHT_WIDTH else 512
+    cx,cz=(v*PATCH_STEP for v in key)
+    left,bottom=cx-width/2,cz-width/2
     try:rgb,_=flight_patch(key,None,pixels,width)
     except (OSError,ValueError,subprocess.SubprocessError):
         from PIL import Image
@@ -253,4 +272,4 @@ def streamed_patch(key,parent,width,base=None):
                  w*(.5+(left+width)/(240*spacing)),h*(.5+(bottom+width)/(288*spacing)))
             rgb=im.transform((pixels,pixels),Image.Transform.EXTENT,box,Image.Resampling.BILINEAR).tobytes()
     from pnw.seattle_places import survey_pavement
-    return survey_pavement(rgb,pixels,left,bottom,width),(grid,mesh)
+    return survey_pavement(rgb,pixels,left,bottom,width)

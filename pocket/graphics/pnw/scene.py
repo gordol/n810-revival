@@ -36,16 +36,26 @@ from pnw.river_walk import BERRY_BLUFF, BUSHES, FOX, BerryTrail, blueberry_patch
 from pnw.river_walk import hiking_paths, hiking_segments, trail_surface
 from vegetation import ground_color, noise
 
-def prepare_outing(outing):
+def prepare_outing(outing,ground_source):
     from pnw.outings import build_world
     world=build_world(outing)
-    if outing in ('hoh','scuba',*market_visit.FLOORS):return world,None,None
+    if outing in ('hoh','scuba',*market_visit.FLOORS):return world,None,None,None
     from pnw.seattle_places import BridgeRoads
     from pnw.vehicle_impact import StreetObstacles
     field,_,mesh,count=world[:4]
     @lru_cache(maxsize=32768)
     def ground(x,z):return surface(field,x,z)
-    return world,BridgeRoads(ground),StreetObstacles(mesh,count)
+    flight=None
+    if (outing in AIRCRAFT and ground_source=='Aerial' and os.environ.get('POCKET_TERRAIN_STREAM')=='1'
+            and os.environ.get('TERRAIN_MEDIUM_DEM') and not getattr(field,'survey',None)):
+        from pnw.terrain import FlightHorizon,offline
+        if offline() or os.environ.get('TERRAIN_AERIAL'):
+            craft=regional_vehicle(outing,Elevation(field))
+            horizon=FlightHorizon()
+            if craft.altitude-ground(craft.x,craft.z)<600:
+                horizon.prime_departure(craft.x,craft.z,field,craft.speed)
+            flight=craft,horizon
+    return world,BridgeRoads(ground),StreetObstacles(mesh,count),flight
 
 @lru_cache(maxsize=1)
 def valley_floor():
@@ -2010,10 +2020,10 @@ class RainierView:
         if self.outing and self.outing not in ('hoh','scuba') and outing not in ('hoh','scuba') and self.world and not (
                 self.outing in market_visit.FLOORS or outing in market_visit.FLOORS):
             self.travel_job=Future()
-            self.travel_job.set_result((self.world,self.traffic_bridges,self.street_walls))
+            self.travel_job.set_result((self.world,self.traffic_bridges,self.street_walls,None))
             return
         self.travel_pool=ThreadPoolExecutor(max_workers=1)
-        self.travel_job=self.travel_pool.submit(prepare_outing,outing)
+        self.travel_job=self.travel_pool.submit(prepare_outing,outing,self.ground_source)
 
     def start_region(self,lookout_arrival=False,meadow_arrival=False):
         self.pending_outing=self.pending_sport=None
@@ -2050,7 +2060,7 @@ class RainierView:
         if self.travel_job and self.travel_job.done():
             try:
                 prepared=self.travel_job.result()
-                if self.pending_outing:world,bridges,walls=prepared
+                if self.pending_outing:world,bridges,walls,flight=prepared
                 else:world=prepared
             except Exception as error:
                 self.travel_error=str(error)
@@ -2102,7 +2112,8 @@ class RainierView:
                     if self.outing=='hospital-helicopter':
                         self.outing='helicopter'
                     if self.outing in AIRCRAFT or self.outing in ('canoe','kayak','boat','helicopter',*coastal_sites.CRAFT):
-                        self.glider=regional_vehicle(self.outing,self.elevation)
+                        if flight:self.glider,self.flight_horizon=flight
+                        else:self.glider=regional_vehicle(self.outing,self.elevation)
                         if self.outing=='helicopter':self.parked_helicopter=None
                         if self.pending_outing=='agua-kayak':
                             from pnw.terrain import location
@@ -2502,8 +2513,12 @@ class RainierView:
         airborne_flight=long_range or self.outing in ('skydive','balloon')
         setting=self.horizon_range if long_range and self.ground_source=='Aerial' else 'Local'
         if self.road and self.ground_source=='Aerial':setting='Street'
+        # Hills under a level orbit can cross the entry altitude every lap.
+        # Keep its medium survey through that band once it is on screen.
+        medium=self.elevation.tiles.get(109)
+        survey_loaded=medium is not None and bool(getattr(medium[3],'offsets',None))
         low_flight=(airborne_flight and self.ground_source=='Aerial' and
-                    altitude-self.walk_height(x,z)<600)
+                    altitude-self.walk_height(x,z)<(750 if survey_loaded else 600))
         # The three landmark photos use the same 8 km squares as local imagery.
         # Suppress the duplicate only after the local replacement is on screen.
         local_landmarks=[]
@@ -2511,7 +2526,7 @@ class RainierView:
             tile=self.elevation.tiles.get(ix//2%5+5*(iz//2%5))
             if tile and tile[:3]==(ix*PATCH_STEP,iz*PATCH_STEP,PATCH_STEP):
                 local_landmarks.append((ix,iz))
-        removed,distant=self.flight_horizon.visible_updates(x,z,field,setting,low_flight,local_landmarks=tuple(local_landmarks),velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight or self.road else 0.,allow_survey=self.ground_source=='Aerial' and (not airborne_flight or low_flight))
+        removed,distant=self.flight_horizon.visible_updates(x,z,field,setting,low_flight,local_landmarks=tuple(local_landmarks),aircraft=airborne_flight,velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight or self.road else 0.,allow_survey=self.ground_source=='Aerial' and (not airborne_flight or low_flight))
         changes=dict.fromkeys(removed)
         candidate=self.elevation
         for tile in (patch,*distant):

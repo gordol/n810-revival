@@ -96,7 +96,7 @@ class HousingTests(unittest.TestCase):
             y=sample(2000 if x==256 and z==256 else x,z)
             return array('f',[x,y,z,int(kw['flight_local']),1,1,0]*3)
         region.update=build
-        def select(x):region.flight_cells(x,256,ground,None,None,None,cache)
+        def select(x):region.flight_cells(x,256,ground,None,None,None,cache,retained_detail=region.flight_detail)
         with patch('pnw.regional_scenery.regional_landmarks'):
             region.flight_cells(256,256,ground,None,None,None,cache,rings=1)
             close={tile.serial for tile in region.render_tiles}
@@ -109,10 +109,15 @@ class HousingTests(unittest.TestCase):
             self.assertEqual(len(built),49)
             self.assertEqual({tile.serial for tile in region.render_tiles},first)
             select(768)
-            # Seven entering cells and six crossing the near-detail boundary.
-            self.assertEqual(len(built),62)
-            self.assertEqual(len(first.intersection(t.serial for t in region.render_tiles)),36)
+            # Seven entering cells and three newly detailed cells. The three
+            # streets behind the plane retain the detailed mesh on the turn.
+            self.assertEqual(len(built),59)
+            self.assertEqual(len(first.intersection(t.serial for t in region.render_tiles)),39)
             self.assertEqual(len(region.places),49)
+            self.assertFalse(region.keeps_flight_detail(dict(cell=(0,0,True),flight_detail=frozenset())))
+            select(256)
+            self.assertTrue(close.issubset(tile.serial for tile in region.render_tiles))
+            select(768)
             built.clear()
             changed=True
             select(768)

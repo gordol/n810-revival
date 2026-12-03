@@ -121,7 +121,12 @@ def replay(args):
     trace=FlightTrace() if args.trace else None
     draw_scene = RainierView.draw_rainier
     if trace:
+        from gpu_scene import Context
+        Platform=run.shared.Platform
         draw_scene=trace.timed(draw_scene,'Scene frame')
+        RainierView.poll=trace.timed(RainierView.poll,'Update outing')
+        Platform.present=trace.timed(Platform.present,'Present desktop frame')
+        Context.present=trace.timed(Context.present,'Present GPU frame')
         for name in ('prepare_flight_elevation','present_flight_elevation','present_city_tiles'):
             setattr(RainierView,name,trace.timed(getattr(RainierView,name),name))
         Neighborhood.drive=trace.timed(Neighborhood.drive,'Select neighborhood')
@@ -129,6 +134,13 @@ def replay(args):
     survey_frames = [0,0]
     coverage=[]
     orbit_start=None
+    monitor_orbit=args.route in ('downtown-orbit','lake-orbit')
+    probes=[(start_x,start_z)]+[(start_x+520*math.sin(a*math.tau/8),
+                                start_z+520*math.cos(a*math.tau/8)) for a in range(8)]
+    previous_elevation=None
+    previous_medium=None
+    medium_publications=height_changes=0
+    max_height_change=0.
 
     tile_uploads=tile_reuses=upload_vertices=resident_vertices=residual_vertices=0
     cell_builds=0
@@ -153,7 +165,7 @@ def replay(args):
         if not view.glider or not view.world or view.outing!='seaplane':
             return draw_scene(view,ctx)
         nonlocal tile_uploads,tile_reuses,upload_vertices,resident_vertices,residual_vertices
-        nonlocal orbit_start
+        nonlocal orbit_start,previous_elevation,previous_medium,medium_publications,height_changes,max_height_change
         index = len(draws)
         # The approach slows in the final section to exercise the 1 m window.
         along = min(index,120)*12 + max(0,index-120)
@@ -209,6 +221,17 @@ def replay(args):
             published.append(state)
             starts.append(before)
             draws.append(time.monotonic()-before)
+            elevation=view.elevation
+            if monitor_orbit and elevation is not previous_elevation:
+                tile=elevation.tiles.get(109)
+                medium=tile[3] if tile and getattr(tile[3],'offsets',None) else None
+                if medium is not previous_medium and medium is not None:
+                    medium_publications+=1
+                if previous_elevation is not None and previous_medium is not None:
+                    jump=max(abs(elevation(x,z)-previous_elevation(x,z)) for x,z in probes)
+                    max_height_change=max(max_height_change,jump)
+                    height_changes+=int(jump>.1)
+                previous_medium,previous_elevation=medium,elevation
             for i,slot in enumerate((109,110)):
                 patch=view.elevation.tiles.get(slot)
                 survey_frames[i]+=bool(patch and getattr(patch[3],'offsets',None))
@@ -235,6 +258,11 @@ def replay(args):
                     worker_comparison=comparison.summary(distribution))),flush=True)
                 raise SystemExit(0)
             completed=list(builds)
+            slowest=max(range(1,len(starts)-1),key=lambda i: starts[i+1]-starts[i])
+            interval=starts[slowest+1]-starts[slowest]
+            orbit_stats=dict(medium_publications=medium_publications,
+                orbit_ground_changes_over_10cm=height_changes,
+                max_orbit_ground_change_m=round(max_height_change,3)) if monitor_orbit else {}
             print(json.dumps(dict(mode=args.mode,route=args.route,frames=len(draws),renderer=renderer,
                 viewport=rect[2:4],covered_ground_triangles_skipped=counter(ctx.lib.pocket_scene_skipped_ground_triangles),
                 covered_photo_triangles_skipped=counter(ctx.lib.pocket_scene_skipped_photo_triangles),
@@ -244,6 +272,8 @@ def replay(args):
                 draw_ms=distribution(draws[1:]),
                 frame_interval_ms=distribution([b-a for a,b in zip(starts[1:],starts[2:])]),
                 between_draws_ms=distribution([b-a-d for a,b,d in zip(starts[1:],starts[2:],draws[1:])]),
+                slowest_frame_interval=dict(frame=slowest+1,draw_ms=round(1000*draws[slowest],1),
+                    between_draws_ms=round(1000*(interval-draws[slowest]),1)),**orbit_stats,
                 route_pacing='aircraft-speed' if args.realtime else 'per-frame',
                 scenery_database=str(database_path()),frames_with_local_city_coverage=sum(coverage),
                 first_local_coverage_frame=coverage.index(True)+1 if any(coverage) else None,
