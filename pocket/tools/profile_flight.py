@@ -1,6 +1,7 @@
 """Replay a low Seattle flight with identical camera positions and offline imagery."""
 import argparse
 import ctypes
+import gc
 import json
 import math
 import os
@@ -9,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
+from functools import wraps
 
 GRAPHICS = Path(__file__).resolve().parents[1] / 'graphics'
 
@@ -17,6 +20,48 @@ def distribution(seconds):
     ordered = sorted(value * 1000 for value in seconds)
     return {label: round(ordered[math.ceil(len(ordered)*q)-1], 1)
             for label,q in [('p50',.50),('p95',.95),('p99',.99),('max',1.)]}
+
+
+class FlightTrace:
+    """Wall time and calling-thread CPU time, viewable in Perfetto."""
+    def __init__(self):
+        self.events=[]
+        self.native_installed=False
+        self.collection_start=0
+
+    def timed(self,fn,name):
+        @wraps(fn)
+        def measure(*args,**kwargs):
+            start=time.perf_counter_ns()
+            cpu=time.thread_time_ns()
+            try:
+                return fn(*args,**kwargs)
+            finally:
+                thread_ms=(time.thread_time_ns()-cpu)/1e6
+                self.events.append(dict(name=name,ph='X',pid=os.getpid(),tid=threading.get_ident(),
+                                        ts=start/1000,dur=(time.perf_counter_ns()-start)/1000,
+                                        args=dict(thread_cpu_ms=thread_ms)))
+        return measure
+
+    def collection(self,phase,info):
+        if info['generation']!=2:return
+        now=time.perf_counter_ns()
+        if phase=='start':
+            self.collection_start=now
+        elif self.collection_start:
+            self.events.append(dict(name='Full Python garbage collection',ph='X',pid=os.getpid(),
+                                    tid=threading.get_ident(),ts=self.collection_start/1000,
+                                    dur=(now-self.collection_start)/1000,args=dict(collected=info['collected'])))
+            self.collection_start=0
+
+    def instrument_renderer(self,ctx):
+        native=ctx.lib.pocket_scene_rainier
+        timed=self.timed(native,'Native scene draw')
+        def draw(*args):
+            native.argtypes=draw.argtypes
+            return timed(*args)
+        ctx.lib.pocket_scene_rainier=draw
+        self.native_installed=True
 
 
 def landmark_tour():
@@ -66,11 +111,19 @@ def replay(args):
     from pnw.regional_scenery import Neighborhood
 
     tour,needle=landmark_tour() if args.route=='landmark-tour' else ([],None)
-    frame_count=len(tour) or 180
+    from flight_worker_comparison import WorkerComparison
+    comparison=WorkerComparison() if args.compare_workers else None
+    frame_count=comparison.frame_count if comparison else len(tour) or 180
     center={'approach':(47.6398,-122.3512),'lake-orbit':(47.636,-122.338),'downtown-orbit':(47.618,-122.337),'waterfront':(47.602,-122.335),'landmark-tour':(47.6294,-122.3387)}[args.route]
     start_x,start_z = location('sound',*center)
     heading = math.radians(169 if args.route=='waterfront' else 135)
+    trace=FlightTrace() if args.trace else None
     draw_scene = RainierView.draw_rainier
+    if trace:
+        draw_scene=trace.timed(draw_scene,'Scene frame')
+        for name in ('prepare_flight_elevation','present_flight_elevation','present_city_tiles'):
+            setattr(RainierView,name,trace.timed(getattr(RainierView,name),name))
+        Neighborhood.drive=trace.timed(Neighborhood.drive,'Select neighborhood')
     draws,starts = [],[]
     survey_frames = [0,0]
 
@@ -90,6 +143,7 @@ def replay(args):
         snapshot=prepare(*args)
         if snapshot is not None:builds.append((time.monotonic()-start,(len(snapshot[0])+sum(map(len,snapshot[2]["render_tiles"])))//7))
         return snapshot
+    if trace:prepare_neighborhood=trace.timed(prepare_neighborhood,'Prepare neighborhood on worker')
     Neighborhood.prepare_drive=staticmethod(prepare_neighborhood)
 
     def draw(view,ctx):
@@ -100,7 +154,11 @@ def replay(args):
         # Cross several scenery cells, then slow to exercise the 1 m window.
         along = min(index,120)*12 + max(0,index-120)
         craft = view.glider
-        if tour:
+        if comparison:
+            comparison.begin_frame(index)
+            craft.x,craft.z=start_x,start_z
+            craft.heading,craft.speed=heading,0
+        elif tour:
             label,(craft.x,craft.z)=tour[index]
             target=tour[min(index+1,len(tour)-1)][1]
             if label.startswith('Needle lap'):target=needle
@@ -118,6 +176,8 @@ def replay(args):
         craft.altitude = 160. if tour else view.terrain_height(craft.x,craft.z)+65
         craft.throttle,craft.roll_state = .8,'airborne'
         view.camera = craft.x,craft.z,craft.heading,-.07
+        if trace and index==0 and not trace.native_installed:
+            trace.instrument_renderer(ctx)
         prior=view.city_tile_slots
         before = time.monotonic()
         rect = draw_scene(view,ctx)
@@ -133,6 +193,7 @@ def replay(args):
             state=view.neighborhood.loaded_key if view.neighborhood else None
             if state and (not published or state!=published[-1]):
                 residual_vertices+=view.stand_count
+            if comparison:comparison.record(index,before,state,view.city_tile_slots)
             published.append(state)
             starts.append(before)
             draws.append(time.monotonic()-before)
@@ -152,6 +213,11 @@ def replay(args):
                 function.restype=ctypes.c_uint64
                 return function(ctx.handle)
 
+            if trace:
+                args.trace.write_text(json.dumps({'traceEvents':trace.events.copy()}))
+            if comparison:
+                print(json.dumps(dict(renderer=renderer,viewport=rect[2:4],worker_comparison=comparison.summary(distribution))),flush=True)
+                raise SystemExit(0)
             completed=list(builds)
             print(json.dumps(dict(mode=args.mode,route=args.route,frames=len(draws),renderer=renderer,
                 viewport=rect[2:4],covered_ground_triangles_skipped=counter(ctx.lib.pocket_scene_skipped_ground_triangles),
@@ -178,7 +244,11 @@ def replay(args):
         sys.argv=[sys.argv[0],'--outing','seaplane','--state',state,
                   '--seconds',str(max(240,frame_count*2)),'--no-local-services']
         if args.allow_software:sys.argv.append('--allow-software')
-        run.main()
+        if trace:gc.callbacks.append(trace.collection)
+        try:run.main()
+        finally:
+            if trace:gc.callbacks.remove(trace.collection)
+            if comparison:comparison.close()
     raise SystemExit('Flight replay ended before the route finished')
 
 
@@ -189,7 +259,12 @@ def main():
     parser.add_argument('--area',default='sound')
     parser.add_argument('--mode',choices=['regional','survey'])
     parser.add_argument('--allow-software',action='store_true')
+    parser.add_argument('--trace',type=Path,help='write a Perfetto trace of the render thread and scenery worker (choose one --mode)')
+    parser.add_argument('--compare-workers',action='store_true',help='hold the approach camera still and compare idle, threaded and separate-process scenery preparation')
     args=parser.parse_args()
+    if args.compare_workers and (args.mode!='regional' or args.route!='approach'):
+        parser.error('--compare-workers requires --mode regional and --route approach')
+    if args.trace and not args.mode:parser.error('--trace requires --mode regional or --mode survey')
     if args.mode is None:
         for mode in ('regional','survey'):
             subprocess.run([sys.executable,__file__,*sys.argv[1:],'--mode',mode],check=True)
