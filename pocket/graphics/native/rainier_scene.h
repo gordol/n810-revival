@@ -625,6 +625,8 @@ static unsigned river_draw_land(const struct river_bounds *blocks,float padding,
  return skipped;
 }
 
+uint64_t pocket_scene_offscreen_vehicles(void *ptr){return ((struct gpu_scene *)ptr)->offscreen_vehicles;}
+
 uint64_t pocket_scene_skipped_ground_triangles(void *ptr){return ((struct gpu_scene *)ptr)->skipped_ground_triangles;}
 
 struct rainier_animal {
@@ -1692,7 +1694,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    glUseProgram(s->fleet_program);glUniform1f(glGetUniformLocation(s->fleet_program,"day"),daylight);
    glUseProgram(0);
   }
-  market_people(s,market,market_count,weather,age,east,north,rich_light);
+  market_people(s,market,market_count,weather,age,east,north,rich_light,&frustum);
  }
  glPopAttrib();
  /* Blend the river over opaque bed, fish and banks. Depth testing leaves

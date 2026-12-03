@@ -850,7 +850,7 @@ static void freight_nose(void){
  glEnd();
 }
 
-static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_z,int rich_light){
+static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_z,int rich_light,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  float leash_hand[3]={0.f,0.f,0.f};
  for(unsigned i=0;i<count;i++){
@@ -858,6 +858,13 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   int kind=(int)p[0];
   float pose=p[5];
   int active=(int)i==s->motion_actor;
+  int road_vehicle=kind==5 || (kind>=10 && kind<=12) || kind==14 || kind==15 ||
+                  (kind>=17 && kind<=19) || (kind>=22 && kind<=25) || kind==61;
+  if(road_vehicle && !active){
+   /* Covers a turning semi, including its shadow, spray and brake lights. */
+   struct river_bounds vehicle={.center={p[1],p[2],p[3]},.extent={20,20,20}};
+   if(river_outside_view(view,&vehicle,0)){s->offscreen_vehicles++;continue;}
+  }
   float fork=active?s->fork_angle:0,door=active?s->door_angle:0;
   glPushMatrix();glTranslatef(p[1],p[2],p[3]);
   if(kind<=1 && pose!=40.f && pose<100.f){
@@ -870,7 +877,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    glEnd();glPopAttrib();
   }
   glRotatef(p[4],0,1,0);
-  if(kind==13 || kind==57 || kind==5 || kind==9 || (kind>=10 && kind<=12) || kind==14 || kind==17 || kind==18 || kind==19 || kind==15 || kind==61 || ((kind>=22 && kind<=25)||(kind>=39 && kind<=43))){
+  if(road_vehicle || kind==13 || kind==57 || kind==9 || (kind>=39 && kind<=43)){
    /* Rotate a rigid chassis on its longitudinal grade. */
    float yaw=p[4]*.017453293f;
    float grade=fminf(.85f,fmaxf(-.85f,kind==12?p[7]:p[7]*sinf(yaw)+p[8]*cosf(yaw)));
@@ -945,7 +952,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(side*.953f,1.42f,-.78f,.006f,.12f,1.4f,.08f,.3f,.54f);
     market_panel(side*.58f,2.32f,.35f,.23f,.10f,.10f,pose<.5f?.95f:.25f,.04f,.05f);
    }
-  }else if(kind==5 || kind==10 || kind==11 || kind==12 || kind==14 || kind==17 || kind==18 || kind==19 || kind==15 || kind==61 || (kind>=22 && kind<=25)){
+  }else if(road_vehicle){
    glPushMatrix();
    if((int)pose&16){
     glRotatef(4.f,0,0,1);

@@ -45,7 +45,7 @@ struct gpu_scene {
   GLuint indices; unsigned count,covered;
   int dirty,overlaps;
  } flight_cuts[111];
- uint64_t skipped_photo_triangles;
+ uint64_t skipped_photo_triangles,offscreen_vehicles;
  unsigned ground_blocks; int coverage_changed; uint64_t skipped_ground_triangles;
  float casualty[96][11][2];
  float avatar_motion[7];
@@ -598,7 +598,7 @@ void pocket_scene_rainier_release(void *ptr){
  memset(s->survey_window,0,sizeof s->survey_window);memset(s->survey_extent,0,sizeof s->survey_extent);
  glDeleteTextures(111,s->flight_photo);memset(s->flight_photo,0,sizeof s->flight_photo);
  for(unsigned i=0;i<111;i++)glDeleteBuffers(1,&s->flight_cuts[i].indices);
- memset(s->flight_cuts,0,sizeof s->flight_cuts);s->skipped_photo_triangles=0;
+ memset(s->flight_cuts,0,sizeof s->flight_cuts);s->skipped_photo_triangles=0;s->offscreen_vehicles=0;
  glDeleteBuffers(111,s->flight_mesh);memset(s->flight_mesh,0,sizeof s->flight_mesh);
  memset(s->flight_count,0,sizeof s->flight_count);memset(s->flight_areas,0,sizeof s->flight_areas);
  glDeleteProgram(s->fleet_program);s->fleet_program=0;
