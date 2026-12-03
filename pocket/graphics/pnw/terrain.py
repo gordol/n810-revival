@@ -428,16 +428,17 @@ def flight_patch(key,field=None,pixels=1024,width=PATCH_WIDTH):
             if len(rgb)!=pixels*pixels*3:raise ValueError('Incomplete aerial patch')
             if cached and target.exists():os.utime(target,None)
             else:image.replace(target)
+        overview=None
         relief=None
         if field is not None and width<=PATCH_WIDTH:
-            try:relief=relief_mesh(key,field,width=width)
+            try:overview=relief_mesh(key,field,width=width)
             except ValueError:pass  # Outside the overview, 3DEP supplies the surface.
-            if relief is not None and max(relief[0].values)>400:relief=None
+            if overview is not None and max(overview[0].values)<=400:relief=overview
         if field is not None and relief is None:
             try:relief=flight_relief(key,field,width=width)
             except (OSError,ValueError,ImportError,subprocess.SubprocessError):pass
         if not source and not offline():trim_patch_cache(cache)
-        if field is not None and relief is None:relief=relief_mesh(key,field,width=width)
+        if field is not None and relief is None:relief=overview or relief_mesh(key,field,width=width)
         return rgb,relief
 
 
@@ -602,7 +603,7 @@ class FlightHorizon:
         if len(self.survey_windows)>6:self.survey_windows.popitem(last=False)
         return result
 
-    def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,flight_speed=0.,velocity=(0.,0.)):
+    def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,flight_speed=0.,velocity=(0.,0.),local_landmarks=()):
         now=time.monotonic()
         if setting=='Auto' and now>=self.next_sample:
             free=available_memory()
@@ -651,7 +652,7 @@ class FlightHorizon:
                     if slot==110 and not fine_available(key[0]*PATCH_STEP,key[1]*PATCH_STEP):continue
                     prediction=(slot,(key,width))
                     earliest=arrival
-        neighborhood=(west,east,south,north,radius,(medium,fine,prediction) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
+        neighborhood=(west,east,south,north,radius,local_landmarks,(medium,fine,prediction) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
         if self.settled==neighborhood:return [],None
         self.settled=None
         wanted={} if street_key is None else {
@@ -663,7 +664,8 @@ class FlightHorizon:
             if fine:wanted[110]=(fine,FINE_WIDTH)
         if radius:
             # Slots 25..27 are always reserved for detailed landmark scenery.
-            for i,key in enumerate(LANDMARKS):wanted[25+i]=(key,PATCH_WIDTH)
+            for i,key in enumerate(LANDMARKS):
+                if key not in local_landmarks:wanted[25+i]=(key,PATCH_WIDTH)
             grid=sorted(((i,j) for i in range(west,east+1) for j in range(south,north+1)),
                         key=lambda ij:(ij[0]*HORIZON_WIDTH-x)**2+(ij[1]*HORIZON_WIDTH-z)**2)
             for i,j in grid:wanted[28+i%9+9*(j%9)]=((8*i,8*j),HORIZON_WIDTH)

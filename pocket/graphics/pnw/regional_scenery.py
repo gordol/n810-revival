@@ -78,18 +78,33 @@ def authored_building(height,ring,cx,cz):
 
 
 def roof_faces(points):
+    return iter(_roof_faces(tuple(points)))
+
+
+@lru_cache(maxsize=2048)
+def _roof_faces(points):
     # Ear clipping keeps L-shaped roofs out of streets and adjacent courtyards.
     def cross(a,b,c):return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
     ring=list(dict.fromkeys(points))
     if sum(a[0]*b[1]-a[1]*b[0] for a,b in zip(ring,ring[1:]+ring[:1]))<0:ring.reverse()
+    triangles=[]
     while len(ring)>=3:
         for i,b in enumerate(ring):
             a,c=ring[i-1],ring[(i+1)%len(ring)]
             if cross(a,b,c)<=0:continue
             if any(p not in (a,b,c) and min(cross(a,b,p),cross(b,c,p),cross(c,a,p))>0 for p in ring):continue
-            yield a,b,c
+            triangles.append((a,b,c))
             ring.pop(i);break
-        else:return
+        else:break
+    return tuple(triangles)
+
+@lru_cache(maxsize=2048)
+def sidewalk_outline(path,revision,corners):
+    # Road clipping uses map coordinates only. Survey changes affect heights
+    # and pavement triangles, but leave this outline reusable.
+    from pnw import carriageways
+    return carriageways.sidewalk([(u/10,v/10) for u,v in corners],path)
+
 
 @lru_cache(maxsize=128)
 def flight_silhouettes(path,revision,tx,tz):
@@ -431,7 +446,7 @@ class Neighborhood:
         detail_limit=180000 if airborne else 219000
         path=database_path().resolve()
         # Give every nearby street priority over buildings and distant pavement.
-        revision=path.stat().st_mtime_ns if airborne else None
+        revision=path.stat().st_mtime_ns
         retained_vertices=0
         def retain(chunk):
             nonlocal retained_vertices
@@ -529,7 +544,7 @@ class Neighborhood:
                 for corners in json.loads(zlib.decompress(blob)):
                     if vertex_count()>=sidewalk_limit:break
                     if math.hypot(corners[0][0]/10-x,corners[0][1]/10-z)>530:continue
-                    pieces=carriageways.sidewalk([(u/10,v/10) for u,v in corners],path)
+                    pieces=sidewalk_outline(path,revision,tuple(map(tuple,corners)))
                     for piece in pieces:
                         for (a,b),(c,d) in zip(piece,piece[1:]+piece[:1]):
                             ya,yb=ground(a,b),ground(c,d)
@@ -590,17 +605,13 @@ class Neighborhood:
                 display=f'{name} · {label}' if label and label.casefold()!=name.casefold() else name
                 self.places.append((px/10,pz/10,display))
                 frontages.add(px/10,pz/10,name,category,tags[1] if len(tags)>1 else '')
-        woods=[];trees=[];buildings={}
+        woods=[point for key in nearby for point in woodland.get(key,())]
+        trees=[];buildings={}
         for tx,tz in nearby:
             if obsolete and obsolete.is_set():return None
-            for rowid,kind,blob in self.db.execute('SELECT rowid,model,data FROM features WHERE tx=? AND tz=?',(tx,tz)):
-                if kind not in ('woodland','tree','building','garage','house','signal','garden'):continue
+            for rowid,kind,blob in self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('tree','building','garage','house','signal','garden') ORDER BY rowid",(tx,tz)):
                 row=json.loads(zlib.decompress(blob))
-                if kind=='woodland':
-                    woods.extend(row)
-                    drawn.add(rowid)
-                    continue
-                elif kind=='tree':trees.append((row[0]/10,row[1]/10))
+                if kind=='tree':trees.append((row[0]/10,row[1]/10))
                 elif kind in ('building','garage','house'):
                     _,ring,cx,cz,*_=row
                     if ring:

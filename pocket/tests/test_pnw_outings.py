@@ -428,6 +428,27 @@ class OutingTests(unittest.TestCase):
             self.assertEqual(child[0],110)
             self.assertEqual(load.call_args.args[1],horizon.stream_parent)
 
+    def test_landmark_uses_resident_local_tile_and_returns_after_eviction(self):
+        from unittest.mock import patch
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        key=pnw_terrain.LANDMARKS[0]
+        def settle(local):
+            dropped=[]
+            for _ in range(32):
+                removed,_=horizon.update(0,0,None,'50 km',allow_survey=False,local_landmarks=local)
+                dropped.extend(removed)
+                if horizon.job is None:return dropped
+                horizon.job.result()
+            self.fail('landmark requests did not finish')
+        with patch('pnw.terrain.flight_patch',return_value=(b'image',None)) as load:
+            settle((key,))
+            self.assertNotIn(25,horizon.resident)
+            self.assertFalse(any(call.args[0]==key for call in load.call_args_list))
+            settle(())
+            self.assertEqual(horizon.resident[25],(key,pnw_terrain.PATCH_WIDTH))
+            self.assertEqual(settle((key,)),[25])
+
     def test_horizon_keeps_landmarks_and_releases_tiles_under_memory_pressure(self):
         from unittest.mock import patch
         horizon=pnw_terrain.FlightHorizon()

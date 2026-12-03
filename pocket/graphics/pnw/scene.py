@@ -2481,7 +2481,7 @@ class RainierView:
     def prepare_flight_elevation(self,x,z,altitude):
         if self.pending_relief:return self.pending_relief[0]
         field=self.world[0]
-        from pnw.terrain import FlightHorizon,FlightImagery,PATCH_STEP
+        from pnw.terrain import FlightHorizon,FlightImagery,LANDMARKS,PATCH_STEP
         if os.environ.get('TERRAIN_LIVE_PACK') and time.monotonic()>=getattr(self,'next_pack_check',0.):
             from pnw.terrain import refresh_live_pack
             self.next_pack_check=time.monotonic()+1.
@@ -2503,7 +2503,14 @@ class RainierView:
         if self.road and self.ground_source=='Aerial':setting='Street'
         low_flight=(airborne_flight and self.ground_source=='Aerial' and
                     altitude-self.walk_height(x,z)<600)
-        removed,distant=self.flight_horizon.update(x,z,field,setting,low_flight,velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight else 0.,allow_survey=self.ground_source=='Aerial' and (not airborne_flight or low_flight))
+        # The three landmark photos use the same 8 km squares as local imagery.
+        # Suppress the duplicate only after the local replacement is on screen.
+        local_landmarks=[]
+        for ix,iz in LANDMARKS:
+            tile=self.elevation.tiles.get(ix//2%5+5*(iz//2%5))
+            if tile and tile[:3]==(ix*PATCH_STEP,iz*PATCH_STEP,PATCH_STEP):
+                local_landmarks.append((ix,iz))
+        removed,distant=self.flight_horizon.update(x,z,field,setting,low_flight,local_landmarks=tuple(local_landmarks),velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight else 0.,allow_survey=self.ground_source=='Aerial' and (not airborne_flight or low_flight))
         changes=dict.fromkeys(removed)
         candidate=self.elevation
         for tile in (patch,distant):

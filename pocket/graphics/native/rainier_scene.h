@@ -29,7 +29,7 @@ static GLuint rainier_program(void){
   "distanceToEye=length(eye.xyz);gl_Position=gl_ProjectionMatrix*eye;}";
  const char *fs="#version 120\n"
   "varying vec3 pos,relativePos;varying vec4 tint;varying float distanceToEye;"
-  "uniform vec4 supplies;uniform int camp;uniform int season;uniform float originY;uniform float hazeDensity;uniform float waterTime;uniform vec3 picked;uniform int highDetail;uniform int animal;uniform sampler2D forestShade;uniform sampler2D flightPhoto;uniform vec3 photoArea;uniform vec3 flightAreas[111];uniform int photoSlot;uniform int coastPass;uniform int runwayCount;uniform vec4 runwayFrames[8];uniform vec2 runwaySizes[8];uniform float hiddenPlane;uniform int underwater;"
+  "uniform vec4 supplies;uniform int camp;uniform int season;uniform float originY;uniform float hazeDensity;uniform float waterTime;uniform vec3 picked;uniform int highDetail;uniform int animal;uniform sampler2D forestShade;uniform sampler2D flightPhoto;uniform vec3 photoArea;uniform vec3 flightAreas[111];uniform int photoSlot;uniform int checkPhotoCoverage;uniform int coastPass;uniform int runwayCount;uniform vec4 runwayFrames[8];uniform vec2 runwaySizes[8];uniform float hiddenPlane;uniform int underwater;"
   "float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}"
   "float noise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);"
   "return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}"
@@ -78,7 +78,16 @@ static GLuint rainier_program(void){
   "float crown=texture2D(forestShade,uv).r*85.;float hit=smoothstep(.0,1.4,crown-(p.y-pos.y));"
   "if(hit>.05){vec3 needles=vec3(.12,.24,.18)*(.74+.35*noise(p.xz*.35))*(.24+.76*daylight);"
   "return mix(sky,needles,hit);}}return sky;}"
-  "void main(){if(underwater!=0){vec3 fog=vec3(.035,.20,.21);"
+  "bool covers(vec3 area){vec2 d=abs(pos.xz-area.xy);return area.z>0. && max(d.x,d.y)<=area.z;}"
+  "bool hiddenGround(int slot){if(slot==110)return false;if(covers(flightAreas[110]))return true;"
+  "if(slot==109)return false;if(covers(flightAreas[109]))return true;"
+  "if(slot>=0 && slot<25)return false;"
+  "vec2 cell=mod(floor(pos.xz/8192.+.5),5.);if(covers(flightAreas[int(cell.x+5.*cell.y)]))return true;"
+  "for(int i=25;i<28;i++){if(slot==i)return false;if(covers(flightAreas[i]))return true;}"
+  "if(slot>=0)return false;cell=mod(floor(pos.xz/32768.+.5),9.);return covers(flightAreas[28+int(cell.x+9.*cell.y)]);}"
+  "void main(){if(skyPass==0 && regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
+  "if(tint.a<.218){if(hiddenGround(-1))discard;}else if(checkPhotoCoverage!=0 && hiddenGround(photoSlot))discard;}"
+  "if(underwater!=0){vec3 fog=vec3(.035,.20,.21);"
   "if(skyPass!=0){vec3 ray=skyDirection();float glow=smoothstep(.25,1.,ray.y);"
   "gl_FragColor=vec4(mix(fog,vec3(.23,.56,.49),glow),1.);return;}"
   "float beam=smoothstep(.68,.82,noise(pos.xz*.55+waterTime*.17));"
@@ -241,18 +250,6 @@ static GLuint rainier_program(void){
   "col*=.94+close*(.12*(hash(floor(brick))-.5)+.17*joint);}"
   "col*=.90+.12*noise(vec2(uv.x*1.7,uv.y*3.));"
   "col=mix(col,mix(vec3(.13,.16,.17),pane,frame),glass*detail);}"
-  "if(regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
-  "bool base=tint.a<.218;vec3 street=flightAreas[109];bool fine=street.z>0. && street.z<4096.;vec2 sd=abs(pos.xz-street.xy);"
-  "vec3 nearRoad=flightAreas[110];bool closeTile=nearRoad.z>0. && nearRoad.z<4096.;vec2 nd=abs(pos.xz-nearRoad.xy);"
-  "if(closeTile && (base || photoSlot!=110) && max(nd.x,nd.y)<nearRoad.z)discard;"
-  "bool closeDraw=photoSlot==110 && closeTile;"
-  "if(fine && !closeDraw && (base || photoSlot!=109) && max(sd.x,sd.y)<street.z)discard;"
-  "if(base || (photoSlot>=25 && !closeDraw && !(fine && photoSlot==109))){"
-  "vec2 cell=mod(floor(pos.xz/8192.+.5),5.);vec3 area=flightAreas[int(cell.x+5.*cell.y)];"
-  "vec2 d=abs(pos.xz-area.xy);if(max(d.x,d.y)<area.z)discard;}"
-  "if(base || (photoSlot>=28 && photoSlot<109)){for(int j=25;j<28;j++){vec3 a=flightAreas[j];vec2 d=abs(pos.xz-a.xy);if(max(d.x,d.y)<a.z)discard;}}"
-  "if(base){vec2 cell=mod(floor(pos.xz/32768.+.5),9.);vec3 a=flightAreas[28+int(cell.x+9.*cell.y)];"
-  "vec2 d=abs(pos.xz-a.xy);if(max(d.x,d.y)<a.z)discard;}}"
   "if(regional==2 && abs(tint.a-.219)<.0001 && photoArea.z>0.){vec2 extent=abs(pos.xz-photoArea.xy);if(max(extent.x,extent.y)>photoArea.z*.5)discard;"
   "col=texture2D(flightPhoto,(pos.xz-photoArea.xy)/photoArea.z+.5).rgb;}"
   "else if(regional==2 && tint.a>.2001 && tint.a<=.2191){vec3 photo=texture2D(forestShade,pos.xz/shadeCenter+.5).rgb;"
@@ -450,7 +447,7 @@ static void river_bloom(struct gpu_scene *s,int x,int y,int w,int h){
 /* Clip flat terrain strips and tall structures against their actual extents. */
 enum { RIVER_BATCH=192 };
 static struct river_bounds river_vertex_bounds(const float *vertices,unsigned count){
- struct river_bounds bounds;
+ struct river_bounds bounds={0};
  for(unsigned axis=0;axis<3;axis++){
   float lo=vertices[axis],hi=lo;
   for(unsigned i=1;i<count;i++){
@@ -552,22 +549,66 @@ static void river_upload_vertices(struct gpu_scene *s,const float *vertices,unsi
  }
 }
 
+/* Only skip an entire batch when every face is regional ground and a
+ * resident photo covers its full bounds. Mixed and edge batches use hiddenGround. */
+static void mark_regional_ground(struct gpu_scene *s,const float *vertices,unsigned count){
+ s->ground_blocks=0;
+ if(!s->river_blocks)return;
+ for(unsigned first=0;first<count;first+=RIVER_BATCH){
+  unsigned end=count-first<RIVER_BATCH?count:first+RIVER_BATCH,i=first;
+  for(;i<end;i++){
+   float material=vertices[7*i+6];
+   if(material<.1969f || material>=.218f)break;
+  }
+  if(i==end){
+   s->river_blocks[first/RIVER_BATCH].ground_only=1;
+   s->ground_blocks=first/RIVER_BATCH+1;
+  }
+ }
+ s->coverage_changed=1;
+}
+
+static void refresh_ground_coverage(struct gpu_scene *s){
+ for(unsigned i=0;i<s->ground_blocks;i++){
+  struct river_bounds *b=&s->river_blocks[i];
+  if(!b->ground_only)continue;
+  b->covered=0;
+  for(int slot=0;slot<111;slot++){
+   const float *area=s->flight_areas[slot];
+   if(fabsf(b->center[0]-area[0])+b->extent[0]<=area[2] &&
+      fabsf(b->center[2]-area[1])+b->extent[2]<=area[2]){
+    b->covered=1;break;
+   }
+  }
+ }
+ s->coverage_changed=0;
+}
+
 static void river_draw_range(unsigned first,unsigned count,int indexed){
  if(indexed)glDrawElements(GL_TRIANGLES,count,GL_UNSIGNED_INT,(const void *)((size_t)first*sizeof(unsigned)));
  else glDrawArrays(GL_TRIANGLES,first,count);
 }
 
-static void river_draw_land(const struct river_bounds *blocks,float padding,unsigned count,unsigned skip,const struct river_frustum *view,int indexed){
- if(!blocks){river_draw_range(skip,count-skip,indexed);return;}
+static unsigned river_draw_land(const struct river_bounds *blocks,float padding,unsigned count,unsigned skip,const struct river_frustum *view,int indexed){
+ if(!blocks){river_draw_range(skip,count-skip,indexed);return 0;}
+ unsigned skipped=0;
  unsigned start=skip;
  for(unsigned first=skip/RIVER_BATCH*RIVER_BATCH;first<count;first+=RIVER_BATCH){
-  if(river_outside_view(view,blocks+first/RIVER_BATCH,padding)){
+  int outside=river_outside_view(view,blocks+first/RIVER_BATCH,padding);
+  if(!outside && blocks[first/RIVER_BATCH].covered){
+   unsigned end=count-first<RIVER_BATCH?count:first+RIVER_BATCH;
+   skipped+=(end-(first<skip?skip:first))/3;
+  }
+  if(outside || blocks[first/RIVER_BATCH].covered){
    if(first>start)river_draw_range(start,first-start,indexed);
    start=first+RIVER_BATCH;
   }
  }
  if(count>start)river_draw_range(start,count-start,indexed);
+ return skipped;
 }
+
+uint64_t pocket_scene_skipped_ground_triangles(void *ptr){return ((struct gpu_scene *)ptr)->skipped_ground_triangles;}
 
 struct rainier_animal {
  unsigned first,second,index,count,stride;
@@ -636,11 +677,77 @@ int pocket_scene_city_tiles(void *ptr,unsigned n,const unsigned *slots,const flo
  return 0;
 }
 
+/* CPU elevation visits fine, medium, local, landmark, then horizon tiles. */
+static int flight_priority(int slot){return slot>=109?-slot:slot;}
+
+static void flight_area_changed(struct gpu_scene *s,int slot){
+ const float *area=s->flight_areas[slot];
+ s->coverage_changed=1;
+ for(int i=0;i<111;i++){
+  const float *other=s->flight_areas[i];
+  if(flight_priority(i)>flight_priority(slot) && s->flight_count[i] &&
+     fabsf(area[0]-other[0])<area[2]+other[2] && fabsf(area[1]-other[1])<area[2]+other[2])
+   s->flight_cuts[i].dirty=1;
+ }
+}
+
+/* Build strips only for uncovered cells. Boundary cells keep the original
+ * triangles so the shader can clip at the exact edge of the finer surface. */
+static void flight_cut_grid(struct gpu_scene *s,int slot){
+ struct flight_grid_cut *cut=&s->flight_cuts[slot];
+ int columns=s->flight_columns[slot],rows=s->flight_rows[slot];
+ cut->covered=cut->count=0;cut->dirty=cut->overlaps=0;
+ unsigned char hidden[128][128]={{0}};
+ const float *tile=s->flight_areas[slot];
+ for(int i=0;i<111;i++){
+  if(!s->flight_count[i] || flight_priority(i)>=flight_priority(slot))continue;
+  const float *a=s->flight_areas[i];
+  if(fabsf(tile[0]-a[0])>=tile[2]+a[2] || fabsf(tile[1]-a[1])>=tile[2]+a[2])continue;
+  cut->overlaps=1;
+  if(!columns)return;
+  int left=0,right=columns-1;
+  while(left<right && cut->x[left]<a[0]-a[2])left++;
+  while(right>left && cut->x[right]>a[0]+a[2])right--;
+  if(right==left)continue;
+  for(int z=0;z<rows-1;z++)
+   if(cut->z[z]>=a[1]-a[2] && cut->z[z+1]<=a[1]+a[2])memset(hidden[z]+left,1,right-left);
+ }
+ if(cut->overlaps)for(int z=0;z<rows-1;z++)for(int x=0;x<columns-1;x++)cut->covered+=hidden[z][x];
+ if(!cut->covered || cut->covered==(unsigned)((rows-1)*(columns-1))){
+  glDeleteBuffers(1,&cut->indices);cut->indices=0;return;
+ }
+ /* A separated single-cell run uses four indices and two connectors. */
+ GLushort *indices=malloc((rows-1)*(columns-1)*6*sizeof(*indices));
+ if(!indices){cut->covered=0;return;}
+ unsigned n=0;
+ for(int z=0;z<rows-1;z++)for(int x=0;x<columns-1;){
+  if(hidden[z][x]){x++;continue;}
+  int first=z*columns+x;
+  if(n){indices[n]=indices[n-1];indices[n+1]=first;n+=2;}
+  indices[n++]=first;indices[n++]=first+columns;
+  do{
+   int top=z*columns+(++x);
+   indices[n++]=top;indices[n++]=top+columns;
+  }while(x<columns-1 && !hidden[z][x]);
+ }
+ if(!cut->indices)glGenBuffers(1,&cut->indices);
+ glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,cut->indices);
+ glBufferData(GL_ELEMENT_ARRAY_BUFFER,n*sizeof(*indices),indices,GL_STATIC_DRAW);
+ free(indices);
+ GLint bytes=0;glGetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER,GL_BUFFER_SIZE,&bytes);
+ if(bytes==(GLint)(n*sizeof(GLushort)))cut->count=n;
+ else cut->covered=0;
+}
+
+uint64_t pocket_scene_skipped_photo_triangles(void *ptr){return ((struct gpu_scene *)ptr)->skipped_photo_triangles;}
+
 int pocket_scene_drop_flight_photo(void *ptr,unsigned slot){
  struct gpu_scene *s=ptr;
  if(!s||slot>=111||scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
  glDeleteTextures(1,&s->flight_photo[slot]);glDeleteBuffers(1,&s->flight_mesh[slot]);
  s->flight_photo[slot]=s->flight_mesh[slot]=s->flight_count[slot]=0;
+ flight_area_changed(s,slot);
+ glDeleteBuffers(1,&s->flight_cuts[slot].indices);s->flight_cuts[slot].indices=0;
  s->flight_areas[slot][2]=0;
  if(slot>=109){s->survey_window[slot-109][2]=0;s->survey_extent[slot-109]=0;}
  return 0;
@@ -699,7 +806,14 @@ int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsi
  s->flight_columns[slot]=columns;
  s->flight_rows[slot]=rows;
  s->flight_count[slot]=(GLsizei)count;
+ struct flight_grid_cut *cut=&s->flight_cuts[slot];
+ cut->dirty=1;
+ for(unsigned i=0;i<columns;i++)cut->x[i]=mesh[7*i];
+ for(unsigned j=0;j<rows;j++)cut->z[j]=mesh[7*j*columns+2];
+ int moved=s->flight_areas[slot][0]!=x || s->flight_areas[slot][1]!=z || s->flight_areas[slot][2]!=width*.5f;
+ if(moved)flight_area_changed(s,slot);
  s->flight_areas[slot][0]=x;s->flight_areas[slot][1]=z;s->flight_areas[slot][2]=width*.5f;
+ if(moved)flight_area_changed(s,slot);
  return 0;
 }
 static int upload_surface(GLuint *texture,const unsigned char *pixels,unsigned bytes){
@@ -1255,7 +1369,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glPushAttrib(GL_ALL_ATTRIB_BITS);glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
  if(!s->rainier_buffer)glGenBuffers(1,&s->rainier_buffer);
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
- if(vertices){river_upload_vertices(s,vertices,count,indexable_land);river_bounds_build(&s->river_blocks,vertices,terrain_count);}
+ if(vertices){river_upload_vertices(s,vertices,count,indexable_land);river_bounds_build(&s->river_blocks,vertices,terrain_count);
+  mark_regional_ground(s,vertices,lens==-2?terrain_count:0);}
  if(!s->rainier_indices)glGenBuffers(1,&s->rainier_indices);
  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  if(indices)glBufferData(GL_ELEMENT_ARRAY_BUFFER,(size_t)ni*sizeof(*indices),indices,GL_STATIC_DRAW);
@@ -1427,9 +1542,10 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,(float)(wide/.2),(float)(half/.2));
  float padding=fmaxf(s->survey_extent[0],s->survey_extent[1]);
+ if(lens==-2 && s->coverage_changed)refresh_ground_coverage(s);
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->land_indices);
- if(omit_end)river_draw_land(s->river_blocks,padding,omit_first,0,&frustum,s->land_saved);
- if(omit_end<terrain_count)river_draw_land(s->river_blocks,padding,terrain_count,omit_end?omit_end:water_count,&frustum,s->land_saved);
+ if(omit_end)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,omit_first,0,&frustum,s->land_saved);
+ if(omit_end<terrain_count)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,terrain_count,omit_end?omit_end:water_count,&frustum,s->land_saved);
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  glUniform1i(fit_baked,0);
  if(lens==-2){
@@ -1441,7 +1557,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   for(int row=0;row<16 && s->sound_water;row++)for(int col=0;col<16;col++){
    if(!(s->sea_columns[row]&(1u<<col)))continue;
    int x=col*8192-65536,z=row*8192-49152;
-   struct river_bounds cell={{x+4096,0,z+4096},{4096,0,4096}};
+   struct river_bounds cell={.center={x+4096,0,z+4096},.extent={4096,0,4096}};
    if(river_outside_view(&frustum,&cell,0))continue;
    glVertex3f(x,0,z);glVertex3f(x,0,z+8192);
    glVertex3f(x+8192,0,z+8192);glVertex3f(x+8192,0,z);
@@ -1450,6 +1566,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glPopAttrib();glUniform1i(coast_pass,0);
   glActiveTexture(GL_TEXTURE1);
   GLint photo_slot=glGetUniformLocation(s->rainier_program,"photoSlot");
+  GLint check_photo=glGetUniformLocation(s->rainier_program,"checkPhotoCoverage");
   /* Flight photos draw after baked streets. Bias the terrain fill back so
    * depth ties at low viewing angles preserve pavement and lane paint. */
   glPushAttrib(GL_POLYGON_BIT);glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.f,1.f);
@@ -1462,9 +1579,15 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
    glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
    unsigned columns=s->flight_columns[slot],rows=s->flight_rows[slot];
+   struct flight_grid_cut *cut=&s->flight_cuts[slot];
+   if(cut->dirty)flight_cut_grid(s,slot);
+   glUniform1i(check_photo,cut->overlaps);
    if(columns){
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->grid_indices[columns]);
-    glDrawElements(GL_TRIANGLE_STRIP,(2*columns+2)*(rows-1),GL_UNSIGNED_SHORT,0);
+    s->skipped_photo_triangles+=2*cut->covered;
+    if(!cut->covered || cut->count){
+     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,cut->covered?cut->indices:s->grid_indices[columns]);
+     glDrawElements(GL_TRIANGLE_STRIP,cut->covered?cut->count:(2*columns+2)*(rows-1),GL_UNSIGNED_SHORT,0);
+    }
     unsigned surface=columns*rows;
     if((unsigned)s->flight_count[slot]>surface)glDrawArrays(GL_TRIANGLES,surface,s->flight_count[slot]-surface);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);

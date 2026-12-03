@@ -140,9 +140,16 @@ def replay(args):
                 driver.restype=ctypes.c_char_p
                 name=driver(0x1F01)  # GL_RENDERER
                 if name:renderer=name.decode(errors="replace")
+            skipped=ctx.lib.pocket_scene_skipped_ground_triangles
+            skipped.argtypes=[ctypes.c_void_p]
+            skipped.restype=ctypes.c_uint64
+            skipped_photo=ctx.lib.pocket_scene_skipped_photo_triangles
+            skipped_photo.argtypes=[ctypes.c_void_p]
+            skipped_photo.restype=ctypes.c_uint64
             completed=list(builds)
             print(json.dumps(dict(mode=args.mode,route=args.route,frames=len(draws),renderer=renderer,
-                viewport=rect[2:4],
+                viewport=rect[2:4],covered_ground_triangles_skipped=skipped(ctx.handle),
+                covered_photo_triangles_skipped=skipped_photo(ctx.handle),
                 steady_fps=round((len(starts)-2)/(starts[-1]-starts[1]),2),
                 first_draw_ms=round(draws[0]*1000,1),
                 draw_ms=distribution(draws[1:]),
