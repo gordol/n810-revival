@@ -172,11 +172,27 @@ def database_path():
 
 
 @lru_cache(maxsize=1)
-def airport_road_cells():
+def airport_road_index():
     from pnw.seattle_places import street_lines
     cells={}
-    for _,kind,points,width,_ in street_lines('airports'):
+    for _,_,points,width,_ in street_lines('airports'):
+        if len(points)<2:continue
+        xs,zs=zip(*points)
+        road=(points,width)
+        for tx in range(math.floor(min(xs)/512),math.floor(max(xs)/512)+1):
+            for tz in range(math.floor(min(zs)/512),math.floor(max(zs)/512)+1):
+                cells.setdefault((tx,tz),[]).append(road)
+    return cells
+
+
+@lru_cache(maxsize=16)
+def airport_road_quads(tx,tz):
+    # Keep the original 16 m subdivision and midpoint ownership at seams.
+    quads=[]
+    for points,width in airport_road_index().get((tx,tz),()):
         for (x,z),(ex,ez) in zip(points,points[1:]):
+            if (max(x,ex)<tx*512 or min(x,ex)>=(tx+1)*512 or
+                max(z,ez)<tz*512 or min(z,ez)>=(tz+1)*512):continue
             length=math.hypot(ex-x,ez-z)
             if length<.1:continue
             side_x=(ez-z)*width/length
@@ -186,10 +202,10 @@ def airport_road_cells():
                 a,b=i/count,(i+1)/count
                 ax,az=x+a*(ex-x),z+a*(ez-z)
                 bx,bz=x+b*(ex-x),z+b*(ez-z)
-                tile=math.floor((ax+bx)/1024),math.floor((az+bz)/1024)
-                cells.setdefault(tile,[]).append(((ax-side_x,az-side_z),(bx-side_x,bz-side_z),
-                                                   (bx+side_x,bz+side_z),(ax+side_x,az+side_z)))
-    return cells
+                if math.floor((ax+bx)/1024)==tx and math.floor((az+bz)/1024)==tz:
+                    quads.append(((ax-side_x,az-side_z),(bx-side_x,bz-side_z),
+                                  (bx+side_x,bz+side_z),(ax+side_x,az+side_z)))
+    return tuple(quads)
 
 
 @lru_cache(maxsize=64)
@@ -540,7 +556,7 @@ class Neighborhood:
             local=(tx,tz) in nearby
             start_road=len(mesh)
             road_patches=detail(tx,tz,512)[0] if flight_local is not None and detail else patches
-            road_quads=list(airport_road_cells().get((tx,tz),()))
+            road_quads=list(airport_road_quads(tx,tz))
             segments=tile(path,tx,tz)
             # In flight the same outer tile should show the same streets
             # regardless of how much geometry its neighbors contributed.

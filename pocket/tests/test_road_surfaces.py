@@ -14,6 +14,21 @@ from pnw.vehicle_impact import Body,StreetObstacles,walk_past_obstacles
 
 
 class RoadSurfaceTests(unittest.TestCase):
+    def test_airport_pavement_has_one_owner_across_cell_boundaries(self):
+        from pnw.regional_scenery import airport_road_index,airport_road_quads
+        # The middle quad crosses x=0 with its midpoint exactly on the boundary.
+        roads=[('Airport', 'access', ((-24,8),(24,8)), 2, ())]
+        for cache in (airport_road_index,airport_road_quads):
+            cache.cache_clear()
+            self.addCleanup(cache.cache_clear)
+        with patch('pnw.seattle_places.street_lines', return_value=roads):
+            west=airport_road_quads(-1,0)
+            east=airport_road_quads(0,0)
+            self.assertEqual([q[0][0] for q in west],[-24])
+            self.assertEqual([q[0][0] for q in east],[-8,8])
+            self.assertEqual(west[-1][1:3],(east[0][0],east[0][3]))
+            self.assertEqual(airport_road_quads(0,1),())
+
     def test_pavement_crosses_an_embedded_survey_ridge(self):
         from geometry import HeightField,Vec
         from pnw.elevation import surface
