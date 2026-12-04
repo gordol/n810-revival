@@ -148,6 +148,7 @@ def replay(args):
     max_height_change=0.
     worst_road_change=None
 
+    reactivated_tiles=0
     tile_uploads=tile_reuses=upload_vertices=resident_vertices=residual_vertices=0
     cell_builds=0
     build_cell=Neighborhood.update
@@ -170,7 +171,7 @@ def replay(args):
     def draw(view,ctx):
         if not view.glider or not view.world or view.outing!='seaplane':
             return draw_scene(view,ctx)
-        nonlocal tile_uploads,tile_reuses,upload_vertices,resident_vertices,residual_vertices
+        nonlocal reactivated_tiles,tile_uploads,tile_reuses,upload_vertices,resident_vertices,residual_vertices
         nonlocal orbit_start,previous_elevation,previous_medium,medium_publications,height_changes,max_height_change
         nonlocal worst_road_change
         index = len(draws)
@@ -203,13 +204,15 @@ def replay(args):
         view.camera = craft.x,craft.z,craft.heading,-.07
         if trace and index==0 and not trace.native_installed:
             trace.instrument_renderer(ctx)
+        buffers=view.city_tile_buffers
         prior=view.city_tile_slots
         before = time.monotonic()
         rect = draw_scene(view,ctx)
         if rect:
             if prior is not view.city_tile_slots:
                 for tile in view.neighborhood.render_tiles:
-                    if tile.serial in prior:
+                    if tile.serial in buffers:
+                        reactivated_tiles+=int(tile.serial not in prior)
                         tile_reuses+=1
                         resident_vertices+=len(tile)//7
                     else:
@@ -306,7 +309,7 @@ def replay(args):
                 neighborhood_build_ms=distribution([seconds for seconds,_ in completed]) if completed else None,
                 largest_neighborhood_vertices=max((count for _,count in completed),default=0),
                 frames_with_neighborhood=sum(bool(state and state[0]) for state in published),
-                tile_uploads=tile_uploads,tile_reuses=tile_reuses,uploaded_tile_vertices=upload_vertices,reused_tile_vertices=resident_vertices,
+                tile_uploads=tile_uploads,tile_reuses=tile_reuses,reactivated_tiles=reactivated_tiles,uploaded_tile_vertices=upload_vertices,reused_tile_vertices=resident_vertices,
                 uploaded_neighborhood_vertices=residual_vertices+upload_vertices,
                 neighborhood_changes=sum(a!=b for a,b in zip(published,published[1:])),
                 medium_frames=survey_frames[0],fine_frames=survey_frames[1])),flush=True)

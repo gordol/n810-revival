@@ -354,7 +354,6 @@ def streets(height,quad,field=None):
     from pnw import carriageways
     from pnw.regional_scenery import database_path
     path=database_path().resolve()
-    adaptive=hasattr(getattr(field,'inset',None),'pavement')
     def pavement(points,color,material,lift):
         for face in pavement_faces(points,field):
             vertices=[(x,height(x,z)+lift,z) for x,z in face]
@@ -387,17 +386,24 @@ def streets(height,quad,field=None):
                     corners.append((px,pz))
                 pieces=carriageways.sidewalk(corners,path) if material==.260 else [corners]
                 for piece in pieces:pavement(piece,color,.249 if left==-half and right==half else material,lift)
+            highway=kind in ('motorway','motorway_link','connector')
+            # Paint dashes and median joints have a 16 m period. Continuous surfaces
+            # span it and are still cut at bends, intersections and terrain faces.
+            for t in range(0,math.ceil(length),64):
+                end=min(t+64,length)
+                if highway:
+                    band(-half,half,t,end,.032,(.25,.26,.265))
+                    band(-half,-half+.13,t,end,.039,(.86,.76,.45))
+                    band(half-.14,half,t,end,.039,(.85,.85,.80))
+                else:
+                    band(-half,half,t,end,.045,(.25,.26,.255))
+                    for side in (-1,1):
+                        band(side*half,side*(half+1.8),t,end,.14,(.57,.55,.50),.260)
+                    if style and not style[1] and style[0]%2==0 and style[0]>=2:
+                        band(-.07,.07,t,end,.068,(.83,.68,.35))
             for t in range(0,math.ceil(length),16):
                 end=min(length,t+16)
-                # Continuous asphalt and edge lines share a strip across two dash periods.
-                # The adaptive mesh clips the strip again at every ground triangle.
-                strip_end=min(length,t+32) if adaptive else end
-                strip_start=not adaptive or t%32==0
-                if kind in ('motorway','motorway_link','connector'):
-                    if strip_start:
-                        band(-half,half,t,strip_end,.032,(.25,.26,.265))
-                        band(-half,-half+.13,t,strip_end,.039,(.86,.76,.45))
-                        band(half-.14,half,t,strip_end,.039,(.85,.85,.80))
+                if highway:
                     if kind=='motorway' and not inside_ground_ramp(*offset_point((t+end)*.5,-half-.45),ramps):
                         # A profiled concrete median follows the grade at each end.
                         profile=((-half-.75,0.),(-half-.57,.84),(-half-.36,.84),(-half-.12,0.))
@@ -412,16 +418,12 @@ def streets(height,quad,field=None):
                             stripe=-half+.6+lane*3.6
                             band(stripe,stripe+.14,t,min(t+4,end),.039,(.84,.84,.8))
                     continue
-                if strip_start:band(-half,half,t,strip_end,.045,(.25,.26,.255))
-                for side in (-1,1):
-                    band(side*half,side*(half+1.8),t,end,.14,(.57,.55,.50),.260)
                 if style:
                     lanes,oneway=style
                     for n in range(1,lanes):
+                        if not oneway and 2*n==lanes:continue
                         stripe=half*(2*n/lanes-1)
-                        center=not oneway and 2*n==lanes
-                        band(stripe-.07,stripe+.07,t,end if center else min(end,t+4),.068,
-                             (.83,.68,.35) if center else (.85,.85,.80))
+                        band(stripe-.07,stripe+.07,t,min(end,t+4),.068,(.85,.85,.80))
                 elif kind in ('primary','secondary'):
                     band(-.07,.07,t,min(end,t+5),.068,(.83,.68,.35))
             if crossings[i]:

@@ -685,9 +685,9 @@ static void flight_sail_vertex(int powered,float u,float chord,float puff,float 
 
 /* Publish the changed slots once per neighborhood swap. All other VBOs and
  * their culling bounds remain resident. A zero count evicts a slot. */
-int pocket_scene_city_tiles(void *ptr,unsigned n,const unsigned *slots,const float *const *meshes,const unsigned *counts){
+int pocket_scene_city_tiles(void *ptr,unsigned n,const unsigned *slots,const float *const *meshes,const unsigned *counts,const unsigned char *visible){
  struct gpu_scene *s=ptr;
- if(!s || n>98 || !slots || !meshes || !counts)return SDL_SetError("Invalid regional tile update");
+ if(!s || n>98 || !visible || (n && (!slots || !meshes || !counts)))return SDL_SetError("Invalid regional tile update");
  if(scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
  for(unsigned i=0;i<n;i++){
   unsigned slot=slots[i],count=counts[i];const float *mesh=meshes[i];
@@ -706,6 +706,7 @@ int pocket_scene_city_tiles(void *ptr,unsigned n,const unsigned *slots,const flo
   river_bounds_build(&tile->bounds,mesh,count);
   tile->extent=river_vertex_bounds(mesh,count);tile->count=count;
  }
+ memcpy(s->city_visible,visible,sizeof s->city_visible);
  glBindBuffer(GL_ARRAY_BUFFER,0);
  return 0;
 }
@@ -752,12 +753,22 @@ static void flight_cut_grid(struct gpu_scene *s,int slot){
  cut->covered=cut->count=0;cut->dirty=cut->overlaps=0;
  unsigned char hidden[FLIGHT_GRID_MAX-1][FLIGHT_GRID_MAX-1]={{0}};
  const float *tile=s->flight_areas[slot];
+ unsigned nblocks=(s->flight_count[slot]+RIVER_BATCH-1)/RIVER_BATCH;
+ if(cut->blocks)for(unsigned k=0;k<nblocks;k++)cut->blocks[k].covered=0;
  for(int i=0;i<111;i++){
   if(!s->flight_count[i] || flight_priority(i)>=flight_priority(slot))continue;
   const float *a=s->flight_areas[i];
   if(fabsf(tile[0]-a[0])>=tile[2]+a[2] || fabsf(tile[1]-a[1])>=tile[2]+a[2])continue;
   cut->overlaps=1;
-  if(!columns)return;
+  if(!columns){
+   if(!cut->blocks)return;
+   for(unsigned k=0;k<nblocks;k++){
+    struct river_bounds *b=cut->blocks+k;
+    if(fabsf(b->center[0]-a[0])+b->extent[0]<=a[2] &&
+       fabsf(b->center[2]-a[1])+b->extent[2]<=a[2])b->covered=1;
+   }
+   continue;
+  }
   int left=0,right=columns-1;
   while(left<right && cut->x[left]<a[0]-a[2])left++;
   while(right>left && cut->x[right]>a[0]+a[2])right--;
@@ -765,6 +776,7 @@ static void flight_cut_grid(struct gpu_scene *s,int slot){
   for(int z=0;z<rows-1;z++)
    if(cut->z[z]>=a[1]-a[2] && cut->z[z+1]<=a[1]+a[2])memset(hidden[z]+left,1,right-left);
  }
+ if(!columns)return;
  if(cut->overlaps)for(int z=0;z<rows-1;z++)for(int x=0;x<columns-1;x++)cut->covered+=hidden[z][x];
  if(!cut->covered || cut->covered==(unsigned)((rows-1)*(columns-1))){
   glDeleteBuffers(1,&cut->indices);cut->indices=0;return;
@@ -801,6 +813,7 @@ int pocket_scene_drop_flight_photo(void *ptr,unsigned slot){
  s->flight_photo[slot]=s->flight_mesh[slot]=s->flight_count[slot]=0;
  flight_area_changed(s,slot);
  glDeleteBuffers(1,&s->flight_cuts[slot].indices);s->flight_cuts[slot].indices=0;
+ free(s->flight_cuts[slot].blocks);s->flight_cuts[slot].blocks=NULL;
  s->flight_areas[slot][2]=0;
  if(slot>=109){s->survey_window[slot-109][2]=0;s->survey_extent[slot-109]=0;}
  return 0;
@@ -861,6 +874,8 @@ int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsi
  s->flight_rows[slot]=rows;
  s->flight_count[slot]=(GLsizei)count;
  struct flight_grid_cut *cut=&s->flight_cuts[slot];
+ if(columns){free(cut->blocks);cut->blocks=NULL;}
+ else river_bounds_build(&cut->blocks,mesh,count);
  cut->dirty=1;
  for(unsigned i=0;i<columns;i++)cut->x[i]=mesh[7*i];
  for(unsigned j=0;j<rows;j++)cut->z[j]=mesh[7*j*columns+2];
@@ -1644,7 +1659,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
     unsigned surface=columns*rows;
     if((unsigned)s->flight_count[slot]>surface)glDrawArrays(GL_TRIANGLES,surface,s->flight_count[slot]-surface);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
-   }else glDrawArrays(GL_TRIANGLES,0,s->flight_count[slot]);
+   }else s->skipped_photo_triangles+=river_draw_land(cut->blocks,0,s->flight_count[slot],0,&frustum,0);
   }
   glPopAttrib();
   glUniform3f(photo_area,0,0,0);
@@ -1661,7 +1676,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  for(unsigned slot=0;slot<98;slot++){
   struct city_tile *tile=&s->city_tiles[slot];
-  if(!tile->count || river_outside_view(&frustum,&tile->extent,0))continue;
+  if(!s->city_visible[slot] || !tile->count || river_outside_view(&frustum,&tile->extent,0))continue;
   glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));

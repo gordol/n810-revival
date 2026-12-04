@@ -806,6 +806,7 @@ class RainierView:
         self.parked_bike=None
         self.third_person=False
         self.city_tile_slots={}
+        self.city_tile_buffers={}
         self.neighborhood=None
         self.notebook=None
         self.lens=self.binoculars=False
@@ -1807,6 +1808,7 @@ class RainierView:
             release.argtypes=[C.c_void_p];release.restype=None
             release(self.context.handle)
         self.city_tile_slots.clear()
+        self.city_tile_buffers.clear()
         self.context=None
         self.album=[]
         self.album_book=None
@@ -2549,24 +2551,43 @@ class RainierView:
         return candidate
 
     def present_city_tiles(self,ctx,tiles):
-        resident=self.city_tile_slots
         wanted={tile.serial:tile for tile in tiles}
-        if wanted.keys()==resident.keys():return
-        retained={key:slot for key,slot in resident.items() if key in wanted}
-        available=iter(sorted(set(range(98))-set(retained.values())))
+        if wanted.keys()==self.city_tile_slots.keys():return
+        # Keep a short return path in spare slots. Entries contain only the GPU
+        # slot and byte size, so they do not pin Python meshes or collision data.
+        buffers=self.city_tile_buffers
+        retained={}
+        spare_bytes=(4 if os.environ.get('POCKET_TERMUX')=='1' else 8)*1024**2
+        for key in reversed(buffers):
+            if not wanted or len(retained)>=98-len(wanted):break
+            if key in wanted:continue
+            slot,size=buffers[key]
+            if size<=spare_bytes:
+                retained[key]=(slot,size)
+                spare_bytes-=size
+        # Restore oldest-first order before appending this frame's visible tiles.
+        retained=dict(reversed(retained.items()))
+        for key in wanted:
+            if key in buffers:retained[key]=buffers[key]
+        available=iter(sorted(set(range(98))-{slot for slot,_ in retained.values()}))
         updates=[]
         for key,tile in wanted.items():
             if key in retained:continue
             slot=next(available)
             updates.append((slot,tile.buffer_info()[0],len(tile)//7))
-            retained[key]=slot
-        updates.extend((slot,None,0) for slot in sorted(set(resident.values())-set(retained.values())))
-        slots,buffers,counts=zip(*updates)
+            retained[key]=(slot,len(tile)*tile.itemsize)
+        removed={slot for slot,_ in buffers.values()}-{slot for slot,_ in retained.values()}
+        updates.extend((slot,None,0) for slot in sorted(removed))
+        visible={key:retained[key][0] for key in wanted}
+        mask=(C.c_ubyte*98)()
+        for slot in visible.values():mask[slot]=1
+        slots,meshes,counts=zip(*updates) if updates else ((),(),())
         n=len(updates)
         upload=ctx.lib.pocket_scene_city_tiles
-        upload.argtypes=[C.c_void_p,C.c_uint,C.POINTER(C.c_uint),C.POINTER(C.c_void_p),C.POINTER(C.c_uint)]
-        ctx.check(upload(ctx.handle,n,(C.c_uint*n)(*slots),(C.c_void_p*n)(*buffers),(C.c_uint*n)(*counts)))
-        self.city_tile_slots=retained
+        upload.argtypes=[C.c_void_p,C.c_uint,C.POINTER(C.c_uint),C.POINTER(C.c_void_p),C.POINTER(C.c_uint),C.POINTER(C.c_ubyte)]
+        ctx.check(upload(ctx.handle,n,(C.c_uint*n)(*slots),(C.c_void_p*n)(*meshes),(C.c_uint*n)(*counts),mask))
+        self.city_tile_slots=visible
+        self.city_tile_buffers=retained
 
     def present_flight_elevation(self,ctx):
         if not self.pending_relief:return

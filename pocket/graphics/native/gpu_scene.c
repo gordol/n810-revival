@@ -45,6 +45,7 @@ struct gpu_scene {
  struct flight_grid_cut {
   float x[FLIGHT_GRID_MAX],z[FLIGHT_GRID_MAX];
   GLuint indices; unsigned count,covered;
+  struct river_bounds *blocks;
   int dirty,overlaps;
  } flight_cuts[111];
  uint64_t skipped_photo_triangles,offscreen_vehicles;
@@ -63,6 +64,7 @@ struct gpu_scene {
  GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed;
  GLuint land_indices;unsigned land_saved;
  struct city_tile {GLuint buffer;unsigned count;struct river_bounds extent,*bounds;} city_tiles[98];
+ unsigned char city_visible[98];
  GLuint rainier_grove,rainier_buffer,rainier_indices,rainier_depth,rainier_program;unsigned rainier_w,rainier_h,rainier_grove_count;
 #endif
 };
@@ -599,7 +601,9 @@ void pocket_scene_rainier_release(void *ptr){
  glDeleteTextures(2,s->survey_delta);memset(s->survey_delta,0,sizeof s->survey_delta);
  memset(s->survey_window,0,sizeof s->survey_window);memset(s->survey_extent,0,sizeof s->survey_extent);
  glDeleteTextures(111,s->flight_photo);memset(s->flight_photo,0,sizeof s->flight_photo);
- for(unsigned i=0;i<111;i++)glDeleteBuffers(1,&s->flight_cuts[i].indices);
+ for(unsigned i=0;i<111;i++){
+  glDeleteBuffers(1,&s->flight_cuts[i].indices);free(s->flight_cuts[i].blocks);
+ }
  memset(s->flight_cuts,0,sizeof s->flight_cuts);s->skipped_photo_triangles=0;s->offscreen_vehicles=0;
  glDeleteBuffers(111,s->flight_mesh);memset(s->flight_mesh,0,sizeof s->flight_mesh);
  memset(s->flight_count,0,sizeof s->flight_count);memset(s->flight_areas,0,sizeof s->flight_areas);

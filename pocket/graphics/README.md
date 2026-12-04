@@ -91,6 +91,10 @@ regional terrain and then with survey windows. Each pass reports first-draw
 time, average FPS after the first draw, frame intervals and draw times in milliseconds, plus the number of
 frames with a survey resident. The route crosses multiple streaming cells
 at cruise speed and slows for the last 60 frames to exercise the 1 m window.
+`tile_uploads` counts newly uploaded scenery buffers. `reactivated_tiles`
+counts previously hidden buffers drawn again from GPU memory and is included in
+`tile_reuses`. Hidden tile vertices can occupy up to 8 MiB on desktop or 4 MiB
+on Termux, within the existing 98 GPU slots.
 Use `TERRAIN_PACK=/absolute/path` for a custom pack. Compare repeated runs on
 the same hardware and window size because filesystem and driver caches affect
 the first pass. For an offline baseline without the survey pack, run

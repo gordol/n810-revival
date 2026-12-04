@@ -205,12 +205,34 @@ class OutingTests(unittest.TestCase):
         a,b,c=(FlightTile(memoryview(vertices)) for _ in range(3))
         self.assertEqual(a,vertices)
         calls=[]
-        upload=Mock(side_effect=lambda handle,n,slots,ptrs,counts:calls.append(list(zip(slots,counts))))
+        upload=Mock(side_effect=lambda handle,n,slots,ptrs,counts,mask:calls.append(
+            (list(zip(slots,counts)),[i for i,v in enumerate(mask) if v])))
         ctx=SimpleNamespace(handle=None,check=lambda _:None,lib=SimpleNamespace(pocket_scene_city_tiles=upload))
-        view=SimpleNamespace(city_tile_slots={})
-        for wanted in ((a,b),(b,c),(c,b),()):
+        view=SimpleNamespace(city_tile_slots={},city_tile_buffers={})
+        for wanted in ((a,b),(b,c),(c,b),(a,b),()):
             RainierView.present_city_tiles(view,ctx,wanted)
-        self.assertEqual(calls,[[(0,3),(1,3)],[(0,3)],[(0,0),(1,0)]])
+        self.assertEqual(calls,[([(0,3),(1,3)],[0,1]), ([(2,3)],[1,2]),
+                                ([],[0,1]), ([(0,0),(1,0),(2,0)],[])])
+
+    def test_inactive_gpu_buffers_obey_phone_budget_and_slot_limit(self):
+        from unittest.mock import Mock,patch
+        from pnw.scene import RainierView
+        class Tile:
+            itemsize=4
+            def __init__(self,serial):self.serial=serial
+            def __len__(self):return 21
+            def buffer_info(self):return (123,21)
+        upload=Mock()
+        ctx=SimpleNamespace(handle=None,check=lambda _:None,lib=SimpleNamespace(pocket_scene_city_tiles=upload))
+        # Tile 0 is older and cannot fit once tile 1 is retained.
+        view=SimpleNamespace(city_tile_slots={0:0,1:1},city_tile_buffers={0:(0,3*1024**2),1:(1,3*1024**2)})
+        with patch.dict('os.environ',POCKET_TERMUX='1'):
+            RainierView.present_city_tiles(view,ctx,[Tile(2)])
+        self.assertEqual(set(view.city_tile_buffers),{1,2})
+        self.assertEqual(set(view.city_tile_slots),{2})
+        RainierView.present_city_tiles(view,ctx,[Tile(i) for i in range(3,101)])
+        self.assertEqual(set(view.city_tile_slots.values()),set(range(98)))
+        self.assertEqual(view.city_tile_buffers.keys(),view.city_tile_slots.keys())
 
     def test_sand_point_legacy_spike_is_corrected_on_cached_load(self):
         from array import array
