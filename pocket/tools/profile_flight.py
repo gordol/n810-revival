@@ -287,6 +287,7 @@ def replay(args):
             if highway:orbit_stats=dict(medium_publications=medium_publications,road_updates_over_10cm=height_changes,
                 max_road_change_m=round(max_height_change,3),worst_road_change=worst_road_change)
             print(json.dumps(dict(mode=args.mode,route=args.route,frames=len(draws),renderer=renderer,
+                lowland_mesh="adaptive" if hasattr(getattr(view.elevation.base,"inset",None),"pavement") else "regular",
                 viewport=rect[2:4],covered_ground_triangles_skipped=counter(ctx.lib.pocket_scene_skipped_ground_triangles),
                 covered_photo_triangles_skipped=counter(ctx.lib.pocket_scene_skipped_photo_triangles),
                 offscreen_vehicle_draws_skipped=counter(ctx.lib.pocket_scene_offscreen_vehicles),

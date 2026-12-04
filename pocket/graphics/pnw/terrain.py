@@ -312,6 +312,8 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
     inset=getattr(field,'inset',None)
     if inset and hasattr(field,'covered'):
         left,right,bottom,top=bounds(inset)
+        if hasattr(inset,'photo') and x0<right and x0+width>left and z0<top and z0+width>bottom:
+            return inset.photo(key,field,values,width)
         if left<=x0 and x0+width<=right and bottom<=z0 and z0+width<=top:
             return relief_mesh(key,inset,values,width)
         if x0<right and x0+width>left and z0<top and z0+width>bottom:

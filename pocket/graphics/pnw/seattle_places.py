@@ -255,6 +255,7 @@ def split_pavement(points,a,b,offset):
 
 def pavement_faces(points,field,patches=()):
     # Clip to each visible survey footprint before following the DEM triangles.
+    if hasattr(field,'pavement') and not patches:return field.pavement(points)
     remaining=[points]
     faces=[]
     regions=[(cx-half,cx+half,cz-half,cz+half,grid) for _,cx,cz,half,grid in patches]
@@ -353,6 +354,7 @@ def streets(height,quad,field=None):
     from pnw import carriageways
     from pnw.regional_scenery import database_path
     path=database_path().resolve()
+    adaptive=hasattr(getattr(field,'inset',None),'pavement')
     def pavement(points,color,material,lift):
         for face in pavement_faces(points,field):
             vertices=[(x,height(x,z)+lift,z) for x,z in face]
@@ -387,10 +389,15 @@ def streets(height,quad,field=None):
                 for piece in pieces:pavement(piece,color,.249 if left==-half and right==half else material,lift)
             for t in range(0,math.ceil(length),16):
                 end=min(length,t+16)
+                # Continuous asphalt and edge lines share a strip across two dash periods.
+                # The adaptive mesh clips the strip again at every ground triangle.
+                strip_end=min(length,t+32) if adaptive else end
+                strip_start=not adaptive or t%32==0
                 if kind in ('motorway','motorway_link','connector'):
-                    band(-half,half,t,end,.032,(.25,.26,.265))
-                    band(-half,-half+.13,t,end,.039,(.86,.76,.45))
-                    band(half-.14,half,t,end,.039,(.85,.85,.80))
+                    if strip_start:
+                        band(-half,half,t,strip_end,.032,(.25,.26,.265))
+                        band(-half,-half+.13,t,strip_end,.039,(.86,.76,.45))
+                        band(half-.14,half,t,strip_end,.039,(.85,.85,.80))
                     if kind=='motorway' and not inside_ground_ramp(*offset_point((t+end)*.5,-half-.45),ramps):
                         # A profiled concrete median follows the grade at each end.
                         profile=((-half-.75,0.),(-half-.57,.84),(-half-.36,.84),(-half-.12,0.))
@@ -405,7 +412,7 @@ def streets(height,quad,field=None):
                             stripe=-half+.6+lane*3.6
                             band(stripe,stripe+.14,t,min(t+4,end),.039,(.84,.84,.8))
                     continue
-                band(-half,half,t,end,.045,(.25,.26,.255))
+                if strip_start:band(-half,half,t,strip_end,.045,(.25,.26,.255))
                 for side in (-1,1):
                     band(side*half,side*(half+1.8),t,end,.14,(.57,.55,.50),.260)
                 if style:

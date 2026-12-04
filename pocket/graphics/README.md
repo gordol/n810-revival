@@ -110,6 +110,13 @@ For the southbound I-5 flight from Seattle to Tacoma, run
 same points on the route up to 1.5 km ahead. It reports the largest change, its
 coordinates, distance ahead, and elevations before and after.
 
+To compare the adaptive Seattle–Tacoma ground with the regular grid, repeat
+the same command with `POCKET_ADAPTIVE_LOWLANDS=1` before `make`. The
+`lowland_mesh` field identifies the active mesh. For interactive flight run
+`POCKET_ADAPTIVE_LOWLANDS=1 make gui EXTRA="--outing seaplane"`.
+The adaptive mesh ships with the game and works without a survey pack.
+The survey replay requires the pack to measure what changes when detail arrives.
+
 With the local survey pack, a fresh low-altitude airplane outing prepares its
 10 m departure area before the first frame. A parked plane also uses installed
 1 m coverage at its starting point. In flight, the 10 m grid spans 2.48 km.

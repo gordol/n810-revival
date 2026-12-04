@@ -23,7 +23,15 @@ class LowlandTerrain(RegionalTerrain):
         return surface(self,x,z)
 
 
+def adaptive_enabled():
+    import os
+    return os.environ.get('POCKET_ADAPTIVE_LOWLANDS')=='1'
+
+
 def attach(field):
+    if adaptive_enabled():
+        from pnw.lowland_mesh import LowlandMesh
+        return LowlandTerrain(field.nx,field.nz,field.origin,field.dx,field.dz,field.values,field.units,LowlandMesh(field))
     from pnw.elevation import surface
     west,south,east,north=COVERED
     nx,nz=(east-west)*DIVISIONS+1,(north-south)*DIVISIONS+1

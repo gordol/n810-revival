@@ -357,7 +357,9 @@ def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False)
                     if child and left<=i<right and bottom<=j<top:continue
                     vertices.extend((a[i],b[i],a[i+1],a[i+1],b[i],b[i+1]))
             mesh.frombytes(b''.join(vertices))
-    if child:mesh.extend(terrain_grid_mesh(child,child.values,aerial,region,photo=photo))
+    if child:
+        if hasattr(child,'ground'):mesh.extend(child.ground(aerial))
+        else:mesh.extend(terrain_grid_mesh(child,child.values,aerial,region,photo=photo))
     return mesh
 
 

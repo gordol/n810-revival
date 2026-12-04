@@ -2,6 +2,7 @@ from dataclasses import replace
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 root=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(root/'graphics'),str(root/'shell'),str(root/'shell/apps/landscape-lab')]
@@ -44,6 +45,7 @@ class SurveyGroundTests(unittest.TestCase):
         self.assertLessEqual(len(mesh)//7,(128*128+4*128)*6)
         self.assertTrue(all(abs(m-.219)<1e-6 for m in mesh[6::7]))
 
+    @patch.dict("os.environ",POCKET_ADAPTIVE_LOWLANDS="0")
     def test_lowland_overview_is_seated_and_photos_keep_its_triangles(self):
         from pnw.lowland_ground import attach as attach_lowlands
         from pnw.terrain import location,relief_mesh,PATCH_STEP
@@ -80,3 +82,34 @@ class SurveyGroundTests(unittest.TestCase):
         for k in range(0,len(mesh),21):
             x,y,z=(sum(mesh[k+n:k+21:7])/3 for n in range(3))
             self.assertAlmostEqual(y,surface(field,x,z))
+
+    def test_adaptive_ground_roads_and_photos_use_the_same_triangles(self):
+        from pnw.lowland_ground import attach as attach_lowlands
+        from pnw.terrain import location,relief_mesh,PATCH_STEP
+        from pnw.seattle_places import pavement_faces
+        step=layout('sound')[2]
+        parent=RegionalTerrain(241,289,Vec(-120*step,0,-144*step),step,step,(50.,)*(241*289))
+        with patch.dict('os.environ',POCKET_ADAPTIVE_LOWLANDS='1'):
+            field=attach_lowlands(parent)
+        x,z=location('sound',47.415068,-122.290362)
+        self.assertAlmostEqual(surface(field,x,z),123.45,delta=1.5)
+        # A footprint large enough to cross several irregular triangle edges.
+        box=[(x-80,z-10),(x+80,z-10),(x+80,z+10),(x-80,z+10)]
+        pieces=pavement_faces(box,field)
+        self.assertGreater(len(pieces),1)
+        area=0.
+        for piece in pieces:
+            cx=sum(u for u,v in piece)/len(piece)
+            cz=sum(v for u,v in piece)/len(piece)
+            self.assertAlmostEqual(surface(field,cx,cz),sum(surface(field,u,v) for u,v in piece)/len(piece),places=6)
+            area+=abs(sum((u-x)*(vz-z)-(ux-x)*(v-z) for (u,v),(ux,vz) in zip(piece,piece[1:]+piece[:1])))/2
+        self.assertAlmostEqual(area,3200.,places=5)
+        for key in (tuple(round(t/PATCH_STEP) for t in (x,z)),
+                    tuple(round(t/PATCH_STEP) for t in (field.inset.origin.x,z))):
+            photo,mesh=relief_mesh(key,field)
+            cx,cz=(v*PATCH_STEP for v in key)
+            for k in range(0,len(mesh),21):
+                u,y,v=(sum(mesh[k+i:k+21:7])/3 for i in range(3))
+                if abs(u-cx)<=PATCH_STEP and abs(v-cz)<=PATCH_STEP:
+                    self.assertAlmostEqual(y,surface(photo,u,v),delta=.015)
+                    self.assertAlmostEqual(y,surface(field,u,v),delta=.015)

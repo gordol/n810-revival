@@ -25,6 +25,7 @@ def surface(field,x,z):
     if inset and (inset.origin.x<=x<=inset.origin.x+(inset.nx-1)*inset.dx and
                   inset.origin.z<=z<=inset.origin.z+(inset.nz-1)*inset.dz):
         return surface(inset,x,z)
+    if hasattr(field,'sample'):return field.sample(x,z)
     return triangle_height(field,field.values,x,z)
 
 

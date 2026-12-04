@@ -167,7 +167,14 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
         inputs.append(graphics/'assets/seattle/water-contours.zlib')
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.json')))
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.csv')))
-    if region=='sound' and not pilot:inputs.extend((here/'lowland_ground.py',graphics/'assets/seattle/lowland-overview.i16.zlib'))
+    variant='-pilot' if pilot else ''
+    if region=='sound' and not pilot:
+        from pnw.lowland_ground import adaptive_enabled
+        inputs.append(here/'lowland_ground.py')
+        if adaptive_enabled():
+            variant='-adaptive'
+            inputs.extend((here/'lowland_mesh.py',graphics/'assets/seattle/lowland-mesh.zlib'))
+        else:inputs.append(graphics/'assets/seattle/lowland-overview.i16.zlib')
     if pilot:inputs.extend((here/'survey_ground.py',graphics/'assets/seattle/uw-ground.cm.zlib'))
     for path in inputs:digest.update(hashlib.sha256(path.read_bytes()).digest())
     if region=='sound':
@@ -176,7 +183,7 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
         digest.update(f'{stat.st_size}/{stat.st_mtime_ns}'.encode())
     key=digest.digest()
     folder=Path(os.environ.get('XDG_CACHE_HOME') or Path.home()/'.cache')/'pocket/rainier-walk'
-    target=folder/(region+('-pilot' if pilot else '')+'-mesh.zip')
+    target=folder/(region+variant+'-mesh.zip')
     try:
         with zipfile.ZipFile(target) as archive:
             if archive.comment==key:
