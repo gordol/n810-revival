@@ -29,6 +29,17 @@ class TunnelTests(unittest.TestCase):
         self.assertEqual(values[row+17],raw[row+17])
         self.assertEqual(values[row+20],raw[row+20])
 
+    def test_surface_ramp_connects_to_the_portal_across_road_sources(self):
+        from pnw.portal_terrain import approaches
+        # The bundled ramp uses full precision. The regional network stores decimetres.
+        mouth=(10.,0.)
+        ramp=(('Ramp','motorway_link',((10.02,-30.04),(10.01,.01)),4.2,()),)
+        with patch('pnw.portal_terrain.portal_cells',return_value={(0,0):[(mouth,(0.,-1.))]}), \
+             patch('pnw.seattle_places.road_lines',return_value=ramp), \
+             patch('pnw.seattle_places.elevated_street_segments',return_value=set()), \
+             patch('pnw.portal_terrain.tile',return_value=()):
+            self.assertEqual(approaches(Path('/fixture'),1,0,0),((mouth,(10.,-30.),4.2,0.),))
+
     def test_walls_meet_at_width_change_and_bay_is_on_one_side(self):
         spans=[(1,'tunnel',6.6,(0.,0.),(0.,20.),20.,0.,0.)]
         for z in range(20,620,8):
@@ -105,6 +116,53 @@ class TunnelTests(unittest.TestCase):
         with patch('pnw.traffic.prepare_window',return_value=prepared):
             sim.update(0.,65.,15.,160,lane_height=lambda *_:-20.)
         self.assertAlmostEqual(sim.tows[key].sample(0.)[1],wreck.z)
+
+    def test_board_and_drive_the_wrecker_without_turning_the_load_around(self):
+        from geometry import HeightField,Vec
+        from pnw.scene import RainierView
+        route=make_route([(0.,0.),(0.,200.)],lane_count=1,decks={})
+        for outside_view in (False,True):
+            view=RainierView(SimpleNamespace())
+            view.regional=True
+            view.outing='sr99-northbound'
+            view.world=(HeightField(2,2,Vec(-50,0,-50),300,300,(0,)*4,'meters'),None)
+            view.third_person=outside_view
+            wreck=Body(0.,20.,math.pi,0,0,0,1500,2.,.95)
+            key=(50,0,9)
+            tow=Tow(route,20.,0,50,{50:route},{(0,0):[50]},wreck)
+            view.traffic.wrecks[key]=wreck
+            view.traffic.tows[key]=tow
+            for _ in range(200):
+                tow.step(wreck,.1,None,lambda _:False)
+                self.assertAlmostEqual(wreck.heading,math.pi)
+                if wreck.z>30.:break
+            self.assertGreater(wreck.z,30.)
+            view.camera=(tow.truck.x+1.4,tow.truck.z,0.,0.)
+            with patch.object(view,'walk_height',return_value=10.):
+                view.change_car()
+                self.assertIsNone(view.road)
+            view.change_car()
+            self.assertEqual(view.road.actor_kind,62)
+            self.assertEqual(view.road.overhead,outside_view)
+            self.assertIs(tow.driver,view.road)
+            self.assertIsNone(tow.truck)
+            start=wreck.z
+            for _ in range(25):
+                view.road.z+=.4
+                tow.step(wreck,.1,None,lambda _:False)
+            self.assertAlmostEqual(wreck.z,start+10.)
+            self.assertAlmostEqual(wreck.heading,math.pi)
+            view.toggle_ground_view()
+            view.door_transition=None
+            view.change_car()
+            self.assertEqual(view.third_person,not outside_view)
+            self.assertNotIn(key,view.traffic.tows)
+            self.assertIs(view.traffic.wrecks[key],wreck)
+            view.camera=view.trip_pose
+            view.door_transition=None
+            view.change_car()
+            self.assertEqual(view.road.actor_kind,62)
+            self.assertEqual(view.road.overhead,not outside_view)
 
     def test_damaged_parked_car_remains_available_off_the_lane(self):
         route=make_route([(0,0),(0,100)],lane_count=1,decks={})

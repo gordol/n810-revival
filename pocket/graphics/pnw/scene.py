@@ -1074,6 +1074,20 @@ class RainierView:
         self.pixel_dirty=True
         return True
 
+    def recovery_trucks(self):
+        for key,tow in self.traffic.tows.items():
+            yield tow,self.traffic.wrecks[key],key
+        for car in self.parked_cars:
+            if getattr(car,'tow_job',None):
+                yield car.tow_job,car,None
+
+    def release_recovery(self,wreck,key):
+        wreck.parked_at=self.age
+        if key is None:wreck.tow_job=None
+        else:
+            tow=self.traffic.tows.pop(key)
+            wreck.dropped_by_driver=tow.driver is not None
+
     def change_car(self):
         if self.glider and self.outing=='helicopter':return self.leave_helicopter()
         if self.near_helicopter():
@@ -1132,7 +1146,9 @@ class RainierView:
                 road.parked_at=self.age
                 self.parked_cars.append(road)
                 self.patrol_owner=road if road.patrol else None
-                self.third_person=True
+                self.third_person=road.overhead
+                for tow,wreck,key in list(self.recovery_trucks()):
+                    if tow.driver is road:self.release_recovery(wreck,key)
             self.road=None
         elif self.camera and self.on_city_foot():
             from pnw.outings import StreetRide
@@ -1144,14 +1160,29 @@ class RainierView:
             patrol=self.patrol_owner
             patrol_dist=math.dist((x,z),patrol.patrol) if patrol and patrol.patrol else math.inf
             if patrol_dist<math.inf and abs(self.terrain_height(*patrol.patrol)-level)>=1.5:patrol_dist=math.inf
-            if patrol_dist<=min(5.,parked_dist,distance):
+            trucks=((min(math.hypot(u-x,v-z) for u,v in tow.truck.discs())-tow.truck.radius,tow,wreck,job_key)
+                    for tow,wreck,job_key in self.recovery_trucks() if tow.truck and abs(level-tow.truck.elevation)<1.5)
+            truck_dist,tow,wreck,job_key=min(trucks,key=lambda row:row[0],default=(math.inf,None,None,None))
+            if truck_dist<=min(5.,parked_dist,distance,patrol_dist):
+                truck=tow.truck
+                road=StreetRide('sports-car')
+                road.actor_kind,road.paint=62,2
+                road.patrol=None
+                road.x,road.z=truck.x,truck.z
+                road.heading=road.chase_heading=truck.heading
+                if tow.hauling:
+                    tow.driver=road
+                    tow.last_lift=(truck.x-2.75*math.sin(truck.heading),truck.z-2.75*math.cos(truck.heading))
+                    tow.truck=None
+                else:self.release_recovery(wreck,job_key)
+                self.road=road
+            elif patrol_dist<=min(5.,parked_dist,distance):
                 road=StreetRide('sports-car')
                 road.x,road.z=patrol.patrol
                 road.heading=road.chase_heading=patrol.patrol_heading
                 road.actor_kind=9
                 road.patrol=patrol.patrol=None
                 self.patrol_owner=None
-                road.overhead=True
                 self.road=road
             elif min(distance,parked_dist)>5.:
                 self.photo_hint='Move closer to a vehicle'
@@ -1174,10 +1205,10 @@ class RainierView:
                 road.spin,road.damage=body.spin,body.damage
                 road.actor_kind=vehicle_type(key[0]+key[2])
                 road.paint=vehicle_paint(key[0]+key[2])
-                road.overhead=True
                 self.road=road
                 road.alert_patrol(self.traffic.bodies.values())
             if self.road:
+                self.road.overhead=self.third_person
                 if self.road.bridge_roads is None and self.walk_bridges:
                     from copy import copy
                     self.road.bridge_roads=copy(self.walk_bridges)
@@ -3292,7 +3323,7 @@ class RainierView:
             eye=level+pullback*.52
             pitch=.34
         vehicle_motion=None
-        if self.road and (self.road.overhead or self.door_transition):
+        if self.road and self.road.overhead:
             equipment=None
             player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),int(self.road.braking)+64*int(self.weather in (2,5) and abs(self.road.speed)>4)+2.*int(daylight<.65 or bool(self.weather))+16*int(self.road.damage>.35)+160*int(self.road.actor_kind in (13,19,39,40,41,42,43,57) and not self.door_transition),self.road.paint)
             if self.road.actor_kind==9:player=(*player[:5],self.age%1 if self.road.siren else -1.,player[6])
@@ -3338,12 +3369,12 @@ class RainierView:
             start,car,outside,entering=self.door_transition
             t=min(1.,max(0.,(self.age-start)/.85))
             if t>=1:self.door_transition=None
-            else:
+            elif car.overhead:
                 seat=t if entering else 1-t
                 sn,cs=math.sin(car.heading),math.cos(car.heading)
                 side=1 if (outside[0]-car.x)*cs-(outside[1]-car.z)*sn>0 else -1
                 seat_x,seat_z=car.x,car.z
-                if car.actor_kind in (5,9,10,11,12,14,15,17,18,22,23,24,25,61):
+                if car.actor_kind in (5,9,10,11,12,14,15,17,18,22,23,24,25,61,62):
                     seat_x+=car.door_station*sn+side*.48*cs
                     seat_z+=car.door_station*cs-side*.48*sn
                     opening=min(1.,seat/.27,(1.-seat)/.27)

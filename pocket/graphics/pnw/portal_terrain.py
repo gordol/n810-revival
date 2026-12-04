@@ -25,14 +25,35 @@ def portal_cells(path,revision):
     return cells
 
 
+@lru_cache(maxsize=2)
+def fixed_approach_cells(path,revision):
+    """The bundled freeway ramps are drawn separately from the regional road tiles."""
+    from pnw.seattle_places import road_lines,elevated_street_segments
+    portals=portal_cells(path,revision)
+    nearby={(cx+i,cz+j) for cx,cz in portals for i in (-1,0,1) for j in (-1,0,1)}
+    decks=elevated_street_segments()
+    cells=defaultdict(list)
+    for _,_,points,width,_ in road_lines():
+        for a,b in zip(points,points[1:]):
+            cell=math.floor(a[0]/512),math.floor(a[1]/512)
+            if cell not in nearby:continue
+            if frozenset((a,b)) in decks:continue
+            start,end=(tuple(round(n,1) for n in point) for point in (a,b))
+            cells[cell].append((start,end,width))
+    return cells
+
+
 @lru_cache(maxsize=48)
 def approaches(path,revision,cx,cz):
     cells=portal_cells(path,revision)
     mouths=[row for i in range(cx-1,cx+2) for j in range(cz-1,cz+2) for row in cells.get((i,j),())]
     if not mouths:return ()
+    fixed=fixed_approach_cells(path,revision)
     arms=defaultdict(dict)
     for i in range(cx-1,cx+2):
         for j in range(cz-1,cz+2):
+            for a,b,w in fixed.get((i,j),()):
+                arms[a][b]=arms[b][a]=w
             for x,z,dx,dz,_,w in tile(path,i,j):
                 a,b=(x,z),(round(x+dx,1),round(z+dz,1))
                 arms[a][b]=arms[b][a]=w

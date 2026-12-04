@@ -80,6 +80,7 @@ class Tow:
         self.loading=0.
         self.hauling=False
         self.origin=wreck.x,wreck.z,wreck.heading
+        self.driver=None
         self.truck=None
         self.drop=None
         self.staging_delay=0.
@@ -99,7 +100,33 @@ class Tow:
             z-=math.sin(angle)*offset*t*t*(3.-2.*t)
         return x,z,angle,route[0][bisect_left(route[1],station)][6]
 
+    def follow_driver(self,wreck,height):
+        # Pull along the line between the lift and the wreck. Either end
+        # can be hooked, including when the truck reverses with its load.
+        driver=self.driver
+        lift_x=driver.x-2.75*math.sin(driver.heading)
+        lift_z=driver.z-2.75*math.cos(driver.heading)
+        dx,dz=lift_x-wreck.x,lift_z-wreck.z
+        gap=math.hypot(dx,dz)
+        travel=math.dist(self.last_lift,(lift_x,lift_z))
+        self.last_lift=(lift_x,lift_z)
+        if gap>.001 and travel:
+            change=max(-travel,min(travel,gap-wreck.length))
+            wreck.x+=change*dx/gap
+            wreck.z+=change*dz/gap
+            angle=math.atan2(dx,dz)+self.hook_angle
+            turn=math.remainder(angle-wreck.heading,math.tau)
+            limit=travel/max(1.,wreck.length)
+            wreck.heading+=max(-limit,min(limit,turn))
+            deck=driver.bridge_roads.deck if driver.bridge_roads else None
+            wreck.elevation=height(wreck.x,wreck.z,driver.heading,deck) if height else wreck.elevation
+            wreck.deck,wreck.lane_heading=deck,driver.heading
+            wreck.support_position=(wreck.x,wreck.z)
+
     def step(self,wreck,dt,height,blocked):
+        if self.driver:
+            self.follow_driver(wreck,height)
+            return False
         if self.length<=self.hitch:return False
         def truck_at(station):
             x,z,h,deck=self.sample(station)
@@ -140,6 +167,9 @@ class Tow:
         if not self.hauling and at==self.hitch:
             self.loading+=dt
             self.hauling=self.loading>=3.
+            if self.hauling:
+                self.hook_angle=math.pi if math.cos(wreck.heading-truck.heading)<0. else 0.
+                self.origin=wreck.x,wreck.z,wreck.heading
         self.truck=truck
         self.station=at
         if self.hauling:
@@ -150,7 +180,9 @@ class Tow:
             ox,oz,oh=self.origin
             sx,sz,_,_=self.sample(0.)
             wreck.x,wreck.z=x+t*(ox-sx),z+t*(oz-sz)
-            wreck.heading=h+t*math.remainder(oh-h,math.tau)
+            target=h+self.hook_angle
+            angle=target+t*math.remainder(oh-target,math.tau)
+            wreck.heading+=math.remainder(angle-wreck.heading,math.tau)
             wreck.deck,wreck.lane_heading=deck,h
             wreck.elevation=height(wreck.x,wreck.z,h,deck) if height else truck.elevation
             wreck.support_position=(wreck.x,wreck.z)
@@ -163,7 +195,7 @@ def parked_dispatch(car,body,traffic,height):
     from pnw.traffic import lane_offset,point
     cell=math.floor(car.x/256),math.floor(car.z/256)
     candidates=[]
-    occupied=getattr(getattr(car,'bridge_roads',None),'deck',None)
+    occupied=getattr(car,'deck',getattr(getattr(car,'bridge_roads',None),'deck',None))
     for direction in traffic.by_cell.get(cell,()):
         route=traffic.network[direction]
         for j in route[2].get(cell,()):

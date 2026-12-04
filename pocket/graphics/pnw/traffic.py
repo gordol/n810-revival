@@ -186,7 +186,7 @@ HOUSEHOLD_POOL=tuple(kind for kind,weight in HOUSEHOLD_TYPES for _ in range(weig
 TRAFFIC_POOL=HOUSEHOLD_POOL+tuple(kind for kind,weight in SERVICE_TYPES for _ in range(weight))
 
 # Game meshes in metres: half-length and maximum roof height.
-BODY_SIZE={61:(2.05,1.54),5:(2.95,2.64),9:(2.33,1.61),10:(2.25,1.19),11:(5.83,3.44),
+BODY_SIZE={62:(2.6,1.95),61:(2.05,1.54),5:(2.95,2.64),9:(2.33,1.61),10:(2.25,1.19),11:(5.83,3.44),
            12:(7.89,4.1),13:(.94,1.1),57:(.53,1.11),14:(2.35,1.51),15:(2.27,1.80),17:(2.60,1.90),
            18:(2.24,1.51),19:(1.02,1.),22:(2.04,1.54),23:(2.44,1.63),
            24:(2.61,1.95),25:(2.62,1.83),39:(1.1,1.25),40:(1.08,1.27),41:(1.78,1.52),42:(1.24,1.78),43:(.94,1.13)}
@@ -596,6 +596,12 @@ class Traffic:
                 self.take(key,body)
                 continue
             tow=self.tows.get(key)
+            if tow is None and getattr(body,'dropped_by_driver',False) and age-body.parked_at>=12. and lane_height:
+                from pnw.road_recovery import parked_dispatch
+                tow=parked_dispatch(body,body,self,lane_height)
+                body.dropped_by_driver=False
+                if tow:self.tows[key]=tow
+                else:body.recovered=True
             if (tow is None and key[0] in network and hasattr(body,'crash_station')
                     and not getattr(body,'recovered',False) and age-body.parked_at>=12. and math.hypot(body.vx,body.vz)<.25):
                 from pnw.road_recovery import Tow
@@ -865,7 +871,7 @@ class Traffic:
                     identity=n+direction
                     kind=vehicle_type(identity)
                     body=Body(px,pz,angle,speed*math.sin(angle),speed*math.cos(angle),0.,
-                              {11:10500.,12:18000.,5:2200.,17:2250.,18:1950.,19:260.}.get(kind,1500.),half_length(identity),.36 if kind==19 else 1.2 if kind in (11,12) else .95)
+                              {11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.}.get(kind,1500.),half_length(identity),.36 if kind==19 else 1.2 if kind in (11,12) else .95)
                     cx,cz=cell(body)
                     body.deck,body.lane_heading=deck,angle
                     body.elevation=lane_height(ax,az,angle,deck) if lane_height else py
@@ -939,7 +945,7 @@ class Traffic:
     def strike(self,road,previous,elevation=None,damage=True):
         sn,cs=math.sin(road.heading),math.cos(road.heading)
         player=Body(*previous,road.heading,road.speed*sn+road.slip*cs,road.speed*cs-road.slip*sn,
-                    road.spin,{11:10500.,12:18000.,5:2200.,17:2250.,18:1950.,19:260.,13:90.,57:85.}.get(road.actor_kind,1500.),
+                    road.spin,{11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.,13:90.,57:85.}.get(road.actor_kind,1500.),
                     BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0],.36 if road.actor_kind in (13,19,57) else .95,road.damage)
         dx,dz=road.x-player.x,road.z-player.z
         steps=max(1,math.ceil(math.hypot(dx,dz)/.7))
@@ -947,6 +953,8 @@ class Traffic:
             player.x+=dx/steps
             player.z+=dz/steps
             for key,body in (*self.bodies.items(),*self.wrecks.items()):
+                tow=self.tows.get(key)
+                if tow and tow.driver is road:continue
                 if elevation is not None and abs(elevation-body.elevation)>2.7:continue
                 if contact(player,body) is None:continue
                 old_damage=body.damage

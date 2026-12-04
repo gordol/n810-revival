@@ -1063,6 +1063,24 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             quad([section_point(0,left,h1),section_point(1,left,h1),
                   section_point(1,right,h2),section_point(0,right,h2)],color,material)
         strip(-half,0,half,0,(.30,.31,.31),.249)
+        if kind=='tunnel' and roads:
+            # Close the visible thickness of the lining at a real portal. Tile
+            # boundaries and joins inside the bore keep their through section.
+            for end,node in enumerate(((x,z),(ex,ez))):
+                if node not in (whole[0][3],whole[-1][4]):continue
+                adjacent=roads.joins[node]-{bridge}
+                if any(roads.regional_spans[k][0][1]=='tunnel' for k in adjacent):continue
+                def rim(lateral,rise):
+                    return section_point(end,lateral,rise)
+                outer=half+.42
+                for lo,hi,low,high in ((-outer,-half,-.65,5.1),(half,outer,-.65,5.1),
+                                       (-outer,outer,5.1,5.55),(-half,half,-1.2,0.)):
+                    quad([rim(lo,low),rim(hi,low),rim(hi,high),rim(lo,high)],(.53,.54,.52),0.)
+                # Give the lintel a top surface where it emerges from a bank.
+                back=1. if not end else -1.
+                a,b=rim(-outer,5.55),rim(outer,5.55)
+                quad([a,b,(b[0]+back*dx,b[1],b[2]+back*dz),
+                          (a[0]+back*dx,a[1],a[2]+back*dz)],(.54,.55,.53),0.)
         if coarse and not passage:
             # Retain the full deck profile at flight distance. Fine railings,
             # fixtures and lane stripes belong to the nearby geometry.

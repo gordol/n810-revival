@@ -388,7 +388,7 @@ class StreetRide:
     @property
     def door_station(self):
         """Longitudinal position of the front seat relative to the vehicle centre."""
-        return {5:1.30,11:4.55,12:4.85,17:.34,18:.16}.get(self.actor_kind,.22)
+        return {5:1.30,11:4.55,12:4.85,17:.34,62:.34,18:.16}.get(self.actor_kind,.22)
 
     def strike_walkers(self,previous,elevation,people,on_hit):
         from pnw.traffic import BODY_SIZE
@@ -587,14 +587,14 @@ class StreetRide:
         steer=max(-1.,min(1.,sticks[0]+self.drag[0]+('right' in self.keys)-('left' in self.keys)))
         pedal=max(-1.,min(1.,-sticks[1]+self.drag[1]+('up' in self.keys)-('down' in self.keys)))
         maximum={'car':12.,'motorcycle':16.,'bicycle':6.,'scooter':5.5,'sports-car':62.}[self.kind]
-        maximum={61:32.,11:25.,12:29.,17:40.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
+        maximum={61:32.,11:25.,12:29.,17:40.,62:32.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
         if self.kind=='motorcycle':maximum=16.
         if self.tuned:maximum*=1.12
         target=(pedal if pedal else float(self.cruise))*maximum*(1.-.60*self.damage)
         if self.assist:target=max(0.,min(5.,target))
         else:target=max(-2.5,target)
         change=(target-self.speed)*(-math.expm1(-dt*(3 if target==0 else 1.4)))
-        if self.kind=='sports-car':change=max(-11*dt,min(({61:2.4,11:2.,12:1.5,17:4.,18:9.}.get(self.actor_kind,7.))*(1.3 if self.tuned else 1.)*dt,change))
+        if self.kind=='sports-car':change=max(-11*dt,min(({61:2.4,11:2.,12:1.5,17:4.,62:3.,18:9.}.get(self.actor_kind,7.))*(1.3 if self.tuned else 1.)*dt,change))
         pressure=max(0.,-pedal)
         self.brake_pressure+=(pressure-self.brake_pressure)*(-math.expm1(-dt*18))
         if pressure==0:self.brake_hold=False
