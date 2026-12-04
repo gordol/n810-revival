@@ -15,6 +15,19 @@ from pnw import stream_ground as ground
 
 
 class StreamGroundTests(unittest.TestCase):
+    def test_street_survey_stays_on_paired_mouths_in_both_directions(self):
+        mouths=(((0.,0.),(0.,1.)),((10.,0.),(0.,1.)))
+        self.addCleanup(ground.portal_window.cache_clear)
+        with patch.dict(os.environ,TERRAIN_FINE_DEM='installed.vrt'), \
+             patch('pnw.regional_scenery.database_path',return_value=Path(__file__)), \
+             patch('pnw.portal_terrain.local_mouths',return_value=mouths):
+            for sign in (-1,1):
+                entry=ground.street_window(0.,sign*92.)
+                self.assertEqual(entry,((5./ground.PATCH_STEP,0.),ground.PORTAL_WIDTH))
+                for z in (60.,20.,-20.,-60.,-108.):
+                    self.assertEqual(ground.street_window(0.,sign*z,entry),entry)
+                self.assertEqual(ground.street_window(0.,-sign*125.,entry)[1],ground.FINE_WIDTH)
+
     def test_predict_first_edge_and_simultaneous_corner(self):
         stride=64/ground.PATCH_STEP
         current=(0,0)

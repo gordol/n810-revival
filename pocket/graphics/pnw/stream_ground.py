@@ -22,6 +22,7 @@ from pnw.terrain import IMAGE_SIZE,PATCH_STEP,flight_patch,layout,offline,patch_
 GRID=129
 MEDIUM_WIDTH=1280
 FINE_WIDTH=128
+PORTAL_WIDTH=248  # 1 m spacing within the native 249-column indexed mesh limit.
 # A circling plane keeps the local 10 m surface and its fitted streets in view.
 # This grid still fits in a 16-bit mesh index.
 FLIGHT_WIDTH=2480
@@ -29,6 +30,7 @@ FLIGHT_STRIDE=80
 
 
 def window_reach(width):
+    if width==PORTAL_WIDTH:return width/2-12
     return width/2-120 if width==FLIGHT_WIDTH else width*5/16
 
 
@@ -77,31 +79,62 @@ def online_fine_survey():
     return json.loads(path.read_text())['source'] if shutil.which('gdalwarp') else None
 
 
-def fine_available(x,z):
+def fine_available(key,width):
     if os.environ.get('TERRAIN_FINE_DEM'):return True
     index=os.environ.get('TERRAIN_SURVEY_INDEX')
-    if index:return bool(window_surveys(index,window_key(x,z,FINE_WIDTH)))
+    if index:return bool(window_surveys(index,key,width))
     if offline():return False
-    lon,lat=patch_corner(x,z)
+    lon,lat=patch_corner(*(v*PATCH_STEP for v in key))
     # Geographic envelope of USGS King County x55y528; nodata is checked per sample.
     return -122.3352<=lon<=-122.2006 and 47.5805<=lat<=47.6716 and bool(online_fine_survey())
 
 
 @lru_cache(maxsize=32)
-def window_surveys(index,key):
+def window_surveys(index,key,width=FINE_WIDTH):
     from pnw.terrain_pack import surveys_in
     x,z=(v*PATCH_STEP for v in key)
-    pad=(FINE_WIDTH+1)/2
+    pad=(width+1)/2
     bounds=(*patch_corner(x-pad,z-pad),*patch_corner(x+pad,z+pad))
     return tuple(surveys_in(index,bounds))
 
 
-def pinned_samples(index,key):
+@lru_cache(maxsize=128)
+def portal_window(path,revision,street_key):
+    """Keep adjoining carriageways on one survey as the observer passes the mouth."""
+    from pnw.portal_terrain import local_mouths
+    x,z=(v*PATCH_STEP for v in street_key)
+    cx,cz=math.floor(x/512),math.floor(z/512)
+    mouths=[p for p,_ in local_mouths(path,revision,cx,cz)]
+    if not mouths:return None
+    near=min(mouths,key=lambda p:(math.dist(p,(x,z)),p))
+    # Opposing lanes often have separate mapped endpoints a few metres apart.
+    group=[p for p in mouths if math.dist(p,near)<=48.]
+    center=tuple(round(sum(v)/len(group)) for v in zip(*group))
+    return tuple(v/PATCH_STEP for v in center),PORTAL_WIDTH
+
+
+def street_window(x,z,resident=None):
+    from pnw.regional_scenery import database_path
+    if resident and resident[1]==PORTAL_WIDTH:
+        cx,cz=(v*PATCH_STEP for v in resident[0])
+        if max(abs(x-cx),abs(z-cz))<window_reach(PORTAL_WIDTH):return resident
+    key=window_key(x,z,FINE_WIDTH)
+    if os.environ.get('TERRAIN_FINE_DEM') or os.environ.get('TERRAIN_SURVEY_INDEX'):
+        path=database_path().resolve()
+        if path.is_file():
+            anchor=portal_window(path,path.stat().st_mtime_ns,key)
+            if anchor:
+                cx,cz=(v*PATCH_STEP for v in anchor[0])
+                if max(abs(x-cx),abs(z-cz))<=PORTAL_WIDTH/2-24:return anchor
+    return window_key(x,z,FINE_WIDTH,resident),FINE_WIDTH
+
+
+def pinned_samples(index,key,width=FINE_WIDTH):
     from data_paths import rainier_cache
     from pnw.terrain_pack import install
     # Exact 1 m windows from the earlier online mode already contain usable samples.
     old=rainier_cache()/'streamed-elevation-v1.sqlite'
-    if old.is_file():
+    if width==FINE_WIDTH and old.is_file():
         db=sqlite3.connect(old.resolve().as_uri()+'?mode=ro',uri=True)
         try:
             tile=(*(round(v*PATCH_STEP) for v in key),FINE_WIDTH)
@@ -113,12 +146,12 @@ def pinned_samples(index,key):
             db.close()
     folder=Path(index).parent
     values=None
-    for entry in window_surveys(index,key):
+    for entry in window_surveys(index,key,width):
         source=folder/'fine'/(entry['name']+'.tif')
         if not source.is_file():
             if os.environ.get('POCKET_TERRAIN_ON_DEMAND')!='1':continue
             install(folder,entry)
-        tile=raster_samples(window_raster([str(source)],key,FINE_WIDTH))
+        tile=raster_samples(window_raster([str(source)],key,width,width+1),width+1)
         if values is None:values=tile
         else:
             for i,v in enumerate(values):
@@ -235,27 +268,27 @@ def streamed_patch(key,parent,width,base=None):
     # elevation revision. Disjoint windows use the streamed DEM.
     if width==FLIGHT_WIDTH and baked_flight_window(parent,key):
         return survey_image(key,width),parent.inset.photo(key,parent,None,width)
-    fine=width==FINE_WIDTH
+    fine=width in (FINE_WIDTH,PORTAL_WIDTH)
     source=os.environ.get('TERRAIN_FINE_DEM' if fine else 'TERRAIN_MEDIUM_DEM')
-    size=FLIGHT_WIDTH//10+1 if width==FLIGHT_WIDTH else GRID
+    size=width+1 if fine else FLIGHT_WIDTH//10+1 if width==FLIGHT_WIDTH else GRID
     if source:
         values=raster_samples(window_raster([source],key,width,size),size)
     elif width==FLIGHT_WIDTH:
         raise FileNotFoundError('Flight survey requires an installed medium DEM')
     elif fine and os.environ.get('TERRAIN_SURVEY_INDEX'):
-        values=pinned_samples(os.environ['TERRAIN_SURVEY_INDEX'],key)
+        values=pinned_samples(os.environ['TERRAIN_SURVEY_INDEX'],key,width)
     else:
         values=cached_samples(key,width)
     step=width/(size-1)
     cx,cz=(v*PATCH_STEP for v in key)
     left,bottom=cx-width/2,cz-width/2
     if fine:
-        from pnw.portal_terrain import approaches,fit_approaches
+        from pnw.portal_terrain import approaches,fit_approaches,local_mouths
         from pnw.regional_scenery import database_path
         path=database_path().resolve()
         if path.is_file():
-            segments=approaches(path,path.stat().st_mtime_ns,math.floor(cx/512),math.floor(cz/512))
-            fit_approaches(values,size,step,left,bottom,segments)
+            cell=(path,path.stat().st_mtime_ns,math.floor(cx/512),math.floor(cz/512))
+            fit_approaches(values,size,step,left,bottom,approaches(*cell),local_mouths(*cell))
     valid=False
     for j in range(size):
         for i in range(size):

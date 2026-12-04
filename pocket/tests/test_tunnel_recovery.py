@@ -29,6 +29,15 @@ class TunnelTests(unittest.TestCase):
         self.assertEqual(values[row+17],raw[row+17])
         self.assertEqual(values[row+20],raw[row+20])
 
+    def test_mouth_grade_comes_from_open_pavement(self):
+        size=41
+        values=[8.-.06*z+(4. if z>=16 else 0.) for z in range(size) for x in range(size)]
+        mouth=(20.,18.)
+        fit_approaches(values,size,1.,0.,0.,[(mouth,(20.,0.),4.,0.)],[(mouth,(0.,-1.))])
+        for z in range(16,19):
+            self.assertAlmostEqual(values[z*size+20],8.-.06*z)
+        self.assertAlmostEqual(values[27*size+20],12.-.06*27)
+
     def test_surface_ramp_connects_to_the_portal_across_road_sources(self):
         from pnw.portal_terrain import approaches
         # The bundled ramp uses full precision. The regional network stores decimetres.

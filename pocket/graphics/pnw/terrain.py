@@ -630,7 +630,7 @@ class FlightHorizon:
         self.close_terrain=ground_roll or (agl<=(95 if close else 75) and abs(speed)<=(25 if close else 21))
         return self.close_terrain
 
-    def prime_departure(self,x,z,field,speed,*,agl=0.,ground_roll=False):
+    def prime_departure(self,x,z,field,speed,*,agl=0.,ground_roll=False,street=False):
         """Prepare installed terrain on the outing loader before its first draw."""
         from pnw.stream_ground import FLIGHT_WIDTH,MEDIUM_WIDTH,FINE_WIDTH,window_key
         close=self.select_flight_detail(agl,speed,ground_roll)
@@ -642,10 +642,11 @@ class FlightHorizon:
             return
         self.ahead=((109,entry),rgb,relief,None)
         if close and speed*3<FINE_WIDTH/2:
-            child=(window_key(x,z,FINE_WIDTH),FINE_WIDTH)
+            from pnw.stream_ground import street_window
+            child=street_window(x,z) if street else (window_key(x,z,FINE_WIDTH),FINE_WIDTH)
             from pnw.stream_ground import fine_available
             if not (os.environ.get('TERRAIN_FINE_DEM') or os.environ.get('TERRAIN_SURVEY_INDEX')):return
-            if not fine_available(child[0][0]*PATCH_STEP,child[0][1]*PATCH_STEP):return
+            if not fine_available(*child):return
             try:fine=self.prepare_survey(child,entry,relief[0],field)
             except (ValueError,OSError,ImportError,subprocess.SubprocessError,sqlite3.Error):
                 self.retry[110,child]=time.monotonic()+60.
@@ -654,7 +655,7 @@ class FlightHorizon:
     def prepare_survey(self,entry,parent_entry,parent,field):
         # The outing loader hands ownership to the horizon worker. A fine mesh includes
         # its parent's blended border, so the parent is part of its cache key.
-        from pnw.stream_ground import FLIGHT_WIDTH,streamed_patch,survey_image
+        from pnw.stream_ground import FLIGHT_WIDTH,PORTAL_WIDTH,streamed_patch,survey_image
         if self.survey_base is not field:
             self.survey_windows.clear()
             self.previous_flight_relief.clear()
@@ -667,9 +668,9 @@ class FlightHorizon:
         if relief is None:result=streamed_patch(entry[0],parent,entry[1],field)
         else:result=survey_image(*entry),relief
         self.survey_windows[key]=result
-        # A flight window uses about four times the bytes of a normal window.
+        # Flight and portal windows use about four times the bytes of a normal window.
         # Bound retained area so a long flight cannot keep six large meshes.
-        while sum(4 if entry[1]==FLIGHT_WIDTH else 1 for entry,_ in self.survey_windows)>6:
+        while sum(4 if entry[1] in (FLIGHT_WIDTH,PORTAL_WIDTH) else 1 for entry,_ in self.survey_windows)>6:
             old,(_,relief)=self.survey_windows.popitem(last=False)
             if old[0][1]==FLIGHT_WIDTH:
                 # Retain corrections and mesh for a return pass. Drop the large RGB image.
@@ -703,7 +704,7 @@ class FlightHorizon:
             stream=False
         prediction=None
         if stream:
-            from pnw.stream_ground import MEDIUM_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,window_key,next_window,fine_available,baked_flight_window
+            from pnw.stream_ground import MEDIUM_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,window_key,next_window,fine_available,baked_flight_window,street_window
             close_flight=self.close_terrain if aircraft else None
             medium_width=MEDIUM_WIDTH
             if aircraft and not close_flight:
@@ -724,13 +725,17 @@ class FlightHorizon:
             # can be prepared. Keep the medium survey in view until approach.
             fine=None
             approaching=close_flight is not False and flight_speed*3<FINE_WIDTH/2
-            if approaching:
-                key=window_key(x,z,FINE_WIDTH,self.resident.get(110))
-                if fine_available(key[0]*PATCH_STEP,key[1]*PATCH_STEP):fine=key
-            elif close_flight is not False and 110 in self.resident:
-                key,width=self.resident[110]
-                if width==FINE_WIDTH and max(abs(x-key[0]*PATCH_STEP),abs(z-key[1]*PATCH_STEP))<=width/2:
-                    fine=key
+            if close_flight is not False:
+                candidate=((window_key(x,z,FINE_WIDTH,self.resident.get(110)),FINE_WIDTH)
+                           if aircraft else street_window(x,z,self.resident.get(110)))
+                key,width=candidate
+                approaching=flight_speed*3<width/2
+                if approaching and fine_available(key,width):
+                    fine=candidate
+                elif not approaching and 110 in self.resident:
+                    key,width=self.resident[110]
+                    if max(abs(x-key[0]*PATCH_STEP),abs(z-key[1]*PATCH_STEP))<=width/2:
+                        fine=key,width
             street_key=None  # The survey windows replace the street imagery windows.
             # Prepare at most one upcoming window. Keep its CPU mesh out of the
             # renderer and height queries until the actual position calls for it.
@@ -739,11 +744,19 @@ class FlightHorizon:
                 # that job and the survey build before the next crossing.
                 lead=min(12.,max(3.,self.horizon_seconds+self.survey_seconds))
                 earliest=math.inf
-                for slot,width,current in ((109,medium_width,medium),(110,FINE_WIDTH,fine)):
-                    if current is None or (slot==110 and not approaching):continue
+                for slot,entry in ((109,(medium,medium_width)),(110,fine)):
+                    if entry is None:continue
+                    current,width=entry
+                    if slot==110 and not approaching:continue
                     arrival,key=next_window(x,z,velocity,width,current)
                     if arrival>lead or arrival>=earliest:continue
-                    if slot==110 and not fine_available(key[0]*PATCH_STEP,key[1]*PATCH_STEP):continue
+                    if slot==110:
+                        if not aircraft:
+                            # Predict the actual street key just beyond this window.
+                            t=arrival+.1
+                            key,width=street_window(x+velocity[0]*t,z+velocity[1]*t)
+                            if (key,width)==fine:continue
+                        if not fine_available(key,width):continue
                     prediction=(slot,(key,width))
                     earliest=arrival
         neighborhood=(west,east,south,north,radius,local_landmarks,(medium,medium_width,fine,prediction) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
@@ -755,7 +768,7 @@ class FlightHorizon:
         }
         if stream:
             wanted={109:(medium,medium_width)}
-            if fine:wanted[110]=(fine,FINE_WIDTH)
+            if fine:wanted[110]=fine
         if radius:
             # Slots 25..27 are always reserved for detailed landmark scenery.
             for i,key in enumerate(LANDMARKS):

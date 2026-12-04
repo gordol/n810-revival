@@ -65,7 +65,7 @@ def prepare_outing(outing,ground_source):
             else:
                 vehicle=StreetRide(kind)
                 x,z=ferries.SERVICES[terminal[1]].road_exit(0)[:2] if terminal else (vehicle.x,vehicle.z)
-                horizon.prime_departure(x,z,field,vehicle.speed)
+                horizon.prime_departure(x,z,field,vehicle.speed,street=True)
             departure=vehicle,horizon
     return world,BridgeRoads(ground),StreetObstacles(mesh,solid_vertices),departure
 
@@ -3080,8 +3080,12 @@ class RainierView:
                 stand,prepared_walls=self.neighborhood.drive(x,z,heading,speed,terrain,field,self.traffic_bridges,airborne=airborne)
             else:
                 stand=self.neighborhood.update(x,z,terrain,bool(airborne),field,self.on_city_foot(),self.traffic_bridges)
+            previous=self.elevation
             self.present_flight_elevation(ctx)
             terrain=self.elevation
+            if terrain is not previous and not self.glider:
+                _,eye,_=self.eye_position(x,z)
+                self.frame_camera=((x,eye,z,yaw,pitch),rect[2]/rect[3])
             opening_key=(math.floor(x/32),math.floor(z/32),terrain)
             if self.upload or opening_key!=self.opening_key:
                 openings=self.traffic_bridges.openings(*opening_key)

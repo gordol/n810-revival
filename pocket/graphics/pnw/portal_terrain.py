@@ -25,6 +25,13 @@ def portal_cells(path,revision):
     return cells
 
 
+@lru_cache(maxsize=64)
+def local_mouths(path,revision,cx,cz):
+    cells=portal_cells(path,revision)
+    return tuple(row for i in range(cx-1,cx+2) for j in range(cz-1,cz+2)
+                 for row in cells.get((i,j),()))
+
+
 @lru_cache(maxsize=2)
 def fixed_approach_cells(path,revision):
     """The bundled freeway ramps are drawn separately from the regional road tiles."""
@@ -80,8 +87,7 @@ def neighboring_lanes(path,cx,cz,mouths):
 
 @lru_cache(maxsize=48)
 def approaches(path,revision,cx,cz):
-    cells=portal_cells(path,revision)
-    mouths=[row for i in range(cx-1,cx+2) for j in range(cz-1,cz+2) for row in cells.get((i,j),())]
+    mouths=local_mouths(path,revision,cx,cz)
     if not mouths:return ()
     fixed=fixed_approach_cells(path,revision)
     arms=defaultdict(dict)
@@ -109,7 +115,7 @@ def approaches(path,revision,cx,cz):
     return traced+tuple(neighboring_lanes(path,cx,cz,mouths))
 
 
-def fit_approaches(values,size,step,left,bottom,segments):
+def fit_approaches(values,size,step,left,bottom,segments,mouths=()):
     """Remove bank and overpass returns inside the pavement before building its mesh."""
     if not segments:return
     raw=values[:]
@@ -118,6 +124,7 @@ def fit_approaches(values,size,step,left,bottom,segments):
         j=round((z-bottom)/step)
         if not (0<=i<size and 0<=j<size):return math.nan
         return raw[j*size+i]
+    directions=dict(mouths)
     nearest={}  # In overlapping shoulders, fit each pixel to its nearest lane.
     for (ax,az),(bx,bz),width,station in segments:
         reach=width+2.
@@ -135,6 +142,15 @@ def fit_approaches(values,size,step,left,bottom,segments):
             samples=(sample(x+n*dz,z-n*dx) for n in (-width*.72,-width*.36,0.,width*.36,width*.72))
             valid=[v for v in samples if -500<v<6000]
             return sorted(valid)[(len(valid)-1)//2] if len(valid)>=3 else math.inf
+        # At a real mouth the next survey sample can be the top of the roof.
+        # Carry the grade of the open pavement through the last few metres.
+        direction=directions.get((ax,az))
+        outside=min(8.,length/2)
+        threshold=None
+        if direction and outside>=4. and dx*direction[0]+dz*direction[1]>.75*math.hypot(*direction):
+            h1,h2=floor(outside),floor(2*outside)
+            if math.isfinite(h1) and math.isfinite(h2):
+                threshold=h1,max(-.085,min(.085,(h2-h1)/outside))
         n=max(1,math.ceil(length/4.))
         heights=[]
         for k in range(n+1):
@@ -143,6 +159,9 @@ def fit_approaches(values,size,step,left,bottom,segments):
             before,after=floor(at-8.),floor(at+8.)
             if all(math.isfinite(h) for h in (before,center,after)):
                 center=max(min(before,after)-.72,min(max(before,after)+.72,center))
+            if threshold and at<outside:
+                h,slope=threshold
+                center=h+slope*(at-outside)
             heights.append(center)
         for j in range(j0,j1+1):
             z=bottom+j*step-az

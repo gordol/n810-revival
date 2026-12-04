@@ -20,7 +20,7 @@ void pocket_scene_marine_fog(void *ptr,float amount){
 static GLuint rainier_program(void){
  const char *vs="#version 120\n"
   "varying vec3 pos,relativePos;varying vec4 tint;varying float distanceToEye;"
-  "uniform float mediumSamples;uniform int fitBaked;uniform sampler2D mediumDelta,fineDelta;uniform vec3 mediumWindow,fineWindow;"
+  "uniform float mediumSamples,fineSamples;uniform int fitBaked;uniform sampler2D mediumDelta,fineDelta;uniform vec3 mediumWindow,fineWindow;"
   "float surveyOffset(vec2 uv,sampler2D grid,float samples){vec2 p=clamp(uv,0.,1.)*(samples-1.);vec2 cell=min(floor(p),vec2(samples-2.));vec2 f=p-cell;"
   "vec2 xy=(cell+.5)/samples;float step=1./samples;float b=texture2D(grid,xy+vec2(step,0.)).r,c=texture2D(grid,xy+vec2(0.,step)).r;"
   "if(f.x+f.y<=1.){float a=texture2D(grid,xy).r;return a+(b-a)*f.x+(c-a)*f.y;}"
@@ -28,7 +28,7 @@ static GLuint rainier_program(void){
   "uniform vec3 waterEye;uniform float poseBlend;uniform int skyPass;"
   "void main(){if(skyPass!=0){pos=gl_Vertex.xyz;relativePos=pos;distanceToEye=0.;tint=vec4(1.);gl_Position=gl_Vertex;return;}pos=mix(gl_Vertex.xyz,gl_MultiTexCoord0.xyz,poseBlend);tint=gl_Color;"
   "if(fitBaked!=0 && abs(tint.a-.193)>.0001 && (tint.a<.1969 || tint.a>.2191)){vec2 f=pos.xz-fineWindow.xy,m=pos.xz-mediumWindow.xy;"
-  "if(fineWindow.z>0. && max(abs(f.x),abs(f.y))<=fineWindow.z)pos.y+=surveyOffset(.5+f/(2.*fineWindow.z),fineDelta,129.);"
+  "if(fineWindow.z>0. && max(abs(f.x),abs(f.y))<=fineWindow.z)pos.y+=surveyOffset(.5+f/(2.*fineWindow.z),fineDelta,fineSamples);"
   "else if(mediumWindow.z>0. && max(abs(m.x),abs(m.y))<=mediumWindow.z)pos.y+=surveyOffset(.5+m/(2.*mediumWindow.z),mediumDelta,mediumSamples);}"
   "relativePos=pos-waterEye;"
   "vec4 eye=gl_ModelViewMatrix*vec4(pos,1.);"
@@ -953,7 +953,7 @@ int pocket_scene_survey_delta(void *ptr,unsigned slot,const float *delta){
  s->survey_window[i][2]=0;s->survey_extent[i]=0;
  if(!delta)return 0;
  unsigned samples=s->flight_columns[slot];
- if(samples<2 || samples!=s->flight_rows[slot] || (slot==110 && samples!=129))return SDL_SetError("Invalid survey correction grid");
+ if(samples<2 || samples!=s->flight_rows[slot])return SDL_SetError("Invalid survey correction grid");
  glPushAttrib(GL_TEXTURE_BIT);glActiveTexture(GL_TEXTURE6);
  glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
  glPixelStorei(GL_UNPACK_ALIGNMENT,4);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
@@ -1644,6 +1644,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1i(glGetUniformLocation(s->rainier_program,"mediumDelta"),6);
  glUniform1i(glGetUniformLocation(s->rainier_program,"fineDelta"),7);
  if(lens==-2){
+  glUniform1f(glGetUniformLocation(s->rainier_program,"fineSamples"),s->flight_columns[110]);
   glUniform1f(glGetUniformLocation(s->rainier_program,"mediumSamples"),s->flight_columns[109]);
   glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,s->survey_delta[0]?s->survey_delta[0]:s->empty_map);
   glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D,s->survey_delta[1]?s->survey_delta[1]:s->empty_map);glActiveTexture(GL_TEXTURE0);
