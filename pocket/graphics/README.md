@@ -26,6 +26,10 @@ and other outings. Use `make gui` to open the full desktop. Both commands set up
 SDL2 and a local Python environment on the Mac. Apple Silicon uses the GPU for
 map and background effects by default. The 3D scene uses OpenGL.
 
+To drive the Seattle SR 99 tunnel with the installed Puget Sound scenery, run
+`make gui EXTRA="--outing sr99-southbound"`. Use `sr99-northbound` to start on
+the S Royal Brougham Way approach.
+
 On Debian:
 
 ```sh

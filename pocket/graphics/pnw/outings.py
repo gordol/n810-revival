@@ -48,6 +48,13 @@ WATER_RIDES={'Sport runabout on Commencement Bay':'speedboat','Motor yacht on Co
              'Jet ski on Commencement Bay':'jet-ski'}
 OUTINGS.update(WATER_RIDES)
 
+# Manual drive starts in Sound map metres. The second point sets the approach
+# heading, and the last point marks the exit on the opposite end of the tunnel.
+SR99_DRIVES = {
+    'sr99-northbound': ((-11812.0285, 40503.0690), (-11812.1, 40504.1), (-12507.6, 43739.2)),
+    'sr99-southbound': ((-12519.7806, 43763.9897), (-12521.5, 43757.8), (-11837.5, 40757.1)),
+}
+
 ROAD_RIDES={'Market delivery car':'car','Market motorcycle':'motorcycle','Market bicycle':'bicycle'}
 ROAD_RIDES.update({f'Tacoma {kind}':f'tacoma-{kind}' for kind in ('car','motorcycle','bicycle')})
 from pnw.scenic_highways import STARTS as SCENIC_DRIVES
@@ -410,14 +417,20 @@ class StreetRide:
         import os
         from pnw.seattle_places import delivery_route,street_lines,tacoma_corridor
         self.overhead=False
-        self.kind=kind.removeprefix('tacoma-')
+        self.tunnel_drive = kind in SR99_DRIVES
+        self.kind = 'car' if self.tunnel_drive else kind.removeprefix('tacoma-')
         fleet={'beetle':61,'pickup':17,'electric':18,'motorbike':19,'atv':39,'dirt-bike':40,'dune-buggy':41,'golf-cart':42,'moped':43}
         self.overhead=kind in TRAIL_RIDES.values() or self.kind in ('bicycle','motorcycle','scooter')
         self.scenic=SCENIC_DRIVES.get(kind)
         if kind in fleet or self.scenic:self.kind='sports-car'
         self.assist=os.environ.get('POCKET_KID_MODE')=='1'
-        self.route=(next(points for name,_,points,_,_ in street_lines('tacoma') if name=='Dock Street' and len(points)>=30)
-                    if kind.startswith('tacoma-') else delivery_route())
+        if self.tunnel_drive:
+            self.route = SR99_DRIVES[kind]
+            self.assist = False
+        elif kind.startswith('tacoma-'):
+            self.route = next(points for name,_,points,_,_ in street_lines('tacoma') if name=='Dock Street' and len(points)>=30)
+        else:
+            self.route = delivery_route()
         if self.kind=='sports-car':
             lines=tacoma_corridor()
             self.route=lines[0][2]+tuple(p for line in lines[1:] for p in line[2][1:])
@@ -673,6 +686,9 @@ class StreetRide:
         if self.shop_target or self.poi_target:
             name,point=self.shop_target or self.poi_target
             return point,name,math.dist(here,point)
+        if self.tunnel_drive:
+            exit_point = self.route[-1]
+            return exit_point, 'SR 99 exit', math.dist(here, exit_point)
         position=corridor_position(*here)
         marks=corridor_milestones()
         if position:
@@ -686,6 +702,7 @@ class StreetRide:
         draw_vehicle_map(ink,width,height,self.x,self.z,self.heading,self.speed,self)
 
     def hint(self):
+        if self.tunnel_drive:return f'SR 99 · {mph(self.speed)}'
         if self.scenic:return f'{self.scenic[0]} · {mph(self.speed)}'
         if self.kind=='sports-car':
             if self.delivered:return 'Arrived · Dock Street, Tacoma'

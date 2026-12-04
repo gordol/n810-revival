@@ -219,7 +219,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     p.add_argument('--state',type=Path,default=Path.home()/'.local/state/current-world/graphics')
     from pnw.neighborhood_visits import VISITS
-    p.add_argument('--outing',choices=(*VISITS,'mountain-drive','olympic-drive','colman-car','pier50-bicycle','tahlequah-ferry','ferry','bremerton-ferry','vashon-ferry','southworth-vashon','bremerton-fast','vashon-water-taxi','atv','dirt-bike','dune-buggy','golf-cart','moped','pickup','electric','motorbike','kayak','agua-kayak','canoe','seaplane','helicopter','hospital-helicopter','boat','speedboat','yacht','sailboat','jet-ski','sounder','cascades','link','tline','jet','thun','hangar','scuba','market','bakery','gum','car','sports-car','scooter','motorcycle','bicycle','tacoma-car','tacoma-motorcycle','tacoma-bicycle'),help='Open directly at a regional destination or in a vehicle')
+    p.add_argument('--outing',choices=(*VISITS,'sr99-northbound','sr99-southbound','mountain-drive','olympic-drive','colman-car','pier50-bicycle','tahlequah-ferry','ferry','bremerton-ferry','vashon-ferry','southworth-vashon','bremerton-fast','vashon-water-taxi','atv','dirt-bike','dune-buggy','golf-cart','moped','pickup','electric','motorbike','kayak','agua-kayak','canoe','seaplane','helicopter','hospital-helicopter','boat','speedboat','yacht','sailboat','jet-ski','sounder','cascades','link','tline','jet','thun','hangar','scuba','market','bakery','gum','car','sports-car','scooter','motorcycle','bicycle','tacoma-car','tacoma-motorcycle','tacoma-bicycle'),help='Open directly at a regional destination or in a vehicle')
     p.add_argument('--explore',action='store_true',help='Open Rainier Walk and Northwest outings at startup')
     p.add_argument('--mobile-shell',action='store_true')
     p.add_argument('--ui-scale',type=int,choices=(1,2,3,4),default=2 if os.environ.get('POCKET_TERMUX')=='1' else 1,help='Scale desktop pixels and pointer targets together')
@@ -258,7 +258,7 @@ def main():
             platform.registry.open('rainier-walk')
             if args.outing:
                 view=next((v for v in platform.pixel_apps if v.name=='Rainier walk'),None)
-                if view is None:raise SystemExit('Direct flight requires the OpenGL renderer.')
+                if view is None:raise SystemExit('Direct outings require the OpenGL renderer. Start with make gui or set SDL_RENDER_DRIVER=opengl.')
                 view.start_outing(args.outing)
         if window:
             for room,control in list(getattr(window,'controls',{}).items()):

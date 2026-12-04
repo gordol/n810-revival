@@ -1056,6 +1056,20 @@ class OutingTests(unittest.TestCase):
         self.assertLess(math.dist(pnw.ride_pose('ferry',2*duration)[:2],pnw.FERRY[0]),.001)
         self.assertAlmostEqual(pnw.ride_pose('wheel',50)[4]-pnw.ride_pose('wheel',0)[4],46)
 
+    def test_manual_sr99_starts_face_into_the_tunnel(self):
+        from unittest.mock import patch
+        for direction, heading in [('northbound', -.06925), ('southbound', -2.87065)]:
+            with self.subTest(direction=direction), patch.dict('os.environ', POCKET_KID_MODE='1'):
+                ride = pnw.StreetRide(f'sr99-{direction}')
+                self.assertEqual(ride.kind, 'car')
+                self.assertFalse(ride.assist)
+                self.assertAlmostEqual(ride.heading, heading, places=3)
+                self.assertEqual(ride.heading, ride.chase_heading)
+                target, label, distance = ride.drive_guidance()
+                self.assertEqual(label, 'SR 99 exit')
+                self.assertGreater(distance, 3000)
+                self.assertEqual(target[1] > ride.z, direction == 'northbound')
+
     def test_city_rides_and_assisted_deliveries(self):
         from unittest.mock import patch
         from pnw.seattle_places import on_road
