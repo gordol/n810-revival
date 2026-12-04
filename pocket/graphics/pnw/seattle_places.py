@@ -1074,13 +1074,18 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     return section_point(end,lateral,rise)
                 outer=half+.42
                 for lo,hi,low,high in ((-outer,-half,-.65,5.1),(half,outer,-.65,5.1),
-                                       (-outer,outer,5.1,5.55),(-half,half,-1.2,0.)):
+                                       (-outer,outer,5.1,5.55)):
                     quad([rim(lo,low),rim(hi,low),rim(hi,high),rim(lo,high)],(.53,.54,.52),0.)
                 # Give the lintel a top surface where it emerges from a bank.
                 back=1. if not end else -1.
                 a,b=rim(-outer,5.55),rim(outer,5.55)
                 quad([a,b,(b[0]+back*dx,b[1],b[2]+back*dz),
                           (a[0]+back*dx,a[1],a[2]+back*dz)],(.54,.55,.53),0.)
+                # Lap the threshold under the approach. A vertical skirt here
+                # would create a collision wall across the lane on a grade.
+                a,b=rim(-half,0.),rim(half,0.)
+                quad([a,b,(b[0]-back*dx,b[1]-1.2,b[2]-back*dz),
+                          (a[0]-back*dx,a[1]-1.2,a[2]-back*dz)],(.30,.31,.31),.249)
         if coarse and not passage:
             # Retain the full deck profile at flight distance. Fine railings,
             # fixtures and lane stripes belong to the nearby geometry.

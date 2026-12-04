@@ -57,6 +57,20 @@ class TunnelTests(unittest.TestCase):
             return faces[0]
         self.assertEqual(set(floor(spans[0])[1:3]),{floor(spans[1])[0],floor(spans[1])[-1]})
 
+    def test_pavement_overlap_at_the_portal_does_not_block_the_lane(self):
+        from pnw.vehicle_impact import StreetObstacles
+        span=(1,'tunnel',4.75,(0.,0.),(0.,8.),8.,0.,0.)
+        with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
+            roads=BridgeRoads(lambda *_:0.)
+        mesh=[]
+        def quad(points,color,material):
+            for i in (0,1,2,0,2,3):mesh.extend((*points[i],*color,material))
+        bridge_sections([span],lambda *_:0.,quad,lambda *a,**k:None,{}.get,roads=roads)
+        walls=StreetObstacles(mesh,len(mesh)//7)
+        for z in (0.,8.):
+            self.assertIsNone(walls.contact(0.,z,-.2,.95))
+            self.assertIsNotNone(walls.contact(4.7,z,1.,.95))
+
     def test_tow_waits_hooks_and_clears_a_disabled_car_on_the_lower_road(self):
         route=make_route([(0,0),(0,100)],lane_count=1,decks={((0,0),(0,100)):4})
         wreck=Body(0,20,0,0,0,0,1500,2,.95,elevation=-19.)
