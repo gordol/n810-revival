@@ -641,8 +641,11 @@ class FlightHorizon:
             self.retry[109,entry]=time.monotonic()+60.
             return
         self.ahead=((109,entry),rgb,relief,None)
-        if close and speed*3<FINE_WIDTH/2 and os.environ.get('TERRAIN_FINE_DEM'):
+        if close and speed*3<FINE_WIDTH/2:
             child=(window_key(x,z,FINE_WIDTH),FINE_WIDTH)
+            from pnw.stream_ground import fine_available
+            if not (os.environ.get('TERRAIN_FINE_DEM') or os.environ.get('TERRAIN_SURVEY_INDEX')):return
+            if not fine_available(child[0][0]*PATCH_STEP,child[0][1]*PATCH_STEP):return
             try:fine=self.prepare_survey(child,entry,relief[0],field)
             except (ValueError,OSError,ImportError,subprocess.SubprocessError,sqlite3.Error):
                 self.retry[110,child]=time.monotonic()+60.

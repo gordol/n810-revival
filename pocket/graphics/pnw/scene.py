@@ -39,7 +39,7 @@ from vegetation import ground_color, noise
 GROUND_ROLL=('boarding','taxi','parked','takeoff','rollout')
 
 def prepare_outing(outing,ground_source):
-    from pnw.outings import build_world
+    from pnw.outings import StreetRide,build_world,is_road_ride
     world=build_world(outing)
     if outing in ('hoh','scuba',*market_visit.FLOORS):return world,None,None,None
     from pnw.seattle_places import BridgeRoads
@@ -48,18 +48,26 @@ def prepare_outing(outing,ground_source):
     solid_vertices=world[6]
     @lru_cache(maxsize=32768)
     def ground(x,z):return surface(field,x,z)
-    flight=None
-    if (outing in AIRCRAFT and ground_source=='Aerial' and os.environ.get('POCKET_TERRAIN_STREAM')=='1'
-            and os.environ.get('TERRAIN_MEDIUM_DEM') and not getattr(field,'survey',None)):
+    departure=None
+    terminal=ferries.STARTS.get(outing)
+    kind=terminal[0] if terminal else outing
+    if ((outing in AIRCRAFT or is_road_ride(kind)) and ground_source=='Aerial'
+            and os.environ.get('POCKET_TERRAIN_STREAM')=='1' and os.environ.get('TERRAIN_MEDIUM_DEM')
+            and not getattr(field,'survey',None)):
         from pnw.terrain import FlightHorizon,offline
         if offline() or os.environ.get('TERRAIN_AERIAL'):
-            craft=regional_vehicle(outing,Elevation(field))
             horizon=FlightHorizon()
-            agl=craft.altitude-ground(craft.x,craft.z)
-            if agl<600:
-                horizon.prime_departure(craft.x,craft.z,field,craft.speed,agl=agl,ground_roll=craft.roll_state in GROUND_ROLL)
-            flight=craft,horizon
-    return world,BridgeRoads(ground),StreetObstacles(mesh,solid_vertices),flight
+            if outing in AIRCRAFT:
+                vehicle=regional_vehicle(outing,Elevation(field))
+                agl=vehicle.altitude-ground(vehicle.x,vehicle.z)
+                if agl<600:
+                    horizon.prime_departure(vehicle.x,vehicle.z,field,vehicle.speed,agl=agl,ground_roll=vehicle.roll_state in GROUND_ROLL)
+            else:
+                vehicle=StreetRide(kind)
+                x,z=ferries.SERVICES[terminal[1]].road_exit(0)[:2] if terminal else (vehicle.x,vehicle.z)
+                horizon.prime_departure(x,z,field,vehicle.speed)
+            departure=vehicle,horizon
+    return world,BridgeRoads(ground),StreetObstacles(mesh,solid_vertices),departure
 
 @lru_cache(maxsize=1)
 def valley_floor():
@@ -2072,7 +2080,7 @@ class RainierView:
         if self.travel_job and self.travel_job.done():
             try:
                 prepared=self.travel_job.result()
-                if self.pending_outing:world,bridges,walls,flight=prepared
+                if self.pending_outing:world,bridges,walls,departure=prepared
                 else:world=prepared
             except Exception as error:
                 self.travel_error=str(error)
@@ -2097,10 +2105,13 @@ class RainierView:
                 self.review_key=self.notebook=None
                 owner.cancel_keys()
                 self.needle_deck=False
-                from pnw.outings import ROAD_RIDES,SR99_DRIVES,TRAIL_RIDES,StreetRide
+                from pnw.outings import StreetRide,is_road_ride
                 terminal=ferries.STARTS.get(self.pending_outing)
                 kind=terminal[0] if terminal else self.pending_outing
-                self.road=StreetRide(kind) if kind in ROAD_RIDES.values() or kind in TRAIL_RIDES.values() or kind in SR99_DRIVES else None
+                self.road=None
+                if is_road_ride(kind):
+                    if departure:self.road,self.flight_horizon=departure
+                    else:self.road=StreetRide(kind)
                 self.outing=('tacoma' if self.pending_outing.startswith('tacoma-') else 'market') if self.road else self.pending_outing
                 self.lookout_site=self.meadow_site=None
                 self.flower_sites=[]
@@ -2124,7 +2135,7 @@ class RainierView:
                     if self.outing=='hospital-helicopter':
                         self.outing='helicopter'
                     if self.outing in AIRCRAFT or self.outing in ('canoe','kayak','boat','helicopter',*coastal_sites.CRAFT):
-                        if flight:self.glider,self.flight_horizon=flight
+                        if departure:self.glider,self.flight_horizon=departure
                         else:self.glider=regional_vehicle(self.outing,self.elevation)
                         if self.outing=='helicopter':self.parked_helicopter=None
                         if self.pending_outing=='agua-kayak':

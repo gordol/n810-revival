@@ -379,6 +379,10 @@ def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False)
     return mesh
 
 
+def is_road_ride(kind):
+    return kind in ROAD_RIDES.values() or kind in TRAIL_RIDES.values() or kind in SR99_DRIVES
+
+
 class StreetRide:
     """First-person street ride with an optional flower delivery at the market."""
     @property

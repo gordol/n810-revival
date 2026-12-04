@@ -382,6 +382,25 @@ class OutingTests(unittest.TestCase):
             self.assertIs(build.call_args.args[1],tiles[0][3][0])
             self.assertEqual(build.call_count,2)
 
+    def test_tunnel_drives_open_with_both_surveys_at_the_car(self):
+        from array import array
+        from unittest.mock import patch
+        from pnw.scene import prepare_outing
+        field=object()
+        world=(field,None,array('f'),None,None,None,0)
+        pack={'POCKET_TERRAIN_STREAM':'1','POCKET_TERRAIN_OFFLINE':'1',
+              'TERRAIN_MEDIUM_DEM':'medium','TERRAIN_FINE_DEM':'fine'}
+        for kind in pnw.SR99_DRIVES:
+            with self.subTest(kind=kind), patch.dict('os.environ',pack), patch.object(
+                    pnw,'build_world',return_value=world), patch('pnw.seattle_places.BridgeRoads'), patch(
+                    'pnw.stream_ground.streamed_patch',side_effect=lambda *args:(b'photo',(object(),object()))) as build:
+                *_,(car,horizon)=prepare_outing(kind,'Aerial')
+                self.addCleanup(horizon.close)
+                _,tiles=horizon.visible_updates(car.x,car.z,field,'Street')
+                self.assertEqual([tile[0] for tile in tiles],[109,110])
+                self.assertEqual(build.call_count,2)
+                self.assertIs(build.call_args.args[1],tiles[0][3][0])
+
     def test_orbit_reuses_completed_survey_after_reversing(self):
         from unittest.mock import patch
         import os
