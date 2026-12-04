@@ -91,7 +91,7 @@ class RoadSurfaceTests(unittest.TestCase):
         terrain=lambda x,z:.25*x
         span=(5,'motorway_link',2.4,(0.,0.),(0.,10.),10.,.055,.06)
         faces=[]
-        bridge_sections([span],terrain,lambda vertices,*_:faces.append(vertices),lambda *args,**kwargs:None,{})
+        bridge_sections([span],terrain,lambda vertices,*_:faces.append(vertices),lambda *args,**kwargs:None,{}.get)
         with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
             roads=BridgeRoads(terrain)
         for x,y,z in (faces[0][0],faces[0][-1]):
@@ -123,6 +123,67 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertEqual(roads.lane_height(0,10,math.pi/2,12.),12.)
             self.assertEqual(roads.lane_height(12,10,0.,12.),12.)
             self.assertEqual(roads.lane_height(0,10,0.,12.,2),12.)
+
+    def test_tunnel_keeps_its_portals_and_level_floor_across_the_hillside(self):
+        from pnw.seattle_places import passage_profile,bridge_sections
+        stations=[0.,20.,50.,100.,140.]
+        heights=passage_profile(stations,[3.,0.,19.,-3.,4.])
+        self.assertEqual((heights[0],heights[-1]),(3.,4.))
+        for a,b,y,h in zip(stations,stations[1:],heights,heights[1:]):
+            self.assertLessEqual(abs(h-y),.085*(b-a)+1e-9)
+        ground=lambda x,z:10.+x*.5
+        span=(3,'tunnel',4.,(0.,0.),(0.,20.),20.,4.,0.)
+        with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
+            roads=BridgeRoads(ground)
+        faces=[]
+        bridge_sections([span],ground,lambda vertices,*_:faces.append(vertices),lambda *args:None,{}.get)
+        roads.deck=3
+        for x,y,z in faces[0]:
+            self.assertEqual(y,4.)
+            self.assertEqual(roads.sample(x,z,ground(x,z)),y)
+            self.assertEqual(roads.lane_height(x,z,0.,ground(x,z),3),y)
+
+    def test_streaming_half_a_bent_bridge_preserves_all_its_geometry(self):
+        from pnw.seattle_places import bridge_mesh
+        ground=lambda x,z:0.
+        a=(0.,0.);b=(0.,20.);c=(12.,36.)
+        spans=[(1,'motorway',4.,a,b,20.,6.,0.),(1,'motorway',4.,b,c,20.,6.,0.),
+               (2,'motorway_link',2.,(6.,32.),(20.,32.),14.,6.,0.)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=spans):
+            roads=BridgeRoads(ground)
+        def mesh(parts):
+            faces=[]
+            bridge_mesh(ground,lambda *args:faces.append(args),lambda *args,rotation:faces.append((*args,rotation)),parts,roads=roads)
+            return faces
+        self.assertEqual(mesh(spans[:2]),mesh(spans[:1])+mesh(spans[1:2]))
+
+    def test_walking_out_of_car_in_connected_ramp_overlap_keeps_deck(self):
+        from pnw.scene import RainierView
+        from pnw.outings import StreetRide
+        from geometry import HeightField,Vec
+        ground=lambda x,z:0.
+        fork=(0.,0.)
+        length=math.hypot(5,60)
+        spans=[(1,'motorway',4.,fork,(0.,60.),60.,4.,0.),
+               (2,'motorway_link',3.,fork,(5.,60.),length,4.,0.),
+               (3,'motorway',6.,(4.,-60.),(4.,60.),120.,10.,0.)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=spans):
+            roads=BridgeRoads(ground)
+        roads.deck,roads.last_position,roads.last_height=1,(3.,55.),4.
+        view=RainierView(SimpleNamespace())
+        view.world=(HeightField(2,2,Vec(0,0,0),100,100,(0,)*4,'meters'),None)
+        view.regional=True
+        view.outing='market'
+        car=view.road=StreetRide('sports-car')
+        car.bridge_roads=roads
+        car.x,car.z,car.heading=3.,55.,math.pi
+        self.assertTrue(view.change_car())
+        x,z=view.trip_pose[:2]
+        self.assertGreater(x,4)
+        self.assertEqual(view.walk_bridges.deck,2)
+        self.assertEqual(view.walk_bridges.last_position,(x,z))
+        self.assertEqual(view.walk_height(x,z),4.)
+        self.assertEqual(car.bridge_roads.deck,1)
 
     def test_ground_median_opens_only_on_ground_ramp(self):
         from pnw.seattle_places import ground_ramp_cells,inside_ground_ramp
@@ -181,7 +242,7 @@ class RoadSurfaceTests(unittest.TestCase):
             mesh=[]
             other=(*merge[:-2],6.+offset,0.)
             bridge_sections([span],lambda x,z:0.,lambda pts,color,*_:mesh.append((pts,color)),
-                            lambda *args:None,{(0,0):[span,other]})
+                            lambda *args:None,{(0,0):[span,other]}.get)
             rails=[(p[0][2],p[1][2]) for p,c in mesh if c==(.48,.48,.45) and p[0][0]==7.]
             self.assertEqual(rails,expected)
 

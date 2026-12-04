@@ -1081,30 +1081,36 @@ class RainierView:
         if self.road:
             road=self.road
             if road.has_car_camera or road.kind in ('motorcycle','bicycle','scooter'):
+                from copy import copy
+                sn,cs=math.sin(road.heading),math.cos(road.heading)
+                length=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]
+                for side,along in ((-1.7,road.door_station),(1.7,road.door_station),(0,-length-.8),(0,length+.8),(0,0)):
+                    u,v=road.x+cs*side+sn*along,road.z-sn*side+cs*along
+                    probe=copy(road.bridge_roads)
+                    if probe and probe.deck is not None:
+                        level=probe.sample(u,v,self.terrain_height(u,v),True)
+                        if probe.deck is None:continue
+                    else:level=self.walk_height(u,v)
+                    if (u,v)!=(road.x,road.z) and any(w and w.contact(u,v,level+.65,.32)
+                                                     for w in (self.street_walls,self.nearby_walls)):continue
+                    self.walk_bridges=probe
+                    self.trip_pose=(u,v,math.atan2(road.x-u,road.z-v),.08)
+                    self.door_transition=(self.age,road,(u,v),False)
+                    break
+                else:
+                    self.photo_hint='No supported exit beside vehicle'
+                    self.hint_until=self.age+2.
+                    self.pixel_dirty=True
+                    return True
                 road.cancel_input()
                 road.cruise=road.siren=False
                 road.stop_target=None
                 road.speed=road.spin=road.slip=0.
-                from copy import copy
-                self.walk_bridges=copy(road.bridge_roads)
                 road.recovery=None
                 road.parked_at=self.age
                 self.parked_cars.append(road)
                 self.patrol_owner=road if road.patrol else None
                 self.third_person=True
-                sn,cs=math.sin(road.heading),math.cos(road.heading)
-                length=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]
-                for side,along in ((-1.7,road.door_station),(1.7,road.door_station),(0,-length-.8),(0,length+.8),(0,0)):
-                    u,v=road.x+cs*side+sn*along,road.z-sn*side+cs*along
-                    if self.walk_bridges and self.walk_bridges.deck is not None:
-                        probe=copy(self.walk_bridges)
-                        probe.sample(u,v,self.terrain_height(u,v),True)
-                        if probe.deck is None:continue
-                    if (u,v)!=(road.x,road.z) and any(w and w.contact(u,v,self.walk_height(u,v)+.65,.32)
-                                                     for w in (self.street_walls,self.nearby_walls)):continue
-                    self.trip_pose=(u,v,math.atan2(road.x-u,road.z-v),.08)
-                    self.door_transition=(self.age,road,(u,v),False)
-                    break
             self.road=None
         elif self.camera and self.on_city_foot():
             from pnw.outings import StreetRide
@@ -2319,11 +2325,11 @@ class RainierView:
                 road.speed=road.slip=road.spin=0.
                 road.cruise=False
             deck=road.bridge_roads
-            old_deck,old_level=deck.deck,deck.last_height
+            old_deck,old_level,old_position=deck.deck,deck.last_height,deck.last_position
             level=deck.sample(owner.x,owner.z,self.terrain_height(owner.x,owner.z),update=True)
             if old_deck is not None and deck.deck is None and abs(level-old_level)>1.:
                 # A barrier is a contact, not an exit onto the road far below.
-                deck.deck,deck.last_height=old_deck,old_level
+                deck.deck,deck.last_height,deck.last_position=old_deck,old_level,old_position
                 road.x,road.z=owner.x,owner.z=old
                 road.speed=road.slip=road.spin=0.
                 road.cruise=False

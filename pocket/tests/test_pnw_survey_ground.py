@@ -119,6 +119,16 @@ class SurveyGroundTests(unittest.TestCase):
                 self.assertEqual(heights.cell_detail(int(x//512),int(z//512))[1],signature)
                 for dx,dz in ((0,0),(5,2),(-30,50)):
                     self.assertEqual(heights(x+dx,z+dz),surface(field,x+dx,z+dz))
+        # A moving photo straddles the baked boundary. Samples on both
+        # sides of that seam still match the fixed regional triangles.
+        seam=field.inset.origin.x
+        with patch.object(stream_ground,'survey_image',return_value=b'photo'), patch.object(
+                stream_ground,'window_raster',side_effect=AssertionError('unexpected DEM read')):
+            for offset in (-200,200):
+                key=stream_ground.window_key(seam+offset,z,width)
+                _,(photo,mesh)=stream_ground.streamed_patch(key,field,width)
+                for dx in (-100,0,100):
+                    self.assertAlmostEqual(surface(photo,seam+dx,z),surface(field,seam+dx,z))
         # A footprint large enough to cross several irregular triangle edges.
         box=[(x-80,z-10),(x+80,z-10),(x+80,z+10),(x-80,z+10)]
         pieces=pavement_faces(box,field)

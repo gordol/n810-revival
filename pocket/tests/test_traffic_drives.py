@@ -52,6 +52,30 @@ class TrafficDriveTests(unittest.TestCase):
         sim.update(4096,0,.6,100)
         self.assertEqual(sim.window[1],requests[2][0])
 
+    def test_stored_hairpin_yields_to_a_through_lane_at_the_same_node(self):
+        import zlib
+        approach,bend=traffic.mapped_paths(17,9,zlib.compress(b'[[0,-100],[0,0],[40,-90]]'))
+        network={r.direction:r for r in (approach,bend)}
+        self.assertEqual(traffic.next_road(approach.direction,approach,network),(bend.direction,0.))
+        network[20000001]=traffic.make_route([(0,0),(0,90)],lane_count=2)
+        self.assertEqual(traffic.next_road(approach.direction,approach,network),(20000001,0.))
+
+    def test_second_lane_survives_the_junction_on_a_multilane_arterial(self):
+        from pnw.vehicle_impact import Body
+        first=traffic.make_route([(0.,-100.),(0.,0.)],lane_count=3)
+        second=traffic.make_route([(0.,0.),(0.,200.)],lane_count=3)
+        network=((10000010,first),(10000012,second))
+        sim=traffic.Traffic()
+        key=(10000010,1,17)
+        sim.cars[key]=(99.,10.,False)
+        sim.last=0.
+        sim.bodies[key]=Body(0.,11.,0.,0.,10.,0.,1500.,2.,.95)
+        with patch.object(traffic,'traffic_tile',return_value=network),patch.object(traffic,'road_cells',return_value={}):
+            for tick in range(1,7):sim.update(0.,0.,tick*.1,100)
+        new=(10000012,1,15)
+        self.assertIn(new,sim.cars)
+        self.assertAlmostEqual(sim.bodies[new].x,0.)
+
     def test_connected_lane_keeps_vehicle_and_siren_yields_on_its_level(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body
@@ -78,6 +102,25 @@ class TrafficDriveTests(unittest.TestCase):
                 sim.update(0.,0.,tick*.1,100,driver=cruiser,driver_height=8.)
             self.assertGreater(sim.cars[new][1],3.)
             self.assertAlmostEqual(sim.bodies[new].x,1.8)
+
+    def test_merge_ignores_spawn_number_of_distant_vehicle(self):
+        from pnw.vehicle_impact import Body
+        first=traffic.make_route([(0.,-80.),(0.,0.)],lane_count=2)
+        second=traffic.make_route([(0.,0.),(0.,500.)],lane_count=1)
+        network=((10000010,first),(10000012,second))
+        sim=traffic.Traffic()
+        sim.last=0.
+        key=(10000010,1,17)
+        distant=(10000012,0,15)
+        for k,station,z in ((key,80.,12.),(distant,200.,200.)):
+            sim.cars[k]=(station,10.,False)
+            sim.bodies[k]=Body(0.,z,0.,0.,10.,0.,1500.,2.,.95)
+        with patch.object(traffic,'traffic_tile',return_value=network),patch.object(traffic,'road_cells',return_value={}):
+            sim.update(0.,0.,.1,250)
+        self.assertNotIn(key,sim.cars)
+        merged=next(k for k in sim.cars if k!=distant and k[0]==distant[0] and k[2]>(1<<32))
+        self.assertEqual(traffic.vehicle_type(merged[0]+merged[2]),traffic.vehicle_type(key[0]+key[2]))
+        self.assertGreater(sim.cars[merged][1],0.)
 
     def test_connector_samples_receiving_bridge_before_route_handoff(self):
         from pnw.vehicle_impact import Body

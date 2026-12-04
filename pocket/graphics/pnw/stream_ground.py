@@ -221,8 +221,10 @@ def baked_flight_window(field,key):
     if not hasattr(inset,'photo'):return False
     cx,cz=(v*PATCH_STEP for v in key)
     half=FLIGHT_WIDTH/2
-    return (inset.origin.x<=cx-half and cx+half<=inset.origin.x+(inset.nx-1)*inset.dx and
-            inset.origin.z<=cz-half and cz+half<=inset.origin.z+(inset.nz-1)*inset.dz)
+    # A partial overlap still owns its side of the seam. The photo builder
+    # fills the remainder from the adjoining parent triangles.
+    return (cx+half>inset.origin.x and cx-half<inset.origin.x+(inset.nx-1)*inset.dx and
+            cz+half>inset.origin.z and cz-half<inset.origin.z+(inset.nz-1)*inset.dz)
 
 
 def streamed_patch(key,parent,width,base=None):
@@ -230,7 +232,7 @@ def streamed_patch(key,parent,width,base=None):
     from pnw.elevation import surface
     # Cruise imagery over the baked lowlands uses the exact same triangles as
     # streets, foundations and bridge approaches. A new photograph has no
-    # elevation revision. Outside complete coverage we need the streamed DEM.
+    # elevation revision. Disjoint windows use the streamed DEM.
     if width==FLIGHT_WIDTH and baked_flight_window(parent,key):
         return survey_image(key,width),parent.inset.photo(key,parent,None,width)
     fine=width==FINE_WIDTH

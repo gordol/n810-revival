@@ -99,6 +99,8 @@ def local_streets():
 class Route(tuple):
     def __new__(cls,spans,ends,cells,motorway=False,local=False):
         route=super().__new__(cls,(spans,ends,cells))
+        route.multilane=any(span[5]>=2 for span in spans)
+        route.continuation=None
         route.local=local
         route.motorway=motorway
         return route
@@ -126,7 +128,26 @@ def mapped_paths(way,directions,blob):
     points=json.loads(zlib.decompress(blob))
     count=directions&3
     lanes=((directions&255)>>2) if count==1 else 0
-    return [make_route(points if i==0 else points[::-1],lane_count=lanes,decks=mapped_decks(),motorway=bool(directions&256),local=bool(directions&512)) for i in range(count)]
+    points=[p for i,p in enumerate(points) if not i or p!=points[i-1]]
+    result=[]
+    for i in range(count):
+        line=points if i==0 else points[::-1]
+        direction=10000000+2*way+i
+        start=0
+        # Packs can join a sharp return to a through road by street name.
+        # Expose that node to the normal junction choice in either direction.
+        cuts=[]
+        for j,(a,b,c) in enumerate(zip(line,line[1:],line[2:]),1):
+            dot=(b[0]-a[0])*(c[0]-b[0])+(b[1]-a[1])*(c[1]-b[1])
+            if dot < -.65*math.dist(a,b)*math.dist(b,c):cuts.append(j)
+        for end in (*cuts,len(line)-1):
+            route=make_route(line[start:end+1],lane_count=lanes,decks=mapped_decks(),
+                             motorway=bool(directions&256),local=bool(directions&512))
+            route.direction=direction if not start else (start<<40) | direction
+            if end<len(line)-1:route.continuation=(end<<40) | direction
+            result.append(route)
+            start=end
+    return result
 
 
 @lru_cache(maxsize=4)
@@ -143,8 +164,8 @@ def traffic_tile(path,tx,tz):
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='traffic_cells'").fetchone():return ()
         result=[]
         for way,dirs,blob in db.execute('SELECT way,directions,points FROM traffic_cells JOIN traffic_paths USING(way) WHERE tx=? AND tz=?',(tx,tz)):
-            for i,route in enumerate(mapped_paths(way,dirs,blob)):
-                result.append((10000000+2*way+i,route))
+            for route in mapped_paths(way,dirs,blob):
+                result.append((route.direction,route))
         return result
 
 
@@ -256,7 +277,8 @@ def next_road(direction,route,network,index=-1,by_cell=None):
             alignment=dx*ex+dz*ez
             # At the end of a two-way residential cul-de-sac the last
             # legal choice is to turn back onto the opposing lane.
-            if alignment<-.65 and not (route.local and alignment<-.99 and index==-1):continue
+            if alignment<-.65 and not (index==-1 and (
+                    outgoing==route.continuation and i==0 or route.local and alignment<-.99)):continue
             candidate=(-alignment,outgoing,station)
             if best is None or candidate<best:best=candidate
     return best[1:] if best else None
@@ -382,7 +404,11 @@ class Traffic:
         def turn_length(route,station,outgoing,entry):
             return min(12.,station*.45,(outgoing[1][-1]-entry)*.45)
 
-        def lane_point(direction,route,at,offset):
+        def exit_lane(receiving,at,lane):
+            span=min(bisect_left(receiving[1],at),len(receiving[0])-1)
+            return lane if receiving[0][span][5]>=2 else 0
+
+        def lane_point(direction,route,at,offset,lane):
             if route[1][-1]-at<=200:
                 station,turn=departure(direction,route)
                 if turn:
@@ -395,7 +421,8 @@ class Traffic:
                         t=(at-station+length)/length
                         q=1.-t
                         a,b,h=point(route,station-length,offset)
-                        c,d,k=point(receiving,entry+length,1.8)
+                        exit_offset=(1.8,-1.8)[exit_lane(receiving,entry+length,lane)]
+                        c,d,k=point(receiving,entry+length,exit_offset)
                         arm=length*2/3
                         e,f=a+arm*math.sin(h),b+arm*math.cos(h)
                         g,j=c-arm*math.sin(k),d-arm*math.cos(k)
@@ -407,7 +434,7 @@ class Traffic:
                         # connector. Its old deck may already be far below or
                         # outside the footprint at the receiving end.
                         support,station_at,lateral=(route,station-length+2*t*length,offset) if t<.5 else (
-                            receiving,entry+(2*t-1)*length,1.8)
+                            receiving,entry+(2*t-1)*length,exit_offset)
                         ax,az,_=point(support,station_at,lateral)
                         span=min(bisect_left(support[1],station_at),len(support[0])-1)
                         return u,v,yaw,support[0][span][6],ax,az
@@ -431,10 +458,17 @@ class Traffic:
                 continue
             outgoing,start=dest
             start+=turn_length(route,station,network[outgoing],start)
-            new=(outgoing,0,n+direction-outgoing)
-            if (new!=key and new in self.cars) or new in self.wrecks:
-                self.cars[key]=(station,0.,True)
-                continue
+            new=(outgoing,exit_lane(network[outgoing],start,lane),n+direction-outgoing)
+            # Spawn numbers are local to each lane. Two cars can therefore
+            # bring the same number to a merge even when a kilometre apart.
+            # Keep the low 32 bits used for the vehicle model and paint.
+            while new!=key and (new in self.cars or new in self.wrecks or new in self.taken):
+                new=(new[0],new[1],new[2]+(1<<32))
+            who=(n+direction,lane)
+            new_owner=(new[0]+new[2],new[1])
+            if new_owner!=who:
+                for node,owner in self.crossings.items():
+                    if owner==who:self.crossings[node]=new_owner
             del self.cars[key]
             self.cars[new]=(min(network[outgoing][1][-1],start+min(at-station,speed*.15)),speed,blocked)
             previous[new]=previous.pop(key)
@@ -514,9 +548,12 @@ class Traffic:
         for direction,route,indices in self.sections:
             spans,ends,cells=route
             fast=direction<2 or getattr(route,"motorway",False)
-            for lane,pace in enumerate((24.,29.) if fast else (7.,) if route.local else (12.,)):
+            pace=7. if route.local else 12.
+            paces=(24.,29.) if fast else (pace,pace) if route.multilane else (pace,)
+            for lane,pace in enumerate(paces):
                 home=(1.8,-1.8)[lane]
                 gap=(69.+lane*11)*.5 if fast else 390. if route.local else 156.
+                if route.multilane and not fast:gap*=2  # Share existing demand between lanes.
                 shift=age*pace+(direction%4096)*32+lane*48
                 ids={n for i in indices for n in range(math.ceil((spans[i][4]-shift)/gap),
                                                          math.floor((ends[i]-shift)/gap)+1)}
@@ -533,7 +570,7 @@ class Traffic:
                     if direction<2 and not lane_count:continue
                     if lane and key not in previous and lane_count==1:continue
                     lateral=self.offsets.get(key,home)
-                    px,pz,angle,deck,ax,az=lane_point(direction,route,at,lateral)
+                    px,pz,angle,deck,ax,az=lane_point(direction,route,at,lateral,lane)
                     distance=math.hypot(x-px,z-pz)
                     if distance>radius+30:continue
                     if key not in previous:
@@ -551,7 +588,7 @@ class Traffic:
                             # boundary. Retrying every virtual car throughout the ring
                             # creates new traffic alongside queues and at route ends.
                             if distance<radius:continue
-                            prior=lane_point(direction,route,max(0.,at-dt*pace),lateral)
+                            prior=lane_point(direction,route,max(0.,at-dt*pace),lateral,lane)
                             if math.dist(prior[:2],old_center)<=radius+30:continue
                     clearance=leader-at-half_length(n+direction)-1.
                     for entry in merging.get(direction,()):
@@ -628,7 +665,7 @@ class Traffic:
                     stopped=clearance<5
                     if obstacle and stopped and not blocked and distance<14:self.horn=True
                     active[key]=(at,speed,stopped)
-                    px,pz,angle,deck,ax,az=lane_point(direction,route,min(at,ends[-1]),lateral)
+                    px,pz,angle,deck,ax,az=lane_point(direction,route,min(at,ends[-1]),lateral,lane)
                     identity=n+direction
                     kind=vehicle_type(identity)
                     body=Body(px,pz,angle,speed*math.sin(angle),speed*math.cos(angle),0.,

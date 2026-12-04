@@ -338,7 +338,7 @@ def regional_bridges(bridges,cells,nearby,ground,face,airborne):
                if (math.floor((span[3][0]+span[4][0])/1024),
                    math.floor((span[3][1]+span[4][1])/1024)) in footprint)
         bridge_mesh(ground,deck_quad,pier,[bridges.fitted_span(span,ground) for span in spans],
-                    detail_cells=set(nearby) if airborne else None)
+                    detail_cells=set(nearby) if airborne else None,roads=bridges)
 
 
 class Neighborhood:
@@ -668,7 +668,7 @@ class Neighborhood:
                 enx,enz=-enx,-enz
                 if trim_a:junctions[a]=True
                 if trim_b:junctions[b]=True
-                if index<len(styles) and ((len(mesh)-start_road)//7<9800 if airborne else len(mesh)//7<88000):
+                if index<len(styles) and (len(mesh)-start_road)//7<9800:
                     lanes=styles[index]&15
                     directed=styles[index]&16
                     for divider in range(1,lanes):
