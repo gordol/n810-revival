@@ -521,7 +521,7 @@ def overpasses(include_region=True):
                 spans.append((name,kind,width,points,*approaches.get(way,([],[]))))
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone():
                 for kind,lanes,blob in db.execute('SELECT kind,lanes,points FROM passages ORDER BY way'):
-                    spans.append(('',kind,lanes*1.8+.55,list(map(tuple,json.loads(blob))),[],[]))
+                    spans.append(('',kind,lanes*PASSAGE_HALF_LANE+PASSAGE_SHOULDER,list(map(tuple,json.loads(blob))),[],[]))
     # Use the same approaches for mesh generation, ground pavement and traffic.
     # An approach dropped only by the deck builder leaves a hole in both meshes.
     ground=ground_freeway_nodes()
@@ -706,6 +706,25 @@ def bridge_spans(height,include_region=True):
             yield bridge,kind,half,a,b,length,floors[i],(floors[i+1]-floors[i])/length
 
 
+PASSAGE_HALF_LANE=1.85
+PASSAGE_SHOULDER=1.05
+PULLOUT_WIDTH=3.
+
+
+def passage_pullout(station,length):
+    """Extra paved width on long bores, with tapered ends clear of portals."""
+    if station<80 or length-station<80:return 0.
+    distance=abs((station%600.)-300.)
+    return PULLOUT_WIDTH*max(0.,min(1.,(32.-distance)/16.))
+
+
+def cross_height(kind,blend,delta,lateral):
+    if kind in ('cut','tunnel'):
+        limit=.05*abs(lateral)
+        delta=max(-limit,min(limit,delta))
+    return blend*delta
+
+
 def approach_crossfall(deck,center_ground):
     """Match cross-slope at the abutment and fade it above or below ground."""
     return max(0.,1.-abs(deck-center_ground-.055)/2.)
@@ -720,6 +739,7 @@ class BridgeRoads:
         self.allow_paths=False
         self.regional_tiles={}
         self.regional_spans={}
+        self.lengths={}
         terminals={}
         for span in bridge_spans(height):
             bridge,kind,w,(x,z),(u,v),length,y,grade=span
@@ -728,6 +748,7 @@ class BridgeRoads:
             self.regional_tiles.setdefault(cell,set()).add(bridge)
             ends=terminals.setdefault(bridge,[(x,z,y),None])
             ends[1]=(u,v,y+length*grade)
+            if kind=='tunnel':w+=PULLOUT_WIDTH
             for i in range(math.floor((min(x,u)-w)/32),math.floor((max(x,u)+w)/32)+1):
                 for j in range(math.floor((min(z,v)-w)/32),math.floor((max(z,v)+w)/32)+1):
                     self.cells.setdefault((i,j),[]).append(span)
@@ -737,6 +758,7 @@ class BridgeRoads:
         for bridge,spans in self.regional_spans.items():
             start,end=spans[0][3],spans[-1][4]
             total=sum(row[5] for row in spans)
+            self.lengths[bridge]=total
             at=0.
             anchors=(start,end,height(*start),height(*end))
             for index,row in enumerate(spans):
@@ -751,29 +773,118 @@ class BridgeRoads:
                 if abs(y-height(x,z))<.25:self.entries[bridge].append((x,z))
         self.connected_decks={bridge:self.joins[tuple(start[:2])] | self.joins[tuple(end[:2])]
                               for bridge,(start,end) in terminals.items()}
+        self.passage_ends={}
+        for node,owners in self.joins.items():
+            if len(owners)!=2:continue
+            ends=[]
+            for owner in owners:
+                rows=self.regional_spans[owner]
+                if rows[0][1] not in ('cut','tunnel'):break
+                first=rows[0][3]==node
+                span=rows[0] if first else rows[-1]
+                sign=1 if first else -1
+                nx=sign*(span[4][1]-span[3][1])/span[5]
+                nz=sign*(span[3][0]-span[4][0])/span[5]
+                ends.append((owner,span[2],nx,nz,sign))
+            if len(ends)!=2:continue
+            a,b=ends
+            divisor=1.-a[2]*b[2]-a[3]*b[3]
+            if divisor<1.5:continue
+            for current,other in ((a,b),(b,a)):
+                owner,w,nx,nz,sign=current
+                self.passage_ends[owner,node]=(max(w,other[1]),
+                    (sign*(nx-other[2])/divisor,sign*(nz-other[3])/divisor))
         self.covered={i for i,r in enumerate(overpasses()) if r[1] in ('cut','tunnel')}
+        # The surface survey may measure the roof at an internal way end and
+        # the pavement at the next portal. Carry grade limits across those splits.
+        from heapq import heappop,heappush
+        passage_nodes={}
+        links={}
+        for deck,rows in self.regional_spans.items():
+            if rows[0][1] not in ('cut','tunnel'):continue
+            a,b=rows[0][3],rows[-1][4]
+            for node,other,h in ((a,b,rows[0][6]),(b,a,rows[-1][6]+rows[-1][5]*rows[-1][7])):
+                passage_nodes[node]=min(passage_nodes.get(node,math.inf),h-self.height(*node))
+                links.setdefault(node,[]).append((other,self.lengths[deck]))
+        self.grade_anchors={}
+        for node in links:
+            todo=[(0.,node)]
+            seen=set()
+            anchors=[]
+            while todo:
+                distance,p=heappop(todo)
+                if p in seen:continue
+                seen.add(p)
+                anchors.append((p,passage_nodes[p]+.085*distance))
+                for q,run in links[p]:
+                    if distance+run<=350. and q not in seen:heappush(todo,(distance+run,q))
+            self.grade_anchors[node]=anchors
         self.deck=None
         self.last_height=None
         self.last_position=None
 
     def fitted_span(self,span,ground):
-        if ground is self.height:return span
+        if ground is self.height and span[1] not in ('tunnel','cut'):return span
         bridge,kind,width,a,b,length,y,grade=span
         start,end,base_start,base_end,f,df,_,_=self.anchors[bridge,a]
         da=ground(*start)-base_start
         db=ground(*end)-base_end
-        return bridge,kind,width,a,b,length,y+da+(db-da)*f,grade+(db-da)*df/length
+        top=y+da+(db-da)*f
+        rise=length*grade+(db-da)*df
+        if kind in ('tunnel','cut'):
+            start_y=min(ground(*p)+offset for p,offset in self.grade_anchors[start])
+            end_y=min(ground(*p)+offset for p,offset in self.grade_anchors[end])
+            total=self.lengths[bridge]
+            at=self.anchors[bridge,a][-1]
+            finish=min(top+rise,start_y+.085*(at+length),end_y+.085*(total-at-length))
+            top=min(top,start_y+.085*at,end_y+.085*(total-at))
+            rise=finish-top
+        return bridge,kind,width,a,b,length,top,rise/length
 
     def spans_at(self,x,z):
         for span in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
             yield self.fitted_span(span,self.live_height)
 
+    def openings(self,cell_x,cell_z,ground):
+        """Nearby lengths where the ground surface can cut through a passage."""
+        cx,cz=(cell_x+.5)*32,(cell_z+.5)*32
+        candidates=set()
+        for i in range(cell_x-4,cell_x+5):
+            for j in range(cell_z-4,cell_z+5):
+                candidates.update(s for s in self.cells.get((i,j),()) if s[1] in ('tunnel','cut'))
+        openings=[]
+        for span in candidates:
+            deck,kind,w,a,b,length,y,grade=self.fitted_span(span,ground)
+            if kind=='tunnel' and min(ground(*a)-y,ground(*b)-y-length*grade)>10.:continue
+            dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+            distance=math.hypot((a[0]+b[0])*.5-cx,(a[1]+b[1])*.5-cz)
+            widths=tuple(self.driving_width(span,d,side) for d in (0.,length) for side in (-1,1))
+            ceiling=5.28 if kind=='tunnel' else math.inf
+            openings.append((distance,(*a,dx,dz),(length,ceiling,y,grade),widths))
+        return sorted(openings)[:48]
+
+    def driving_width(self,span,along,lateral):
+        bridge,kind,width,a,_,length,_,_=span
+        if kind not in ('cut','tunnel'):return width
+        start,end,_,_,_,_,_,station=self.anchors[bridge,a]
+        total=self.lengths[bridge]
+        def width_at(d):
+            w=width
+            for node,distance in ((start,d),(end,total-d)):
+                join=self.passage_ends.get((bridge,node))
+                if join and distance<18.:w=max(w,width+(join[0]-width)*(1.-distance/18.))
+            if kind=='tunnel' and lateral>0.:w+=passage_pullout(d,total)
+            return w
+        left,right=width_at(station),width_at(station+length)
+        return left+(right-left)*along/length
+
     def on_footprint(self,bridge,x,z):
-        for owner,_,width,(ax,az),(bx,bz),length,_,_ in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+        for span in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+            owner,_,width,(ax,az),(bx,bz),length,_,_=span
             if owner!=bridge:continue
             dx,dz=(bx-ax)/length,(bz-az)/length
             along=max(0.,min(length,(x-ax)*dx+(z-az)*dz))
-            if math.hypot(x-ax-dx*along,z-az-dz*along)<=width:return True
+            if math.hypot(x-ax-dx*along,z-az-dz*along)<=self.driving_width(span,along,(x-ax)*dz-(z-az)*dx):return True
         return False
 
     def joint_offset(self,x,z):
@@ -811,12 +922,12 @@ class BridgeRoads:
             if deck is None and alignment<.92:continue
             along=max(0.,min(length,(x-ax)*dx+(z-az)*dz))
             gap=math.hypot(x-ax-dx*along,z-az-dz*along)
-            if gap<=width:
+            if gap<=self.driving_width(span,along,(x-ax)*dz-(z-az)*dx):
                 # Survey elevation affects the deck height only after the lane matches in plan.
                 y,grade=self.fitted_span(span,self.live_height)[-2:]
                 top=y+grade*along
                 bed=self.live_height(ax+dx*along,az+dz*along)
-                candidate=(gap+8*(1-alignment),top+approach_crossfall(top,bed)*(ground-bed))
+                candidate=(gap+8*(1-alignment),top+cross_height(kind,approach_crossfall(top,bed),ground-bed,gap))
                 if best is None or candidate<best:best=candidate
         return best[1] if best else ground
 
@@ -831,7 +942,12 @@ class BridgeRoads:
             projected=(x-ax)*dx+(z-az)*dz
             along=max(0.,min(length,projected))
             gap=math.hypot(x-ax-dx*along,z-az-dz*along)
-            if gap>width:continue
+            # End the driven surface at the portal plane. Extending its last
+            # height a half-width into a falling approach creates a ledge.
+            if projected!=along and kind in ('cut','tunnel'):
+                tip=(ax,az) if projected<0 else (bx,bz)
+                if tip in self.entries[bridge]:continue
+            if gap>self.driving_width(span,along,(x-ax)*dz-(z-az)*dx):continue
             if self.deck is None:
                 if not any(math.hypot(x-u,z-v)<width+4 for u,v in self.entries[bridge]):continue
                 if self.last_position:
@@ -846,7 +962,7 @@ class BridgeRoads:
             y,grade=self.fitted_span(span,self.live_height)[-2:]
             top=y+grade*along
             bed=self.live_height(ax+dx*along,az+dz*along)
-            top+=approach_crossfall(top,bed)*(ground-bed)
+            top+=cross_height(kind,approach_crossfall(top,bed),ground-bed,gap)
             if self.deck is None and abs(top-ground)>=.8:continue
             if self.deck is not None and bridge!=self.deck and abs(top-self.last_height)>=.85:continue
             candidate=(abs(projected-along)>.001,bridge!=self.deck,gap,bridge,top)
@@ -908,56 +1024,64 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
     normals=[normal(span) for span in spans]
     edges=[normals[0],*(joint(a,b) for a,b in zip(normals,normals[1:])),normals[-1]]
     chain=0.
+    total=roads.lengths[spans[0][0]] if roads else sum(s[5] for s in spans)
     if roads is not None:
         bridge=spans[0][0]
         whole=roads.regional_spans[bridge]
         index,chain=roads.anchors[bridge,spans[0][3]][-2:]
+        for idx,node in ((0,spans[0][3]),(-1,spans[-1][4])):
+            join=roads.passage_ends.get((bridge,node))
+            if join:edges[idx]=join[1]
         if index:edges[0]=joint(normal(whole[index-1]),normals[0])
         after=index+len(spans)
         if after<len(whole):edges[-1]=joint(normals[-1],normal(whole[after]))
     next_pier=16.+32.*max(0,math.ceil((chain-16.)/32.))
     for i,(bridge,kind,half,(x,z),(ex,ez),length,base,grade) in enumerate(spans):
         dx,dz=(ex-x)/length,(ez-z)/length
+        passage=kind in ('tunnel','cut')
+        coarse=detail_cells is not None and (math.floor((x+ex)/1024),math.floor((z+ez)/1024)) not in detail_cells
+        extensions={}
+        if passage:
+            for side in (-1,1):
+                if roads:
+                    extensions[side]=tuple(roads.driving_width(spans[i],d,side)-half for d in (0.,length))
+                else:
+                    extensions[side]=tuple(passage_pullout(chain+d,total) if side==1 and kind=='tunnel' else 0. for d in (0.,length))
         beds=height(x,z),height(ex,ez)
         blends=approach_crossfall(base,beds[0]),approach_crossfall(base+length*grade,beds[1])
         def section_point(end,lateral,rise):
             px,pz,py=(ex,ez,base+length*grade) if end else (x,z,base)
             nx,nz=edges[i+end]
+            if passage and abs(lateral)>=half-.31:
+                side=1 if lateral>0 else -1
+                lateral+=side*extensions[side][end]
             u,v=px+nx*lateral,pz+nz*lateral
             y=py+rise
-            if blends[end]:y+=blends[end]*(height(u,v)-beds[end])
+            if blends[end]:y+=cross_height(kind,blends[end],height(u,v)-beds[end],lateral)
             return u,y,v
         def strip(left,h1,right,h2,color,material=0.):
             quad([section_point(0,left,h1),section_point(1,left,h1),
                   section_point(1,right,h2),section_point(0,right,h2)],color,material)
         strip(-half,0,half,0,(.30,.31,.31),.249)
-        if detail_cells is not None and (math.floor((x+ex)/1024),math.floor((z+ez)/1024)) not in detail_cells:
+        if coarse and not passage:
             # Retain the full deck profile at flight distance. Fine railings,
             # fixtures and lane stripes belong to the nearby geometry.
-            if kind=='tunnel':strip(-half,5.1,half,5.1,(.28,.29,.29))
-            for edge in (-half,half):
-                strip(edge,0,edge,5.1 if kind in ('cut','tunnel') else -.8,(.48,.48,.45))
+            for edge in (-half,half):strip(edge,0,edge,-.8,(.48,.48,.45))
             chain+=length
             while next_pier<chain:next_pier+=32.
             continue
-        if kind in ('tunnel','cut'):
-            # Retaining walls meet the ground above. Covered sections have
-            # an interior ceiling and regularly spaced overhead fixtures.
-            h=5.1
-            for edge in (-half,half):
-                strip(edge,0,edge,h,(.36,.37,.36))
+        if passage:
             if kind=='tunnel':
-                strip(-half,h,half,h,(.28,.29,.29))
-                if int((chain+length)/18)!=int(chain/18):
-                    strip(-.095,h-.04,.095,h-.04,(.96,.84,.63))
-            lanes=max(1,round((half-.55)/1.8))
-            for j in range(lanes+1):
-                offset=(-half+.32)+(2*half-.64)*j/lanes
-                if j in (0,lanes) or int(chain/8)%2==0:
-                    strip(offset-.065,.018,offset+.065,.018,(.86,.83,.68))
-            chain+=length
-            continue
-        strip(-half,-.8,half,-.8,(.27,.28,.27))
+                strip(-half,5.1,half,5.1,(.28,.29,.29))
+                if not coarse and int((chain+length)/18)!=int(chain/18):
+                    strip(-.095,5.06,.095,5.06,(.96,.84,.63))
+            if not coarse:
+                lanes=max(1,round((half-PASSAGE_SHOULDER)/PASSAGE_HALF_LANE))
+                for j in range(lanes+1):
+                    offset=(2*j-lanes)*PASSAGE_HALF_LANE
+                    if j in (0,lanes) or int(chain/8)%2==0:
+                        strip(offset-.065,.018,offset+.065,.018,(.86,.83,.68))
+        else:strip(-half,-.8,half,-.8,(.27,.28,.27))
         for side in (-1,1):
             edge=side*half
             # Follow the mitered edge and open just the portion in a merge.
@@ -969,17 +1093,28 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 a=section_point(0,lateral,rise)
                 b=section_point(1,lateral,rise)
                 return tuple(u+(v-u)*f for u,v in zip(a,b))
+            if passage:
+                curb=edge-side*.30
+                barrier=((edge,.16,edge,5.1,(.36,.37,.36)),
+                         (curb,.16,edge,.16,(.63,.63,.59)),
+                         (curb,0.,curb,.16,(.54,.54,.51)))
+            else:
+                barrier=((edge,-.8,edge,.75,(.48,.48,.45)),
+                         (edge,.75,edge-side*.24,.75,(.63,.63,.59)),
+                         (edge-side*.24,.75,edge-side*.24,0,(.54,.54,.51)))
             def in_merge(f):
                 mx,my,mz=(u+(v-u)*f for u,v in zip(start,end))
                 for owner,other_kind,w,(u,v),(bu,bv),dist,bottom,slope in neighbors((math.floor(mx/32),math.floor(mz/32))) or ():
                     if owner==bridge or (kind=='footway')!=(other_kind=='footway'):continue
+                    if passage and roads and owner not in roads.connected_decks[bridge]:continue
                     t=((mx-u)*(bu-u)+(mz-v)*(bv-v))/dist
                     if not 0<=t<=dist:continue
                     px,pz=u+t*(bu-u)/dist,v+t*(bv-v)/dist
-                    if math.hypot(mx-px,mz-pz)>w+.12:continue
+                    gap=math.hypot(mx-px,mz-pz)
+                    if gap>w+(.45 if passage else .12):continue
                     top=bottom+t*slope
                     bed=height(px,pz)
-                    if abs(top+approach_crossfall(top,bed)*(height(mx,mz)-bed)-my)<.85:return True
+                    if abs(top+cross_height(other_kind,approach_crossfall(top,bed),height(mx,mz)-bed,gap)-my)<.85:return True
                 return False
             steps=max(1,math.ceil(length))
             first=0
@@ -987,11 +1122,12 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 if j<steps and not in_merge((j+.5)/steps):continue
                 if first<j:
                     left,right=first/steps,j/steps
-                    for u,h,v,k,color in ((edge,-.8,edge,.75,(.48,.48,.45)),
-                            (edge,.75,edge-side*.24,.75,(.63,.63,.59)),
-                            (edge-side*.24,.75,edge-side*.24,0,(.54,.54,.51))):
+                    for u,h,v,k,color in barrier:
                         quad([edge_point(left,u,h),edge_point(right,u,h),edge_point(right,v,k),edge_point(left,v,k)],color,0.)
                 first=j+1
+        if passage:
+            chain+=length
+            continue
         if kind!='footway':strip(half-.55,.012,half-.42,.012,(.89,.87,.77))
         if kind!='footway':
             lanes,backward,reverse=bridge_stripes().get(bridge,(max(1,round((half-.55)/1.8)),

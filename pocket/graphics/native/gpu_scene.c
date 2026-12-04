@@ -41,6 +41,7 @@ struct gpu_scene {
  SDL_Texture *river_print;int print_w,print_h;
  struct posed_person {GLuint program,mesh,atlas;unsigned nv,ni,skin_tile;unsigned frames;float sole[37][2][3],attachments[37][2][3];} people[2];
  GLuint grid_indices[FLIGHT_GRID_MAX+1],empty_map,survey_delta[2];GLfloat survey_window[2][3],survey_extent[2];
+ GLfloat opening_frames[48][4],opening_sections[48][4],opening_widths[48][4],opening_bounds[4];int opening_count;
  GLfloat runway_frames[8][4],runway_sizes[8][2];int runway_count;
  GLuint flight_photo[111],flight_mesh[111];GLsizei flight_count[111];unsigned char flight_columns[111],flight_rows[111];GLfloat flight_areas[111][3];
  struct flight_grid_cut {
@@ -321,7 +322,7 @@ static int scene_text_run(struct gpu_scene *s,float x,float y,const uint32_t *te
  if(!run){
   uint32_t *pixels=malloc((size_t)texture_width*16*4);if(!pixels)return -1;
   for(unsigned i=0;i<texture_width*16;i++)pixels[i]=0x00ffffff;
-  for(unsigned i=0;i<count;i++){if(text[i]==32)continue;int at=scene_glyph(s,text[i]);if(at<0){free(pixels);return -1;}
+  for(unsigned i=0;i<count;i++){if(text[i]==32)continue;int at=scene_glyph(s,text[i]);if(at<0)at=scene_glyph(s,'?');if(at<0)continue;
    unsigned columns=s->atlas_width/8,gx=(unsigned)at%columns*8,gy=(unsigned)at/columns*16;
    for(unsigned row=0;row<16;row++)memcpy(pixels+row*texture_width+i*8,s->font_pixels+(gy+row)*s->atlas_width+gx,8*4);
   }
@@ -343,7 +344,7 @@ int pocket_scene_text(void *ptr,float x,float y,const uint32_t *text,unsigned co
  struct gpu_scene *s=ptr;if(!s||!text||count>65536||!isfinite(x)||!isfinite(y)||scene_capacity(s,(size_t)count*6)||scene_target(s,s->canvas))return -1;
  unsigned n=0;Scene_Color color=scene_rgb(rgb);
  if(s->font_pixels){for(unsigned i=0;i<count;i+=128){unsigned run=count-i<128?count-i:128;if(scene_text_run(s,x+i*8,y,text+i,run,color))return -1;}return 0;}
- for(unsigned i=0;i<count;i++){if(text[i]==32)continue;int at=scene_glyph(s,text[i]);if(at<0)return -1;scene_glyph_quad(s,s->vertices+n*6,at,x+i*8,y,color);n++;}
+ for(unsigned i=0;i<count;i++){if(text[i]==32)continue;int at=scene_glyph(s,text[i]);if(at<0)at=scene_glyph(s,'?');if(at<0)continue;scene_glyph_quad(s,s->vertices+n*6,at,x+i*8,y,color);n++;}
  return n?Scene_RenderGeometry(s->device,s->font,s->vertices,(int)n*6,NULL,0):0;
 }
 /* A pixel Flux scene keeps the Clifford sample budget and controls. CPU

@@ -859,7 +859,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   float pose=p[5];
   int active=(int)i==s->motion_actor;
   int road_vehicle=kind==5 || (kind>=10 && kind<=12) || kind==14 || kind==15 ||
-                  (kind>=17 && kind<=19) || (kind>=22 && kind<=25) || kind==61;
+                  (kind>=17 && kind<=19) || (kind>=22 && kind<=25) || kind==61 || kind==62;
   if(road_vehicle && !active){
    /* Covers a turning semi, including its shadow, spray and brake lights. */
    struct river_bounds vehicle={.center={p[1],p[2],p[3]},.extent={20,20,20}};
@@ -981,7 +981,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     }
     glPopAttrib();
    }
-   unsigned slot=kind==61?14:(kind>=22 && kind<=25)?10+(unsigned)(kind-22):kind==5?1:kind==11?2:kind==12?3:kind==14?4:kind==17?7:kind==18?8:kind==19?9:kind==15?5:0;
+   unsigned slot=kind==61?14:(kind>=22 && kind<=25)?10+(unsigned)(kind-22):kind==5?1:kind==11?2:kind==12?3:kind==14?4:(kind==17 || kind==62)?7:kind==18?8:kind==19?9:kind==15?5:0;
    unsigned paint=(unsigned)p[6];
    if(kind==12 && s->fleet_program){
     glUseProgram(s->fleet_program);glUniform1f(s->trailer_grade,fmaxf(-.45f,fminf(.45f,p[8])));glUseProgram(0);
@@ -989,6 +989,16 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    if((paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door);
    else if(kind==11 || kind==12)heavy_vehicle(kind,(int)pose);
    else street_vehicle(kind==5,paint%32,(int)pose);
+   if(kind==62){
+    market_panel(0,1.23f,-.96f,.24f,.52f,.30f,.28f,.30f,.29f);
+    glPushMatrix();glTranslatef(0,1.62f,-1.68f);glRotatef(17.f,1,0,0);
+    market_panel(0,0,0,.12f,.12f,1.1f,.91f,.62f,.13f);glPopMatrix();
+    market_panel(0,.56f,-2.65f,.72f,.10f,.23f,.27f,.28f,.29f);
+    for(int side=-1;side<=1;side+=2){
+     float amber=fmodf(age*3.f+(side+1)*.25f,1.f)<.5f?1.f:.45f;
+     market_panel(side*.49f,1.95f,0,.22f,.085f,.10f,amber,.47f*amber,.02f);
+    }
+   }
    if(kind==12 && s->fleet_program){
     glUseProgram(s->fleet_program);glUniform1f(s->trailer_grade,0.f);glUseProgram(0);
    }

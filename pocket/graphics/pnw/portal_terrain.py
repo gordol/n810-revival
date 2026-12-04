@@ -1,0 +1,101 @@
+"""Fit the surveyed ground under mapped surface approaches to tunnel mouths."""
+from collections import defaultdict
+from functools import lru_cache
+import json
+import math
+import sqlite3
+
+from pnw.regional_roads import tile
+
+
+@lru_cache(maxsize=2)
+def portal_cells(path,revision):
+    cells=defaultdict(list)
+    with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone():return cells
+        mouths=defaultdict(list)
+        for blob, in db.execute('SELECT points FROM passages'):
+            points=json.loads(blob)
+            if len(points)<2:continue
+            for p,q in ((points[0],points[1]),(points[-1],points[-2])):
+                mouths[tuple(round(v,1) for v in p)].append((p[0]-q[0],p[1]-q[1]))
+        for p,directions in mouths.items():
+            if len(directions)==1:
+                cells[math.floor(p[0]/512),math.floor(p[1]/512)].append((p,directions[0]))
+    return cells
+
+
+@lru_cache(maxsize=48)
+def approaches(path,revision,cx,cz):
+    cells=portal_cells(path,revision)
+    mouths=[row for i in range(cx-1,cx+2) for j in range(cz-1,cz+2) for row in cells.get((i,j),())]
+    if not mouths:return ()
+    arms=defaultdict(dict)
+    for i in range(cx-1,cx+2):
+        for j in range(cz-1,cz+2):
+            for x,z,dx,dz,_,w in tile(path,i,j):
+                a,b=(x,z),(round(x+dx,1),round(z+dz,1))
+                arms[a][b]=arms[b][a]=w
+    segments={}
+    for a,direction in mouths:
+        frontier=[(a,*direction,0.)]
+        while frontier:
+            a,dx,dz,station=frontier.pop()
+            for b,width in arms.get(a,{}).items():
+                ex,ez=b[0]-a[0],b[1]-a[1]
+                length=math.hypot(ex,ez)
+                if not length or dx*ex+dz*ez<.75*math.hypot(dx,dz)*length:continue
+                edge=(a,b)
+                if edge in segments and segments[edge][1]<=station:continue
+                segments[edge]=width,station
+                if station+length<160.:frontier.append((b,ex,ez,station+length))
+    return tuple((a,b,w,at) for (a,b),(w,at) in segments.items())
+
+
+def fit_approaches(values,size,step,left,bottom,segments):
+    """Remove bank and overpass returns inside the pavement before building its mesh."""
+    if not segments:return
+    raw=values[:]
+    def sample(x,z):
+        i=round((x-left)/step)
+        j=round((z-bottom)/step)
+        if not (0<=i<size and 0<=j<size):return math.nan
+        return raw[j*size+i]
+    # Choose the lowest valid road profile at overlapping merge shoulders.
+    for (ax,az),(bx,bz),width,station in segments:
+        reach=width+2.
+        i0=max(0,math.ceil((min(ax,bx)-reach-left)/step))
+        i1=min(size-1,math.floor((max(ax,bx)+reach-left)/step))
+        j0=max(0,math.ceil((min(az,bz)-reach-bottom)/step))
+        j1=min(size-1,math.floor((max(az,bz)+reach-bottom)/step))
+        if i1<i0 or j1<j0:continue
+        length=math.hypot(bx-ax,bz-az)
+        dx,dz=(bx-ax)/length,(bz-az)/length
+        # Sample across the paved width. Discard a lone low return.
+        # Bound the grade from adjacent samples on either side of a short high return.
+        def floor(at):
+            x,z=ax+at*dx,az+at*dz
+            samples=(sample(x+n*dz,z-n*dx) for n in (-width*.72,-width*.36,0.,width*.36,width*.72))
+            valid=[v for v in samples if -500<v<6000]
+            return sorted(valid)[1] if len(valid)>=3 else math.inf
+        n=max(1,math.ceil(length/4.))
+        heights=[]
+        for k in range(n+1):
+            at=k*length/n
+            heights.append(min(floor(at+d)+.09*abs(d) for d in (-12.,-8.,-4.,0.,4.,8.,12.)))
+        for j in range(j0,j1+1):
+            z=bottom+j*step-az
+            for i in range(i0,i1+1):
+                x=left+i*step-ax
+                at=max(0.,min(length,x*dx+z*dz))
+                gap=math.hypot(x-at*dx,z-at*dz)
+                weight=max(0.,min(1.,(reach-gap)/2.,(160.-station-at)/16.))
+                if not weight:continue
+                f=at*n/length
+                k=min(n-1,int(f))
+                if not math.isfinite(heights[k]) or not math.isfinite(heights[k+1]):continue
+                level=heights[k]+(f-k)*(heights[k+1]-heights[k])
+                index=j*size+i
+                old=raw[index]
+                if -500<level<old<6000:
+                    values[index]=min(values[index],old+(level-old)*weight)

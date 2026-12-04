@@ -249,6 +249,13 @@ def streamed_patch(key,parent,width,base=None):
     step=width/(size-1)
     cx,cz=(v*PATCH_STEP for v in key)
     left,bottom=cx-width/2,cz-width/2
+    if fine:
+        from pnw.portal_terrain import approaches,fit_approaches
+        from pnw.regional_scenery import database_path
+        path=database_path().resolve()
+        if path.is_file():
+            segments=approaches(path,path.stat().st_mtime_ns,math.floor(cx/512),math.floor(cz/512))
+            fit_approaches(values,size,step,left,bottom,segments)
     valid=False
     for j in range(size):
         for i in range(size):

@@ -1,4 +1,4 @@
-"""Let a roadside attendant move an abandoned obstruction to a nearby curb."""
+"""Clear obstructions on the mapped road where the vehicle stopped."""
 import math
 
 from pnw.seattle_places import service_frontage
@@ -49,3 +49,216 @@ def clear_lane(car,length,now,dt,ground,traffic,walls):
         return None
     car.x,car.z,car.heading=x,z,heading
     return None
+
+
+class Tow:
+    """Back up to the disabled car, hook it, then haul it along its mapped lane."""
+    def __init__(self,route,station,lane,direction,network,by_cell,wreck):
+        from pnw.traffic import next_road
+        first,origin_station=route,station
+        self.legs=[]
+        self.length=0.
+        seen=set()
+        while direction not in seen and self.length<1200.:
+            seen.add(direction)
+            run=min(1200.-self.length,route[1][-1]-station)
+            if run>0:
+                self.legs.append((self.length,route,station,1.))
+                self.length+=run
+            onward=next_road(direction,route,network,by_cell=by_cell)
+            if not onward:break
+            direction,station=onward
+            route=network[direction]
+        self.lane=lane
+        self.hitch=2.75+wreck.length
+        # At a dead end the recovery truck can take the disabled car back
+        # along the same pavement. Do not leave the job waiting for more road.
+        if self.length<self.hitch+8. and origin_station>self.length:
+            self.legs=[(0.,first,origin_station,-1.)]
+            self.length=min(1200.,origin_station)
+        self.station=min(self.length,self.hitch+25.)
+        self.loading=0.
+        self.hauling=False
+        self.origin=wreck.x,wreck.z,wreck.heading
+        self.truck=None
+        self.drop=None
+        self.staging_delay=0.
+
+    def sample(self,at):
+        from bisect import bisect_left
+        from pnw.traffic import lane_offset,point
+        for start,route,entry,sign in reversed(self.legs):
+            if at>=start:break
+        station=max(0.,min(route[1][-1],entry+sign*(at-start)))
+        x,z,angle=point(route,station,lane_offset(self.lane))
+        if sign<0:angle+=math.pi
+        if self.drop:
+            stop,offset=self.drop
+            t=min(1.,max(0.,(at-stop+16.)/16.))
+            x+=math.cos(angle)*offset*t*t*(3.-2.*t)
+            z-=math.sin(angle)*offset*t*t*(3.-2.*t)
+        return x,z,angle,route[0][bisect_left(route[1],station)][6]
+
+    def step(self,wreck,dt,height,blocked):
+        if self.length<=self.hitch:return False
+        def truck_at(station):
+            x,z,h,deck=self.sample(station)
+            y=height(x,z,h,deck) if height else wreck.elevation
+            truck=Body(x,z,h,0,0,0,3100,2.6,1.05,elevation=y)
+            truck.deck=deck
+            return truck
+        if self.truck is None:
+            # Stage on the wreck's side of a queue. A free space beyond a
+            # stopped car is useless if the truck cannot reverse to the hook.
+            self.staging_delay-=dt
+            if self.staging_delay>0:return False
+            self.staging_delay=1.
+            route=self.legs[0][1]
+            from bisect import bisect_left
+            count=route[0][bisect_left(route[1],self.legs[0][2])][5]
+            original=self.lane
+            for lane in dict.fromkeys((original,*range(max(1,count)))):
+                self.lane=lane
+                probe=truck_at(self.hitch)
+                if blocked(probe):continue
+                at=self.hitch
+                while at<self.station:
+                    ahead=min(self.station,at+1.5)
+                    candidate=truck_at(ahead)
+                    if blocked(candidate):break
+                    at,probe=ahead,candidate
+                self.station,self.truck=at,probe
+                break
+            if self.truck is None:
+                self.lane=original
+                return False
+        at=self.station
+        if self.hauling:at=min(self.length,at+dt*6.)
+        elif at>self.hitch:at=max(self.hitch,at-dt*3.)
+        truck=truck_at(at)
+        if blocked(truck):return False
+        if not self.hauling and at==self.hitch:
+            self.loading+=dt
+            self.hauling=self.loading>=3.
+        self.truck=truck
+        self.station=at
+        if self.hauling:
+            distance=max(0.,at-self.hitch)
+            x,z,h,deck=self.sample(distance)
+            # Take up the cable smoothly even when the impact left the car across its lane.
+            t=max(0.,1.-distance/8.)
+            ox,oz,oh=self.origin
+            sx,sz,_,_=self.sample(0.)
+            wreck.x,wreck.z=x+t*(ox-sx),z+t*(oz-sz)
+            wreck.heading=h+t*math.remainder(oh-h,math.tau)
+            wreck.deck,wreck.lane_heading=deck,h
+            wreck.elevation=height(wreck.x,wreck.z,h,deck) if height else truck.elevation
+            wreck.support_position=(wreck.x,wreck.z)
+            return at>=self.length
+        return False
+
+
+def parked_dispatch(car,body,traffic,height):
+    """Find the occupied lane on the parked vehicle's own road level."""
+    from pnw.traffic import lane_offset,point
+    cell=math.floor(car.x/256),math.floor(car.z/256)
+    candidates=[]
+    occupied=getattr(getattr(car,'bridge_roads',None),'deck',None)
+    for direction in traffic.by_cell.get(cell,()):
+        route=traffic.network[direction]
+        for j in route[2].get(cell,()):
+            ax,az,dx,dz,start,count,deck=route[0][j]
+            if deck is not None and deck!=(-1 if occupied is None else occupied):continue
+            at=max(start,min(route[1][j],start+(car.x-ax)*dx+(car.z-az)*dz))
+            for lane in range(max(1,count)):
+                x,z,h=point(route,at,lane_offset(lane))
+                gap=math.hypot(x-car.x,z-car.z)
+                if gap>5. or abs(height(x,z,h,deck)-body.elevation)>2.:continue
+                candidates.append((gap+2*(1.-math.cos(h-car.heading)),direction,at,lane))
+    if not candidates:return None
+    _,direction,at,lane=min(candidates)
+    return Tow(traffic.network[direction],at,lane,direction,traffic.network,traffic.by_cell,body)
+
+
+def drop_at_shoulder(tow,body,ground,bridges,walls):
+    """Choose a reachable shoulder or tunnel bay and steer into it over the last 16 m."""
+    from pnw.regional_roads import nearby
+    for stop in range(28,int(tow.length-tow.hitch),12):
+        x,z,h,deck=tow.sample(stop)
+        nx,nz=math.cos(h),-math.sin(h)
+        if deck is not None and deck>=0:
+            spans=bridges.regional_spans.get(deck,()) if bridges else ()
+            if not spans or spans[0][1]!='tunnel':continue
+            span=min((s for s in bridges.cells.get((math.floor(x/32),math.floor(z/32)),()) if s[0]==deck),
+                     key=lambda s:math.dist(s[3],(x,z)),default=None)
+            if not span:continue
+            ax,az=span[3]
+            bx,bz=span[4]
+            outward=((x-ax)*(bz-az)-(z-az)*(bx-ax))/span[5]
+            sign=1 if (bz-az)*nx-(bx-ax)*nz>=0 else -1
+            offset=sign*(span[2]+1.35-outward)
+            # The whole truck and disabled car must fit in the widened bay.
+            if not all(bridges.on_footprint(deck,x+side*nx-along*nz,z+side*nz+along*nx)
+                       for side in (offset-.95,offset+.95) for along in (-body.length,tow.hitch+3.)):continue
+        else:
+            # Find the right pavement edge along the normal to this lane.
+            edges=[]
+            for ax,az,dx,dz,length2,width in nearby(x,z,1.):
+                length=math.sqrt(length2)
+                if not length or abs(dx*nx+dz*nz)>.2*length:continue
+                t=((x-ax)*dx+(z-az)*dz)/length2
+                if not 0<=t<=1:continue
+                lateral=(x-ax-t*dx)*nx+(z-az-t*dz)*nz
+                if abs(lateral)<=width:edges.append(width-lateral+body.radius+.4)
+            if not edges:continue
+            offset=max(edges)
+            if offset>12 or abs(ground(x+offset*nx,z+offset*nz)-ground(x,z))>1.:continue
+        # Check the approach and the far end, including the truck's front.
+        clear=True
+        for along in range(-16,math.ceil(tow.hitch+3.),2):
+            u,v,angle,surface=tow.sample(stop+along)
+            if surface!=deck:
+                clear=False
+                break
+            side=offset*min(1.,(along+16)/16.)
+            u+=side*math.cos(angle)
+            v-=side*math.sin(angle)
+            level=ground(u,v)
+            if deck is not None and deck>=0:level=bridges.lane_height(u,v,angle,level,deck)
+            if any(w.contact(u,v,level+.65,body.radius) for w in walls):
+                clear=False
+                break
+        if clear:
+            tow.drop=(stop,offset)
+            tow.length=stop+tow.hitch
+            return True
+    return False
+
+
+def recover_parked(car,body,traffic,now,dt,height,ground,walls,stationary,observer):
+    if now-car.parked_at<12. or now<getattr(car,'tow_retry',0.):return None
+    tow=getattr(car,'tow_job',None)
+    if tow is None:
+        tow=parked_dispatch(car,body,traffic,height)
+        if not tow:
+            car.tow_retry=now+3.
+            return None
+        car.recovery=None
+        car.tow_job=tow
+    def blocked(truck):
+        others=(*traffic.bodies.values(),*traffic.wrecks.values(),*stationary,observer)
+        return any(b is not None and b is not body and abs(b.elevation-truck.elevation)<2.7 and
+                   contact(truck,b) for b in others)
+    staging=tow.truck is None
+    finished=tow.step(body,dt,height,blocked)
+    if staging and tow.truck:drop_at_shoulder(tow,body,ground,car.bridge_roads,walls)
+    car.x,car.z,car.heading=body.x,body.z,body.heading
+    if car.bridge_roads and hasattr(body,'deck'):
+        car.bridge_roads.deck=body.deck if body.deck is not None and body.deck>=0 else None
+        car.bridge_roads.last_position=(body.x,body.z)
+        car.bridge_roads.last_height=body.elevation
+    if finished:
+        car.tow_job=None
+        car.recovered=True
+        return None
+    return tow.truck

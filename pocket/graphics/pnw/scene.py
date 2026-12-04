@@ -812,6 +812,7 @@ class RainierView:
         self.street_walls=self.nearby_walls=None
         self.traffic_bridges=None
         self.walk_bridges=None
+        self.opening_key=None
         self.vehicle_damage=True
         self.patrol_owner=None
         self.gait=FootGait()
@@ -1012,6 +1013,17 @@ class RainierView:
             car.garage_slot=slot
             self.parked_cars.append(car)
 
+    def patrol_blocked(self,x,z,heading):
+        from pnw.vehicle_impact import Body,contact
+        y=self.terrain_height(x,z)
+        probe=Body(x,z,heading,0,0,0,1800,2.8,1.,elevation=y)
+        others=(*self.traffic.bodies.values(),*self.traffic.wrecks.values(),
+                *(tow.truck for tow in self.traffic.tows.values() if tow.truck))
+        if any(abs(y-b.elevation)<2.7 and contact(probe,b) for b in others):return True
+        if self.road and math.hypot(x-self.road.x,z-self.road.z)<6.:
+            return abs(y-self.walk_height(self.road.x,self.road.z))<2.7
+        return False
+
     def parked_level(self,car):
         ground=self.terrain_height(car.x,car.z)
         if car.bridge_roads:return car.bridge_roads.sample(car.x,car.z,ground)
@@ -1114,7 +1126,9 @@ class RainierView:
                 road.cruise=road.siren=False
                 road.stop_target=None
                 road.speed=road.spin=road.slip=0.
-                road.recovery=None
+                road.recovery=road.tow_job=None
+                road.recovered=False
+                road.tow_retry=0.
                 road.parked_at=self.age
                 self.parked_cars.append(road)
                 self.patrol_owner=road if road.patrol else None
@@ -1148,7 +1162,7 @@ class RainierView:
                 if slot is not None:
                     self.garage_taken.add(slot)
                     parked.garage_slot=None
-                parked.recovery=None
+                parked.recovery=parked.tow_job=None
                 self.road=parked
                 self.parked_cars.remove(parked)
             else:
@@ -1174,7 +1188,7 @@ class RainierView:
                 self.road.patrol,self.road.patrol_heading=patrol.patrol,patrol.patrol_heading
                 self.road.pursuit=patrol.pursuit
                 self.road.tracks=patrol.tracks
-                for field in ('report','dispatch_delay','search_time'):
+                for field in ('report','dispatch_delay','search_time','collision_report'):
                     if hasattr(patrol,field):setattr(self.road,field,getattr(patrol,field))
                 patrol.patrol=None
             self.destination=None
@@ -2269,6 +2283,8 @@ class RainierView:
                 if self.cruise and self.cruise_heading is not None:self.cruise_heading+=current[2]-previous[2]
             else:owner.x,owner.z=current[:2]
             owner.yaw+=current[2]-previous[2]
+        patrol=self.road or self.patrol_owner
+        if patrol and patrol.patrol:patrol.patrol_blocked=self.patrol_blocked
         if not self.road and self.patrol_owner and self.patrol_owner.pursuit in ('reported','responding'):
             self.patrol_owner.can_see_driver=False
             self.patrol_owner.advance_patrol(dt)
@@ -2288,7 +2304,7 @@ class RainierView:
             owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks)
             if not road.assist:
                 self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage)
-                if self.traffic.impact>.65:road.alert_patrol(self.traffic.bodies.values())
+                if self.traffic.impact>.65:road.alert_patrol(incident=True)
                 owner.x,owner.z=road.x,road.z
             if self.foot_contacts.people:
                 road.strike_walkers(old,self.walk_height(*old),tuple(self.foot_contacts.people.values()),self.foot_contacts.hit)
@@ -2296,7 +2312,7 @@ class RainierView:
             if road.patrol:
                 from pnw.vehicle_impact import Body,collide
                 px,pz=road.patrol
-                if math.hypot(px-road.x,pz-road.z)<12:
+                if math.hypot(px-road.x,pz-road.z)<12 and abs(self.terrain_height(px,pz)-self.walk_height(*old))<2.7:
                     sn,cs=math.sin(road.heading),math.cos(road.heading)
                     player=Body(road.x,road.z,road.heading,sn*road.speed+cs*road.slip,
                                 cs*road.speed-sn*road.slip,road.spin,1500.,2.2,.95,road.damage)
@@ -2920,6 +2936,15 @@ class RainierView:
                 stand=self.neighborhood.update(x,z,terrain,bool(airborne),field,self.on_city_foot(),self.traffic_bridges)
             self.present_flight_elevation(ctx)
             terrain=self.elevation
+            opening_key=(math.floor(x/32),math.floor(z/32),terrain)
+            if self.upload or opening_key!=self.opening_key:
+                openings=self.traffic_bridges.openings(*opening_key)
+                buffer=C.c_float*(len(openings)*4)
+                frames,sections,widths=(buffer(*(v for row in openings for v in row[i])) for i in (1,2,3))
+                upload=ctx.lib.pocket_scene_openings
+                upload.argtypes=[C.c_void_p,*([C.POINTER(C.c_float)]*3),C.c_int]
+                ctx.check(upload(ctx.handle,frames,sections,widths,len(openings)))
+                self.opening_key=opening_key
             if stand is not None:
                 self.present_city_tiles(ctx,self.neighborhood.render_tiles)
                 self.refresh_parked_cars(x,z)
@@ -3043,6 +3068,7 @@ class RainierView:
             grade=(ground(x+sn,z+cs)-ground(x-sn,z-cs))*.5
             headlights(self.road.actor_kind,x,ground(x,z),z,angle,grade,
                        .48*self.road.steer/(1.+abs(self.road.speed)*.075),self.road.beam_setting)
+        vehicle_decks={}
         crossing_walkers=[]
         actor_limit=96
         self.traffic_gain=0.
@@ -3055,25 +3081,39 @@ class RainierView:
                 def lane_height(u,v,heading,deck=None):
                     return self.traffic_bridges.lane_height(u,v,heading,terrain(u,v),deck)
                 stationary=list(self.foot_contacts.people.values())
-                from pnw.road_recovery import clear_lane
+                from pnw.road_recovery import clear_lane,recover_parked
                 walls=[w for w in (self.street_walls,self.nearby_walls) if w]
                 elapsed=min(.15,max(0.,self.age-self.traffic.last)) if self.traffic.last is not None else 0.
-                for wreck in self.traffic.wrecks.values():
-                    if math.hypot(wreck.vx,wreck.vz)>.15 or abs(wreck.elevation-terrain(wreck.x,wreck.z))>1.:continue
-                    attendant=clear_lane(wreck,wreck.length,self.age,elapsed,terrain,self.traffic.bodies.values(),walls)
-                    if attendant:crossing_walkers.append(attendant)
-                    if getattr(wreck,'recovery',None):wreck.elevation=terrain(wreck.x,wreck.z)
+                pedestrian=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
+                player=self.road
+                observer=(Body(x,z,player.heading,0,0,0,1500,BODY_SIZE.get(player.actor_kind,(2.2,1.45))[0],
+                               .95,elevation=ground(x,z)) if player else pedestrian)
+                patrol=self.road or self.patrol_owner
+                if patrol and patrol.patrol and math.dist(patrol.patrol,(x,z))<radius:
+                    px,pz=patrol.patrol
+                    stationary.append(Body(px,pz,patrol.patrol_heading,0,0,0,1800,2.3,.98,elevation=terrain(px,pz)))
+                local_parked=[]
                 for parked in self.parked_cars:
                     if math.hypot(parked.x-x,parked.z-z)>radius:continue
-                    if hasattr(parked,'parked_at'):
-                        attendant=clear_lane(parked,BODY_SIZE.get(parked.actor_kind,(2.2,1.45))[0],
-                                             self.age,elapsed,terrain,self.traffic.bodies.values(),walls)
+                    length=BODY_SIZE.get(parked.actor_kind,(2.2,1.45))[0]
+                    body=Body(parked.x,parked.z,parked.heading,0,0,0,1500,length,
+                              .32 if parked.kind in ('bicycle','scooter') else 1.,elevation=self.parked_level(parked))
+                    local_parked.append((parked,body))
+                    stationary.append(body)
+                for parked,body in local_parked:
+                    if not hasattr(parked,'parked_at') or getattr(parked,'recovered',False):continue
+                    job=getattr(parked,'recovery',None)
+                    if parked.damage>.15 or getattr(parked,'tow_job',None) or job and self.age-job[0]>20.:
+                        truck=recover_parked(parked,body,self.traffic,self.age,elapsed,lane_height,
+                                             terrain,walls,stationary,observer)
+                        if truck:
+                            vehicle_decks[truck.x,truck.z]=truck.deck
+                            stationary.append(truck)
+                            poses.append((62,truck.x,truck.elevation+.06,truck.z,math.degrees(truck.heading),0.,2))
+                    else:
+                        attendant=clear_lane(parked,body.length,self.age,elapsed,terrain,self.traffic.bodies.values(),walls)
                         if attendant:crossing_walkers.append(attendant)
-                    py=terrain(parked.x,parked.z)
-                    if parked.bridge_roads:py=parked.bridge_roads.sample(parked.x,parked.z,py)
-                    stationary.append(Body(parked.x,parked.z,parked.heading,0,0,0,1500,
-                                           BODY_SIZE.get(parked.actor_kind,(2.2,1.45))[0],.32 if parked.kind in ('bicycle','scooter') else 1.,elevation=py))
-                pedestrian=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
+                        body.x,body.z,body.heading=parked.x,parked.z,parked.heading
                 signals=[]
                 from pnw.seattle_places import service_frontage,signal_support
                 if self.neighborhood:
@@ -3098,7 +3138,14 @@ class RainierView:
                             if walker:stops.append((walker[1],walker[3],stop[2],None,stop[4]))
                     signals.extend(stops)
                 cars=self.traffic.update(x,z,self.age,radius,self.road,lane_height,stationary,pedestrian,signals,ground(x,z) if self.road else None,
-                                         (12.,17.5,2.,(12.+self.age/30.)%24.)[self.time_mode])
+                                         (12.,17.5,2.,(12.+self.age/30.)%24.)[self.time_mode],self.traffic_bridges,walls)
+                vehicle_decks.update(((b.x,b.z),getattr(b,'deck',None)) for bodies in
+                                     (self.traffic.bodies,self.traffic.wrecks) for b in bodies.values())
+                for tow in self.traffic.tows.values():
+                    truck=tow.truck
+                    if truck:
+                        vehicle_decks[truck.x,truck.z]=truck.deck
+                        poses.append((62,truck.x,truck.elevation+.06,truck.z,math.degrees(truck.heading),0.,2))
                 for distance,px,pz,angle,index,braking,turn,road_y,curve,speed in cars[:actor_limit]:
                     self.traffic_gain=max(self.traffic_gain,1./(1.+distance/12.)**2)
                     lamps=int(braking)+2*int(daylight<.65 or bool(self.weather))
@@ -3111,8 +3158,9 @@ class RainierView:
                         # Sample on the same level as this car at stacked junctions.
                         def axle_height(u,v):
                             bed=terrain(u,v)
-                            deck=lane_height(u,v,angle,None)
-                            return min((bed,deck),key=lambda h:abs(h-road_y))
+                            mapped=vehicle_decks.get((px,pz))
+                            deck=lane_height(u,v,angle,mapped)
+                            return deck if mapped is not None else min((bed,deck),key=lambda h:abs(h-road_y))
                         grade=(axle_height(px+sn,pz+cs)-axle_height(px-sn,pz-cs))*.5
                         headlights(kind,px,road_y,pz,angle,grade,curve)
                     poses.append((kind,px,road_y+.06,pz,
@@ -3201,8 +3249,8 @@ class RainierView:
         patrol=self.road or self.patrol_owner
         if sound_region and patrol and patrol.patrol and math.dist((x,z),patrol.patrol)<240:
             px,pz=patrol.patrol
-            flash=self.age%1 if patrol.pursuit in ('responding','following') else -1.
-            poses.append((9,px,ground(px,pz),pz,math.degrees(patrol.patrol_heading),flash,0))
+            flash=self.age%1 if patrol.pursuit in ('responding','following','At collision') else -1.
+            poses.append((9,px,self.terrain_height(px,pz),pz,math.degrees(patrol.patrol_heading),flash,0))
         if self.road and self.road.kind!='sports-car' and len(poses)<actor_limit:
             from pnw.market_life import shopper,BOUQUET
             rx,rz=self.road.route[-1]
@@ -3340,20 +3388,24 @@ class RainierView:
             packed=[]
             for pose in poses:
                 slopes=(0.,0.)
-                if self.outing not in ferries.SERVICES and (pose[0] in (5,9,10,11,12,14,17,18,19,15,22,23,24,25,61,39,40,41,42,43) or sound_region and pose[0] in (13,57)):
+                if self.outing not in ferries.SERVICES and (pose[0] in (5,9,10,11,12,14,17,18,19,15,22,23,24,25,61,62,39,40,41,42,43) or sound_region and pose[0] in (13,57)):
                     px,py,pz=pose[1:4]
                     angle=math.radians(pose[4])
                     sn,cs=math.sin(angle),math.cos(angle)
                     axle=BODY_SIZE.get(pose[0],(2.2,1.45))[0]*.71
                     samples=(-6.2,2.7,6.55) if pose[0]==12 else (-axle,axle)
+                    mapped=vehicle_decks.get((px,pz))
+                    if self.road and (px,pz)==(x,z) and self.road.bridge_roads:
+                        mapped=self.road.bridge_roads.deck
+                        if mapped is None:mapped=-1
                     def wheel_height(u,v):
                         bed=self.terrain_height(u,v)
                         # Continue the surface under this axle only when it is
                         # close to the vehicle's actual elevation.
-                        deck=self.traffic_bridges.lane_height(u,v,angle,bed) if self.traffic_bridges else bed
+                        deck=self.traffic_bridges.lane_height(u,v,angle,bed,mapped) if self.traffic_bridges else bed
                         slip_floor=self.vehicle_slip.floor(u,v) if self.vehicle_slip else None
                         height=(slip_floor if slip_floor is not None and abs(slip_floor-py)<4.
-                                       else min((bed,deck),key=lambda h:abs(h-py)))
+                                       else deck if mapped is not None else min((bed,deck),key=lambda h:abs(h-py)))
                         # A wheel outside its supporting deck cannot carry load
                         # from a different storey. Use the chassis plane there.
                         return height if abs(height-py)<.35+.40*math.hypot(u-px,v-pz) else py-.05

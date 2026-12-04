@@ -398,6 +398,7 @@ class Traffic:
         self.visible=[]
         self.bodies={}
         self.wrecks={}
+        self.tows={}
         self.taken={}
         self.impact=0.
         self.turns={}
@@ -439,7 +440,7 @@ class Traffic:
                         clearance=min(clearance,ahead-margin)
         return clearance
 
-    def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.):
+    def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,recovery_roads=None,recovery_walls=()):
         first_frame=self.window is None
         dt=min(.15,max(0.,age-self.last)) if self.last is not None else 0.
         old_center=self.center
@@ -586,19 +587,59 @@ class Traffic:
         for index,body in enumerate(parked):reserve(('parked',index),body)
         self.bodies={}
         self.taken={key:pos for key,pos in self.taken.items() if math.dist((x,z),pos)<radius+100}
+        player=None
+        if driver and driver_height is not None and self.wrecks:
+            player=Body(driver.x,driver.z,driver.heading,0,0,0,1500,
+                        BODY_SIZE.get(driver.actor_kind,(2.2,1.45))[0],.95,elevation=driver_height)
         for key,body in list(self.wrecks.items()):
             if math.hypot(x-body.x,z-body.z)>radius+100:
-                del self.wrecks[key]
+                self.take(key,body)
                 continue
-            old=getattr(body,"support_position",(body.x,body.z))
-            body.coast(dt)
-            if lane_height:
-                level=lane_height(body.x,body.z,getattr(body,'lane_heading',body.heading),getattr(body,'deck',None))
-                if abs(level-body.elevation)>.45+.4*math.dist(old,(body.x,body.z)):
-                    body.x,body.z=old
-                    body.vx=body.vz=body.spin=0.
-                else:body.elevation=level
-                body.support_position=(body.x,body.z)
+            tow=self.tows.get(key)
+            if (tow is None and key[0] in network and hasattr(body,'crash_station')
+                    and not getattr(body,'recovered',False) and age-body.parked_at>=12. and math.hypot(body.vx,body.vz)<.25):
+                from pnw.road_recovery import Tow
+                station,lane=body.crash_station
+                # Re-project after the car finishes sliding.
+                route=network[key[0]]
+                for j in route[2].get((math.floor(body.x/256),math.floor(body.z/256)),()):
+                    ax,az,dx,dz,start,_,deck=route[0][j]
+                    candidate=max(start,min(route[1][j],start+(body.x-ax)*dx+(body.z-az)*dz))
+                    if deck==body.deck:
+                        station=min((station,candidate),key=lambda d:math.dist(point(route,d,lane_offset(lane))[:2],(body.x,body.z)))
+                tow=Tow(route,station,lane,key[0],network,self.by_cell,body)
+                self.tows[key]=tow
+            if tow:
+                def blocked(probe):
+                    if player and abs(player.elevation-probe.elevation)<2.7 and contact(probe,player):return True
+                    cx,cz=cell(probe)
+                    return any(k!=key and abs(other.elevation-probe.elevation)<2.7 and contact(probe,other)
+                               for u in range(cx-1,cx+2) for v in range(cz-1,cz+2)
+                               for k,other in space.get((u,v),{}).items())
+                staging=tow.truck is None
+                finished=tow.step(body,dt,lane_height,blocked)
+                if staging and tow.truck and recovery_roads:
+                    from pnw.road_recovery import drop_at_shoulder
+                    drop_at_shoulder(tow,body,recovery_roads.live_height,recovery_roads,recovery_walls)
+                if finished:
+                    if tow.drop:
+                        body.recovered=True
+                        body.vx=body.vz=body.spin=0.
+                        self.tows.pop(key)
+                    else:
+                        self.take(key,body)
+                        continue
+                elif tow.truck:reserve(('tow',key),tow.truck)
+            else:
+                old=getattr(body,"support_position",(body.x,body.z))
+                body.coast(dt)
+                if lane_height:
+                    level=lane_height(body.x,body.z,getattr(body,'lane_heading',body.heading),getattr(body,'deck',None))
+                    if abs(level-body.elevation)>.45+.4*math.dist(old,(body.x,body.z)):
+                        body.x,body.z=old
+                        body.vx=body.vz=body.spin=0.
+                    else:body.elevation=level
+                    body.support_position=(body.x,body.z)
             reserve(key,body)
             identity=key[0]+key[2]
             visible.append((math.hypot(x-body.x,z-body.z),body.x,body.z,body.heading,identity,True,2,body.elevation,0.,math.hypot(body.vx,body.vz)))
@@ -890,9 +931,10 @@ class Traffic:
         return x,z
 
     def take(self,key,body):
-        self.taken[key]=(body.x,body.z)
+        self.taken[key]=getattr(body,'incident_position',(body.x,body.z))
         self.bodies.pop(key,None)
         self.wrecks.pop(key,None)
+        self.tows.pop(key,None)
 
     def strike(self,road,previous,elevation=None,damage=True):
         sn,cs=math.sin(road.heading),math.cos(road.heading)
@@ -908,11 +950,16 @@ class Traffic:
                 if elevation is not None and abs(elevation-body.elevation)>2.7:continue
                 if contact(player,body) is None:continue
                 old_damage=body.damage
-                if key not in self.wrecks:body.support_position=(body.x,body.z)
+                if key not in self.wrecks:
+                    body.support_position=(body.x,body.z)
+                    body.incident_position=(body.x,body.z)
+                    body.parked_at=self.last or 0.
+                    if key in self.cars:body.crash_station=(self.cars[key][0],self.lanes.get(key,key[1]))
                 impact=collide(player,body)
                 if not damage:body.damage=old_damage
-                body.parked_at=self.last or 0.
-                body.recovery=None
+                if impact>1. and key in self.tows:
+                    self.tows.pop(key)
+                    body.parked_at=self.last or 0.
                 self.wrecks[key]=body
                 self.bodies.pop(key,None)
                 road.x,road.z=player.x,player.z

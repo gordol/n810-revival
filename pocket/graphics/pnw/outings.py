@@ -487,8 +487,18 @@ class StreetRide:
             self.pursuit='parked'
             self.tracks=deque()
 
-    def alert_patrol(self,traffic=()):
+    def alert_patrol(self,traffic=(),incident=False):
+        if self.patrol is None and incident:
+            from pnw.coastal_sites import sites
+            here=(self.x,self.z)
+            self.patrol=min(((u,v) for kind,_,u,v,_ in sites() if kind=='police' and math.dist((u,v),here)>250),
+                            key=lambda p:math.dist(p,here),default=None)
+            self.patrol_heading=0.
+            self.pursuit='Clear'
+            self.tracks=deque()
         if not self.patrol or self.pursuit in ('reported','responding','following'):return
+        if incident and self.pursuit=='At collision' and math.dist((self.x,self.z),self.report)<35:return
+        self.collision_report=incident
         # Dispatch to the reported location. Never convert a nearby civilian
         # into a cruiser or move an officer into view at the moment of a theft.
         self.report=(self.x,self.z)
@@ -519,6 +529,12 @@ class StreetRide:
             self.pursuit='responding'
             return
         if self.pursuit=='responding':
+            if getattr(self,'collision_report',False):
+                if math.dist(self.patrol,self.report)<17. or not self.tracks:
+                    self.pursuit='At collision'
+                    self.tracks.clear()
+                else:self.move_patrol(dt*12.)
+                return
             if gap<48 and getattr(self,'can_see_driver',True):
                 self.tracks.clear()
                 self.pursuit='following'
@@ -547,6 +563,10 @@ class StreetRide:
             px,pz=self.tracks[0]
             distance=math.hypot(px-x,pz-z)
             if distance>.01:self.patrol_heading=math.atan2(px-x,pz-z)
+            check=getattr(self,'patrol_blocked',None)
+            if distance and check:
+                t=min(1.,travel/distance)
+                if check(x+(px-x)*t,z+(pz-z)*t,self.patrol_heading):break
             if travel<distance:
                 x+=(px-x)*travel/distance
                 z+=(pz-z)*travel/distance

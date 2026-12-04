@@ -96,8 +96,14 @@ static GLuint rainier_program(void){
   "if(code==3. || code==12. || code==5. || code==10. || dot(abs(uv-.5),vec2(1.))>=.5){"
   "float bit=(uv.x>=.5?2.:1.)*(uv.y>=.5?4.:1.);return mod(floor(code/bit),2.)==1.;}"
   "return code==7. || code==11. || code==13. || code==14.;}"
+  "uniform int openingCount;uniform vec4 openingFrames[48],openingSections[48],openingWidths[48],openingBounds;"
+  "bool insidePassage(){if(openingCount==0 || any(lessThan(pos.xz,openingBounds.xy)) || any(greaterThan(pos.xz,openingBounds.zw)))return false;"
+  "for(int i=0;i<48;i++){if(i>=openingCount)break;vec4 f=openingFrames[i],s=openingSections[i];vec2 d=pos.xz-f.xy;"
+  "float at=dot(d,f.zw);if(at<-.10 || at>s.x+.10)continue;vec4 w=openingWidths[i];vec2 sides=mix(w.xy,w.zw,clamp(at/s.x,0.,1.));"
+  "float side=dot(d,vec2(f.w,-f.z));if(side < -sides.x || side>sides.y)continue;"
+  "float h=pos.y-s.z-s.w*at;if(h>-.18 && h<s.y)return true;}return false;}"
   "void main(){if(skyPass==0 && regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
-  "if(tint.a<.218){if(hiddenGround(-1))discard;}else if(checkPhotoCoverage!=0 && hiddenGround(photoSlot))discard;}"
+  "if(insidePassage())discard;if(tint.a<.218){if(hiddenGround(-1))discard;}else if(checkPhotoCoverage!=0 && hiddenGround(photoSlot))discard;}"
   "if(underwater!=0){vec3 fog=vec3(.035,.20,.21);"
   "if(skyPass!=0){vec3 ray=skyDirection();float glow=smoothstep(.25,1.,ray.y);"
   "gl_FragColor=vec4(mix(fog,vec3(.23,.56,.49),glow),1.);return;}"
@@ -957,6 +963,28 @@ int pocket_scene_survey_delta(void *ptr,unsigned slot,const float *delta){
  return 0;
 }
 
+int pocket_scene_openings(void *ptr,const float *frames,const float *sections,const float *widths,int count){
+ struct gpu_scene *s=ptr;
+ if(!s || count<0 || count>48 || (count && (!frames || !sections || !widths)))return -1;
+ s->opening_count=count;
+ if(!count)return 0;
+ memcpy(s->opening_frames,frames,(size_t)count*sizeof(s->opening_frames[0]));
+ memcpy(s->opening_sections,sections,(size_t)count*sizeof(s->opening_sections[0]));
+ memcpy(s->opening_widths,widths,(size_t)count*sizeof(s->opening_widths[0]));
+ float *bounds=s->opening_bounds;
+ bounds[0]=bounds[1]=INFINITY;bounds[2]=bounds[3]=-INFINITY;
+ for(int i=0;i<count;i++){
+  const float *f=frames+4*i,*p=sections+4*i,*w=widths+4*i;
+  float half=fmaxf(fmaxf(w[0],w[1]),fmaxf(w[2],w[3]));
+  for(int j=0;j<2;j++){
+   float end=f[j]+f[2+j]*p[0];
+   bounds[j]=fminf(bounds[j],fminf(f[j],end)-half-.2f);
+   bounds[j+2]=fmaxf(bounds[j+2],fmaxf(f[j],end)+half+.2f);
+  }
+ }
+ return 0;
+}
+
 int pocket_scene_runways(void *ptr,const float *frames,const float *sizes,int count){
  struct gpu_scene *s=ptr;
  if(!s || count<0 || count>8 || (count && (!frames || !sizes)))return -1;
@@ -1569,6 +1597,13 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1i(glGetUniformLocation(s->rainier_program,"flightPhoto"),1);
  GLint photo_area=glGetUniformLocation(s->rainier_program,"photoArea");
  glUniform3f(photo_area,0,0,0);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"openingCount"),s->opening_count);
+ if(s->opening_count){
+  glUniform4fv(glGetUniformLocation(s->rainier_program,"openingFrames"),s->opening_count,s->opening_frames[0]);
+  glUniform4fv(glGetUniformLocation(s->rainier_program,"openingSections"),s->opening_count,s->opening_sections[0]);
+  glUniform4fv(glGetUniformLocation(s->rainier_program,"openingWidths"),s->opening_count,s->opening_widths[0]);
+  glUniform4fv(glGetUniformLocation(s->rainier_program,"openingBounds"),1,s->opening_bounds);
+ }
  glUniform1i(glGetUniformLocation(s->rainier_program,"runwayCount"),s->runway_count);
  glUniform4fv(glGetUniformLocation(s->rainier_program,"runwayFrames"),s->runway_count,s->runway_frames[0]);
  glUniform2fv(glGetUniformLocation(s->rainier_program,"runwaySizes"),s->runway_count,s->runway_sizes[0]);
