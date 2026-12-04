@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import sqlite3
+import sys
 from struct import Struct
 from threading import Event
 from weakref import WeakValueDictionary
@@ -17,6 +18,22 @@ import zlib
 from pnw.terrain import location
 
 ASSETS=Path(__file__).resolve().parents[1]/'assets/seattle'
+
+class FlightCacheLimits(NamedTuple):
+    cell_mib: int
+    cells: int
+    spare_gpu_mib: int
+    gpu_slots: int
+
+
+def flight_cache_limits():
+    if os.environ.get('POCKET_TERMUX')=='1':
+        return FlightCacheLimits(8,192,4,98)
+    profile=os.environ.get('POCKET_FLIGHT_CACHE','large' if sys.platform=='darwin' else 'standard')
+    if profile=='large':
+        return FlightCacheLimits(128,1024,64,768)
+    return FlightCacheLimits(24,192,8,98)
+
 
 class FlightTile(array):
     serials=count(1)
@@ -43,7 +60,9 @@ class FlightTileCache(OrderedDict):
         self.identical=WeakValueDictionary()
         self.resident={}
         self.bytes=0
-        self.limit=(8 if os.environ.get('POCKET_TERMUX')=='1' else 24)*1024**2
+        limits=flight_cache_limits()
+        self.limit=limits.cell_mib*1024**2
+        self.cell_limit=limits.cells
 
     def intern(self,vertices):
         # A survey revision may cover a tile without changing its geometry.
@@ -61,7 +80,7 @@ class FlightTileCache(OrderedDict):
         if old:self.bytes-=len(old.mesh)*old.mesh.itemsize
         self[key]=cell
         self.bytes+=len(cell.mesh)*cell.mesh.itemsize
-        while len(self)>192 or self.bytes>self.limit:
+        while len(self)>self.cell_limit or self.bytes>self.limit:
             _,removed=self.popitem(last=False)
             self.bytes-=len(removed.mesh)*removed.mesh.itemsize
 

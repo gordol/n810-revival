@@ -2564,9 +2564,13 @@ class RainierView:
         # slot and byte size, so they do not pin Python meshes or collision data.
         buffers=self.city_tile_buffers
         retained={}
-        spare_bytes=(4 if os.environ.get('POCKET_TERMUX')=='1' else 8)*1024**2
+        from pnw.regional_scenery import flight_cache_limits
+        limits=flight_cache_limits()
+        upload=getattr(ctx.lib,'pocket_scene_city_tiles_sized',None)
+        capacity=limits.gpu_slots if upload else 98
+        spare_bytes=limits.spare_gpu_mib*1024**2
         for key in reversed(buffers):
-            if not wanted or len(retained)>=98-len(wanted):break
+            if not wanted or len(retained)>=capacity-len(wanted):break
             if key in wanted:continue
             slot,size=buffers[key]
             if size<=spare_bytes:
@@ -2576,7 +2580,7 @@ class RainierView:
         retained=dict(reversed(retained.items()))
         for key in wanted:
             if key in buffers:retained[key]=buffers[key]
-        available=iter(sorted(set(range(98))-{slot for slot,_ in retained.values()}))
+        available=iter(sorted(set(range(capacity))-{slot for slot,_ in retained.values()}))
         updates=[]
         for key,tile in wanted.items():
             if key in retained:continue
@@ -2586,13 +2590,14 @@ class RainierView:
         removed={slot for slot,_ in buffers.values()}-{slot for slot,_ in retained.values()}
         updates.extend((slot,None,0) for slot in sorted(removed))
         visible={key:retained[key][0] for key in wanted}
-        mask=(C.c_ubyte*98)()
+        mask=(C.c_ubyte*capacity)()
         for slot in visible.values():mask[slot]=1
         slots,meshes,counts=zip(*updates) if updates else ((),(),())
         n=len(updates)
-        upload=ctx.lib.pocket_scene_city_tiles
-        upload.argtypes=[C.c_void_p,C.c_uint,C.POINTER(C.c_uint),C.POINTER(C.c_void_p),C.POINTER(C.c_uint),C.POINTER(C.c_ubyte)]
-        ctx.check(upload(ctx.handle,n,(C.c_uint*n)(*slots),(C.c_void_p*n)(*meshes),(C.c_uint*n)(*counts),mask))
+        suffix=(capacity,) if upload else ()
+        upload=upload or ctx.lib.pocket_scene_city_tiles
+        upload.argtypes=[C.c_void_p,C.c_uint,C.POINTER(C.c_uint),C.POINTER(C.c_void_p),C.POINTER(C.c_uint),C.POINTER(C.c_ubyte)]+([C.c_uint] if suffix else [])
+        ctx.check(upload(ctx.handle,n,(C.c_uint*n)(*slots),(C.c_void_p*n)(*meshes),(C.c_uint*n)(*counts),mask,*suffix))
         self.city_tile_slots=visible
         self.city_tile_buffers=retained
 

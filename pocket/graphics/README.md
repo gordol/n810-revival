@@ -108,6 +108,26 @@ the profiler also monitors nine fixed ground positions. It reports the largest
 height change at those positions across published surfaces and
 how many terrain updates moved any of them by more than 10 cm.
 
+On macOS the flight cache can keep up to 128 MiB of generated city mesh data
+and 64 MiB of inactive GPU buffers for return flights. It fills as you explore.
+The renderer draws only visible tiles. The limits cover mesh payloads. Active
+draw buffers, collision indices, Python objects and other game resources use
+additional memory. Other desktop builds can select this policy with
+`POCKET_FLIGHT_CACHE=large`. Set `POCKET_FLIGHT_CACHE=standard` for the
+24 MiB mesh and 8 MiB inactive GPU budgets. Termux uses 8 MiB and 4 MiB.
+
+To compare on the same laptop, run both commands from the repository root.
+
+```sh
+POCKET_FLIGHT_CACHE=standard make terrain-profile EXTRA="--mode survey --route downtown-orbit --orbit-radius 1600"
+POCKET_FLIGHT_CACHE=large make terrain-profile EXTRA="--mode survey --route downtown-orbit --orbit-radius 1600"
+```
+
+Each run flies two 1.6 km radius laps and reports builds, uploads, frame times
+and local scenery coverage per lap. Peak process RSS includes the rest of the
+game. GPU buffer bytes are reported separately and may share physical memory
+with the process on an integrated GPU.
+
 For the southbound I-5 flight from Seattle to Tacoma, run
 `make terrain-profile EXTRA="--mode survey --route tacoma-i5"`. The route advances
 32 m per frame. Whenever the published ground changes, the profiler compares the

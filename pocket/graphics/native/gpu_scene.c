@@ -15,6 +15,7 @@ struct scene_mark {uint32_t index,glyph;uint64_t ink;};
 struct scene_text_run {Scene_Texture *texture;unsigned count;uint32_t text[128];};
 /* Largest photo DEM is a 249 by 249 flight survey. Indices stay 16-bit. */
 #define FLIGHT_GRID_MAX 249
+#define CITY_TILE_CAPACITY 768
 struct gpu_scene {
  uint32_t *font_pixels;struct scene_text_run runs[32];unsigned next_run;uint64_t run_hits,run_builds,run_bytes;
  struct window *window;Scene_Renderer *device;Scene_Texture *base,*canvas,*font;uint32_t *codes;Scene_Rect *glyph_rects;
@@ -63,8 +64,8 @@ struct gpu_scene {
  GLuint cockpit_panel;float cockpit_speed,cockpit_altitude,cockpit_look_yaw,cockpit_look_pitch;
  GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed;
  GLuint land_indices;unsigned land_saved;
- struct city_tile {GLuint buffer;unsigned count;struct river_bounds extent,*bounds;} city_tiles[98];
- unsigned char city_visible[98];
+ struct city_tile {GLuint buffer;unsigned count;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
+ unsigned short city_draw_slots[CITY_TILE_CAPACITY];unsigned city_draw_count;
  GLuint rainier_grove,rainier_buffer,rainier_indices,rainier_depth,rainier_program;unsigned rainier_w,rainier_h,rainier_grove_count;
 #endif
 };
@@ -620,8 +621,10 @@ void pocket_scene_rainier_release(void *ptr){
  SDL_RenderFlush(s->device);
  glDeleteBuffers(1,&s->land_indices);s->land_indices=0;s->land_saved=0;
  free(s->river_blocks);s->river_blocks=NULL;s->ground_blocks=0;s->skipped_ground_triangles=0;
- for(unsigned i=0;i<98;i++){
-  glDeleteBuffers(1,&s->city_tiles[i].buffer);free(s->city_tiles[i].bounds);
+ s->city_draw_count=0;
+ for(unsigned i=0;i<CITY_TILE_CAPACITY;i++){
+  if(s->city_tiles[i].buffer)glDeleteBuffers(1,&s->city_tiles[i].buffer);
+  free(s->city_tiles[i].bounds);
  }
  memset(s->city_tiles,0,sizeof s->city_tiles);
  free(s->grove_blocks);s->grove_blocks=NULL;

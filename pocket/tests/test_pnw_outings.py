@@ -214,6 +214,29 @@ class OutingTests(unittest.TestCase):
         self.assertEqual(calls,[([(0,3),(1,3)],[0,1]), ([(2,3)],[1,2]),
                                 ([],[0,1]), ([(0,0),(1,0),(2,0)],[])])
 
+    def test_laptop_keeps_return_tiles_without_drawing_them(self):
+        from array import array
+        from unittest.mock import Mock,patch
+        from pnw.regional_scenery import FlightTile,flight_cache_limits
+        from pnw.scene import RainierView
+        upload=Mock()
+        ctx=SimpleNamespace(handle=None,check=lambda _:None,lib=SimpleNamespace(pocket_scene_city_tiles_sized=upload))
+        view=SimpleNamespace(city_tile_slots={},city_tile_buffers={})
+        vertices=memoryview(array('f',[0.]*21))
+        tiles=[FlightTile(vertices) for _ in range(147)]
+        with patch.dict('os.environ',POCKET_FLIGHT_CACHE='large',POCKET_TERMUX='0'):
+            for start in (0,49,98,0):
+                RainierView.present_city_tiles(view,ctx,tiles[start:start+49])
+            _,changes,_,_,_,mask,capacity=upload.call_args.args
+            self.assertEqual(capacity,flight_cache_limits().gpu_slots)
+            self.assertEqual(changes,0)
+            self.assertEqual(sum(mask),49)
+            self.assertEqual(len(view.city_tile_buffers),147)
+        with patch.dict('os.environ',clear=True),patch('sys.platform','darwin'):
+            self.assertEqual(flight_cache_limits().gpu_slots,capacity)
+        with patch.dict('os.environ',POCKET_FLIGHT_CACHE='large',POCKET_TERMUX='1'):
+            self.assertEqual(flight_cache_limits().gpu_slots,98)
+
     def test_inactive_gpu_buffers_obey_phone_budget_and_slot_limit(self):
         from unittest.mock import Mock,patch
         from pnw.scene import RainierView

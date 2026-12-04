@@ -122,6 +122,9 @@ def replay(args):
     start_x,start_z = location('sound',*center)
     comparison=WorkerComparison((math.floor(start_x/512),math.floor(start_z/512),True)) if args.compare_workers else None
     frame_count=comparison.frame_count if comparison else len(tour) or 180
+    orbit=args.route in ('lake-orbit','downtown-orbit')
+    orbit_steps=max(2,round(90*args.orbit_radius/520)) if orbit else 0
+    if orbit:frame_count=2*orbit_steps
     heading = math.radians(169 if args.route=='waterfront' else 135)
     trace=FlightTrace() if args.trace else None
     draw_scene = RainierView.draw_rainier
@@ -140,9 +143,9 @@ def replay(args):
     baked_flight_frames=0
     coverage=[]
     orbit_start=None
-    monitor_orbit=args.route in ('downtown-orbit','lake-orbit')
-    probes=[(start_x,start_z)]+[(start_x+520*math.sin(a*math.tau/8),
-                                start_z+520*math.cos(a*math.tau/8)) for a in range(8)]
+    orbit_laps=[]
+    probes=[(start_x,start_z)]+[(start_x+args.orbit_radius*math.sin(a*math.tau/8),
+                                start_z+args.orbit_radius*math.cos(a*math.tau/8)) for a in range(8)]
     previous_elevation=None
     previous_medium=None
     medium_publications=height_changes=0
@@ -193,12 +196,12 @@ def replay(args):
             craft.z = start_z + along*math.cos(heading)
             craft.heading,craft.speed = heading,47 if index<120 else 10
         else:
-            angle=index*math.tau/90
+            angle=index*math.tau/orbit_steps
             if args.realtime:
                 elapsed=0. if orbit_start is None else time.monotonic()-orbit_start
-                angle=min(2*math.tau,elapsed*38/520)
-            craft.x=start_x+520*math.sin(angle)
-            craft.z=start_z+520*math.cos(angle)
+                angle=min(2*math.tau,elapsed*38/args.orbit_radius)
+            craft.x=start_x+args.orbit_radius*math.sin(angle)
+            craft.z=start_z+args.orbit_radius*math.cos(angle)
             craft.heading,craft.speed=math.pi/2+angle,38
         craft.altitude = 160. if tour and not highway else view.terrain_height(craft.x,craft.z)+65
         craft.throttle,craft.roll_state = .8,'airborne'
@@ -210,6 +213,11 @@ def replay(args):
         before = time.monotonic()
         rect = draw_scene(view,ctx)
         if rect:
+            if orbit:
+                lap=min(1,int(angle>=math.tau))
+                if lap==len(orbit_laps):
+                    orbit_laps.append(dict(first=len(starts),uploads=tile_uploads,vertices=upload_vertices,
+                                          cells=cell_builds,peak_gpu_bytes=0,peak_cell_bytes=0))
             if prior is not view.city_tile_slots:
                 for tile in view.neighborhood.render_tiles:
                     if tile.serial in buffers:
@@ -222,6 +230,11 @@ def replay(args):
             state=view.neighborhood.loaded_key if view.neighborhood else None
             if state and (prior is not view.city_tile_slots or not published or state!=published[-1]):
                 residual_vertices+=view.stand_count
+            if orbit and view.neighborhood:
+                record=orbit_laps[-1]
+                if prior is not view.city_tile_slots or record['first']==len(starts):
+                    record['peak_gpu_bytes']=max(record['peak_gpu_bytes'],sum(size for _,size in view.city_tile_buffers.values()))
+                record['peak_cell_bytes']=max(record['peak_cell_bytes'],view.neighborhood.flight_tile_meshes.bytes)
             covered=False
             if state and view.city_tile_slots:
                 cx,cz,airborne=state[0]
@@ -233,7 +246,7 @@ def replay(args):
             starts.append(before)
             draws.append(time.monotonic()-before)
             elevation=view.elevation
-            if (monitor_orbit or highway) and elevation is not previous_elevation:
+            if (orbit or highway) and elevation is not previous_elevation:
                 tile=elevation.tiles.get(109)
                 medium=tile[3] if tile and getattr(tile[3],'offsets',None) else None
                 if medium is not previous_medium and medium is not None:
@@ -264,7 +277,7 @@ def replay(args):
                 patch=view.elevation.tiles.get(slot)
                 survey_frames[i]+=bool(patch and getattr(patch[3],'offsets',None))
         finished=comparison.done if comparison else len(draws)==frame_count
-        if args.realtime:finished=rect and angle>=2*math.tau
+        if args.realtime:finished=rect and len(draws)>=4 and angle>=2*math.tau
         if finished:
             renderer=ctx.renderer_description
             driver=getattr(ctx.lib,"glGetString",None)
@@ -290,7 +303,26 @@ def replay(args):
             interval=starts[slowest+1]-starts[slowest]
             orbit_stats=dict(medium_publications=medium_publications,
                 orbit_ground_changes_over_10cm=height_changes,
-                max_orbit_ground_change_m=round(max_height_change,3)) if monitor_orbit else {}
+                max_orbit_ground_change_m=round(max_height_change,3)) if orbit else {}
+            if orbit:
+                from pnw.regional_scenery import flight_cache_limits
+                if os.name=='posix':
+                    import resource
+                    rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                    orbit_stats['peak_process_rss_mib']=round(rss/(1024**2 if sys.platform=='darwin' else 1024),1)
+                orbit_stats['orbit_radius_m']=args.orbit_radius
+                orbit_stats['cache_limits']=flight_cache_limits()._asdict()
+                orbit_stats['laps']=[]
+                end=dict(first=len(starts),uploads=tile_uploads,vertices=upload_vertices,cells=cell_builds)
+                for entry,following in zip(orbit_laps,orbit_laps[1:]+[end]):
+                    first,last=entry['first'],following['first']
+                    timestamps=starts[max(1,first):last]
+                    intervals=[b-a for a,b in zip(timestamps,timestamps[1:])]
+                    orbit_stats['laps'].append(dict(frames=last-first,uploads=following['uploads']-entry['uploads'],
+                        uploaded_bytes=28*(following['vertices']-entry['vertices']),cell_builds=following['cells']-entry['cells'],
+                        peak_gpu_bytes=entry['peak_gpu_bytes'],peak_cell_bytes=entry['peak_cell_bytes'],
+                        coverage_frames=sum(coverage[first:last]),fps=round(len(intervals)/sum(intervals),2) if intervals else None,
+                        interval_ms=distribution(intervals) if intervals else None))
             if highway:orbit_stats=dict(medium_publications=medium_publications,road_updates_over_10cm=height_changes,
                 max_road_change_m=round(max_height_change,3),worst_road_change=worst_road_change)
             print(json.dumps(dict(mode=args.mode,route=args.route,frames=len(draws),renderer=renderer,
@@ -342,9 +374,14 @@ def main():
     parser.add_argument('--mode',choices=['regional','survey'])
     parser.add_argument('--allow-software',action='store_true')
     parser.add_argument('--trace',type=Path,help='write a Perfetto trace of the render thread and scenery worker (choose one --mode)')
-    parser.add_argument('--realtime',action='store_true',help='fly two 520 m orbit laps at 38 m/s using elapsed time')
+    parser.add_argument('--orbit-radius',type=int,default=520,metavar='METRES',help='radius of the two lake or downtown laps (default 520 m)')
+    parser.add_argument('--realtime',action='store_true',help='fly two orbit laps at 38 m/s using elapsed time')
     parser.add_argument('--compare-workers',action='store_true',help='hold the approach camera still and compare idle, threaded and separate-process scenery preparation')
     args=parser.parse_args()
+    if args.orbit_radius<=0:
+        parser.error('--orbit-radius must be positive')
+    if args.orbit_radius!=520 and args.route not in ('downtown-orbit','lake-orbit'):
+        parser.error('--orbit-radius requires --route downtown-orbit or lake-orbit')
     if args.realtime and args.route not in ('downtown-orbit','lake-orbit'):
         parser.error('--realtime requires --route downtown-orbit or lake-orbit')
     if args.compare_workers and (args.mode!='regional' or args.route!='approach'):

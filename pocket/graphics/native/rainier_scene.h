@@ -685,13 +685,13 @@ static void flight_sail_vertex(int powered,float u,float chord,float puff,float 
 
 /* Publish the changed slots once per neighborhood swap. All other VBOs and
  * their culling bounds remain resident. A zero count evicts a slot. */
-int pocket_scene_city_tiles(void *ptr,unsigned n,const unsigned *slots,const float *const *meshes,const unsigned *counts,const unsigned char *visible){
+int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,const float *const *meshes,const unsigned *counts,const unsigned char *visible,unsigned capacity){
  struct gpu_scene *s=ptr;
- if(!s || n>98 || !visible || (n && (!slots || !meshes || !counts)))return SDL_SetError("Invalid regional tile update");
+ if(!s || capacity>CITY_TILE_CAPACITY || n>capacity || !visible || (n && (!slots || !meshes || !counts)))return SDL_SetError("Invalid regional tile update");
  if(scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
  for(unsigned i=0;i<n;i++){
   unsigned slot=slots[i],count=counts[i];const float *mesh=meshes[i];
-  if(slot>=98 || count%3 || count>INT_MAX/(7*sizeof(float)) || (count && !mesh))
+  if(slot>=capacity || count%3 || count>INT_MAX/(7*sizeof(float)) || (count && !mesh))
    return SDL_SetError("Invalid regional tile buffer");
   struct city_tile *tile=&s->city_tiles[slot];
   if(!count){
@@ -706,9 +706,14 @@ int pocket_scene_city_tiles(void *ptr,unsigned n,const unsigned *slots,const flo
   river_bounds_build(&tile->bounds,mesh,count);
   tile->extent=river_vertex_bounds(mesh,count);tile->count=count;
  }
- memcpy(s->city_visible,visible,sizeof s->city_visible);
+ s->city_draw_count=0;
+ for(unsigned slot=0;slot<capacity;slot++)if(visible[slot])s->city_draw_slots[s->city_draw_count++]=slot;
  glBindBuffer(GL_ARRAY_BUFFER,0);
  return 0;
+}
+
+int pocket_scene_city_tiles(void *ptr,unsigned n,const unsigned *slots,const float *const *meshes,const unsigned *counts,const unsigned char *visible){
+ return pocket_scene_city_tiles_sized(ptr,n,slots,meshes,counts,visible,98);
 }
 
 /* CPU elevation visits fine, medium, local, landmark, then horizon tiles. */
@@ -1674,9 +1679,9 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   river_draw_land(s->grove_blocks,0,grove_count,0,&frustum,0);
   glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  }
- for(unsigned slot=0;slot<98;slot++){
-  struct city_tile *tile=&s->city_tiles[slot];
-  if(!s->city_visible[slot] || !tile->count || river_outside_view(&frustum,&tile->extent,0))continue;
+ for(unsigned i=0;i<s->city_draw_count;i++){
+  struct city_tile *tile=&s->city_tiles[s->city_draw_slots[i]];
+  if(!tile->count || river_outside_view(&frustum,&tile->extent,0))continue;
   glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
