@@ -60,6 +60,45 @@ class TrafficDriveTests(unittest.TestCase):
         network[20000001]=traffic.make_route([(0,0),(0,90)],lane_count=2)
         self.assertEqual(traffic.next_road(approach.direction,approach,network),(20000001,0.))
 
+    def test_freeway_fork_preserves_four_lanes_across_two_branches(self):
+        from pnw.vehicle_impact import Body
+        approach=traffic.make_route([(0.,-250.),(0.,0.)],lane_count=4,motorway=True)
+        through=traffic.make_route([(0.,0.),(0.,400.)],lane_count=2,motorway=True)
+        ramp_points=[(0.,0.),(45.,400.)]
+        ramp=traffic.make_route(ramp_points,lane_count=2,decks={tuple(ramp_points):35})
+        def height(x,z,yaw,deck):
+            # The mapped deck is narrower than the combined fork entrance.
+            distance=abs(x*400.-z*45.)/math.hypot(400.,45.)
+            return 8. if deck!=35 or distance<2.9 else 0.
+        roads=((10000010,approach),(10000012,through),(10000014,ramp))
+        sim=traffic.Traffic()
+        ids=[]
+        for lane in range(4):
+            key=(10000010,min(lane,1),lane)
+            ids.append(key[0]+key[2])
+            x,z,yaw=traffic.point(approach,228.,traffic.lane_offset(lane))
+            sim.cars[key]=(228.,12.,False)
+            sim.lanes[key]=lane
+            sim.bodies[key]=Body(x,z,yaw,0.,12.,0.,1500.,2.,.95)
+        with (patch.object(traffic,'traffic_tile',return_value=roads),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=0)):
+            for tick in range(42):
+                sim.update(0.,0.,tick*.1,300.,lane_height=height)
+                self.assertTrue(all(body.elevation==8. for body in sim.bodies.values()))
+            actual={key[0]+key[2]:(key[0],sim.lanes[key]) for key in sim.cars}
+            self.assertEqual([actual[i] for i in ids],
+                             [(10000014,0),(10000014,1),(10000012,0),(10000012,1)])
+
+    def test_ambiguous_junction_keeps_default_continuation(self):
+        through=traffic.make_route([(0.,0.),(0.,100.)],lane_count=2)
+        ramp=traffic.make_route([(0.,0.),(10.,100.)],lane_count=2)
+        for count,motorway in ((4,False),(3,True)):
+            with self.subTest(count=count,motorway=motorway):
+                approach=traffic.make_route([(0.,-100.),(0.,0.)],lane_count=count,motorway=motorway)
+                roads={101:approach,102:through,103:ramp}
+                self.assertEqual(traffic.road_connections(101,approach,roads),((102,0.),()))
+
     def test_second_lane_survives_the_junction_on_a_multilane_arterial(self):
         from pnw.vehicle_impact import Body
         first=traffic.make_route([(0.,-100.),(0.,0.)],lane_count=3)
