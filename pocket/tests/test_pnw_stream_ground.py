@@ -40,6 +40,17 @@ class StreamGroundTests(unittest.TestCase):
         self.assertEqual(ground.window_key(x+40*elapsed+.01,z+3*elapsed,width,(anchor,width)),key)
         self.assertNotEqual(key,anchor)
 
+    def test_aircraft_detail_requires_low_and_slow_and_keeps_a_landing_band(self):
+        from pnw.terrain import FlightHorizon
+        horizon=FlightHorizon()
+        self.addCleanup(horizon.close)
+        self.assertFalse(horizon.select_flight_detail(300,2))
+        self.assertFalse(horizon.select_flight_detail(5,38))
+        self.assertTrue(horizon.select_flight_detail(70,20))
+        self.assertTrue(horizon.select_flight_detail(85,23))
+        self.assertFalse(horizon.select_flight_detail(100,20))
+        self.assertTrue(horizon.select_flight_detail(0,45,ground_roll=True))
+
     def test_wide_installed_survey_keeps_sample_spacing_and_corrections(self):
         from PIL import Image
         width=ground.FLIGHT_WIDTH

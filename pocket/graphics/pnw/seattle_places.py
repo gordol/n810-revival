@@ -350,6 +350,9 @@ def survey_pavement(rgb,pixels,left,bottom,width):
     return image.tobytes() if image is not None else rgb
 
 
+# Short lane dashes and crosswalks form an optional draw range in the regional mesh.
+ROAD_PAINT=.012
+
 def streets(height,quad,field=None):
     from pnw import carriageways
     from pnw.regional_scenery import database_path
@@ -416,19 +419,19 @@ def streets(height,quad,field=None):
                     if kind.startswith('motorway'):
                         for lane in range(1,round((half-.6)/1.8)):
                             stripe=-half+.6+lane*3.6
-                            band(stripe,stripe+.14,t,min(t+4,end),.039,(.84,.84,.8))
+                            band(stripe,stripe+.14,t,min(t+4,end),.039,(.84,.84,.8),ROAD_PAINT)
                     continue
                 if style:
                     lanes,oneway=style
                     for n in range(1,lanes):
                         if not oneway and 2*n==lanes:continue
                         stripe=half*(2*n/lanes-1)
-                        band(stripe-.07,stripe+.07,t,min(end,t+4),.068,(.85,.85,.80))
+                        band(stripe-.07,stripe+.07,t,min(end,t+4),.068,(.85,.85,.80),ROAD_PAINT)
                 elif kind in ('primary','secondary'):
-                    band(-.07,.07,t,min(end,t+5),.068,(.83,.68,.35))
+                    band(-.07,.07,t,min(end,t+5),.068,(.83,.68,.35),ROAD_PAINT)
             if crossings[i]:
                 for n in range(-int(half),int(half)):
-                    band(n+.12,n+.54,0.,min(2.8,length),.092,(.79,.78,.71))
+                    band(n+.12,n+.54,0.,min(2.8,length),.092,(.79,.78,.71),ROAD_PAINT)
     from pnw.market_visit import lettering
     entrance,merge,exit_mark,*_=corridor_milestones()
     signs=[(entrance[0]-35,'I-5 SOUTH'),(merge[0]+65,'SOUTH  I-5'),

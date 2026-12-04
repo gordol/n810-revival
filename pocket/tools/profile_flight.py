@@ -137,6 +137,7 @@ def replay(args):
         Neighborhood.drive=trace.timed(Neighborhood.drive,'Select neighborhood')
     draws,starts = [],[]
     survey_frames = [0,0]
+    baked_flight_frames=0
     coverage=[]
     orbit_start=None
     monitor_orbit=args.route in ('downtown-orbit','lake-orbit')
@@ -173,7 +174,7 @@ def replay(args):
             return draw_scene(view,ctx)
         nonlocal reactivated_tiles,tile_uploads,tile_reuses,upload_vertices,resident_vertices,residual_vertices
         nonlocal orbit_start,previous_elevation,previous_medium,medium_publications,height_changes,max_height_change
-        nonlocal worst_road_change
+        nonlocal worst_road_change,baked_flight_frames
         index = len(draws)
         # The approach slows in the final section to exercise the 1 m window.
         along = min(index,120)*12 + max(0,index-120)
@@ -237,7 +238,7 @@ def replay(args):
                 medium=tile[3] if tile and getattr(tile[3],'offsets',None) else None
                 if medium is not previous_medium and medium is not None:
                     medium_publications+=1
-                if previous_elevation is not None and (previous_medium is not None or highway):
+                if previous_elevation is not None:
                     if highway:
                         # Compare the same road points in consecutive published surfaces.
                         # Sample the next 1.5 km so a descending hill ahead is visible.
@@ -256,6 +257,9 @@ def replay(args):
                     max_height_change=max(max_height_change,jump)
                     height_changes+=int(jump>.1)
                 previous_medium,previous_elevation=medium,elevation
+            medium_tile=elevation.tiles.get(109)
+            if medium_tile and medium_tile[3] is elevation.base and hasattr(elevation.base.inset,'pavement'):
+                baked_flight_frames+=1
             for i,slot in enumerate((109,110)):
                 patch=view.elevation.tiles.get(slot)
                 survey_frames[i]+=bool(patch and getattr(patch[3],'offsets',None))
@@ -312,6 +316,7 @@ def replay(args):
                 tile_uploads=tile_uploads,tile_reuses=tile_reuses,reactivated_tiles=reactivated_tiles,uploaded_tile_vertices=upload_vertices,reused_tile_vertices=resident_vertices,
                 uploaded_neighborhood_vertices=residual_vertices+upload_vertices,
                 neighborhood_changes=sum(a!=b for a,b in zip(published,published[1:])),
+                baked_flight_photo_frames=baked_flight_frames,baked_road_paint_triangles=(view.world[3]-view.world[6])//3,
                 medium_frames=survey_frames[0],fine_frames=survey_frames[1])),flush=True)
             raise SystemExit(0)
         return rect

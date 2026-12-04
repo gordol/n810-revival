@@ -614,6 +614,7 @@ class FlightHorizon:
         self.stream_parent=None
         self.ahead=None
         self.departure_fine=None
+        self.close_terrain=None
         self.pending_parent=None
         self.submitted_at=0.
         self.survey_seconds=0.
@@ -622,16 +623,25 @@ class FlightHorizon:
         self.previous_flight_relief=OrderedDict()
         self.survey_base=None
 
-    def prime_departure(self,x,z,field,speed):
+    def select_flight_detail(self,agl,speed,ground_roll=False):
+        # Use wider exit thresholds so small changes in speed or grade do not
+        # switch a landing aircraft back and forth between the two meshes.
+        close=self.close_terrain
+        self.close_terrain=ground_roll or (agl<=(95 if close else 75) and abs(speed)<=(25 if close else 21))
+        return self.close_terrain
+
+    def prime_departure(self,x,z,field,speed,*,agl=0.,ground_roll=False):
         """Prepare installed terrain on the outing loader before its first draw."""
-        from pnw.stream_ground import FLIGHT_WIDTH,FINE_WIDTH,window_key
-        entry=(window_key(x,z,FLIGHT_WIDTH),FLIGHT_WIDTH)
+        from pnw.stream_ground import FLIGHT_WIDTH,MEDIUM_WIDTH,FINE_WIDTH,window_key
+        close=self.select_flight_detail(agl,speed,ground_roll)
+        width=MEDIUM_WIDTH if close else FLIGHT_WIDTH
+        entry=(window_key(x,z,width),width)
         try:rgb,relief=self.prepare_survey(entry,None,field,field)
         except (ValueError,OSError,ImportError,subprocess.SubprocessError,sqlite3.Error):
             self.retry[109,entry]=time.monotonic()+60.
             return
         self.ahead=((109,entry),rgb,relief,None)
-        if speed*3<FINE_WIDTH/2 and os.environ.get('TERRAIN_FINE_DEM'):
+        if close and speed*3<FINE_WIDTH/2 and os.environ.get('TERRAIN_FINE_DEM'):
             child=(window_key(x,z,FINE_WIDTH),FINE_WIDTH)
             try:fine=self.prepare_survey(child,entry,relief[0],field)
             except (ValueError,OSError,ImportError,subprocess.SubprocessError,sqlite3.Error):
@@ -690,8 +700,12 @@ class FlightHorizon:
             stream=False
         prediction=None
         if stream:
-            from pnw.stream_ground import MEDIUM_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,window_key,next_window,fine_available
-            medium_width=FLIGHT_WIDTH if aircraft and os.environ.get('TERRAIN_MEDIUM_DEM') else MEDIUM_WIDTH
+            from pnw.stream_ground import MEDIUM_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,window_key,next_window,fine_available,baked_flight_window
+            close_flight=self.close_terrain if aircraft else None
+            medium_width=MEDIUM_WIDTH
+            if aircraft and not close_flight:
+                if os.environ.get('TERRAIN_MEDIUM_DEM') or baked_flight_window(field,window_key(x,z,FLIGHT_WIDTH)):
+                    medium_width=FLIGHT_WIDTH
             resident_medium=self.resident.get(109)
             medium=window_key(x,z,medium_width,resident_medium)
             if medium_width==FLIGHT_WIDTH and (medium,medium_width)!=resident_medium:
@@ -706,11 +720,11 @@ class FlightHorizon:
             # At cruise the plane crosses a half-window before a new survey
             # can be prepared. Keep the medium survey in view until approach.
             fine=None
-            approaching=flight_speed*3<FINE_WIDTH/2
+            approaching=close_flight is not False and flight_speed*3<FINE_WIDTH/2
             if approaching:
                 key=window_key(x,z,FINE_WIDTH,self.resident.get(110))
                 if fine_available(key[0]*PATCH_STEP,key[1]*PATCH_STEP):fine=key
-            elif 110 in self.resident:
+            elif close_flight is not False and 110 in self.resident:
                 key,width=self.resident[110]
                 if width==FINE_WIDTH and max(abs(x-key[0]*PATCH_STEP),abs(z-key[1]*PATCH_STEP))<=width/2:
                     fine=key

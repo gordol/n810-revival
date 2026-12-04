@@ -25,7 +25,7 @@ class LowlandTerrain(RegionalTerrain):
 
 def adaptive_enabled():
     import os
-    return os.environ.get('POCKET_ADAPTIVE_LOWLANDS')=='1'
+    return os.environ.get('POCKET_ADAPTIVE_LOWLANDS','1')=='1'
 
 
 def attach(field):

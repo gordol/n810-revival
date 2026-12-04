@@ -88,11 +88,37 @@ class SurveyGroundTests(unittest.TestCase):
         from pnw.terrain import location,relief_mesh,PATCH_STEP
         from pnw.seattle_places import pavement_faces
         step=layout('sound')[2]
-        parent=RegionalTerrain(241,289,Vec(-120*step,0,-144*step),step,step,(50.,)*(241*289))
+        # Phinney Ridge is in the northern seam. Include the four parent
+        # survey samples around the checkpoint so the edge blend is real.
+        values=[50.]*(241*289)
+        values[263*241+88:263*241+90]=(107,83)
+        values[264*241+88:264*241+90]=(99,55)
+        parent=RegionalTerrain(241,289,Vec(-120*step,0,-144*step),step,step,tuple(values))
         with patch.dict('os.environ',POCKET_ADAPTIVE_LOWLANDS='1'):
             field=attach_lowlands(parent)
         x,z=location('sound',47.415068,-122.290362)
         self.assertAlmostEqual(surface(field,x,z),123.45,delta=1.5)
+        # Bare-earth checkpoints at the former I-5 jump and in the Phinney
+        # Ridge neighborhood, sampled independently from the installed 10 m DEM.
+        for lat,lon,reference in ((47.413377,-122.290818,128.21),(47.6750,-122.3508,74.19)):
+            self.assertAlmostEqual(surface(field,*location('sound',lat,lon)),reference,delta=.5)
+        # Overlapping cruise photos at different anchors use exactly the same
+        # surface at the road, bridge approach and footprint under them.
+        from pnw import stream_ground
+        from pnw.elevation import Elevation
+        heights=Elevation(field)
+        signature=heights.cell_detail(int(x//512),int(z//512))[1]
+        width=stream_ground.FLIGHT_WIDTH
+        with patch.object(stream_ground,'survey_image',return_value=b'photo'), patch.object(
+                stream_ground,'window_raster',side_effect=AssertionError('unexpected DEM read')):
+            for offset in (0,640):
+                key=stream_ground.window_key(x+offset,z,width)
+                _,(photo,mesh)=stream_ground.streamed_patch(key,field,width)
+                self.assertLess(len(mesh)//7,249*249)
+                heights=heights.with_tile(109,(*(v*PATCH_STEP for v in key),width/2,photo))
+                self.assertEqual(heights.cell_detail(int(x//512),int(z//512))[1],signature)
+                for dx,dz in ((0,0),(5,2),(-30,50)):
+                    self.assertEqual(heights(x+dx,z+dz),surface(field,x+dx,z+dz))
         # A footprint large enough to cross several irregular triangle edges.
         box=[(x-80,z-10),(x+80,z-10),(x+80,z+10),(x-80,z+10)]
         pieces=pavement_faces(box,field)

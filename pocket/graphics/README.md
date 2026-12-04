@@ -104,8 +104,8 @@ For two downtown laps at the seaplane's 38 m/s cruise speed, run
 The fixed-step orbit advances 36 m per frame and stresses streaming at a speed
 that depends on the renderer. Both runs report the first frame with local city
 coverage and the longest consecutive run of frames without it. On orbit routes,
-the profiler also monitors nine fixed ground positions. After the first medium
-survey appears, it reports the largest height change at those positions and
+the profiler also monitors nine fixed ground positions. It reports the largest
+height change at those positions across published surfaces and
 how many terrain updates moved any of them by more than 10 cm.
 
 For the southbound I-5 flight from Seattle to Tacoma, run
@@ -114,19 +114,20 @@ For the southbound I-5 flight from Seattle to Tacoma, run
 same points on the route up to 1.5 km ahead. It reports the largest change, its
 coordinates, distance ahead, and elevations before and after.
 
-To compare the adaptive Seattle–Tacoma ground with the regular grid, repeat
-the same command with `POCKET_ADAPTIVE_LOWLANDS=1` before `make`. The
-`lowland_mesh` field identifies the active mesh. For interactive flight run
-`POCKET_ADAPTIVE_LOWLANDS=1 make gui EXTRA="--outing seaplane"`.
-The adaptive mesh ships with the game and works without a survey pack.
-The survey replay requires the pack to measure what changes when detail arrives.
+Seattle–Tacoma flights use the shipped adaptive ground mesh for cruising.
+Local photographs within its coverage follow the baked triangles. Streets,
+buildings and bridge approaches keep their elevations as photographs change.
+During cruise the renderer skips the baked lane dashes and crosswalks.
+Pavement, solid edge lines, medians and bridge decks stay visible. For comparison with the regular overview, set
+`POCKET_ADAPTIVE_LOWLANDS=0`. The profiler counts cruise frames with a local
+photograph on the baked mesh as `baked_flight_photo_frames`.
 
-With the local survey pack, a fresh low-altitude airplane outing prepares its
-10 m departure area before the first frame. A parked plane also uses installed
-1 m coverage at its starting point. In flight, the 10 m grid spans 2.48 km.
-The loader prepares the next area ahead of the plane and keeps the two most
-recently evicted flight meshes and their elevation corrections in memory for a
-return pass. Pass `--trace /tmp/downtown-orbit.json` to the profiler to inspect
+With a survey pack, aircraft below 75 m AGL at 21 m/s or slower switch to
+the 10 m approach grid and can load a 1 m window where available. Ground
+roll also selects the approach grid. The wider exit band keeps detail through
+small changes in altitude and speed. Beyond the baked region, aircraft use a
+2.48 km window from the installed medium DEM during low-altitude cruise.
+Pass `--trace /tmp/downtown-orbit.json` to the profiler to inspect
 individual draw, presentation and full Python collection times.
 
 On Termux the profile and live survey launcher use the same Termux:X11 display

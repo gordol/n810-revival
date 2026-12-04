@@ -29,19 +29,20 @@ class LowlandMesh:
         self.origin=Vec(parent.origin.x+west*parent.dx,0,parent.origin.z+south*parent.dz)
         self.dx=self.dz=parent.dx/4
         self.nx,self.nz=4*(east-west)+1,4*(north-south)+1
-        step=parent.dx/16
         data=zlib.decompress(ASSET.read_bytes())
         tag,n,f=unpack_from('<4sII',data)
-        if tag!=b'TIN1' or len(data)!=12+6*(n+f):raise ValueError('Invalid lowland mesh')
+        if tag not in (b'TIN1',b'TIN2') or len(data)!=12+6*(n+f):raise ValueError('Invalid lowland mesh')
+        divisions=64 if tag==b'TIN2' else 16
+        step=parent.dx/divisions
         vertices=[]
         self.photo_vertices=[]
         for i,j,dm in iter_unpack('<3H',data[12:12+6*n]):
             x,z=self.origin.x+i*step,self.origin.z+j*step
-            edge=min(i,j,(east-west)*16-i,(north-south)*16-j)
+            edge=min(i,j,(east-west)*divisions-i,(north-south)*divisions-j)
             y=dm*.1
-            if edge<16:
+            if edge<divisions:
                 old=surface(parent,x,z)
-                y=old+(y-old)*edge/16
+                y=old+(y-old)*edge/divisions
             vertices.append((x,y,z))
             self.photo_vertices.append(VERTEX.pack(x,y,z,.28,.39,.24,.219))
         self.values=tuple(y for x,y,z in vertices)

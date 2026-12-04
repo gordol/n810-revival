@@ -152,17 +152,25 @@ def build_world(outing,*,require_cache=False,prepare=False):
     if prepare:return aerial is not None
     count=len(mesh)//7
     from pnw.park_wildlife import attach
+    base_count=count
+    if region=='sound':
+        from pnw.seattle_places import ROAD_PAINT
+        while base_count and abs(mesh[base_count*7-1]-ROAD_PAINT)<1e-7:
+            base_count-=3
     indices,spans=attach(mesh) if region=='sound' else (array('I',[0]),())
-    return field,Vec(0,0,0),mesh,count,indices,spans,count,aerial
+    return field,Vec(0,0,0),mesh,count,indices,spans,base_count,aerial
 
 def build_mesh(region,field,raw,aerial):
     mesh = terrain_grid_mesh(field, raw, aerial, region)
     if region=='sound':
         from pnw.elevation import surface
+        from pnw.seattle_places import ROAD_PAINT
+        paint=array('f')
         def quad(points,color,material=0.):
             materials=material if isinstance(material,tuple) else (material,)*4
             a,b,c,d = (_VERTEX.pack(*point,*color,m) for point,m in zip(points,materials))
-            mesh.frombytes(a+b+c if c==d else a+b+c+a+c+d)
+            target=paint if material==ROAD_PAINT else mesh
+            target.frombytes(a+b+c if c==d else a+b+c+a+c+d)
         def box(x,z,y,width,depth,height,color,material=0.,rotation=None):
             base=[(x+sx*width/2,y,z+sz*depth/2) for sx,sz in ((-1,-1),(1,-1),(1,1),(-1,1))]
             if rotation:
@@ -298,6 +306,7 @@ def build_mesh(region,field,raw,aerial):
         buildings(ground,quad)
         space_needle(ground,quad)
         market_visit.outdoor(ground,quad,box)
+        mesh.extend(paint)
     else:
         from pnw.forest_floor import broadleaf_clump,nurse_log,fern
         rng=random.Random(47861)

@@ -36,13 +36,16 @@ from pnw.river_walk import BERRY_BLUFF, BUSHES, FOX, BerryTrail, blueberry_patch
 from pnw.river_walk import hiking_paths, hiking_segments, trail_surface
 from vegetation import ground_color, noise
 
+GROUND_ROLL=('boarding','taxi','parked','takeoff','rollout')
+
 def prepare_outing(outing,ground_source):
     from pnw.outings import build_world
     world=build_world(outing)
     if outing in ('hoh','scuba',*market_visit.FLOORS):return world,None,None,None
     from pnw.seattle_places import BridgeRoads
     from pnw.vehicle_impact import StreetObstacles
-    field,_,mesh,count=world[:4]
+    field,_,mesh=world[:3]
+    solid_vertices=world[6]
     @lru_cache(maxsize=32768)
     def ground(x,z):return surface(field,x,z)
     flight=None
@@ -52,10 +55,11 @@ def prepare_outing(outing,ground_source):
         if offline() or os.environ.get('TERRAIN_AERIAL'):
             craft=regional_vehicle(outing,Elevation(field))
             horizon=FlightHorizon()
-            if craft.altitude-ground(craft.x,craft.z)<600:
-                horizon.prime_departure(craft.x,craft.z,field,craft.speed)
+            agl=craft.altitude-ground(craft.x,craft.z)
+            if agl<600:
+                horizon.prime_departure(craft.x,craft.z,field,craft.speed,agl=agl,ground_roll=craft.roll_state in GROUND_ROLL)
             flight=craft,horizon
-    return world,BridgeRoads(ground),StreetObstacles(mesh,count),flight
+    return world,BridgeRoads(ground),StreetObstacles(mesh,solid_vertices),flight
 
 @lru_cache(maxsize=1)
 def valley_floor():
@@ -2519,8 +2523,11 @@ class RainierView:
         # Keep its medium survey through that band once it is on screen.
         medium=self.elevation.tiles.get(109)
         survey_loaded=medium is not None and bool(getattr(medium[3],'offsets',None))
+        agl=altitude-self.walk_height(x,z) if airborne_flight else 0.
+        if airborne_flight:
+            self.flight_horizon.select_flight_detail(agl,math.hypot(*velocity),getattr(mover,'roll_state',None) in GROUND_ROLL)
         low_flight=(airborne_flight and self.ground_source=='Aerial' and
-                    altitude-self.walk_height(x,z)<(750 if survey_loaded else 600))
+                    agl<(750 if survey_loaded else 600))
         # The three landmark photos use the same 8 km squares as local imagery.
         # Suppress the duplicate only after the local replacement is on screen.
         local_landmarks=[]
@@ -2873,7 +2880,7 @@ class RainierView:
             from pnw.regional_scenery import Neighborhood
             if self.neighborhood is None:self.neighborhood=Neighborhood()
             from pnw.vehicle_impact import StreetObstacles
-            if self.street_walls is None:self.street_walls=StreetObstacles(data,terrain_count)
+            if self.street_walls is None:self.street_walls=StreetObstacles(data,base_count)
             airborne=(self.outing in AIRCRAFT or self.outing in ('helicopter','skydive','balloon')) and bool(self.glider)
             if self.traffic_bridges is None:
                 from pnw.seattle_places import BridgeRoads
@@ -2911,7 +2918,11 @@ class RainierView:
                 self.stand_center=center
                 upload_shade=True
         omit_first=omit_end=0
-        if self.regional and base_count<terrain_count:
+        if sound_region:
+            if (self.glider and self.outing in (*AIRCRAFT,'helicopter','skydive','balloon')
+                    and self.flight_horizon and not self.flight_horizon.close_terrain):
+                omit_first,omit_end=base_count,terrain_count
+        elif self.regional and base_count<terrain_count:
             from pnw import summit_approach
             patch=field.inset.inset
             west,east,south,north=bounds(patch)
