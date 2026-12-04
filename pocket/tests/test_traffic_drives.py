@@ -76,6 +76,53 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertIn(new,sim.cars)
         self.assertAlmostEqual(sim.bodies[new].x,0.)
 
+    def test_faster_driver_passes_and_returns_with_clearance(self):
+        from pnw.vehicle_impact import Body
+        direction=10000200
+        route=traffic.make_route([(0.,0.),(0.,1500.)],lane_count=3)
+        for start_lane in (0,1):
+            with (self.subTest(start_lane=start_lane),
+                  patch.object(traffic,'traffic_tile',return_value=[(direction,route)]),
+                  patch.object(traffic,'road_cells',return_value={}),
+                  patch.object(traffic,'demand',return_value=0)):
+                sim=traffic.Traffic()
+                slow=(direction,start_lane,1)
+                fast=(direction,start_lane,4)
+                for key,at,speed in ((slow,240.,10.),(fast,215.,13.)):
+                    offset=traffic.lane_offset(start_lane)
+                    x,z,yaw=traffic.point(route,at,offset)
+                    sim.cars[key]=(at,speed,False)
+                    sim.bodies[key]=Body(x,z,yaw,0.,speed,0.,1500.,traffic.half_length(direction+key[2]),.95)
+                used_left=False
+                last_x=sim.bodies[fast].x
+                for tick in range(200):
+                    sim.update(0.,400.,.1*tick,600.)
+                    car=sim.bodies[fast]
+                    used_left |= sim.offsets[fast]==traffic.lane_offset(start_lane+1)
+                    self.assertLessEqual(abs(car.x-last_x),.221)
+                    self.assertIsNone(contact(car,sim.bodies[slow]))
+                    last_x=car.x
+                self.assertTrue(used_left)
+                self.assertGreater(sim.cars[fast][0],sim.cars[slow][0]+20.)
+                self.assertEqual(sim.offsets[fast],traffic.lane_offset(0))
+
+    def test_pass_waits_for_fast_rear_traffic_and_respects_single_lane(self):
+        from pnw.vehicle_impact import Body
+        direction=10000200
+        for count in (1,2):
+            route=traffic.make_route([(0.,0.),(0.,900.)],lane_count=count)
+            sim=traffic.Traffic()
+            fast=(direction,0,4)
+            cars=[(fast,210.,13.),((direction,0,1),225.,8.)]
+            if count==2:cars.append(((direction,1,7),187.,25.))
+            for key,at,speed in cars:
+                x,z,yaw=traffic.point(route,at,traffic.lane_offset(key[1]))
+                sim.cars[key]=(at,speed,False)
+                sim.bodies[key]=Body(x,z,yaw,0.,speed,0.,1500.,traffic.half_length(direction+key[2]),.95)
+            with patch.object(traffic,'traffic_tile',return_value=[(direction,route)]),patch.object(traffic,'road_cells',return_value={}):
+                sim.update(0.,260.,0.,180.)
+                self.assertEqual(sim.lanes[fast],0)
+
     def test_connected_lane_keeps_vehicle_and_siren_yields_on_its_level(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

@@ -1,5 +1,5 @@
 """Local traffic on the mapped northbound and southbound Seattle–Tacoma routes."""
-from bisect import bisect_left
+from bisect import bisect_left, insort
 from functools import lru_cache
 import math
 from pnw.seattle_places import corridor_path, freeway_data, freeway_lines, street_lines, overpasses
@@ -210,13 +210,49 @@ def vehicle_paint(identity):
 def half_length(identity):
     return BODY_SIZE[vehicle_type(identity)][0]
 
+@lru_cache(maxsize=2048)
+def cruise_factor(identity):
+    ticket=((identity*2654435761)&0xffffffff)>>24
+    return .84+.30*ticket/255.
+
+
+def lane_offset(lane):
+    return 1.8-3.6*lane
+
+
+class LaneTraffic:
+    """Track the nearest front and rear bumpers, including cars moving between lanes."""
+    def __init__(self):
+        self.lanes={}
+
+    def reserve(self,key,lane,station,speed):
+        entry=(station,key,speed,half_length(key[0]+key[2]))
+        insort(self.lanes.setdefault((key[0],lane),[]),entry)
+
+    def gaps(self,key,lane,station,length):
+        entries=self.lanes.get((key[0],lane),())
+        i=bisect_left(entries,(station,))
+        ahead=i
+        while ahead<len(entries) and entries[ahead][1]==key:ahead+=1
+        rear=i-1
+        while rear>=0 and entries[rear][1]==key:rear-=1
+        front_gap=back_gap=front_speed=math.inf
+        back_speed=0.
+        if ahead<len(entries):
+            other,_,front_speed,extent=entries[ahead]
+            front_gap=other-station-length-extent
+        if rear>=0:
+            other,_,back_speed,extent=entries[rear]
+            back_gap=station-other-length-extent
+        return front_gap,front_speed,back_gap,back_speed
+
+
 def point(route,at,lane):
     spans,ends,_=route
     i=min(bisect_left(ends,at),len(spans)-1)
     x,z,dx,dz,start,lanes,_=spans[i]
     if lanes>0:
-        # Route streams use the two rightmost lanes; one-lane links merge
-        # both streams onto their centre. Keep a stopped vehicle inside it.
+        # Align offsets with the mapped right edge as the carriageway changes width.
         outer=(lanes-1)*1.8
         lane=max(-outer,min(outer,lane+outer-1.8))
     # Adjacent offset lines meet at the angle bisector, including at bends.
@@ -314,6 +350,7 @@ class Traffic:
         self.sections=[]
         self.cars={}
         self.offsets={}
+        self.lanes={}
         self.last=None
         self.center=None
         self.horn=False
@@ -366,7 +403,8 @@ class Traffic:
         self.center=(x,z)
         self.last=age
         visible=[];active={};offsets={};yielding=set()
-        occupied={}
+        occupied=LaneTraffic()
+        lanes={}
         previous=self.bodies
         path=database_path().resolve()
         extent=tuple(math.floor(v/256) for v in (x-radius,x+radius,z-radius,z+radius))
@@ -406,7 +444,7 @@ class Traffic:
 
         def exit_lane(receiving,at,lane):
             span=min(bisect_left(receiving[1],at),len(receiving[0])-1)
-            return lane if receiving[0][span][5]>=2 else 0
+            return min(lane,max(0,receiving[0][span][5]-1))
 
         def lane_point(direction,route,at,offset,lane):
             if route[1][-1]-at<=200:
@@ -421,7 +459,7 @@ class Traffic:
                         t=(at-station+length)/length
                         q=1.-t
                         a,b,h=point(route,station-length,offset)
-                        exit_offset=(1.8,-1.8)[exit_lane(receiving,entry+length,lane)]
+                        exit_offset=lane_offset(exit_lane(receiving,entry+length,lane))
                         c,d,k=point(receiving,entry+length,exit_offset)
                         arm=length*2/3
                         e,f=a+arm*math.sin(h),b+arm*math.cos(h)
@@ -458,7 +496,8 @@ class Traffic:
                 continue
             outgoing,start=dest
             start+=turn_length(route,station,network[outgoing],start)
-            new=(outgoing,exit_lane(network[outgoing],start,lane),n+direction-outgoing)
+            receiving_lane=exit_lane(network[outgoing],start,self.lanes.get(key,lane))
+            new=(outgoing,min(1,receiving_lane),n+direction-outgoing)
             # Spawn numbers are local to each lane. Two cars can therefore
             # bring the same number to a merge even when a kilometre apart.
             # Keep the low 32 bits used for the vehicle model and paint.
@@ -473,6 +512,8 @@ class Traffic:
             self.cars[new]=(min(network[outgoing][1][-1],start+min(at-station,speed*.15)),speed,blocked)
             previous[new]=previous.pop(key)
             self.offsets.pop(key,None)
+            self.lanes.pop(key,None)
+            self.lanes[new]=receiving_lane
             if driver and getattr(driver,'stop_target',None)==key:driver.stop_target=new
         space={}
         def cell(body):return math.floor(body.x/20),math.floor(body.z/20)
@@ -533,16 +574,20 @@ class Traffic:
             if crossings.get(node)!=who and bar>-.25:gates[key]=bar
         self.crossings=crossings
         merging={}
-        for key,(at,_,_) in self.cars.items():
+        for key,(at,speed,_) in self.cars.items():
             route=network.get(key[0])
             if route and route[0][-1][5]==1 and 0<route[1][-1]-at<40:
                 station,turn=departure(key[0],route)
                 if turn and 0<station-at<40:
                     outgoing,entry=turn
                     if entry>15:merging.setdefault(outgoing,set()).add(entry)
-            offset=self.offsets.get(key,(1.8,-1.8)[key[1]])
-            for side,center in enumerate((1.8,-1.8)):
-                if abs(offset-center)<2.2:occupied.setdefault((key[0],side),[]).append((key,at))
+            lane=self.lanes.get(key,key[1])
+            offset=self.offsets.get(key,lane_offset(lane))
+            occupied.reserve(key,lane,at,speed)
+            # Reserve the old lane until the body has cleared its divider.
+            if abs(offset-lane_offset(lane))>.7:
+                old_lane=lane+(1 if offset<lane_offset(lane) else -1)
+                if old_lane>=0:occupied.reserve(key,old_lane,at,speed)
         car_ids={}
         for direction,lane,n in self.cars:car_ids.setdefault((direction,lane),[]).append(n)
         for direction,route,indices in self.sections:
@@ -551,26 +596,30 @@ class Traffic:
             pace=7. if route.local else 12.
             paces=(24.,29.) if fast else (pace,pace) if route.multilane else (pace,)
             for lane,pace in enumerate(paces):
-                home=(1.8,-1.8)[lane]
                 gap=(69.+lane*11)*.5 if fast else 390. if route.local else 156.
                 if route.multilane and not fast:gap*=2  # Share existing demand between lanes.
                 shift=age*pace+(direction%4096)*32+lane*48
                 ids={n for i in indices for n in range(math.ceil((spans[i][4]-shift)/gap),
                                                          math.floor((ends[i]-shift)/gap)+1)}
                 ids.update(car_ids.get((direction,lane),()))
-                leader=math.inf
                 for n in sorted(ids,key=lambda n:self.cars.get((direction,lane,n),(n*gap+shift,))[0],reverse=True):
                     key=(direction,lane,n)
                     if key in self.wrecks or key in self.taken:continue
                     at,speed,blocked=self.cars.get(key,(n*gap+shift,pace,False))
                     if not 0<=at<=ends[-1]:continue
-                    lane_count=spans[bisect_left(ends,at)][5]
+                    span_index=bisect_left(ends,at)
+                    lane_count=spans[span_index][5]
                     # The itinerary includes local access streets. Their own
                     # traffic routes already serve those blocks.
                     if direction<2 and not lane_count:continue
-                    if lane and key not in previous and lane_count==1:continue
+                    if lane and key not in previous and lane_count<2:continue
+                    current_lane=min(self.lanes.get(key,lane),max(0,lane_count-1))
+                    home=lane_offset(current_lane)
                     lateral=self.offsets.get(key,home)
-                    px,pz,angle,deck,ax,az=lane_point(direction,route,at,lateral,lane)
+                    initial_offset=lateral
+                    length=half_length(n+direction)
+                    cruise=(25. if fast else pace)*cruise_factor(n+direction)
+                    px,pz,angle,deck,ax,az=lane_point(direction,route,at,lateral,current_lane)
                     distance=math.hypot(x-px,z-pz)
                     if distance>radius+30:continue
                     if key not in previous:
@@ -588,16 +637,18 @@ class Traffic:
                             # boundary. Retrying every virtual car throughout the ring
                             # creates new traffic alongside queues and at route ends.
                             if distance<radius:continue
-                            prior=lane_point(direction,route,max(0.,at-dt*pace),lateral,lane)
+                            prior=lane_point(direction,route,max(0.,at-dt*pace),lateral,current_lane)
                             if math.dist(prior[:2],old_center)<=radius+30:continue
-                    clearance=leader-at-half_length(n+direction)-1.
-                    for entry in merging.get(direction,()):
-                        if 22<entry-at<48:clearance=min(clearance,entry-at-20.)
+                    front,front_speed,_,_=occupied.gaps(key,current_lane,at,length)
+                    clearance=math.inf
+                    if current_lane==0 or lateral>0.:
+                        for entry in merging.get(direction,()):
+                            if 22<entry-at<48:clearance=min(clearance,entry-at-20.)
                     if ends[-1]-at<210:
                         station,turn=departure(direction,route)
                         if turn and spans[-1][5]==1 and 20<station-at<46:
                             outgoing,start=turn
-                            if any(-18<other-start<8 for _,other in occupied.get((outgoing,0),())):
+                            if any(-18<other-start<8 for other,*_ in occupied.lanes.get((outgoing,0),())):
                                 clearance=min(clearance,station-at-18)
                     obstacle=driver or pedestrian
                     py=lane_height(ax,az,angle,deck) if lane_height else 0.
@@ -620,19 +671,21 @@ class Traffic:
                         # Stop behind the mouth. Traffic already inside clears
                         # the junction when the phase changes.
                         bar=half_length(n+direction)+(1.8 if red is None else 5.)
-                        if bar-.15<along<85 and abs(across)<6.5:clearance=min(clearance,along-bar)
+                        right_edge=lane_offset(0)-lateral
+                        left_edge=right_edge-3.6*max(0,lane_count-1)
+                        if bar-.15<along<85 and left_edge-6.5<across<right_edge+6.5:
+                            clearance=min(clearance,along-bar)
                     obstacle_height=driver_height if driver else pedestrian.elevation if pedestrian else None
-                    if obstacle and (obstacle_height is None or abs(py-obstacle_height)<2.7):
+                    control_clearance=clearance
+                    player_ahead=False
+                    obstacle_on_level=obstacle and (obstacle_height is None or abs(py-obstacle_height)<2.7)
+                    if obstacle_on_level:
                         dx,dz=obstacle.x-px,obstacle.z-pz
                         along=dx*math.sin(angle)+dz*math.cos(angle)
                         across=dx*math.cos(angle)-dz*math.sin(angle)
                         if abs(across)<2.1 and along>=0:clearance=min(clearance,along-half_length(n+direction)-2.6)
-                        on_freeway=fast and spans[bisect_left(ends,at)][5]>=2
-                        if driver and on_freeway and lateral==home and 12<along<38 and abs(across)<2.1:
-                            adjacent=occupied.get((direction,1-lane),())
-                            if all(abs(other-at)>32 for _,other in adjacent):
-                                self.offsets[key]=lateral-home*.001
-                    changing=lateral!=home or self.offsets.get(key,home)!=home
+                        player_ahead=(driver and abs(across)<2.1 and 10.<along<max(38.,speed*2.5)
+                                      and getattr(driver,'speed',0.)+1.<cruise)
                     pulling_over=driver is not None and getattr(driver,'stop_target',None)==key
                     siren_near=(driver and getattr(driver,'siren',False) and distance<85
                                 and (driver_height is None or abs(py-driver_height)<2.7)
@@ -644,16 +697,55 @@ class Traffic:
                     elif key in self.yielding:
                         lateral+=max(-dt*1.4,min(dt*1.4,home-lateral))
                         if abs(home-lateral)>.001:yielding.add(key)
-                    elif changing:
-                        target_lane=1-lane
-                        neighbors=occupied.setdefault((direction,target_lane),[])
-                        if all(k==key or abs(other-at)>8 for k,other in neighbors):
-                            lateral+=max(-2.2*dt,min(2.2*dt,-home-lateral))
-                            neighbors.append((key,at))
-                        for k,other in neighbors:
-                            if k!=key and other>at:clearance=min(clearance,other-at-5.)
+                    else:
+                        # Only plan a pass if the adjacent lane continues far
+                        # enough to finish it before a narrowing or junction.
+                        horizon=max(35.,speed*2.5)
+                        passing=player_ahead or (front<horizon and front_speed+1.<cruise)
+                        if (key in previous and lane_count>=2 and lateral==home and
+                                at+horizon<ends[-1] and (passing or current_lane>0)):
+                            ahead_span=bisect_left(ends,at+horizon)
+                            available=lane_count
+                            lane_end=math.inf
+                            for index in range(span_index+1,ahead_span+1):
+                                available=min(available,max(1,spans[index][5]))
+                                if current_lane>=available:lane_end=min(lane_end,ends[index-1])
+                            merging_right=lane_end<math.inf
+                            passing=passing and not merging_right
+                            other_lane=current_lane+(1 if passing else -1)
+                            allowed=0<=other_lane<available or merging_right
+                            if not merging_right and at+horizon>=ends[-1]-180:
+                                turn_at,_=departure(direction,route)
+                                if at<=turn_at<=at+horizon:allowed=False
+                            if allowed and control_clearance>horizon:
+                                other_gap,other_speed,rear,rear_speed=occupied.gaps(key,other_lane,at,length)
+                                rear_room=max(8.,rear_speed*1.2+(rear_speed-speed)*1.5)
+                                room=other_gap>max(9.,speed*1.1) and rear>rear_room
+                                if passing:
+                                    useful=other_gap>front+5. or other_speed>front_speed+1. or player_ahead
+                                else:
+                                    useful=merging_right or other_gap>max(horizon,(cruise-other_speed)*5.)
+                                if obstacle_on_level and abs(across-(lane_offset(other_lane)-lateral))<2.1:
+                                    room=room and abs(along)>horizon
+                                if room and useful:
+                                    current_lane=other_lane
+                                    home=lane_offset(current_lane)
+                                    occupied.reserve(key,current_lane,at,speed)
+                                    front,front_speed=other_gap,other_speed
+                                    lane_end=math.inf
+                            clearance=min(clearance,lane_end-at-length)
+                        lateral+=max(-2.2*dt,min(2.2*dt,home-lateral))
+                    if abs(lateral-home)>.7:
+                        other_lane=current_lane+(1 if lateral<home else -1)
+                        if other_lane>=0:
+                            old_gap,old_speed,_,_=occupied.gaps(key,other_lane,at,length)
+                            if old_gap<front:front,front_speed=old_gap,old_speed
                     offsets[key]=lateral
-                    target=min(pace,math.sqrt(2*6.*max(0.,clearance-2)))
+                    target=min(cruise,math.sqrt(2*6.*max(0.,clearance-2)))
+                    if front<math.inf:
+                        # Allow for the leader's stopping distance and our reaction time.
+                        target=min(target,math.sqrt(max(0.,front_speed**2+12.*(front-3.-speed*.9))))
+                        clearance=min(clearance,front-1.)
                     if pulling_over or siren_near:
                         # Clear the intersection before stopping at its far curb.
                         in_junction=any(abs(py-h)<2.5 and math.hypot(px-u,pz-v)<9
@@ -665,7 +757,7 @@ class Traffic:
                     stopped=clearance<5
                     if obstacle and stopped and not blocked and distance<14:self.horn=True
                     active[key]=(at,speed,stopped)
-                    px,pz,angle,deck,ax,az=lane_point(direction,route,min(at,ends[-1]),lateral,lane)
+                    px,pz,angle,deck,ax,az=lane_point(direction,route,min(at,ends[-1]),lateral,current_lane)
                     identity=n+direction
                     kind=vehicle_type(identity)
                     body=Body(px,pz,angle,speed*math.sin(angle),speed*math.cos(angle),0.,
@@ -683,19 +775,21 @@ class Traffic:
                         px,pz,angle=body.x,body.z,body.heading
                         last=self.cars[key][0]
                         active[key]=(last,0.,True)
-                        offsets[key]=self.offsets.get(key,home)
+                        offsets[key]=initial_offset
                         body.vx=body.vz=speed=0.
                     if key in previous:space.get(cell(previous[key]),{}).pop(key,None)
-                    leader=active[key][0]-half_length(identity)
+                    lanes[key]=current_lane
+                    if key not in previous:occupied.reserve(key,current_lane,at,speed)
                     reserve(key,body)
                     self.bodies[key]=body
                     curve=0.
                     if kind in ADAPTIVE_LIGHTS and distance<85 and speed>1.:
                         _,_,ahead=point(route,min(ends[-1],at+8.),lateral)
                         curve=math.remainder(ahead-angle,math.tau)*.5
-                    visible.append((distance,px,pz,angle,n+direction,speed<pace-2,
-                                    (1 if home<0 else -1) if 0<abs(lateral+home)<3.6 else 0,body.elevation,curve,speed))
+                    visible.append((distance,px,pz,angle,n+direction,speed<cruise-2,
+                                    (1 if lateral<home else -1) if abs(lateral-home)>.01 else 0,body.elevation,curve,speed))
         self.yielding=yielding
+        self.lanes=lanes
         self.offsets=offsets
         self.cars=active
         if driver and getattr(driver,"stop_target",None) not in active:driver.stop_target=None
