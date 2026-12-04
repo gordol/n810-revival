@@ -46,3 +46,71 @@ def vault(x,z,yaw,ground):
         u,v=x-(gap+sign*.95)*nx,z-(gap+sign*.95)*nz
         bed=ground(x,z);end=ground(u,v)
         if abs(end-bed)<.6:return ((x,z,bed),(u,v,end))
+
+
+def obstacle_vault(x,z,yaw,ground,layers,vehicles):
+    """Find a short crossing with room for the walker above and beyond it.
+
+    Vehicle tuples contain center, heading, half-length, half-width, base,
+    roof height and whether the vehicle is stationary.
+    """
+    bed=ground(x,z)
+    sn,cs=math.sin(yaw),math.cos(yaw)
+    last_clear=None
+    peak=bed
+    crossed=False
+    for step in range(26):
+        d=step*.20
+        u,v=x+d*sn,z+d*cs
+        bottom=ground(u,v)
+        if abs(bottom-bed)>.65:return None
+        top=bottom
+        for layer in layers:
+            offset=layer.height_offset(u,v) if layer.height_offset else 0.
+            for ax,az,dx,dz,low,high in layer.cells.get((math.floor(u/16),math.floor(v/16)),()):
+                if low+offset>bed+1.95 or high+offset<bed+.35:continue
+                t=max(0.,min(1.,((u-ax)*dx+(v-az)*dz)/max(.0001,dx*dx+dz*dz)))
+                if math.hypot(u-ax-t*dx,v-az-t*dz)<.33:
+                    top=max(top,high+offset)
+        for cx,cz,heading,length,width,base,height,still in vehicles:
+            dx,dz=u-cx,v-cz
+            s,c=math.sin(heading),math.cos(heading)
+            if abs(base-bed)<1. and abs(dx*c-dz*s)<width+.33 and abs(dx*s+dz*c)<length+.33:
+                if not still:return None
+                top=max(top,base+height)
+        if top>bed+2.08:return None
+        if top>bottom+.34:
+            peak=max(peak,top)
+            crossed=True
+        elif crossed:
+            # Leave a walking radius beyond the last obstructed sample.
+            if last_clear is None:last_clear=d
+            if d-last_clear>=.35:
+                if any(layer.roof_height(u,v,peak+.10)>bottom+.20 for layer in layers):
+                    return None
+                # Check the entire raised path for overhead decks and ceilings.
+                for i in range(step+1):
+                    px,pz=x+.2*i*sn,z+.2*i*cs
+                    for layer in layers:
+                        for index in (layer.roofs,layer.pavement):
+                            lid=layer.top_surface(index,px,pz,ceiling=peak+1.85)
+                            if lid>peak+.10:return None
+                return (x,z,bed),(u,v,bottom),'Vault',peak+.10
+            continue
+        elif d>=1.4:return None
+        last_clear=None
+    return None
+
+
+def climb_position(start,end,kind,peak,t):
+    if kind=='Vault':
+        # Lift before crossing a vertical face, then lower on the far side.
+        along=max(0.,min(1.,(t-.25)/.50))
+        along=along*along*(3.-2.*along)
+        lift=min(1.,t*4.,(1.-t)*4.)
+        lift=lift*lift*(3.-2.*lift)
+    else:
+        along=t
+        lift=0.
+    x,z,y=(a+(b-a)*along for a,b in zip(start,end))
+    return x,z,y+(peak-y)*lift

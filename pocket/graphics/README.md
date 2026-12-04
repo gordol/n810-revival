@@ -28,7 +28,14 @@ map and background effects by default. The 3D scene uses OpenGL.
 
 To drive the Seattle SR 99 tunnel with the installed Puget Sound scenery, run
 `make gui EXTRA="--outing sr99-southbound"`. Use `sr99-northbound` to start on
-the S Royal Brougham Way approach.
+the S Royal Brougham Way approach. On foot, face a barrier or the side of a
+stopped car and press Space or tap **Jump** to vault it. The same control climbs
+a marked fire-escape ladder from its base or descends from its roof landing.
+
+In a tow truck, back slowly up to either end of a stopped vehicle to hook it.
+For a longer pull, get out and press **T** at the rear lift, walk the hook to
+the vehicle and press **T** to attach. Return to the truck and use **T** to
+reel or pause. **Y** releases the cable. The same actions have touch controls.
 
 On Debian:
 

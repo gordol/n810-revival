@@ -88,7 +88,7 @@ class RoadSurfaceTests(unittest.TestCase):
 
     def test_entry_deck_meets_sloping_pavement_across_its_width(self):
         from pnw.seattle_places import bridge_sections
-        terrain=lambda x,z:.25*x
+        terrain=lambda x,z:.035*x
         span=(5,'motorway_link',2.4,(0.,0.),(0.,10.),10.,.055,.06)
         faces=[]
         bridge_sections([span],terrain,lambda vertices,*_:faces.append(vertices),lambda *args,**kwargs:None,{}.get)

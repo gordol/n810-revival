@@ -213,6 +213,19 @@ class StreetObstacles:
         return None
 
 
+def passage_camera(start,end,layers):
+    """Stop the camera boom before its near plane crosses a lining."""
+    dx,dy,dz=(b-a for a,b in zip(start,end))
+    steps=max(1,math.ceil(math.hypot(dx,dz)/.30))
+    for i in range(1,steps+1):
+        t=i/steps
+        x,y,z=start[0]+t*dx,start[1]+t*dy,start[2]+t*dz
+        if any(layer and layer.contact(x,z,y,.45) for layer in layers):
+            t=(i-1)/steps
+            return start[0]+t*dx,start[1]+t*dy,start[2]+t*dz
+    return end
+
+
 def walk_past_obstacles(previous,goal,height,layers):
     x,z=previous
     dx,dz=goal[0]-x,goal[1]-z

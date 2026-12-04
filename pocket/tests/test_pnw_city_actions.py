@@ -70,6 +70,44 @@ class CityActionTests(unittest.TestCase):
             self.assertIsNone(vault(5,1,0,lambda x,z:0))
             self.assertLess(vault(5,1,math.pi,lambda x,z:0)[1][1],0)
 
+    def test_jump_vaults_only_crossable_barriers_and_stopped_cars(self):
+        from pnw.city_climbs import obstacle_vault,climb_position
+        from pnw.vehicle_impact import StreetObstacles
+        flat=lambda *_:0.
+        wall=StreetObstacles([],0)
+        wall.add_wall(-5,1.,5,1.,0.,.90)
+        def jump(ground=flat,vehicles=(),layers=(wall,)):
+            return obstacle_vault(0.,0.,0.,ground,layers,vehicles)
+        a,b,kind,peak=jump()
+        self.assertGreater(b[1],1.3)
+        self.assertGreater(climb_position(a,b,kind,peak,.5)[2],.90)
+        self.assertEqual(climb_position(a,b,kind,peak,1.),b)
+        self.assertIsNone(jump(lambda x,z:-9. if z>1. else 0.))
+        wall.add_wall(-5,1.,5,1.,0.,4.)
+        self.assertIsNone(jump())
+        sedan=(0.,1.6,math.pi/2,2.2,.95,0.,1.45,True)
+        self.assertGreater(jump(vehicles=[sedan],layers=())[1][1],2.55)
+        self.assertIsNone(jump(vehicles=[(*sedan[:-1],False)],layers=()))
+        self.assertIsNone(jump(vehicles=[(*sedan[:5],-9.,*sedan[6:])],layers=()))
+
+    def test_jump_uses_a_ladder_only_on_its_own_level(self):
+        from pnw.scene import RainierView
+        view=RainierView(SimpleNamespace())
+        view.regional=True
+        view.outing='sr99-northbound'
+        view.camera=(0.,0.,0.,0.)
+        view.neighborhood=SimpleNamespace(escapes=[((0,0,10),(1,0,18))])
+        with patch.object(view,'walk_height',return_value=-10.):
+            self.assertIsNone(view.climb_target(jumping=True))
+        with patch.object(view,'walk_height',return_value=10.):
+            view.age=2.
+            view.jump()
+            self.assertEqual(view.climb_trip[3],'Ladder')
+        view.climb_trip=None
+        view.roof_level=18.
+        view.camera=(1.,0.,0.,0.)
+        self.assertEqual(view.climb_target(jumping=True)[1],(0,0,10))
+
     def test_obstructing_car_moves_only_when_traffic_needs_the_lane(self):
         car=Body(0,0,0,0,0,0,1500,2,.95)
         car.parked_at=0

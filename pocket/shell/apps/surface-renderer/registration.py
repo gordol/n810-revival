@@ -368,6 +368,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
                 scene.notebook.selected=scene.notebook.rows().index('Places')
                 scene.notebook.activate()
                 return True
+            if key in ('t','y') and hasattr(scene,'winch_action'):return scene.winch_action(release=key=='y')
             if key in ('h','j','k') and getattr(scene,'road',None):return scene.vehicle_signal(key)
             if key=='?' and getattr(scene,'road',None):
                 scene.pause_game()
@@ -415,6 +416,9 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
         def key_event(self,key,kind,now):
             if self.pause_key(key,kind=='press'):return True
             scene=self.pixel_scene
+            if key in ('t','y') and scene and getattr(scene,'winch_truck',lambda:None)():
+                if kind=='press':self.ground_key(key)
+                return True
             if key=='0' and scene and (not getattr(scene,'glider',None) or scene.outing=='helicopter'):
                 if kind=='press':return self.ground_key(key)
                 return True

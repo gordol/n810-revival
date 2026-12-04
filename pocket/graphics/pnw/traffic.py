@@ -533,10 +533,12 @@ class Traffic:
                             receiving,entry+(2*t-1)*length,exit_offset)
                         ax,az,_=point(support,station_at,lateral)
                         span=min(bisect_left(support[1],station_at),len(support[0])-1)
-                        return u,v,yaw,support[0][span][6],ax,az
+                        deck=support[0][span][6]
+                        return (u,v,yaw,deck,u,v) if deck==-1 else (u,v,yaw,deck,ax,az)
             u,v,yaw,ax,az=driving_point(direction,route,at,offset)
             span=min(bisect_left(route[1],at),len(route[0])-1)
-            return u,v,yaw,route[0][span][6],ax,az
+            deck=route[0][span][6]
+            return (u,v,yaw,deck,u,v) if deck==-1 else (u,v,yaw,deck,ax,az)
         for key,(at,speed,blocked) in tuple(self.cars.items()):
             direction,lane,n=key
             route=network.get(direction)
@@ -923,17 +925,27 @@ class Traffic:
                     if elevation is None or abs(elevation-body.elevation)<1.5),
                    key=lambda entry:entry[0],default=(math.inf,None,None))
 
-    def separate_walker(self,x,z,elevation):
-        for body in (*self.bodies.values(),*self.wrecks.values()):
-            if abs(elevation-body.elevation)>2.7 or math.hypot(x-body.x,z-body.z)>body.length+1.5:continue
-            sn,cs=math.sin(body.heading),math.cos(body.heading)
-            dx,dz=x-body.x,z-body.z
-            side,along=dx*cs-dz*sn,dx*sn+dz*cs
-            width,length=body.radius+.32,body.length+.32
-            if abs(side)>=width or abs(along)>=length:continue
-            if width-abs(side)<length-abs(along):side=math.copysign(width,side)
-            else:along=math.copysign(length,along)
-            x,z=body.x+side*cs+along*sn,body.z-side*sn+along*cs
+    def separate_walker(self,x,z,elevation,stationary=(),previous=None):
+        start=previous or (x,z)
+        dx,dz=x-start[0],z-start[1]
+        run=math.hypot(dx,dz)
+        near=[b for group in (self.bodies.values(),self.wrecks.values(),stationary) for b in group
+              if abs(elevation-b.elevation)<=2.7 and math.hypot(x-b.x,z-b.z)<=run+b.length+1.5]
+        if not near:return x,z
+        steps=max(1,math.ceil(run/.4))
+        x,z=start
+        for _ in range(steps):
+            x+=dx/steps
+            z+=dz/steps
+            for body in near:
+                sn,cs=math.sin(body.heading),math.cos(body.heading)
+                u,v=x-body.x,z-body.z
+                side,along=u*cs-v*sn,u*sn+v*cs
+                width,length=body.radius+.32,body.length+.32
+                if abs(side)>=width or abs(along)>=length:continue
+                if width-abs(side)<length-abs(along):side=math.copysign(width,side)
+                else:along=math.copysign(length,along)
+                x,z=body.x+side*cs+along*sn,body.z-side*sn+along*cs
         return x,z
 
     def take(self,key,body):
@@ -942,7 +954,7 @@ class Traffic:
         self.wrecks.pop(key,None)
         self.tows.pop(key,None)
 
-    def strike(self,road,previous,elevation=None,damage=True):
+    def strike(self,road,previous,elevation=None,damage=True,stationary=()):
         sn,cs=math.sin(road.heading),math.cos(road.heading)
         player=Body(*previous,road.heading,road.speed*sn+road.slip*cs,road.speed*cs-road.slip*sn,
                     road.spin,{11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.,13:90.,57:85.}.get(road.actor_kind,1500.),
@@ -952,6 +964,16 @@ class Traffic:
         for _ in range(steps):
             player.x+=dx/steps
             player.z+=dz/steps
+            for body in stationary:
+                if elevation is not None and abs(elevation-body.elevation)>2.7:continue
+                hit=contact(player,body)
+                if hit:
+                    depth,nx,nz=hit
+                    road.x,road.z=player.x-depth*nx,player.z-depth*nz
+                    if player.vx*nx+player.vz*nz>0:
+                        road.speed=road.slip=0.
+                        road.cruise=False
+                    return
             for key,body in (*self.bodies.items(),*self.wrecks.items()):
                 tow=self.tows.get(key)
                 if tow and tow.driver is road:continue

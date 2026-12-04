@@ -37,8 +37,36 @@ class TunnelTests(unittest.TestCase):
         with patch('pnw.portal_terrain.portal_cells',return_value={(0,0):[(mouth,(0.,-1.))]}), \
              patch('pnw.seattle_places.road_lines',return_value=ramp), \
              patch('pnw.seattle_places.elevated_street_segments',return_value=set()), \
+             patch('pnw.portal_terrain.neighboring_lanes',return_value=()), \
              patch('pnw.portal_terrain.tile',return_value=()):
             self.assertEqual(approaches(Path('/fixture'),1,0,0),((mouth,(10.,-30.),4.2,0.),))
+
+    def test_adjacent_surface_lane_is_fitted_without_using_the_tunnel_below(self):
+        from pnw.portal_terrain import neighboring_lanes
+        lanes=make_route([(4.,0.),(4.,40.)],lane_count=2,decks={})
+        tunnel=make_route([(7.,0.),(7.,40.)],lane_count=2,decks={((7.,0.),(7.,40.)):3})
+        with patch('pnw.traffic.traffic_tile',return_value=((1,lanes),(2,tunnel))):
+            surfaces=list(neighboring_lanes(None,0,0,[((0.,0.),(0.,-1.))]))
+        self.assertEqual(len(surfaces),1)
+        self.assertEqual(surfaces[0][:3],((4.,0.),(4.,40.),4.2))
+        heights=[10.+.02*z for z in range(41) for x in range(41)]
+        heights[20*41+2]=2.
+        heights[20*41+6]=20.
+        fit_approaches(heights,41,1.,0.,0.,surfaces)
+        for x in (2,4,6):self.assertAlmostEqual(heights[20*41+x],10.4)
+
+    def test_walking_and_driving_hit_a_parked_wrecker_only_on_the_same_deck(self):
+        from pnw.traffic import Traffic
+        sim=Traffic()
+        body=Body(0.,0.,0.,0.,0.,0.,3100.,2.6,1.,elevation=-5.)
+        self.assertLess(sim.separate_walker(2.,0.,-5.,[body],(-2.,0.))[0],-1.)
+        self.assertEqual(sim.separate_walker(2.,0.,4.,[body],(-2.,0.)),(2.,0.))
+        car=StreetRide('sports-car')
+        car.x,car.z,car.heading,car.speed=0.,4.,0.,5.
+        sim.strike(car,(0.,-9.),-5.,stationary=[body])
+        self.assertLess(car.z,-2.6)
+        self.assertEqual(car.speed,0.)
+        self.assertEqual((body.x,body.z),(0.,0.))
 
     def test_walls_meet_at_width_change_and_bay_is_on_one_side(self):
         spans=[(1,'tunnel',6.6,(0.,0.),(0.,20.),20.,0.,0.)]
@@ -57,6 +85,26 @@ class TunnelTests(unittest.TestCase):
             return faces[0]
         self.assertEqual(set(floor(spans[0])[1:3]),{floor(spans[1])[0],floor(spans[1])[-1]})
 
+    def test_nearby_tunnel_interiors_leave_concrete_between_their_shoulders(self):
+        a=(1,'tunnel',4.75,(0.,0.),(0.,10.),10.,0.,0.)
+        for y,expected in ((.15,4.38),(8.,4.75)):
+            b=(2,'tunnel',4.75,(9.,10.),(9.,0.),10.,y,0.)
+            with patch('pnw.seattle_places.bridge_spans',return_value=[a,b]):
+                roads=BridgeRoads(lambda *_:0.)
+            for span in (a,b):
+                self.assertAlmostEqual(roads.driving_width(span,5.,1),expected)
+                self.assertEqual(roads.driving_width(span,5.,-1),4.75)
+
+    def test_chase_camera_stays_inside_lining_at_the_current_level(self):
+        from pnw.vehicle_impact import StreetObstacles,passage_camera
+        wall=StreetObstacles([],0)
+        wall.add_wall(1.,-6.,1.,6.,-8.,-2.9)
+        start=(0.,-6.,0.)
+        eye=passage_camera(start,(4.,-4.5,-1.),[wall])
+        self.assertLess(eye[0],.6)
+        self.assertGreaterEqual(eye[0],0.)
+        self.assertEqual(passage_camera((0.,1.,0.),(4.,2.,-1.),[wall]),(4.,2.,-1.))
+
     def test_pavement_overlap_at_the_portal_does_not_block_the_lane(self):
         from pnw.vehicle_impact import StreetObstacles
         span=(1,'tunnel',4.75,(0.,0.),(0.,8.),8.,0.,0.)
@@ -70,6 +118,88 @@ class TunnelTests(unittest.TestCase):
         for z in (0.,8.):
             self.assertIsNone(walls.contact(0.,z,-.2,.95))
             self.assertIsNotNone(walls.contact(4.7,z,1.,.95))
+
+    def test_walking_sideways_keeps_the_tunnel_floor_but_allows_a_level_exit(self):
+        span=(0,'tunnel',4.75,(0.,0.),(0.,30.),30.,0.,0.)
+        base=lambda *_:0.
+        with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
+            roads=BridgeRoads(base)
+        self.assertTrue(roads.move_supported(0.,0.,0.,.55))
+        self.assertTrue(roads.move_supported(4.,12.,9.,.55))
+        for _ in range(3):
+            self.assertFalse(roads.move_supported(5.5,12.,9.,.55))
+            self.assertEqual(roads.last_position,(4.,12.))
+            self.assertEqual(roads.deck,0)
+        self.assertTrue(roads.move_supported(0.,30.1,0.,.55))
+        self.assertIsNone(roads.deck)
+
+    def test_shallow_fork_shares_one_mouth_and_keeps_an_exterior_wall(self):
+        rows=[(i,'tunnel',w,a,b,math.dist(a,b),0.,0.) for i,w,a,b in
+              ((0,4.75,(-1.,-16.),(0.,0.)),(1,2.9,(1.,-16.),(0.,0.)),
+               (2,6.6,(0.,0.),(0.,16.)))]
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(lambda *_:0.)
+        walls=[]
+        mouths=[]
+        for row in rows:
+            faces=[]
+            bridge_sections([row],lambda *_:0.,lambda points,*_:faces.append(points),
+                            lambda *a:None,lambda _:rows,roads=roads)
+            mouths.append({(x,z) for x,y,z in faces[0] if abs(z)<.001})
+            walls.extend(v for v in faces if max(p[1] for p in v)-min(p[1] for p in v)>4.)
+        self.assertEqual(len(mouths[1]),2)
+        self.assertTrue(all(abs(x)<3. for x,_ in mouths[1]))
+        self.assertEqual(mouths[0],mouths[2])
+        for z in (-9.5,-4.5,-.5,.5):
+            for side in (-1,1):
+                self.assertTrue(any(min(p[2] for p in face)<=z<=max(p[2] for p in face)
+                                    and all(p[0]*side>2 for p in face) for face in walls))
+
+    def test_embankment_return_above_a_road_deck_has_a_limited_terrain_cut(self):
+        span=(0,'motorway_link',4.,(0.,0.),(0.,12.),12.,8.,0.)
+        with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
+            roads=BridgeRoads(lambda *_:8.)
+        def ground(x,z):
+            return 9.3 if 4.<z<8. else 8.
+        sections=roads.openings(0,0,ground)
+        self.assertEqual(len(sections),1)
+        _,_,(_,ceiling,top,_),widths=sections[0]
+        self.assertLess(ground(0.,6.)-top,ceiling)
+        self.assertLess(ceiling,4.)
+        self.assertEqual(widths,(4.,4.,4.,4.))
+
+    def test_paved_ramp_limits_cross_slope_on_a_steep_bank(self):
+        span=(0,'motorway_link',4.,(0.,0.),(0.,12.),12.,0.,0.)
+        terrain=lambda x,z:.8*x
+        with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
+            roads=BridgeRoads(terrain)
+        self.assertLessEqual(abs(roads.lane_height(3.,5.,0.,2.4,0)),.151)
+
+    def test_portable_hook_reels_a_second_truck_without_reversing_it(self):
+        from pnw.player_winch import PlayerWinch,end_point
+        from pnw.traffic import Traffic
+        truck,load=(StreetRide('sports-car') for _ in range(2))
+        for car in (truck,load):
+            car.x=car.z=car.heading=0.
+            car.actor_kind=62
+        load.z=-14.
+        load.heading=math.pi
+        body=Body(0.,load.z,math.pi,0.,0.,0.,3100.,2.6,1.)
+        view=SimpleNamespace(service_bodies=lambda *_:[(load,body)],traffic=Traffic(),street_walls=None,
+                             nearby_walls=None,parked_level=lambda _:0.,terrain_height=lambda *_:0.,age=20.)
+        winch=PlayerWinch(truck)
+        self.assertFalse(winch.attach(view,*winch.lift,0.,True))
+        end=end_point(body,-body.length)
+        self.assertFalse(winch.attach(view,*end,8.,False))
+        self.assertTrue(winch.attach(view,*end,0.,False))
+        self.assertFalse(winch.reeling)
+        winch.reeling=True
+        for _ in range(140):winch.advance(view,.05)
+        self.assertAlmostEqual(load.heading,math.pi)
+        self.assertLess(math.dist(winch.lift,end_point(load,winch.offset)),.27)
+        winch.release(27.)
+        self.assertIsNone(winch.load)
+        self.assertEqual(load.parked_at,27.)
 
     def test_tow_waits_hooks_and_clears_a_disabled_car_on_the_lower_road(self):
         route=make_route([(0,0),(0,100)],lane_count=1,decks={((0,0),(0,100)):4})

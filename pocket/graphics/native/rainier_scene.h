@@ -7,6 +7,12 @@ void pocket_scene_headlamps(void *ptr,const float *sources,unsigned count){
  if(s->headlamp_count)memcpy(s->headlamps,sources,s->headlamp_count*sizeof(s->headlamps[0]));
 }
 
+void pocket_scene_winch(void *ptr,const float *ends){
+ struct gpu_scene *s=ptr;
+ s->winch_visible=ends!=NULL;
+ if(ends)memcpy(s->winch_line,ends,sizeof(s->winch_line));
+}
+
 void pocket_scene_marine_fog(void *ptr,float amount){
  ((struct gpu_scene *)ptr)->marine_fog=amount;
 }
@@ -1786,6 +1792,13 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   market_people(s,market,market_count,weather,age,east,north,rich_light,&frustum);
  }
  glPopAttrib();
+ if(s->winch_visible){
+  glPushAttrib(GL_ENABLE_BIT|GL_CURRENT_BIT|GL_LINE_BIT);
+  glDisable(GL_LIGHTING);glDisable(GL_TEXTURE_2D);glEnable(GL_DEPTH_TEST);
+  glColor3f(.33f,.30f,.23f);glLineWidth(2.f);glBegin(GL_LINES);
+  glVertex3fv(s->winch_line);glVertex3fv(s->winch_line+3);glEnd();
+  glPopAttrib();
+ }
  /* Blend the river over opaque bed, fish and banks. Depth testing leaves
     a breaching fish above the surface and hides water behind shore rocks. */
  if(water_count){

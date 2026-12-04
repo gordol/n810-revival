@@ -43,6 +43,41 @@ def fixed_approach_cells(path,revision):
     return cells
 
 
+def neighboring_lanes(path,cx,cz,mouths):
+    """Surface carriageways beside an entrance, including independent ramp ways."""
+    from pnw.traffic import traffic_tile
+    segments={}
+    cells={(i,j) for i in range(2*cx-1,2*cx+3) for j in range(2*cz-1,2*cz+3)}
+    routes={}
+    for i,j in {(u//2,v//2) for u,v in cells}:
+        routes.update(traffic_tile(path,i,j))
+    for route in routes.values():
+        indices={k for cell in cells.intersection(route[2]) for k in route[2][cell]}
+        for k in indices:
+            x,z,dx,dz,start,lanes,deck=route[0][k]
+            if deck!=-1 or not lanes:continue
+            length=route[1][k]-start
+            a=(x,z)
+            b=(round(x+dx*length,1),round(z+dz*length,1))
+            segments[a,b]=1.8*lanes+.6
+    for (a,b),width in segments.items():
+        length=math.dist(a,b)
+        if length<.01:continue
+        dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+        for (x,z),_ in mouths:
+            along=(x-a[0])*dx+(z-a[1])*dz
+            cross=(x-a[0])*dz-(z-a[1])*dx
+            if abs(cross)>=160.:continue
+            reach=math.sqrt(160.**2-cross**2)
+            for direction in (-1,1):
+                start=max(0.,min(length,along))
+                end=max(0.,min(length,along+direction*reach))
+                if (end-start)*direction<=.01:continue
+                def point(t):
+                    return a[0]+dx*t,a[1]+dz*t
+                yield point(start),point(end),width,160.-reach+abs(start-along)
+
+
 @lru_cache(maxsize=48)
 def approaches(path,revision,cx,cz):
     cells=portal_cells(path,revision)
@@ -70,7 +105,8 @@ def approaches(path,revision,cx,cz):
                 if edge in segments and segments[edge][1]<=station:continue
                 segments[edge]=width,station
                 if station+length<160.:frontier.append((b,ex,ez,station+length))
-    return tuple((a,b,w,at) for (a,b),(w,at) in segments.items())
+    traced=tuple((a,b,w,at) for (a,b),(w,at) in segments.items())
+    return traced+tuple(neighboring_lanes(path,cx,cz,mouths))
 
 
 def fit_approaches(values,size,step,left,bottom,segments):
@@ -82,7 +118,7 @@ def fit_approaches(values,size,step,left,bottom,segments):
         j=round((z-bottom)/step)
         if not (0<=i<size and 0<=j<size):return math.nan
         return raw[j*size+i]
-    # Choose the lowest valid road profile at overlapping merge shoulders.
+    nearest={}  # In overlapping shoulders, fit each pixel to its nearest lane.
     for (ax,az),(bx,bz),width,station in segments:
         reach=width+2.
         i0=max(0,math.ceil((min(ax,bx)-reach-left)/step))
@@ -98,12 +134,16 @@ def fit_approaches(values,size,step,left,bottom,segments):
             x,z=ax+at*dx,az+at*dz
             samples=(sample(x+n*dz,z-n*dx) for n in (-width*.72,-width*.36,0.,width*.36,width*.72))
             valid=[v for v in samples if -500<v<6000]
-            return sorted(valid)[1] if len(valid)>=3 else math.inf
+            return sorted(valid)[(len(valid)-1)//2] if len(valid)>=3 else math.inf
         n=max(1,math.ceil(length/4.))
         heights=[]
         for k in range(n+1):
             at=k*length/n
-            heights.append(min(floor(at+d)+.09*abs(d) for d in (-12.,-8.,-4.,0.,4.,8.,12.)))
+            center=floor(at)
+            before,after=floor(at-8.),floor(at+8.)
+            if all(math.isfinite(h) for h in (before,center,after)):
+                center=max(min(before,after)-.72,min(max(before,after)+.72,center))
+            heights.append(center)
         for j in range(j0,j1+1):
             z=bottom+j*step-az
             for i in range(i0,i1+1):
@@ -118,5 +158,8 @@ def fit_approaches(values,size,step,left,bottom,segments):
                 level=heights[k]+(f-k)*(heights[k+1]-heights[k])
                 index=j*size+i
                 old=raw[index]
-                if -500<level<old<6000:
-                    values[index]=min(values[index],old+(level-old)*weight)
+                if not -500<old<6000:continue
+                priority=(1.-weight,gap/width,level)
+                if index in nearest and nearest[index]<=priority:continue
+                nearest[index]=priority
+                values[index]=old+(level-old)*weight

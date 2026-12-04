@@ -718,11 +718,15 @@ def passage_pullout(station,length):
     return PULLOUT_WIDTH*max(0.,min(1.,(32.-distance)/16.))
 
 
-def cross_height(kind,blend,delta,lateral):
-    if kind in ('cut','tunnel'):
-        limit=.05*abs(lateral)
-        delta=max(-limit,min(limit,delta))
-    return blend*delta
+def pavement_bank(kind,x,z,nx,nz,half,level,ground):
+    """One transverse slope supports the asphalt, paint and wheels at a station."""
+    blend=approach_crossfall(level,ground(x,z))
+    if not blend:return 0.
+    right=ground(x+nx*half,z+nz*half)
+    left=ground(x-nx*half,z-nz*half)
+    slope=(right-left)/(2.*half)
+    if kind!='footway':slope=max(-.05,min(.05,slope))
+    return blend*slope
 
 
 def approach_crossfall(deck,center_ground):
@@ -774,8 +778,9 @@ class BridgeRoads:
         self.connected_decks={bridge:self.joins[tuple(start[:2])] | self.joins[tuple(end[:2])]
                               for bridge,(start,end) in terminals.items()}
         self.passage_ends={}
+        self.lining_limits={}
         for node,owners in self.joins.items():
-            if len(owners)!=2:continue
+            if len(owners)<2:continue
             ends=[]
             for owner in owners:
                 rows=self.regional_spans[owner]
@@ -786,7 +791,19 @@ class BridgeRoads:
                 nx=sign*(span[4][1]-span[3][1])/span[5]
                 nz=sign*(span[3][0]-span[4][0])/span[5]
                 ends.append((owner,span[2],nx,nz,sign))
-            if len(ends)!=2:continue
+            if len(ends)!=len(owners):continue
+            if len(ends)>2:
+                # At a shallow freeway fork the two incoming lane groups share
+                # a single cross-section with the wider outgoing roadway.
+                main=max(ends,key=lambda e:(e[1],e[0]))
+                opposing=[e for e in ends if main[2]*e[2]+main[3]*e[3]<-.90]
+                if opposing and all(abs(main[2]*e[2]+main[3]*e[3])>.90 for e in ends):
+                    through=max(opposing,key=lambda e:(e[1],e[0]))
+                    for owner,w,nx,nz,sign in ends:
+                        alignment=1 if nx*main[2]+nz*main[3]>0 else -1
+                        self.passage_ends[owner,node]=(main[1] if owner==through[0] else w,
+                            (sign*alignment*main[2],sign*alignment*main[3]))
+                continue
             a,b=ends
             divisor=1.-a[2]*b[2]-a[3]*b[3]
             if divisor<1.5:continue
@@ -846,36 +863,84 @@ class BridgeRoads:
             yield self.fitted_span(span,self.live_height)
 
     def openings(self,cell_x,cell_z,ground):
-        """Nearby lengths where the ground surface can cut through a passage."""
+        """Pavement footprints where the terrain would obscure the roadway."""
         cx,cz=(cell_x+.5)*32,(cell_z+.5)*32
         candidates=set()
         for i in range(cell_x-4,cell_x+5):
             for j in range(cell_z-4,cell_z+5):
-                candidates.update(s for s in self.cells.get((i,j),()) if s[1] in ('tunnel','cut'))
+                candidates.update(s for s in self.cells.get((i,j),()) if s[1]!='footway')
         openings=[]
         for span in candidates:
             deck,kind,w,a,b,length,y,grade=self.fitted_span(span,ground)
             if kind=='tunnel' and min(ground(*a)-y,ground(*b)-y-length*grade)>10.:continue
             dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
             distance=math.hypot((a[0]+b[0])*.5-cx,(a[1]+b[1])*.5-cz)
+            if kind not in ('tunnel','cut'):
+                # A survey can pick up the top of an embankment or the deck
+                # itself. Cut only the shallow intrusion above the paved span.
+                if distance>96.:continue
+                intrudes=False
+                for at in (0.,length*.5,length):
+                    u,v=a[0]+dx*at,a[1]+dz*at
+                    top=y+grade*at
+                    if any(.015<ground(u+dz*side,v-dx*side)-top<2.5 for side in (0.,-w,w)):
+                        intrudes=True
+                        break
+                if not intrudes:continue
             widths=tuple(self.driving_width(span,d,side) for d in (0.,length) for side in (-1,1))
-            ceiling=5.28 if kind=='tunnel' else math.inf
+            ceiling=5.28 if kind=='tunnel' else math.inf if kind=='cut' else 2.5
             openings.append((distance,(*a,dx,dz),(length,ceiling,y,grade),widths))
         return sorted(openings)[:48]
+
+    def lining_limit(self,bridge,node,side):
+        """Divide shoulder space where independently mapped tunnel linings overlap."""
+        key=(bridge,node,side)
+        if key in self.lining_limits:return self.lining_limits[key]
+        rows=self.regional_spans[bridge]
+        last=node==rows[-1][4]
+        row=rows[-1] if last else rows[self.anchors[bridge,node][-2]]
+        _,_,width,a,b,length,base,grade=row
+        nx,nz=(b[1]-a[1])/length,(a[0]-b[0])/length
+        level=base+grade*length if last else base
+        x,z=node
+        cx,cz=math.floor(x/32),math.floor(z/32)
+        limit=math.inf
+        for i in range(cx-1,cx+2):
+            for j in range(cz-1,cz+2):
+                for owner,kind,w,u,v,run,y,g in self.cells.get((i,j),()):
+                    if kind!='tunnel' or owner in self.connected_decks[bridge]:continue
+                    dx,dz=(v[0]-u[0])/run,(v[1]-u[1])/run
+                    if abs(nx*dx+nz*dz)>.35:continue
+                    station=(x-u[0])*dx+(z-u[1])*dz
+                    if not -1.5<=station<=run+1.5:continue
+                    station=max(0.,min(run,station))
+                    gap=side*((u[0]+station*dx-x)*nx+(u[1]+station*dz-z)*nz)
+                    # A truly stacked alignment has no shared lateral shoulder.
+                    if gap<width+w-2*PASSAGE_SHOULDER or gap>width+w+2*PULLOUT_WIDTH:continue
+                    separation=abs(level-y-station*g)
+                    if separation>=6.5:continue
+                    room=max(width-PASSAGE_SHOULDER+.30,(gap+width-w)*.5-.12)
+                    # Restore the shoulder gradually once the roof clears the other floor.
+                    limit=min(limit,room+max(0.,separation-5.55)*(PULLOUT_WIDTH+1.)/.95)
+        self.lining_limits[key]=limit
+        return limit
 
     def driving_width(self,span,along,lateral):
         bridge,kind,width,a,_,length,_,_=span
         if kind not in ('cut','tunnel'):return width
         start,end,_,_,_,_,_,station=self.anchors[bridge,a]
         total=self.lengths[bridge]
-        def width_at(d):
+        side=1 if lateral>0. else -1
+        def width_at(d,node):
             w=width
-            for node,distance in ((start,d),(end,total-d)):
-                join=self.passage_ends.get((bridge,node))
+            for terminal,distance in ((start,d),(end,total-d)):
+                join=self.passage_ends.get((bridge,terminal))
                 if join and distance<18.:w=max(w,width+(join[0]-width)*(1.-distance/18.))
-            if kind=='tunnel' and lateral>0.:w+=passage_pullout(d,total)
+            if kind=='tunnel':
+                if side>0:w+=passage_pullout(d,total)
+                w=min(w,self.lining_limit(bridge,node,side))
             return w
-        left,right=width_at(station),width_at(station+length)
+        left,right=width_at(station,a),width_at(station+length,span[4])
         return left+(right-left)*along/length
 
     def on_footprint(self,bridge,x,z):
@@ -926,10 +991,20 @@ class BridgeRoads:
                 # Survey elevation affects the deck height only after the lane matches in plan.
                 y,grade=self.fitted_span(span,self.live_height)[-2:]
                 top=y+grade*along
-                bed=self.live_height(ax+dx*along,az+dz*along)
-                candidate=(gap+8*(1-alignment),top+cross_height(kind,approach_crossfall(top,bed),ground-bed,gap))
+                bank=pavement_bank(kind,ax+dx*along,az+dz*along,dz,-dx,width,top,self.live_height)
+                lateral=(x-ax)*dz-(z-az)*dx
+                candidate=(gap+8*(1-alignment),top+bank*lateral)
                 if best is None or candidate<best:best=candidate
         return best[1] if best else ground
+
+    def move_supported(self,x,z,ground,step_height):
+        """Leave a deck only where it meets a reachable surface."""
+        old_deck,old_height,old_pos=self.deck,self.last_height,self.last_position
+        height=self.sample(x,z,ground,update=True)
+        if old_deck is not None and self.deck is None and abs(height-old_height)>step_height:
+            self.deck,self.last_height,self.last_position=old_deck,old_height,old_pos
+            return False
+        return True
 
     def sample(self,x,z,ground,update=False):
         if self.deck is None and not update:return ground
@@ -961,8 +1036,8 @@ class BridgeRoads:
                 if not at_join and not (self.last_position and self.on_footprint(bridge,*self.last_position)):continue
             y,grade=self.fitted_span(span,self.live_height)[-2:]
             top=y+grade*along
-            bed=self.live_height(ax+dx*along,az+dz*along)
-            top+=cross_height(kind,approach_crossfall(top,bed),ground-bed,gap)
+            bank=pavement_bank(kind,ax+dx*along,az+dz*along,dz,-dx,width,top,self.live_height)
+            top+=bank*((x-ax)*dz-(z-az)*dx)
             if self.deck is None and abs(top-ground)>=.8:continue
             if self.deck is not None and bridge!=self.deck and abs(top-self.last_height)>=.85:continue
             candidate=(abs(projected-along)>.001,bridge!=self.deck,gap,bridge,top)
@@ -1047,8 +1122,8 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     extensions[side]=tuple(roads.driving_width(spans[i],d,side)-half for d in (0.,length))
                 else:
                     extensions[side]=tuple(passage_pullout(chain+d,total) if side==1 and kind=='tunnel' else 0. for d in (0.,length))
-        beds=height(x,z),height(ex,ez)
-        blends=approach_crossfall(base,beds[0]),approach_crossfall(base+length*grade,beds[1])
+        banks=(pavement_bank(kind,x,z,*edges[i],half,base,height),
+               pavement_bank(kind,ex,ez,*edges[i+1],half,base+length*grade,height))
         def section_point(end,lateral,rise):
             px,pz,py=(ex,ez,base+length*grade) if end else (x,z,base)
             nx,nz=edges[i+end]
@@ -1056,9 +1131,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 side=1 if lateral>0 else -1
                 lateral+=side*extensions[side][end]
             u,v=px+nx*lateral,pz+nz*lateral
-            y=py+rise
-            if blends[end]:y+=cross_height(kind,blends[end],height(u,v)-beds[end],lateral)
-            return u,y,v
+            return u,py+rise+banks[end]*lateral,v
         def strip(left,h1,right,h2,color,material=0.):
             quad([section_point(0,left,h1),section_point(1,left,h1),
                   section_point(1,right,h2),section_point(0,right,h2)],color,material)
@@ -1127,17 +1200,27 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                          (edge-side*.24,.75,edge-side*.24,0,(.54,.54,.51)))
             def in_merge(f):
                 mx,my,mz=(u+(v-u)*f for u,v in zip(start,end))
-                for owner,other_kind,w,(u,v),(bu,bv),dist,bottom,slope in neighbors((math.floor(mx/32),math.floor(mz/32))) or ():
+                # A side opens only when there is pavement beyond it. Testing
+                # the wall itself removed both outer walls of coincident branches.
+                if passage:
+                    mx+=side*dz*.24
+                    mz-=side*dx*.24
+                for other in neighbors((math.floor(mx/32),math.floor(mz/32))) or ():
+                    owner,other_kind,w,(u,v),(bu,bv),dist,bottom,slope=other
                     if owner==bridge or (kind=='footway')!=(other_kind=='footway'):continue
                     if passage and roads and owner not in roads.connected_decks[bridge]:continue
                     t=((mx-u)*(bu-u)+(mz-v)*(bv-v))/dist
                     if not 0<=t<=dist:continue
                     px,pz=u+t*(bu-u)/dist,v+t*(bv-v)/dist
                     gap=math.hypot(mx-px,mz-pz)
-                    if gap>w+(.45 if passage else .12):continue
+                    if passage and roads:
+                        lateral=(mx-u)*(bv-v)/dist-(mz-v)*(bu-u)/dist
+                        w=roads.driving_width(other,t,lateral)
+                    if gap>w+(0. if passage else .12):continue
                     top=bottom+t*slope
-                    bed=height(px,pz)
-                    if abs(top+cross_height(other_kind,approach_crossfall(top,bed),height(mx,mz)-bed,gap)-my)<.85:return True
+                    nx,nz=(bv-v)/dist,(u-bu)/dist
+                    bank=pavement_bank(other_kind,px,pz,nx,nz,other[2],top,height)
+                    if abs(top+bank*((mx-u)*nx+(mz-v)*nz)-my)<.85:return True
                 return False
             steps=max(1,math.ceil(length))
             first=0

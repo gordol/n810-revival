@@ -753,7 +753,13 @@ class RainierView:
         return max(self.paces[self.pace_index][1],sprint)
 
     def jump(self):
-        if self.age-self.jump_at>=.7:self.jump_at=self.age
+        if self.climb_trip or self.age-self.jump_at<.7:return
+        if self.on_city_foot() and self.camera:
+            target=self.climb_target(jumping=True)
+            if target:
+                self.start_city_climb(target)
+                return
+        self.jump_at=self.age
 
     def jump_height(self):
         t=self.age-self.jump_at
@@ -806,6 +812,8 @@ class RainierView:
         self.wallet=20
         self.food_order=None
         self.parked_cars=[]
+        self.winch=None
+        self.hook_retry=0.
         self.parked_helicopter=None
         self.door_transition=None
         self.garage_taken=set()
@@ -972,16 +980,38 @@ class RainierView:
         self.pixel_dirty=True
         return True
 
-    def climb_target(self):
-        if not self.camera or not self.neighborhood:return None
-        for base,top in self.neighborhood.escapes:
+    def climb_target(self,jumping=False):
+        if not self.camera:return None
+        x,z,yaw=self.camera[:3]
+        for base,top in self.neighborhood.escapes if self.neighborhood else ():
             start,end=(top,base) if self.roof_level is not None else (base,top)
-            if math.dist(self.camera[:2],start[:2])<1.6:return start,end,'Ladder'
-        if self.roof_level is None:
-            from pnw.city_climbs import vault
-            trip=vault(*self.camera[:3],self.terrain_height)
-            if trip:return *trip,'Vault'
-        return None
+            if math.dist((x,z),start[:2])<1.6:
+                level=self.walk_height(x,z) if self.roof_level is None else self.roof_level
+                if abs(level-start[2])<.85:return start,end,'Ladder',max(start[2],end[2])
+        if self.roof_level is not None:return None
+        from pnw.city_climbs import vault,obstacle_vault
+        if not jumping and (not self.neighborhood or not vault(x,z,yaw,self.terrain_height)):return None
+        vehicles=[]
+        for car,b in self.service_bodies(x,z,6.):
+            kind=car.actor_kind if car else 62
+            height=BODY_SIZE.get(kind,(2.2,1.45))[1]
+            still=car and not getattr(car,'recovery',None) and not getattr(car,'tow_job',None)
+            vehicles.append((b.x,b.z,b.heading,b.length,b.radius,b.elevation,height,still))
+        for pool in (self.traffic.bodies,self.traffic.wrecks):
+            for key,b in pool.items():
+                if math.hypot(x-b.x,z-b.z)>b.length+6.:continue
+                kind=vehicle_type(key[0]+key[2])
+                height=BODY_SIZE.get(kind,(2.2,1.45))[1]
+                vehicles.append((b.x,b.z,b.heading,b.length,b.radius,b.elevation,height,
+                                 math.hypot(b.vx,b.vz)<.2 and key not in self.traffic.tows))
+        layers=tuple(w for w in (self.street_walls,self.nearby_walls) if w)
+        return obstacle_vault(x,z,yaw,self.walk_height,layers,vehicles)
+
+    def start_city_climb(self,target):
+        self.climb_trip=(self.age,*target)
+        self.destination=None
+        self.cruise=False
+        self.pixel_dirty=True
 
     def shop_counter(self):
         room=self.neighborhood.room if self.neighborhood else None
@@ -1081,6 +1111,62 @@ class RainierView:
             if getattr(car,'tow_job',None):
                 yield car.tow_job,car,None
 
+    def service_bodies(self,x,z,reach):
+        from pnw.vehicle_impact import Body
+        for car in self.parked_cars:
+            length=BODY_SIZE.get(car.actor_kind,(2.2,1.45))[0]
+            if math.hypot(x-car.x,z-car.z)>reach+length:continue
+            radius=.32 if car.kind in ('bicycle','scooter') else 1.
+            yield car,Body(car.x,car.z,car.heading,0.,0.,0.,1500.,length,radius,elevation=self.parked_level(car))
+        for tow,_,_ in self.recovery_trucks():
+            b=tow.truck
+            if b and math.hypot(x-b.x,z-b.z)<=reach+b.length:yield None,b
+
+    def winch_truck(self):
+        if self.road:return self.road if self.road.actor_kind==62 else None
+        if not self.camera or not self.on_city_foot():return None
+        if self.winch and self.winch.carrying:return self.winch.truck
+        from pnw.player_winch import end_point
+        x,z=self.camera[:2]
+        return min((c for c in self.parked_cars if c.actor_kind==62 and math.dist(end_point(c,-2.75),(x,z))<2.5
+                    and abs(self.parked_level(c)-self.walk_height(x,z))<1.5),
+                   key=lambda c:math.dist(end_point(c,-2.75),(x,z)),default=None)
+
+    def winch_action(self,release=False,automatic=False):
+        from pnw.player_winch import PlayerWinch
+        truck=self.winch_truck()
+        if truck is None:return False
+        if self.winch and self.winch.truck is not truck and (self.winch.load or self.winch.carrying):
+            return False
+        if not self.winch or self.winch.truck is not truck:self.winch=PlayerWinch(truck)
+        winch=self.winch
+        job=next(((w,key) for t,w,key in self.recovery_trucks() if t.driver is truck),None)
+        if release:
+            if job:self.release_recovery(*job)
+            winch.release(self.age)
+            self.hook_retry=self.age+2.
+            hint='Hook released'
+        elif job:
+            if automatic:return False
+            hint='Already towing · release hook first'
+        elif winch.load:
+            winch.reeling=not winch.reeling
+            hint='Reeling in' if winch.reeling else 'Winch stopped'
+        elif not self.road and not winch.carrying:
+            winch.carrying=True
+            hint='Carry hook to a stopped vehicle'
+        else:
+            point=winch.lift if self.road else self.camera[:2]
+            if self.road and abs(truck.speed)>2.:hint='Slow down to hook'
+            elif winch.attach(self,*point,self.walk_height(*point),bool(self.road)):
+                hint='Hook attached' if self.road else 'Hook attached · return to truck to reel in'
+            elif automatic:return False
+            else:hint='Move the hook close to either end of a stopped vehicle'
+        self.photo_hint=hint
+        self.hint_until=self.age+3.
+        self.pixel_dirty=True
+        return True
+
     def release_recovery(self,wreck,key):
         wreck.parked_at=self.age
         if key is None:wreck.tow_job=None
@@ -1089,6 +1175,8 @@ class RainierView:
             wreck.dropped_by_driver=tow.driver is not None
 
     def change_car(self):
+        if self.winch and self.winch.carrying and not self.road:
+            self.winch_action(release=True)
         if self.glider and self.outing=='helicopter':return self.leave_helicopter()
         if self.near_helicopter():
             self.glider,self.parked_helicopter=self.parked_helicopter,None
@@ -1102,9 +1190,7 @@ class RainierView:
         if not self.road and self.on_city_foot():
             target=self.climb_target()
             if target:
-                start,end,kind=target
-                self.climb_trip=(self.age,start,end,kind)
-                self.destination=None
+                self.start_city_climb(target)
                 return True
         if self.roof_level is not None:return False
         if not self.road and self.on_city_foot() and self.shop_counter():
@@ -1154,7 +1240,7 @@ class RainierView:
             from pnw.outings import StreetRide
             x,z=self.camera[:2]
             level=self.walk_height(x,z)
-            parked=min((car for car in self.parked_cars if abs(self.parked_level(car)-level)<1.5),key=lambda r:math.hypot(x-r.x,z-r.z),default=None)
+            parked=min((car for car in self.parked_cars if (not self.winch or car is not self.winch.load) and abs(self.parked_level(car)-level)<1.5),key=lambda r:math.hypot(x-r.x,z-r.z),default=None)
             distance,key,body=self.traffic.nearest_car(x,z,level)
             parked_dist=math.inf if parked is None else math.hypot(x-parked.x,z-parked.z)
             patrol=self.patrol_owner
@@ -1495,6 +1581,7 @@ class RainierView:
                 self.destination=None
                 self.cruise=False
                 self.trip_pose=(nx+12,nz-16,2.50,.13) if self.needle_deck else (nx,nz-215,0.,-.38)
+            elif action in ('winch','unhook'):self.winch_action(release=action=='unhook')
             elif action in ('horn','siren','stop-car'):
                 self.vehicle_signal({'horn':'h','siren':'j','stop-car':'k'}[action])
             elif action in ('shop','repair','paint','tune','leave-shop'):
@@ -1956,6 +2043,10 @@ class RainierView:
             buttons=[(action,label,(width-15,3*i,15,3)) for i,(action,label) in enumerate(options)]
             if self.road.has_car_camera:
                 buttons.append(('horn','Horn',(width-15,height-4,15,3)))
+            if self.road.actor_kind==62:
+                loaded=self.winch and self.winch.truck is self.road and self.winch.load
+                label=('Stop winch' if self.winch.reeling else 'Reel in') if loaded else 'Hook vehicle'
+                buttons.extend((('winch',label,(width-16,height-10,16,3)),('unhook','Release hook',(width-16,height-7,16,3))))
             if self.road.actor_kind==9:
                 buttons.extend((('siren','Siren',(width-15,height-10,15,3)),
                                 ('stop-car','Stop / release',(width-15,height-7,15,3))))
@@ -1982,6 +2073,11 @@ class RainierView:
             if not (all_controls or self.city_tools_open):
                 buttons=[b for b in buttons if b[0] not in ('book','binoculars','ground-view','jump')]
             buttons.append(('city-tools','Close tools' if self.city_tools_open else 'Tools',(width-13,0,13,2)))
+        if self.winch_truck():
+            current=self.winch
+            label='Attach hook' if current and current.carrying else ('Stop winch' if current.reeling else 'Reel in') if current and current.load else 'Take hook'
+            buttons.append(('winch',label,(1,height-7,14,3)))
+            if current and (current.load or current.carrying):buttons.append(('unhook','Release hook',(1,height-4,14,3)))
         if self.near_bike():buttons.append(('remount','Mount bike',(1,height-4,14,3)))
         if self.outing in market_visit.FLOORS:
             level=int(self.outing[-1])
@@ -2066,6 +2162,8 @@ class RainierView:
             self.zoom=1.
 
     def start_outing(self,outing,landing=None):
+        if self.winch:self.winch.release(self.age)
+        self.winch=None
         self.roof_level=self.climb_trip=None
         self.door_transition=None
         if outing=="uw":self.season=3
@@ -2333,8 +2431,13 @@ class RainierView:
             previous_damage=road.damage
             entering=self.door_transition and self.door_transition[3] and self.age-self.door_transition[0]<.85
             owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks)
+            if (road.actor_kind==62 and -2.<=road.speed<-.05 and self.age>=self.hook_retry
+                    and not (self.winch and self.winch.load)):
+                self.hook_retry=self.age+.25
+                self.winch_action(automatic=True)
             if not road.assist:
-                self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage)
+                stationary=[b for _,b in self.service_bodies(*old,8.+abs(road.speed)*dt)]
+                self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage,stationary)
                 if self.traffic.impact>.65:road.alert_patrol(incident=True)
                 owner.x,owner.z=road.x,road.z
             if self.foot_contacts.people:
@@ -2383,11 +2486,7 @@ class RainierView:
                 road.speed=road.slip=road.spin=0.
                 road.cruise=False
             deck=road.bridge_roads
-            old_deck,old_level,old_position=deck.deck,deck.last_height,deck.last_position
-            level=deck.sample(owner.x,owner.z,self.terrain_height(owner.x,owner.z),update=True)
-            if old_deck is not None and deck.deck is None and abs(level-old_level)>1.:
-                # A barrier is a contact, not an exit onto the road far below.
-                deck.deck,deck.last_height,deck.last_position=old_deck,old_level,old_position
+            if not deck.move_supported(owner.x,owner.z,self.terrain_height(owner.x,owner.z),1.):
                 road.x,road.z=owner.x,owner.z=old
                 road.speed=road.slip=road.spin=0.
                 road.cruise=False
@@ -2403,6 +2502,8 @@ class RainierView:
             road.suspension=target+(delta+rate*dt)*decay
             road.suspension_rate=(road.suspension_rate-13*rate*dt)*decay
             owner.pitch-=road.suspension
+        if self.winch and not self.notebook:
+            self.winch.advance(self,dt)
         if self.vehicle_slip and self.road and not self.travel_job:
             slip=self.vehicle_slip
             along,across=slip.offsets(self.road.x,self.road.z)
@@ -2506,18 +2607,32 @@ class RainierView:
             self.walk_bridges.allow_paths=True
             from pnw.foot_contacts import separate
             owner.x,owner.z=separate(owner.x,owner.z,self.walk_height(owner.x,owner.z),self.foot_contacts.people.values())
-            owner.x,owner.z=self.traffic.separate_walker(owner.x,owner.z,self.walk_height(owner.x,owner.z))
-            if self.camera and not arriving and self.roof_level is None and not self.climb_trip:
+            walking=self.camera and not arriving and self.roof_level is None and not self.climb_trip
+            start=self.camera[:2] if walking else (owner.x,owner.z)
+            reach=1.5+math.dist(start,(owner.x,owner.z))
+            owner.x,owner.z=self.traffic.separate_walker(owner.x,owner.z,self.walk_height(*start),
+                (b for _,b in self.service_bodies(owner.x,owner.z,reach)),start)
+            if self.winch and self.winch.carrying and math.dist((owner.x,owner.z),self.winch.lift)>self.winch.reach:
+                self.winch.release(self.age)
+                self.photo_hint='End of cable · hook returned'
+                self.hint_until=self.age+2.
+            if walking:
                 from pnw.vehicle_impact import walk_past_obstacles
                 layers=[w for w in (self.street_walls,self.nearby_walls) if w]
                 owner.x,owner.z=walk_past_obstacles(self.camera[:2],(owner.x,owner.z),self.walk_height,layers)
-            self.walk_bridges.sample(owner.x,owner.z,self.terrain_height(owner.x,owner.z),update=True)
+            support=self.walk_bridges
+            bed=self.terrain_height(owner.x,owner.z)
+            if arriving or self.roof_level is not None or self.climb_trip:
+                support.sample(owner.x,owner.z,bed,update=True)
+            elif not support.move_supported(owner.x,owner.z,bed,.55):
+                owner.x,owner.z=support.last_position
+                self.destination=None
         if self.climb_trip:
-            started,a,b,kind=self.climb_trip
+            from pnw.city_climbs import climb_position
+            started,a,b,kind,peak=self.climb_trip
             duration=1.2 if kind=='Vault' else max(1.2,abs(a[2]-b[2])/2.)
             t=min(1.,max(0.,(self.age-started)/duration))
-            owner.x,owner.z=(a[i]+(b[i]-a[i])*t for i in (0,1))
-            self.roof_level=a[2]+(b[2]-a[2])*t+(2.1*math.sin(t*math.pi) if kind=='Vault' else 0.)
+            owner.x,owner.z,self.roof_level=climb_position(a,b,kind,peak,t)
             if t>=1:
                 self.climb_trip=None
                 self.roof_level=b[2] if kind=='Ladder' and b[2]>a[2] else None
@@ -3132,6 +3247,8 @@ class RainierView:
                     local_parked.append((parked,body))
                     stationary.append(body)
                 for parked,body in local_parked:
+                    if self.winch and (parked is self.winch.load or parked is self.winch.truck and
+                                       (self.winch.load or self.winch.carrying)):continue
                     if not hasattr(parked,'parked_at') or getattr(parked,'recovered',False):continue
                     job=getattr(parked,'recovery',None)
                     if parked.damage>.15 or getattr(parked,'tow_job',None) or job and self.age-job[0]>20.:
@@ -3395,6 +3512,37 @@ class RainierView:
                 eye=max(sill_height+2.55,ground(camera_x,camera_z)-origin.y+1.1)
                 pitch=.24
                 equipment=None
+        if (camera_x,camera_z)!=(x,z) and (self.road or self.on_city_foot()):
+            roads=self.road.bridge_roads if self.road else self.walk_bridges
+            if roads and roads.deck in roads.covered:
+                from pnw.vehicle_impact import passage_camera
+                floor=ground(x,z)
+                target_y=floor+1.25
+                end_y=eye+origin.y
+                if roads.regional_spans[roads.deck][0][1]=='tunnel':
+                    end_y=min(end_y,floor+3.7)
+                clipped=passage_camera((x,target_y,z),(camera_x,end_y,camera_z),
+                                       (self.street_walls,self.nearby_walls))
+                if clipped!=(camera_x,eye+origin.y,camera_z):
+                    camera_x,eye,camera_z=clipped
+                    eye-=origin.y
+                    pitch=math.atan2(eye+origin.y-target_y,math.hypot(x-camera_x,z-camera_z)+1.)
+        line=None
+        if self.winch and (self.winch.carrying or self.winch.load):
+            from pnw.player_winch import end_point
+            wx,wz=self.winch.lift
+            if self.winch.load:
+                hx,hz=end_point(self.winch.load,self.winch.offset)
+                hy=self.parked_level(self.winch.load)+.55
+            else:
+                hx,hz=x+.30*math.cos(yaw),z-.30*math.sin(yaw)
+                hy=ground(x,z)+.95
+            line=(C.c_float*6)(wx-origin.x,self.parked_level(self.winch.truck)+.75-origin.y,wz-origin.z,
+                               hx-origin.x,hy-origin.y,hz-origin.z)
+        cable=ctx.lib.pocket_scene_winch
+        cable.argtypes=[C.c_void_p,C.POINTER(C.c_float)]
+        cable.restype=None
+        cable(ctx.handle,line)
         motion=ctx.lib.pocket_scene_vehicle_motion
         motion.argtypes=[C.c_void_p,C.c_int]+[C.c_float]*4
         motion.restype=None
