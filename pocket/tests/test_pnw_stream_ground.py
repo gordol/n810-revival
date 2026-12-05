@@ -89,6 +89,8 @@ class StreamGroundTests(unittest.TestCase):
              patch.object(places,'elevated_street_segments',return_value={frozenset(points[1:])}):
             places.survey_road_cells.cache_clear()
             self.addCleanup(places.survey_road_cells.cache_clear)
+            from pnw.portal_terrain import surface_streets
+            self.assertEqual(surface_streets(None,0,0,32),[(points[0],points[1],2.)])
             data=bytes([255])*32*32*3
             result=Image.frombytes('RGB',(32,32),places.survey_pavement(data,32,0,0,32))
             self.assertEqual(result.getpixel((8,8)),(62,65,67))

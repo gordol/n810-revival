@@ -14,6 +14,48 @@ from pnw.vehicle_impact import Body,StreetObstacles,walk_past_obstacles
 
 
 class RoadSurfaceTests(unittest.TestCase):
+    def test_survey_street_removes_short_hump_and_preserves_grade_and_bank(self):
+        from pnw.portal_terrain import fit_approaches
+        size=65
+        def grade(x,z):return 15.+z*.12+x*.02
+        data=[grade(x,z) for z in range(size) for x in range(size)]
+        for z in range(31,34):
+            for x in range(25,40):data[z*size+x]+=3.
+        data[20*size+32]=-999999.
+        road=((32.,8.),(32.,56.),5.)
+        fit_approaches(data,size,1.,0.,0.,(),streets=(road,))
+        for z in range(12,54):
+            for x in range(28,37):
+                if (x,z)!=(32,20):self.assertAlmostEqual(data[z*size+x],grade(x,z))
+        self.assertEqual(data[20*size+32],-999999.)
+        self.assertEqual(data[32*size+25],grade(25,32)+3.)
+
+    def test_planar_survey_road_simplifies_and_curved_faces_track_ground(self):
+        from geometry import Vec
+        from pnw.elevation import surface
+        from pnw.seattle_places import pavement_faces
+        from pnw.stream_ground import SurveyWindow
+        from dataclasses import replace
+        size=17
+        values=tuple(8.+.1*z-.02*x for z in range(size) for x in range(size))
+        field=SurveyWindow(size,size,Vec(-9,0,70),1,1,values)
+        road=[(-7.2,73.),(5.,74.5),(4.,82.2),(-7.8,81.)]
+        self.assertEqual(pavement_faces(road,field),[road])
+        ridge=list(values)
+        ridge[8*size+8]+=1.
+        field=replace(field,values=tuple(ridge))
+        faces=pavement_faces(road,field)
+        self.assertGreater(len(faces),1)
+        def area(points):
+            return abs(sum(x*v-u*z for (x,z),(u,v) in zip(points,points[1:]+points[:1])))/2
+        self.assertAlmostEqual(sum(map(area,faces)),area(road))
+        for face in faces:
+            for a,b in zip(face[1:],face[2:]):
+                tri=(face[0],a,b)
+                x,z=(sum(coords)/3 for coords in zip(*tri))
+                h=sum(surface(field,*p) for p in tri)/3
+                self.assertAlmostEqual(h,surface(field,x,z),delta=.008)
+
     def test_airport_pavement_has_one_owner_across_cell_boundaries(self):
         from pnw.regional_scenery import airport_road_index,airport_road_quads
         # The middle quad crosses x=0 with its midpoint exactly on the boundary.

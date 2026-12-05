@@ -279,6 +279,13 @@ def pavement_faces(points,field,patches=()):
         remaining=outside
         if not remaining:break
     if not field:return faces+remaining
+    if remaining and hasattr(field,'pavement_faces'):
+        outside=[]
+        for piece in remaining:
+            fitted=field.pavement_faces(piece)
+            if fitted is None:outside.append(piece)
+            else:faces.extend(fitted)
+        remaining=outside
     for a,b,offset in ((1/field.dx,0,field.origin.x/field.dx),
                        (0,1/field.dz,field.origin.z/field.dz),
                        (1/field.dx,1/field.dz,field.origin.x/field.dx+field.origin.z/field.dz)):
@@ -329,7 +336,7 @@ def survey_road_cells():
             xs,zs=zip(*corners)
             for i in range(math.floor(min(xs)/512),math.floor(max(xs)/512)+1):
                 for j in range(math.floor(min(zs)/512),math.floor(max(zs)/512)+1):
-                    cells[i,j].append(corners)
+                    cells[i,j].append((a,b,half,corners))
     return cells
 
 
@@ -342,7 +349,7 @@ def survey_pavement(rgb,pixels,left,bottom,width):
     image=None
     for i in range(math.floor(left/512),math.floor((left+width)/512)+1):
         for j in range(math.floor(bottom/512),math.floor((bottom+width)/512)+1):
-            for ring in cells.get((i,j),()):
+            for _,_,_,ring in cells.get((i,j),()):
                 if image is None:
                     image=Image.frombytes('RGB',(pixels,pixels),rgb)
                     draw=ImageDraw.Draw(image)

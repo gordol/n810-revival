@@ -248,6 +248,50 @@ class SurveyWindow(HeightField):
     # Vertical correction for geometry baked on the regional DEM, in metres.
     offsets: bytes=b''
 
+    def planar_pavement(self,i0,i1,j0,j1):
+        # Bound both the ground triangles and a coarser road face against the
+        # same plane. Two 4 mm residuals still fit under the 12 mm paint lift.
+        base=self.values[j0*self.nx+i0]
+        rise_x=(self.values[j0*self.nx+i1]-base)/(i1-i0)
+        rise_z=(self.values[j1*self.nx+i0]-base)/(j1-j0)
+        for j in range(j0,j1+1):
+            start=base+rise_z*(j-j0)
+            for i in range(i0,i1+1):
+                if abs(self.values[j*self.nx+i]-(start+rise_x*(i-i0)))>.004:return False
+        return True
+
+    def pavement_faces(self,points):
+        from pnw.seattle_places import split_pavement
+        xs,zs=zip(*points)
+        i0=math.floor((min(xs)-self.origin.x)/self.dx)
+        i1=math.ceil((max(xs)-self.origin.x)/self.dx)
+        j0=math.floor((min(zs)-self.origin.z)/self.dz)
+        j1=math.ceil((max(zs)-self.origin.z)/self.dz)
+        if not (0<=i0<i1<self.nx and 0<=j0<j1<self.nz):return None
+        # Split only where the survey departs from a plane. Integer grid
+        # boundaries keep the exact DEM diagonal available in the last cell.
+        faces=[]
+        def visit(piece,i0,i1,j0,j1):
+            if self.planar_pavement(i0,i1,j0,j1):
+                faces.append(piece)
+                return
+            if i1-i0>=j1-j0 and i1-i0>1:
+                mid=(i0+i1)//2
+                lo,hi=split_pavement(piece,1,0,self.origin.x+mid*self.dx)
+                if len(lo)>=3:visit(lo,i0,mid,j0,j1)
+                if len(hi)>=3:visit(hi,mid,i1,j0,j1)
+            elif j1-j0>1:
+                mid=(j0+j1)//2
+                lo,hi=split_pavement(piece,0,1,self.origin.z+mid*self.dz)
+                if len(lo)>=3:visit(lo,i0,i1,j0,mid)
+                if len(hi)>=3:visit(hi,i0,i1,mid,j1)
+            else:
+                diagonal=i0+j0+1+self.origin.x/self.dx+self.origin.z/self.dz
+                for face in split_pavement(piece,1/self.dx,1/self.dz,diagonal):
+                    if len(face)>=3:faces.append(face)
+        visit(points,i0,i1,j0,j1)
+        return faces
+
 
 def baked_flight_window(field,key):
     inset=getattr(field,'inset',None)
@@ -283,12 +327,15 @@ def streamed_patch(key,parent,width,base=None):
     cx,cz=(v*PATCH_STEP for v in key)
     left,bottom=cx-width/2,cz-width/2
     if fine:
-        from pnw.portal_terrain import approaches,fit_approaches,local_mouths
+        from pnw.portal_terrain import approaches,fit_approaches,local_mouths,surface_streets
         from pnw.regional_scenery import database_path
         path=database_path().resolve()
+        segments,mouths=(),()
         if path.is_file():
             cell=(path,path.stat().st_mtime_ns,math.floor(cx/512),math.floor(cz/512))
-            fit_approaches(values,size,step,left,bottom,approaches(*cell),local_mouths(*cell))
+            segments,mouths=approaches(*cell),local_mouths(*cell)
+        else:path=None
+        fit_approaches(values,size,step,left,bottom,segments,mouths,surface_streets(path,left,bottom,width))
     valid=False
     for j in range(size):
         for i in range(size):
