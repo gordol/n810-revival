@@ -342,7 +342,8 @@ def regional_bridges(bridges,cells,nearby,ground,face,airborne):
 
 
 class Neighborhood:
-    def __init__(self):
+    def __init__(self,first_drive=None):
+        self.first_drive=first_drive
         self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.loader=self.pending=self.pending_cell=None
@@ -394,7 +395,7 @@ class Neighborhood:
             for tile in staging.render_tiles:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
                 walls.include(tile.obstacles)
-            state={k:getattr(staging,k) for k in ('cell','escapes','doors','room','places','signals','parking','wildlife','foot_routes','render_tiles')}
+            state={k:getattr(staging,k) for k in ('loaded_key','cell','escapes','doors','room','places','signals','parking','wildlife','foot_routes','render_tiles')}
             state.update(flight_radius=flight_radius,flight_detail=staging.flight_detail,walking_detail=False)
             return mesh,walls,state
         finally:staging.close()
@@ -420,7 +421,12 @@ class Neighborhood:
             return cell,detail(*cell[:2])[1] if detail else ()
         here=tile_at((x,z))
         result=None,None
-        if not airborne and (not self.cell or max(abs(a-b) for a,b in zip(here[:2],self.cell[:2]))>1):
+        first,self.first_drive=self.first_drive,None
+        if first and first[2]['loaded_key']==mesh_key(here):
+            mesh,walls,state=first
+            self.__dict__.update(state)
+            result=mesh,walls
+        elif not airborne and (not self.cell or max(abs(a-b) for a,b in zip(here[:2],self.cell[:2]))>1):
             result=self.update(x,z,ground,field=field,bridges=bridges),None
         if self.pending and self.pending_key!=mesh_key(self.pending_cell):
             self.obsolete.set()

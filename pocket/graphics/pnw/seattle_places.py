@@ -779,6 +779,9 @@ class BridgeRoads:
                               for bridge,(start,end) in terminals.items()}
         self.passage_ends={}
         self.lining_limits={}
+        self.passage_widths={}
+        self.lane_survey=None
+        self.lane_profiles={}
         for node,owners in self.joins.items():
             if len(owners)<2:continue
             ends=[]
@@ -928,19 +931,24 @@ class BridgeRoads:
     def driving_width(self,span,along,lateral):
         bridge,kind,width,a,_,length,_,_=span
         if kind not in ('cut','tunnel'):return width
-        start,end,_,_,_,_,_,station=self.anchors[bridge,a]
-        total=self.lengths[bridge]
         side=1 if lateral>0. else -1
-        def width_at(d,node):
-            w=width
-            for terminal,distance in ((start,d),(end,total-d)):
-                join=self.passage_ends.get((bridge,terminal))
-                if join and distance<18.:w=max(w,width+(join[0]-width)*(1.-distance/18.))
-            if kind=='tunnel':
-                if side>0:w+=passage_pullout(d,total)
-                w=min(w,self.lining_limit(bridge,node,side))
-            return w
-        left,right=width_at(station,a),width_at(station+length,span[4])
+        key=bridge,a,side
+        widths=self.passage_widths.get(key)
+        if widths is None:
+            start,end,_,_,_,_,_,station=self.anchors[bridge,a]
+            total=self.lengths[bridge]
+            def width_at(d,node):
+                w=width
+                for terminal,distance in ((start,d),(end,total-d)):
+                    join=self.passage_ends.get((bridge,terminal))
+                    if join and distance<18.:w=max(w,width+(join[0]-width)*(1.-distance/18.))
+                if kind=='tunnel':
+                    if side>0:w+=passage_pullout(d,total)
+                    w=min(w,self.lining_limit(bridge,node,side))
+                return w
+            widths=width_at(station,a),width_at(station+length,span[4])
+            self.passage_widths[key]=widths
+        left,right=widths
         return left+(right-left)*along/length
 
     def on_footprint(self,bridge,x,z):
@@ -972,10 +980,14 @@ class BridgeRoads:
                 return True
         return False
 
-    def lane_height(self,x,z,heading,ground,deck=None):
+    def lane_height(self,x,z,heading,ground,deck=None,*,survey=None):
         if deck==-1:return ground
         # A vehicle on a crossing street stays below the elevated lanes.
         # Resolve by tangent and lateral distance independently of the camera.
+        height=survey if survey is not None else self.live_height
+        if survey is not None and survey is not self.lane_survey:
+            self.lane_profiles.clear()
+            self.lane_survey=survey
         best=None
         sn,cs=math.sin(heading),math.cos(heading)
         for span in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
@@ -989,9 +1001,13 @@ class BridgeRoads:
             gap=math.hypot(x-ax-dx*along,z-az-dz*along)
             if gap<=self.driving_width(span,along,(x-ax)*dz-(z-az)*dx):
                 # Survey elevation affects the deck height only after the lane matches in plan.
-                y,grade=self.fitted_span(span,self.live_height)[-2:]
+                profile=self.lane_profiles.get(span) if survey is not None else None
+                if profile is None:
+                    profile=self.fitted_span(span,height)[-2:]
+                    if survey is not None:self.lane_profiles[span]=profile
+                y,grade=profile
                 top=y+grade*along
-                bank=pavement_bank(kind,ax+dx*along,az+dz*along,dz,-dx,width,top,self.live_height)
+                bank=pavement_bank(kind,ax+dx*along,az+dz*along,dz,-dx,width,top,height)
                 lateral=(x-ax)*dz-(z-az)*dx
                 candidate=(gap+8*(1-alignment),top+bank*lateral)
                 if best is None or candidate<best:best=candidate

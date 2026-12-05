@@ -391,13 +391,17 @@ class OutingTests(unittest.TestCase):
         pack={'POCKET_TERRAIN_STREAM':'1','POCKET_TERRAIN_OFFLINE':'1',
               'TERRAIN_MEDIUM_DEM':'medium','TERRAIN_FINE_DEM':'fine'}
         for kind in pnw.SR99_DRIVES:
-            with self.subTest(kind=kind), patch.dict('os.environ',pack), patch.object(
+            with self.subTest(kind=kind), patch('pnw.regional_scenery.Neighborhood.prepare_drive') as prepare, patch.dict('os.environ',pack), patch.object(
                     pnw,'build_world',return_value=world), patch('pnw.seattle_places.BridgeRoads'), patch(
                     'pnw.stream_ground.streamed_patch',side_effect=lambda *args:(b'photo',(object(),object()))) as build:
-                *_,(car,horizon)=prepare_outing(kind,'Aerial')
+                *_,first,(car,horizon)=prepare_outing(kind,'Aerial')
+                self.assertIs(first,prepare.return_value)
+                self.assertEqual(prepare.call_args.args[:2],(car.x,car.z))
                 self.addCleanup(horizon.close)
                 _,tiles=horizon.visible_updates(car.x,car.z,field,'Street')
                 self.assertEqual([tile[0] for tile in tiles],[109,110])
+                for slot,_,_,(grid,_) in tiles:
+                    self.assertIs(prepare.call_args.args[2].tiles[slot][3],grid)
                 self.assertEqual(build.call_count,2)
                 self.assertIs(build.call_args.args[1],tiles[0][3][0])
 

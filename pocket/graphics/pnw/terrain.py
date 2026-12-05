@@ -652,6 +652,19 @@ class FlightHorizon:
                 self.retry[110,child]=time.monotonic()+60.
             else:self.departure_fine=child,entry,fine
 
+    def departure_surface(self,field):
+        """CPU surface for scenery prepared alongside the first survey uploads."""
+        from pnw.elevation import Elevation
+        tiles=[]
+        if self.ahead:
+            (_,entry),_,(grid,_),_=self.ahead
+            tiles.append((109,entry,grid))
+        if self.departure_fine:
+            entry,_,(_,(grid,_))=self.departure_fine
+            tiles.append((110,entry,grid))
+        return Elevation(field).with_tiles((slot,(key[0]*PATCH_STEP,key[1]*PATCH_STEP,width/2,grid))
+                                          for slot,(key,width),grid in tiles)
+
     def prepare_survey(self,entry,parent_entry,parent,field):
         # The outing loader hands ownership to the horizon worker. A fine mesh includes
         # its parent's blended border, so the parent is part of its cache key.

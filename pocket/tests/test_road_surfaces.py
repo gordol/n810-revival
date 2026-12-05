@@ -115,6 +115,18 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertAlmostEqual(roads.lane_height(0,z,0,surveyed(0,z),1),expected)
             self.assertEqual(roads.lane_height(0,z,0,surveyed(0,z),-1),surveyed(0,z))
 
+    def test_wheels_reuse_the_deck_fit_until_the_survey_changes(self):
+        span=(5,'motorway_link',2.4,(0.,0.),(0.,10.),10.,.055,.06)
+        with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
+            roads=BridgeRoads(lambda x,z:0.)
+        with patch.object(roads,'fitted_span',wraps=roads.fitted_span) as fit:
+            for level in (2.,9.):
+                survey=lambda x,z:level
+                for z in (2.,5.,8.):
+                    self.assertAlmostEqual(roads.lane_height(0,z,0.,level,5,survey=survey),
+                                           level+.055+.06*z)
+            self.assertEqual(fit.call_count,2)
+
     def test_irrelevant_bridge_spans_skip_survey_lookups(self):
         span=(1,'motorway',4.,(0,0),(0,20),20.,.055,0.)
         with patch('pnw.seattle_places.bridge_spans',return_value=[span]):

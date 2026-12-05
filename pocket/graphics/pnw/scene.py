@@ -41,17 +41,21 @@ GROUND_ROLL=('boarding','taxi','parked','takeoff','rollout')
 def prepare_outing(outing,ground_source):
     from pnw.outings import StreetRide,build_world,is_road_ride
     world=build_world(outing)
-    if outing in ('hoh','scuba',*market_visit.FLOORS):return world,None,None,None
+    if outing in ('hoh','scuba',*market_visit.FLOORS):return world,None,None,None,None
     from pnw.seattle_places import BridgeRoads
     from pnw.vehicle_impact import StreetObstacles
     field,_,mesh=world[:3]
     solid_vertices=world[6]
     @lru_cache(maxsize=32768)
     def ground(x,z):return surface(field,x,z)
-    departure=None
+    horizon=neighborhood=None
     terminal=ferries.STARTS.get(outing)
     kind=terminal[0] if terminal else outing
-    if ((outing in AIRCRAFT or is_road_ride(kind)) and ground_source=='Aerial'
+    street=is_road_ride(kind)
+    vehicle=StreetRide(kind) if street else None
+    if street:
+        x,z=ferries.SERVICES[terminal[1]].road_exit(0)[:2] if terminal else (vehicle.x,vehicle.z)
+    if ((outing in AIRCRAFT or street) and ground_source=='Aerial'
             and os.environ.get('POCKET_TERRAIN_STREAM')=='1' and os.environ.get('TERRAIN_MEDIUM_DEM')
             and not getattr(field,'survey',None)):
         from pnw.terrain import FlightHorizon,offline
@@ -63,11 +67,14 @@ def prepare_outing(outing,ground_source):
                 if agl<600:
                     horizon.prime_departure(vehicle.x,vehicle.z,field,vehicle.speed,agl=agl,ground_roll=vehicle.roll_state in GROUND_ROLL)
             else:
-                vehicle=StreetRide(kind)
-                x,z=ferries.SERVICES[terminal[1]].road_exit(0)[:2] if terminal else (vehicle.x,vehicle.z)
                 horizon.prime_departure(x,z,field,vehicle.speed,street=True)
-            departure=vehicle,horizon
-    return world,BridgeRoads(ground),StreetObstacles(mesh,solid_vertices),departure
+    bridges=BridgeRoads(ground)
+    if street:
+        from pnw.regional_scenery import Neighborhood
+        survey=horizon.departure_surface(field) if horizon else Elevation(field)
+        neighborhood=Neighborhood.prepare_drive(x,z,survey,field,bridges)
+    departure=(vehicle,horizon) if vehicle else None
+    return world,bridges,StreetObstacles(mesh,solid_vertices),neighborhood,departure
 
 @lru_cache(maxsize=1)
 def valley_floor():
@@ -2183,7 +2190,7 @@ class RainierView:
         if self.outing and self.outing not in ('hoh','scuba') and outing not in ('hoh','scuba') and self.world and not (
                 self.outing in market_visit.FLOORS or outing in market_visit.FLOORS):
             self.travel_job=Future()
-            self.travel_job.set_result((self.world,self.traffic_bridges,self.street_walls,None))
+            self.travel_job.set_result((self.world,self.traffic_bridges,self.street_walls,None,None))
             return
         self.travel_pool=ThreadPoolExecutor(max_workers=1)
         self.travel_job=self.travel_pool.submit(prepare_outing,outing,self.ground_source)
@@ -2223,7 +2230,7 @@ class RainierView:
         if self.travel_job and self.travel_job.done():
             try:
                 prepared=self.travel_job.result()
-                if self.pending_outing:world,bridges,walls,departure=prepared
+                if self.pending_outing:world,bridges,walls,first_drive,departure=prepared
                 else:world=prepared
             except Exception as error:
                 self.travel_error=str(error)
@@ -2238,6 +2245,9 @@ class RainierView:
                 self.world=world
                 if self.pending_outing:
                     self.traffic_bridges,self.street_walls=bridges,walls
+                    if first_drive:
+                        from pnw.regional_scenery import Neighborhood
+                        self.neighborhood=Neighborhood(first_drive)
                     if bridges:bridges.live_height=self.terrain_height
                     if walls:walls.height_offset=self.baked_offset
                 arrived=True
@@ -3229,7 +3239,7 @@ class RainierView:
                 from pnw.vehicle_impact import Body
                 # Traffic and pavement must use the same loaded survey snapshot.
                 def lane_height(u,v,heading,deck=None):
-                    return self.traffic_bridges.lane_height(u,v,heading,terrain(u,v),deck)
+                    return self.traffic_bridges.lane_height(u,v,heading,terrain(u,v),deck,survey=terrain)
                 stationary=list(self.foot_contacts.people.values())
                 from pnw.road_recovery import clear_lane,recover_parked
                 walls=[w for w in (self.street_walls,self.nearby_walls) if w]
@@ -3585,7 +3595,7 @@ class RainierView:
                         bed=self.terrain_height(u,v)
                         # Continue the surface under this axle only when it is
                         # close to the vehicle's actual elevation.
-                        deck=self.traffic_bridges.lane_height(u,v,angle,bed,mapped) if self.traffic_bridges else bed
+                        deck=self.traffic_bridges.lane_height(u,v,angle,bed,mapped,survey=self.elevation) if self.traffic_bridges else bed
                         slip_floor=self.vehicle_slip.floor(u,v) if self.vehicle_slip else None
                         height=(slip_floor if slip_floor is not None and abs(slip_floor-py)<4.
                                        else deck if mapped is not None else min((bed,deck),key=lambda h:abs(h-py)))
