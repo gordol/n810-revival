@@ -1,5 +1,6 @@
 """Prepare a fixed road and terrain surface around a Sound driving location."""
 import argparse
+from dataclasses import replace
 import math
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ from geometry import HeightField,Vec
 from pnw.lowland_mesh import LowlandMesh
 from pnw.portal_terrain import approaches,fit_approaches,local_mouths,surface_streets
 from pnw.regional_scenery import database_path
+from pnw.road_banks import bank_cells
 from pnw.road_bake import RoadSurface,installed_path,write
 from pnw.stream_ground import raster_samples,window_raster,window_surveys
 from pnw.terrain import GRIDS,PATCH_STEP,elevations,layout,location
@@ -67,7 +69,8 @@ def bake(source,area,target):
                 old=base.sample(x,z)
                 h=old+(h-old)*t*t*(3-2*t)
             heights.append(h)
-    write(target,RoadSurface(n,n,Vec(left,0,bottom),2,2,heights,'meters'))
+    grid=RoadSurface(n,n,Vec(left,0,bottom),2,2,heights,'meters')
+    write(target,replace(grid,banks=bank_cells(grid,streets)))
     print(f'Baked {len(streets)} street segments into {target}',flush=True)
 
 

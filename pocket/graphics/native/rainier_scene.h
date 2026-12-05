@@ -953,7 +953,7 @@ int pocket_scene_sound_water(void *ptr,const unsigned char *pixels,unsigned byte
 /* One prepared surface supplies both the regional pass and any overlapping photos. */
 int pocket_scene_roadbed(void *ptr,const float *mesh,unsigned count,float x,float z,float half){
  struct gpu_scene *s=ptr;
- if(!s || count%3 || count>6u*512*512 || (count && (!mesh || half<=0)))return SDL_SetError("Invalid roadbed mesh");
+ if(!s || count%3 || count>3000000u || (count && (!mesh || half<=0)))return SDL_SetError("Invalid roadbed mesh");
  s->roadbed_count=0;s->roadbed_area[2]=0;
  glDeleteBuffers(1,&s->roadbed_buffer);s->roadbed_buffer=0;
  free(s->roadbed_blocks);s->roadbed_blocks=NULL;

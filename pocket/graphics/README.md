@@ -41,7 +41,9 @@ make gui EXTRA="--outing sr99-northbound"
 ```
 
 The baker fits ground-level streets and shoulders to the survey and saves both
-the elevations and draw mesh. Driving, walking and flying use that surface from
+the elevations and draw mesh. Where a steep bank meets the pavement, the bake
+adds vertices along the mapped shoulder so the slope ends at the road edge.
+Rerun the bake to update a previously prepared square. Driving, walking and flying use that surface from
 the first frame in the prepared square. Bridge and tunnel decks keep their
 separate elevations. Choose another latitude and longitude inside the
 Seattle–Tacoma lowland mesh and an even width from 32 to 1024 metres to prepare

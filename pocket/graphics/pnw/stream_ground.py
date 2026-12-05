@@ -260,8 +260,14 @@ class SurveyWindow(HeightField):
                 if abs(self.values[j*self.nx+i]-(start+rise_x*(i-i0)))>.004:return False
         return True
 
-    def pavement_faces(self,points):
+    def cell_pavement(self,piece,i,j):
         from pnw.seattle_places import split_pavement
+        diagonal=i+j+1+self.origin.x/self.dx+self.origin.z/self.dz
+        return [face for face in split_pavement(piece,1/self.dx,1/self.dz,diagonal) if len(face)>=3]
+
+    def pavement_faces(self,points,cell_faces=None):
+        from pnw.seattle_places import split_pavement
+        if cell_faces is None:cell_faces=self.cell_pavement
         xs,zs=zip(*points)
         i0=math.floor((min(xs)-self.origin.x)/self.dx)
         i1=math.ceil((max(xs)-self.origin.x)/self.dx)
@@ -286,9 +292,7 @@ class SurveyWindow(HeightField):
                 if len(lo)>=3:visit(lo,i0,i1,j0,mid)
                 if len(hi)>=3:visit(hi,i0,i1,mid,j1)
             else:
-                diagonal=i0+j0+1+self.origin.x/self.dx+self.origin.z/self.dz
-                for face in split_pavement(piece,1/self.dx,1/self.dz,diagonal):
-                    if len(face)>=3:faces.append(face)
+                faces.extend(cell_faces(piece,i0,j0))
         visit(points,i0,i1,j0,j1)
         return faces
 

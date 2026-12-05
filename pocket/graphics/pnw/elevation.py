@@ -19,7 +19,7 @@ class AlignedRelief(HeightField):
 def surface(field,x,z):
     """Height on the two actual rendered triangles in this DEM cell."""
     road=getattr(field,'road_surface',None)
-    if road is not None and road.contains(x,z):return triangle_height(road,road.values,x,z)
+    if road is not None and road.contains(x,z):return road.sample(x,z)
     if field.nx==241 and field.nz==289 and (abs(x)>120*field.dx or abs(z)>144*field.dz):
         from pnw.scenic_highways import height
         return height(x,z)
