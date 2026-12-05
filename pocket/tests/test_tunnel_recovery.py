@@ -77,6 +77,21 @@ class TunnelTests(unittest.TestCase):
         self.assertEqual(car.speed,0.)
         self.assertEqual((body.x,body.z),(0.,0.))
 
+    def test_tunnel_fixtures_and_two_way_centerlines(self):
+        span=(1,'tunnel',4.75,(0.,0.),(0.,30.),30.,0.,0.)
+        faces=[]
+        with patch('pnw.seattle_places.passage_stripes',return_value=(2,1,False)):
+            bridge_sections([span],lambda *_:0.,lambda p,c,m:faces.append((p,c,m)),
+                            lambda *a,**k:None,{}.get)
+        bulbs=[points for points,_,material in faces if material==.247]
+        self.assertEqual(len(bulbs),6)
+        for points in bulbs:
+            self.assertTrue(all(y>4. and abs(x)>3. for x,y,z in points))
+            self.assertAlmostEqual(max(p[2] for p in points)-min(p[2] for p in points),3.)
+        yellow=[points for points,color,_ in faces if color==(.94,.73,.27)]
+        self.assertEqual(len(yellow),2)
+        self.assertTrue(all(y<.03 and abs(x)<.25 for pts in yellow for x,y,z in pts))
+
     def test_walls_meet_at_width_change_and_bay_is_on_one_side(self):
         spans=[(1,'tunnel',6.6,(0.,0.),(0.,20.),20.,0.,0.)]
         for z in range(20,620,8):

@@ -441,6 +441,39 @@ class TrafficDriveTests(unittest.TestCase):
         for point in ((x,z,250,0,1),(x,z,0,0,0),(x+60000,z,0,0,3)):
             self.assertEqual(marine_fog(*point),0.)
 
+    def test_separate_signal_nodes_use_the_same_junction_and_axis(self):
+        from pnw.road_signals import junction_site
+        junction_site.cache_clear()
+        self.addCleanup(junction_site.cache_clear)
+        arms=[(0.,3.,4.,0.,3.),(0.,-3.,-4.,0.,3.),(3.,0.,0.,-3.,3.)]
+        with patch('pnw.regional_roads.road_joints',return_value=({}, {(0.,0.):arms})):
+            main=junction_site(None,0.,-8.)
+            self.assertEqual(main,(0.,0.,0.,1.,4.))
+            self.assertEqual(main,junction_site(None,9.,0.))
+            self.assertIsNone(junction_site(None,-8.,-8.))
+
+    def test_junction_phase_gives_each_direction_clearance(self):
+        from pnw.road_signals import GREEN,AMBER,RED,junction_phase
+        for offset in (0,32,320):
+            observed=[junction_phase(offset+t) for t in (0,12,15,16,28,31)]
+            self.assertEqual(observed,[(GREEN,RED),(AMBER,RED),(RED,RED),
+                                       (RED,GREEN),(RED,AMBER),(RED,RED)])
+
+    def test_named_junction_sign_requires_a_branch(self):
+        from pnw.regional_scenery import named_intersections
+        rows=[('2nd Avenue','primary',((0,-12),(0,0),(0,12)),4.,()),
+              ('Side Street','residential',((0,0),(12,0),(24,0)),3.,()),
+              ('New Name','residential',((24,0),(24,12)),3.,())]
+        named_intersections.cache_clear()
+        self.addCleanup(named_intersections.cache_clear)
+        with patch('pnw.seattle_places.street_lines',return_value=rows):
+            signs=[site for sites in named_intersections().values() for site in sites]
+        self.assertEqual(len(signs),1)
+        x,z,blades=signs[0]
+        self.assertGreater(abs(x),4.)
+        self.assertGreater(abs(z),3.)
+        self.assertEqual({name for name,*_ in blades},{'2nd Avenue','Side Street'})
+
     def test_downtown_street_signs_stay_within_stream_budget(self):
         from pnw.regional_scenery import street_name_signs
         x,z=location('sound',47.6081,-122.3394)

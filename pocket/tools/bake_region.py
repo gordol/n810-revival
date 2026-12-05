@@ -104,7 +104,10 @@ def build(files,target,*,buildings=(),places=()):
                     if props.get('highway')=='traffic_signals':model='signal'
                     elif props.get('natural')=='tree':model='tree'
                     else:continue
-                    x,z=project(*coords[:2]);store(x,z,model,[x,z,name,props.get('leaf_type',''),props.get('leaf_cycle','')] if model=='tree' else [x,z,name])
+                    x,z=project(*coords[:2])
+                    details=([props.get('leaf_type',''),props.get('leaf_cycle','')] if model=='tree'
+                             else [props.get('traffic_signals','')])
+                    store(x,z,model,[x,z,name,*details])
                 elif kind in ('MultiPolygon','Polygon') and (layer=='building' or 'building' in props or props.get('subtype')=='building' or 'num_floors' in props or props.get('parking')=='multi-storey'):
                     try:height=float(props.get('height') or float(props.get('building:levels') or props.get('num_floors') or 0)*3.15)
                     except (TypeError,ValueError):height=0

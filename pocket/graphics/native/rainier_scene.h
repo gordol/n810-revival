@@ -401,6 +401,10 @@ static GLuint rainier_program(void){
   "vec3 fill=mix(vec3(.57,.65,.77),vec3(.81,.85,.89),overcast);"
   "vec3 key=mix(vec3(1.0,.60,.34),vec3(.99,.92,.80),smoothstep(.38,.92,daylight));"
   "lit*=mix(vec3(1.),fill+key*(.76*clear*diffuse),smoothstep(.04,.37,daylight));}"
+  // Fixed indirect light in the bore. Pale upper walls catch the oblique
+  // light from the twin fixture rows, even when it is night outside.
+  "if(regional==2 && abs(tint.a-.248)<.0001){vec3 n=normalize(cross(dFdx(relativePos),dFdy(relativePos))+vec3(1.e-10));"
+  "lit=tint.rgb*vec3(.97,.88,.74)*(.69+.44*(1.-abs(n.y)));}"
   // Nearby pendant and counter lamps illuminate surfaces in the covered arcade.
   "if(marketNear!=0){vec3 delta=pos-marketLamps[0];vec2 axis=vec2(-.5299,.8480),along=vec2(-.8480,-.5299);"
   "vec3 local=vec3(dot(delta.xz,axis),delta.y+4.25,dot(delta.xz,along)-1.45);"

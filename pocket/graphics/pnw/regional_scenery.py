@@ -807,6 +807,7 @@ class Neighborhood:
                 else:px,pz=row[:2]
                 return (px/10-x)**2+(pz/10-z)**2
             rows=sorted(rows,key=distance)
+        signal_nodes=set()
         for tx,tz,rowid,kind,row in rows:
             if obsolete and obsolete.is_set():return None
             if kind=='tree':trees.append((row[0]/10,row[1]/10))
@@ -820,7 +821,18 @@ class Neighborhood:
                         for j in range(math.floor((b-6)/128),math.floor((t+6)/128)+1):
                             buildings.setdefault((i,j),[]).append((l,r,b,t))
             if kind=='signal':
-                self.signals.append((row[0]/10,row[1]/10));continue
+                from pnw.road_signals import at_portal,junction_site,meter_approach
+                sx,sz=row[0]/10,row[1]/10
+                # Older packs kept the node without its control type. Only infer
+                # a directional control at a mapped one-way portal.
+                meter=(row[3]=='ramp_meter' if len(row)>3 else
+                       at_portal(path,sx,sz) and meter_approach(path,sx,sz) is not None)
+                site=None if meter else junction_site(path,sx,sz)
+                signal=(site[0],site[1],False) if site else (sx,sz,meter)
+                if signal not in signal_nodes:
+                    signal_nodes.add(signal)
+                    self.signals.append(signal)
+                continue
             if vertex_count()>detail_limit:continue
             drawn.add(rowid)
             if kind=='garden':
@@ -1038,10 +1050,13 @@ def named_intersections():
                 length=math.dist(a,b)
                 if length<.1:continue
                 axis=((b[0]-a[0])/length,(b[1]-a[1])/length,width)
-                for point in (a,b):nodes.setdefault(point,{})[name]=axis
+                for point,neighbor in ((a,b),(b,a)):
+                    nodes.setdefault(point,{})[neighbor]=(name,axis)
     tiles={}
-    for (x,z),roads in nodes.items():
-        if len(roads)<2 or '2nd Avenue' in roads:continue
+    for (x,z),arms in nodes.items():
+        if len(arms)<3:continue
+        roads=dict(arms.values())
+        if len(roads)<2:continue
         first,*others=sorted(roads)
         dx,dz,w=roads[first]
         second=max(others,key=lambda name:abs(dx*roads[name][1]-dz*roads[name][0]))
@@ -1049,34 +1064,46 @@ def named_intersections():
         det=dx*ez-dz*ex
         if abs(det)<.65:continue
         # Intersect the two curb offsets to place the pole outside both lanes.
-        px=x+((v+.7)*dx-(w+.7)*ex)/det
-        pz=z+((v+.7)*dz-(w+.7)*ez)/det
+        corners=[]
+        for r,s in ((1,1),(-1,-1),(1,-1),(-1,1)):
+            ux=((v+.7)*dx*r-(w+.7)*ex*s)/det
+            uz=((v+.7)*dz*r-(w+.7)*ez*s)/det
+            if any((qx-x)*ux+(qz-z)*uz>0 and abs(ux*hz-uz*hx)<half+.35
+                   for (qx,qz),(_,(hx,hz,half)) in arms.items()):continue
+            corners.append((math.hypot(ux,uz),x+ux,z+uz))
+        if not corners:continue
+        _,px,pz=min(corners)
         cell=math.floor(px/512),math.floor(pz/512)
         tiles.setdefault(cell,[]).append((px,pz,((first,dx,dz),(second,ex,ez))))
     return tiles
 
 
-def street_name_signs(cells,viewer_x,viewer_z,ground,face,budget):
+@lru_cache(maxsize=128)
+def street_blade(name):
+    """Local faces shared by every intersection carrying this street name."""
     from pnw.market_visit import lettering
+    faces=[(((-1.05,0.,0.),(1.05,0.,0.),(1.05,.35,0.),(-1.05,.35,0.)),(.04,.24,.16))]
+    for side in (1,-1):
+        def front(vertices,color):
+            faces.append((tuple((side*t,y,side*n) for t,y,n in vertices),color))
+        lettering(name.upper(),-.99,.07,.012,.22,front,(.96,.96,.90),board_width=1.98)
+    return tuple(faces)
+
+
+def street_name_signs(cells,viewer_x,viewer_z,ground,face,budget):
     candidates=(site for cell in cells for site in named_intersections().get(cell,()))
     for x,z,blades in sorted(candidates,key=lambda site:math.hypot(site[0]-viewer_x,site[1]-viewer_z)):
         if budget<36:break
-        triangles=[]
-        base=ground(x,z)
-        for level,(name,dx,dz) in enumerate(blades):
-            def panel(vertices,color):
-                a,b,c,d=[(x+dx*t+dz*n,base+y,z+dz*t-dx*n) for t,y,n in vertices]
-                triangles.append(((a,b,c,a,c,d),color))
-            panel(((-.035,0,0),(.035,0,0),(.035,3.3,0),(-.035,3.3,0)),(.46,.48,.47))
-            bottom=2.55+.38*level
-            panel(((-1.05,bottom,0),(1.05,bottom,0),(1.05,bottom+.35,0),(-1.05,bottom+.35,0)),(.04,.24,.16))
-            for side in (1,-1):
-                def front(vertices,color):
-                    panel([(side*t,y,side*n) for t,y,n in vertices],color)
-                lettering(name.upper(),-.99,bottom+.07,.012,.22,front,(.96,.96,.90),board_width=1.98)
-        cost=6*len(triangles)
+        panels=[street_blade(name) for name,_,_ in blades]
+        cost=6*(len(blades)+sum(map(len,panels)))
         if cost>budget:break
-        for vertices,color in triangles:face(vertices,color,0.)
+        base=ground(x,z)
+        for level,((_,dx,dz),blade) in enumerate(zip(blades,panels)):
+            def panel(vertices,color,lift):
+                a,b,c,d=[(x+dx*t+dz*n,base+lift+y,z+dz*t-dx*n) for t,y,n in vertices]
+                face((a,b,c,a,c,d),color,0.)
+            panel(((-.035,0,0),(.035,0,0),(.035,3.3,0),(-.035,3.3,0)),(.46,.48,.47),0.)
+            for vertices,color in blade:panel(vertices,color,2.55+.38*level)
         budget-=cost
 
 

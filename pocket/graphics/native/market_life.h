@@ -1299,14 +1299,24 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     for(int side=-1;side<=1;side+=2)
      market_panel(side*.12f,2.46f,.112f,.077f,.053f,.01f,pose>.5f?1.f:.28f,pose>.5f?.58f:.19f,.025f);
    }
-  }else if(kind==16){
-   market_panel(0,-.05f,0,.08f,3.45f,.08f,.38f,.40f,.39f);
-   for(int face=0;face<4;face++){
+  }else if(kind==16 || kind==63 || kind==64){
+   /* The mast extends along local X from the curb into the approach. A
+    * portal meter hangs directly from the tunnel lintel. */
+   float reach=p[6],bottom=kind==64?4.12f:5.15f;
+   if(kind==64){
+    market_panel(0,4.86f,-.12f,.06f,.38f,.08f,.38f,.40f,.39f);
+   }else{
+    market_panel(0,-.05f,0,.10f,6.03f,.10f,.38f,.40f,.39f);
+    market_panel(reach*.5f,5.88f,0,fabsf(reach)*.5f+.09f,.15f,.09f,.48f,.50f,.48f);
+   }
+   glTranslatef(reach,bottom,-.15f);
+   for(int face=0;face<(kind==16?4:1);face++){
+    int lamp=face%2?(int)pose/3:(int)pose%3;
+    market_panel(0,0,-.12f,.19f,.78f,.10f,.12f,.13f,.13f);
+    market_panel(0,.51f,-.235f,.105f,.18f,.02f,lamp==2?.98f:.16f,.045f,.025f);
+    if(kind==16)market_panel(0,.30f,-.235f,.105f,.18f,.02f,lamp==1?1.f:.15f,lamp==1?.61f:.09f,.025f);
+    market_panel(0,.09f,-.235f,.105f,.18f,.02f,.03f,lamp==0?.94f:.13f,.07f);
     glRotatef(90.f,0,1,0);
-    int red=(face%2)==(pose>.5f);
-    market_panel(0,3.04f,.12f,.18f,.76f,.09f,.14f,.15f,.15f);
-    market_panel(0,3.61f,.23f,.105f,.11f,.02f,red?.96f:.18f,.055f,.04f);
-    market_panel(0,3.10f,.23f,.105f,.11f,.02f,.04f,red?.16f:.92f,.09f);
    }
   }else if(kind==57){
    market_panel(0,.10f,0,.085f,.035f,.40f,.18f,.48f,.40f);

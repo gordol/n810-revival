@@ -825,6 +825,8 @@ class RainierView:
         self.door_transition=None
         self.garage_taken=set()
         self.street_walls=self.nearby_walls=None
+        self.wheel_surface=None
+        self.wheel_poses={}
         self.traffic_bridges=None
         self.walk_bridges=None
         self.opening_key=None
@@ -1953,6 +1955,9 @@ class RainierView:
         self.person_jobs.clear()
         self.traffic.pending=None
         self.street_walls=self.nearby_walls=self.traffic_bridges=None
+        self.signal_surface=self.signal_mount=None
+        self.wheel_surface=None
+        self.wheel_poses={}
         if self.neighborhood:self.neighborhood.close();self.neighborhood=None
         self._elevation=None
         self.pending_relief=None
@@ -3223,6 +3228,9 @@ class RainierView:
                     reach=17 if sailing.fast else sailing.half_length-2
                     poses.append(sailing.actor(px+reach*math.sin(angle),pz+reach*math.cos(angle),angle))
         headlamps=[]
+        occupied_roads=self.road.bridge_roads if self.road else self.walk_bridges
+        in_tunnel=occupied_roads and occupied_roads.deck in occupied_roads.covered and (
+            occupied_roads.regional_spans[occupied_roads.deck][0][1]=='tunnel')
         lights_on=daylight<.65 or bool(self.weather)
         def headlights(kind,px,py,pz,angle,grade,steer,setting=0):
             from pnw.traffic import beam_pattern
@@ -3232,7 +3240,7 @@ class RainierView:
             front=half_length*.93
             headlamps.extend((px+sn*front-origin.x,py-origin.y+min(1.2,height*.46)+grade*front,
                               pz+cs*front-origin.z,0. if kind==19 else .68,math.sin(aim),math.cos(aim),grade,spread))
-        if lights_on and self.road and self.road.kind not in ('bicycle','scooter'):
+        if (lights_on or in_tunnel) and self.road and self.road.kind not in ('bicycle','scooter'):
             angle=self.road.heading
             sn,cs=math.sin(angle),math.cos(angle)
             grade=(ground(x+sn,z+cs)-ground(x-sn,z-cs))*.5
@@ -3287,16 +3295,28 @@ class RainierView:
                         if attendant:crossing_walkers.append(attendant)
                         body.x,body.z,body.heading=parked.x,parked.z,parked.heading
                 signals=[]
-                from pnw.seattle_places import service_frontage,signal_support
+                meters=[]
+                from pnw.road_signals import GREEN,RED,junction_phase,mount
                 if self.neighborhood:
-                    for lx,lz in sorted(self.neighborhood.signals,key=lambda p:math.dist((x,z),p))[:16]:
+                    from pnw.regional_scenery import database_path
+                    if terrain is not getattr(self,'signal_surface',None):
+                        self.signal_surface=terrain
+                        self.signal_mount=lru_cache(maxsize=512)(
+                            lambda lx,lz,meter,ground=terrain:mount(database_path().resolve(),lx,lz,meter,ground))
+                    for lx,lz,meter in sorted(self.neighborhood.signals,key=lambda p:math.hypot(x-p[0],z-p[1]))[:16]:
                         if math.hypot(lx-x,lz-z)>230:break
-                        (u,v),(nx,nz)=service_frontage((lx,lz))
-                        bearing=math.atan2(nz,-nx)
-                        red=(int(self.age+int(lx/90)+int(lz/90))%32)>=16
-                        signals.append((lx,lz,bearing,red,terrain(lx,lz)))
-                        pole_x,pole_z=signal_support(lx,lz)
-                        poses.append((16,pole_x,terrain(pole_x,pole_z),pole_z,math.degrees(bearing),float(red),0))
+                        px,py,pz,bearing,reach,portal=self.signal_mount(lx,lz,meter)
+                        clock=self.age+int(lx/90)+int(lz/90)
+                        level=terrain(lx,lz)
+                        if meter:
+                            lamp=GREEN if clock%6<2 else RED
+                            if lamp==RED:meters.append((lx,lz,bearing,'meter',level))
+                        else:
+                            phase=junction_phase(clock)
+                            signals.append((lx,lz,bearing,phase,level))
+                            lamp=phase[0]+3*phase[1]
+                        poses.append((64 if portal else 63 if meter else 16,px,py,pz,
+                                      math.degrees(bearing),float(lamp),reach))
                 if altitude<80:
                     from pnw.crosswalks import nearby_crossings,pedestrian_trip
                     stops=[]
@@ -3309,6 +3329,7 @@ class RainierView:
                             # clears them, including after the car signal changes.
                             if walker:stops.append((walker[1],walker[3],stop[2],None,stop[4]))
                     signals.extend(stops)
+                signals.extend(meters)
                 cars=self.traffic.update(x,z,self.age,radius,self.road,lane_height,stationary,pedestrian,signals,ground(x,z) if self.road else None,
                                          (12.,17.5,2.,(12.+self.age/30.)%24.)[self.time_mode],self.traffic_bridges,walls)
                 vehicle_decks.update(((b.x,b.z),getattr(b,'deck',None)) for bodies in
@@ -3320,12 +3341,15 @@ class RainierView:
                         poses.append((62,truck.x,truck.elevation+.06,truck.z,math.degrees(truck.heading),0.,2))
                 for distance,px,pz,angle,index,braking,turn,road_y,curve,speed in cars[:actor_limit]:
                     self.traffic_gain=max(self.traffic_gain,1./(1.+distance/12.)**2)
-                    lamps=int(braking)+2*int(daylight<.65 or bool(self.weather))
+                    deck=vehicle_decks.get((px,pz))
+                    car_lights=lights_on or (deck in self.traffic_bridges.covered and
+                                              self.traffic_bridges.regional_spans[deck][0][1]=='tunnel')
+                    lamps=int(braking)+2*int(car_lights)
                     if self.weather in (2,5) and distance<100 and speed>4:lamps+=64
                     if turn==2:lamps+=16
                     if (self.age+index*.17)% .78<.39:lamps+=12 if turn==2 else 4 if turn<0 else 8 if turn>0 else 0
                     kind=vehicle_type(index)
-                    if lights_on and distance<85 and len(headlamps)<32:
+                    if car_lights and distance<85 and len(headlamps)<32:
                         sn,cs=math.sin(angle),math.cos(angle)
                         # Sample on the same level as this car at stacked junctions.
                         def axle_height(u,v):
@@ -3589,6 +3613,11 @@ class RainierView:
                     self.uploaded_quad=True
             actor_count=len(poses)
             packed=[]
+            previous_wheels=self.wheel_poses if self.wheel_surface is self.elevation else {}
+            self.wheel_surface=self.elevation
+            self.wheel_poses={}
+            cp=math.cos(pitch)
+            forward=(cp*math.sin(yaw),-math.sin(pitch),cp*math.cos(yaw))
             for pose in poses:
                 slopes=(0.,0.)
                 if self.outing not in ferries.SERVICES and (pose[0] in (5,9,10,11,12,14,17,18,19,15,22,23,24,25,61,62,39,40,41,42,43) or sound_region and pose[0] in (13,57)):
@@ -3601,6 +3630,20 @@ class RainierView:
                     if self.road and (px,pz)==(x,z) and self.road.bridge_roads:
                         mapped=self.road.bridge_roads.deck
                         if mapped is None:mapped=-1
+                    active=(px,pz)==(x,z) and self.road
+                    key=(pose[0],px,py,pz,angle,mapped)
+                    # The native renderer culls road vehicles using a 20 m
+                    # bounding box. Avoid fitting wheels behind its near plane.
+                    depth=(px-camera_x)*forward[0]+(py-eye)*forward[1]+(pz-camera_z)*forward[2]
+                    if not active and pose[0] in (5,10,11,12,14,15,17,18,19,22,23,24,25,61,62) and depth < -38.:
+                        packed.extend((*pose,0.,0.))
+                        continue
+                    reuse=not active and not self.vehicle_slip
+                    if reuse and key in previous_wheels:
+                        chassis,slopes=previous_wheels[key]
+                        self.wheel_poses[key]=(chassis,slopes)
+                        packed.extend((*pose[:2],chassis,*pose[3:],*slopes))
+                        continue
                     def wheel_height(u,v):
                         bed=self.terrain_height(u,v)
                         # Continue the surface under this axle only when it is
@@ -3624,6 +3667,7 @@ class RainierView:
                         cross=(wheel_height(px+.8*cs,pz-.8*sn)-wheel_height(px-.8*cs,pz+.8*sn))/1.6
                         slopes=(grade*sn+cross*cs,grade*cs-cross*sn)
                         pose=(*pose[:2],max(py,sum(heights)*.5+.045),*pose[3:])
+                    if reuse:self.wheel_poses[key]=(pose[2],slopes)
                 elif pose[0] in (0,1) and sound_region and self.outing not in (*ferries.SERVICES,*market_visit.FLOORS):
                     px,pz=pose[1],pose[3]
                     slopes=(ground(px+.5,pz)-ground(px-.5,pz),ground(px,pz+.5)-ground(px,pz-.5))

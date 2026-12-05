@@ -60,7 +60,7 @@ def bake_traffic(region,folder,database):
                 passages.append((way,passage,lanes,max(1,-layer),json.dumps(geometry)))
             if travel is None:continue
             if travel<0:points.reverse()
-            if p.get('bridge','no')!='no':
+            if passage or p.get('bridge','no')!='no':
                 try:forward=int(p.get('lanes:forward',lanes if directed else (lanes+1)//2))
                 except ValueError:forward=(lanes+1)//2
                 bridge_styles.append((way,lanes,0 if directed else lanes-forward,travel<0))

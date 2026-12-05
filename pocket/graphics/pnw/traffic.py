@@ -5,6 +5,7 @@ import math
 from pnw.seattle_places import corridor_path, freeway_data, freeway_lines, street_lines, overpasses
 from pnw.regional_scenery import database_path
 from pnw.terrain import location
+from pnw.road_signals import GREEN,AMBER
 from pnw.vehicle_impact import Body, collide, contact
 
 @lru_cache(maxsize=1)
@@ -775,14 +776,25 @@ class Traffic:
                         if bar-.2<along<45 and abs(across)<8.:clearance=min(clearance,along-bar)
                     for lx,lz,bearing,red,height in signals:
                         if abs(py-height)>2.5:continue
-                        aligned=abs(math.cos(bearing-angle))>.707
-                        if not (aligned if red is None else aligned==red):continue
+                        cosine=math.cos(bearing-angle)
+                        amber=False
+                        if isinstance(red,tuple):
+                            indication=red[0 if abs(cosine)>.707 else 1]
+                            if indication==GREEN:continue
+                            amber=indication==AMBER
+                        elif red=='meter':
+                            if cosine<=.707:continue
+                        else:
+                            aligned=abs(cosine)>.707
+                            if not (aligned if red is None else aligned==red):continue
                         dx,dz=lx-px,lz-pz
                         along=dx*math.sin(angle)+dz*math.cos(angle)
                         across=dx*math.cos(angle)-dz*math.sin(angle)
                         # Stop behind the mouth. Traffic already inside clears
                         # the junction when the phase changes.
                         bar=half_length(n+direction)+(1.8 if red is None else 5.)
+                        # Vehicles too close for comfortable braking clear the amber.
+                        if amber and along-bar<speed*speed/7.+.5*speed:continue
                         right_edge=lane_offset(0)-lateral
                         left_edge=right_edge-3.6*max(0,lane_count-1)
                         if bar-.15<along<85 and left_edge-6.5<across<right_edge+6.5:

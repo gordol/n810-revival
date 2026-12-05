@@ -379,9 +379,7 @@ def streets(height,quad,field=None):
     lines=road_lines()
     markings={**_city_streets('seattle')[1],**_city_streets('tacoma')[1]}
     ramps=ground_ramp_cells(lines,elevated)
-    junctions={}
     for name,kind,points,half,crossings in lines:
-        for pt in (points[0],points[-1]):junctions.setdefault(pt,set()).add(name)
         style=markings.get(tuple(points))
         edges=street_edges(points)
         for i,((x,z),(ex,ez)) in enumerate(zip(points,points[1:])):
@@ -413,8 +411,11 @@ def streets(height,quad,field=None):
                     band(-half,half,t,end,.045,(.25,.26,.255))
                     for side in (-1,1):
                         band(side*half,side*(half+1.8),t,end,.14,(.57,.55,.50),.260)
-                    if style and not style[1] and style[0]%2==0 and style[0]>=2:
-                        band(-.07,.07,t,end,.068,(.83,.68,.35))
+                    if style and not style[1] and style[0]>=2:
+                        # The bundled street inventory has total lanes only.
+                        # Match the regional fallback at an asymmetric split.
+                        center=half*(2*(style[0]//2)/style[0]-1)
+                        band(center-.07,center+.07,t,end,.068,(.83,.68,.35))
             for t in range(0,math.ceil(length),16):
                 end=min(length,t+16)
                 if highway:
@@ -435,7 +436,7 @@ def streets(height,quad,field=None):
                 if style:
                     lanes,oneway=style
                     for n in range(1,lanes):
-                        if not oneway and 2*n==lanes:continue
+                        if not oneway and n==lanes//2:continue
                         stripe=half*(2*n/lanes-1)
                         band(stripe-.07,stripe+.07,t,min(end,t+4),.068,(.85,.85,.80),ROAD_PAINT)
                 elif kind in ('primary','secondary'):
@@ -448,7 +449,19 @@ def streets(height,quad,field=None):
     signs=[(entrance[0]-35,'I-5 SOUTH'),(merge[0]+65,'SOUTH  I-5'),
            (exit_mark[0]-300,'TACOMA  EXIT')]
     signs.extend((along,'I-5  TACOMA') for along in range(5500,int(exit_mark[0])-500,12000))
-    boards=[(*corridor_sample(along,10.8),[label],False) for along,label in signs]
+    def guide_board(at,lines):
+        from bisect import bisect_left
+        spans,ends,_=corridor_path()
+        half=spans[min(bisect_left(ends,at),len(spans)-1)][8]
+        x,z,angle=corridor_sample(at,0.)
+        for ax,az,dx,dz,squared,width in driving_lanes().get((math.floor(x/32),math.floor(z/32)),()):
+            length=math.sqrt(squared)
+            if abs(dx*math.sin(angle)+dz*math.cos(angle))<.95*length:continue
+            fraction=max(0.,min(1.,((x-ax)*dx+(z-az)*dz)/squared))
+            gap=math.hypot(x-ax-fraction*dx,z-az-fraction*dz)
+            if gap<width:half=max(half,width+gap)
+        return x,z,angle,lines,half+1.5
+    boards=[guide_board(along,[label]) for along,label in signs]
     from pnw.terrain import location
     roads=freeway_data()['roads']
     ends={}
@@ -462,7 +475,7 @@ def streets(height,quad,field=None):
         (ax,az),(bx,bz)=points[:2]
         angle=math.atan2(bx-ax,bz-az)
         boards.append((ax+(half+2.5)*math.cos(angle),az-(half+2.5)*math.sin(angle),
-                       angle,['SPEED LIMIT',limit.split()[0]],True))
+                       angle,['SPEED LIMIT',limit.split()[0]],0.))
     _,_,cells=corridor_path()
     for ref,lon,lat,name in freeway_data()['exits']:
         px,pz=location('sound',lat/1e7,lon/1e7)
@@ -473,33 +486,53 @@ def streets(height,quad,field=None):
             candidates.append((math.hypot(px-ax-t*dx,pz-az-t*dz),start+t))
         if candidates and min(candidates)[0]<12:
             at=min(candidates)[1]-402.336
-            if at>0:boards.append((*corridor_sample(at,12.5),['EXIT '+ref,'1/4 MILE'],False))
+            if at>0:boards.append(guide_board(at,['EXIT '+ref,'1/4 MILE']))
     for along in range(9000,int(exit_mark[0])-1600,16000):
         miles=round((corridor_path()[1][-1]-along)/1609.344)
-        boards.append((*corridor_sample(along,12.5),['TACOMA',f'{miles} MILES'],False))
-    for x,z,angle,lines,regulatory in boards:
+        boards.append(guide_board(along,['TACOMA',f'{miles} MILES']))
+    from collections import defaultdict
+    board_cells=defaultdict(list)
+    for index,(x,z,_,_,reach) in enumerate(boards):
+        if reach:board_cells[math.floor(x/128),math.floor(z/128)].append(index)
+    deck_sites={}
+    for _,kind,width,(ax,az),(bx,bz),length,y,grade in bridge_spans(height,False):
+        if kind not in ('motorway','motorway_link','trunk','trunk_link'):continue
+        dx,dz=(bx-ax)/length,(bz-az)/length
+        for i in range(math.floor((min(ax,bx)-width)/128),math.floor((max(ax,bx)+width)/128)+1):
+            for j in range(math.floor((min(az,bz)-width)/128),math.floor((max(az,bz)+width)/128)+1):
+                for index in board_cells.get((i,j),()):
+                    x,z,angle,*_=boards[index]
+                    if abs(dx*math.sin(angle)+dz*math.cos(angle))<.95:continue
+                    d=max(0.,min(length,(x-ax)*dx+(z-az)*dz))
+                    gap=math.hypot(x-ax-d*dx,z-az-d*dz)
+                    if gap<width and (index not in deck_sites or gap<deck_sites[index][0]):
+                        deck_sites[index]=(gap,y+grade*d,width+gap+1.5)
+    for index,(x,z,angle,lines,reach) in enumerate(boards):
+        regulatory=not reach
         py=height(x,z)
+        if index in deck_sites:
+            _,py,deck_reach=deck_sites[index]
+            reach=max(reach,deck_reach)
         dx,dz=math.sin(angle),math.cos(angle)
         def sign_face(points,color):
             quad([(x+u*dz+offset*dx,py+h,z-u*dx+offset*dz) for u,h,offset in points],color)
-        for lateral in (-1.3,1.3):
-            sign_face([(lateral-.06,0,.06),(lateral+.06,0,.06),(lateral+.06,4,.06),
-                       (lateral-.06,4,.06)],(.46,.49,.47))
+        lift=0. if regulatory else 3.4
+        for lateral in ((-1.3,1.3) if regulatory else (-reach,reach)):
+            foot=height(x+lateral*dz,z-lateral*dx)-py
+            sign_face([(lateral-.10,foot,.06),(lateral+.10,foot,.06),(lateral+.10,4+lift,.06),
+                       (lateral-.10,4+lift,.06)],(.46,.49,.47))
+        if reach:
+            sign_face([(-reach,6.9,.08),(reach,6.9,.08),(reach,7.35,.08),(-reach,7.35,.08)],(.53,.56,.54))
         for width,bottom,top,offset,color in ((2.,2.4,4.,0.,(.85,.88,.83)),
                 (1.94,2.46,3.94,-.01,(.90,.90,.84) if regulatory else (.035,.25,.15))):
+            bottom+=lift
+            top+=lift
             sign_face([(-width,bottom,offset),(width,bottom,offset),(width,top,offset),
                        (-width,top,offset)],color)
         ink=(.07,.075,.07) if regulatory else (.96,.97,.88)
         for index,label in enumerate(lines):
             bottom=2.94 if len(lines)==1 else 3.33-index*.63
-            lettering(label,-1.76,bottom,-.025,.48,sign_face,ink,board_width=3.52)
-    for (x,z),names in junctions.items():
-        if '2nd Avenue' not in names or len(names)<2:continue
-        name=next(iter(sorted(names-{'2nd Avenue'})))
-        x+=6.6;y=height(x,z)
-        quad(((x-.05,y,z),(x+.05,y,z),(x+.05,y+2.9,z),(x-.05,y+2.9,z)),(.39,.43,.40))
-        quad(((x-1.1,y+2.50,z),(x+1.1,y+2.50,z),(x+1.1,y+2.89,z),(x-1.1,y+2.89,z)),(.11,.29,.22))
-        lettering(name,x-.97,y+2.60,z-.012,.23,quad,(.92,.92,.84),board_width=1.94)
+            lettering(label,-1.76,bottom+lift,-.025,.48,sign_face,ink,board_width=3.52)
 
 
 @lru_cache(maxsize=2)
@@ -1014,11 +1047,14 @@ class BridgeRoads:
                 # Survey elevation affects the deck height only after the lane matches in plan.
                 profile=self.lane_profiles.get(span) if survey is not None else None
                 if profile is None:
-                    profile=self.fitted_span(span,height)[-2:]
+                    y,grade=self.fitted_span(span,height)[-2:]
+                    first=pavement_bank(kind,ax,az,dz,-dx,width,y,height)
+                    last=pavement_bank(kind,bx,bz,dz,-dx,width,y+length*grade,height)
+                    profile=y,grade,first,(last-first)/length
                     if survey is not None:self.lane_profiles[span]=profile
-                y,grade=profile
+                y,grade,first,bank_grade=profile
                 top=y+grade*along
-                bank=pavement_bank(kind,ax+dx*along,az+dz*along,dz,-dx,width,top,height)
+                bank=first+bank_grade*along
                 lateral=(x-ax)*dz-(z-az)*dx
                 candidate=(gap+8*(1-alignment),top+bank*lateral)
                 if best is None or candidate<best:best=candidate
@@ -1110,8 +1146,38 @@ def bridge_stripes():
     with sqlite3.connect(database_path().resolve().as_uri()+'?mode=ro',uri=True) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='bridge_styles'").fetchone():return {}
         offset=len(overpasses(False))
-        return {offset+i:(lanes,backward,reverse) for i,(lanes,backward,reverse) in enumerate(db.execute(
-            'SELECT lanes,backward,reversed FROM regional_bridges LEFT JOIN bridge_styles USING(way) ORDER BY way')) if lanes}
+        styles={}
+        for table in ('regional_bridges','passages'):
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name=?",(table,)).fetchone():continue
+            rows=db.execute(f'SELECT bridge_styles.lanes,backward,reversed FROM {table} LEFT JOIN bridge_styles USING(way) ORDER BY way')
+            for lanes,backward,reverse in rows:
+                if lanes:styles[offset]=(lanes,backward,reverse)
+                offset+=1
+        return styles
+
+
+@lru_cache(maxsize=512)
+def passage_stripes(bridge, lanes):
+    style=bridge_stripes().get(bridge)
+    if style:return style
+    # Older packs retained the directed traffic paths, even though only
+    # bridges had explicit striping metadata.
+    from pnw.traffic import traffic_tile
+    from pnw.regional_scenery import database_path
+    decks=overpasses()
+    if bridge < len(decks) and decks[bridge][1] in ('cut','tunnel'):
+        points=decks[bridge][3]
+        for a,b in zip(points,points[1:]):
+            if a==b:continue
+            x,z=(a[0]+b[0])/2,(a[1]+b[1])/2
+            for _,route in traffic_tile(database_path().resolve(),math.floor(x/512),math.floor(z/512)):
+                for i in route[2].get((math.floor(x/256),math.floor(z/256)),()):
+                    _,_,dx,dz,_,one_way_lanes,deck=route[0][i]
+                    if deck==bridge:
+                        reverse=(b[0]-a[0])*dx+(b[1]-a[1])*dz<0
+                        return lanes,0 if one_way_lanes else lanes//2,reverse
+            break
+    return lanes,0,False
 
 
 def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None):
@@ -1194,16 +1260,49 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             while next_pier<chain:next_pier+=32.
             continue
         if passage:
+            def band_at(first,last,left,right,rise,color,material=0.):
+                points=[]
+                for distance,lateral in ((first,left),(last,left),(last,right),(first,right)):
+                    a=section_point(0,lateral,rise)
+                    b=section_point(1,lateral,rise)
+                    points.append(tuple(u+(v-u)*distance/length for u,v in zip(a,b)))
+                quad(points,color,material)
+
             if kind=='tunnel':
-                strip(-half,5.1,half,5.1,(.28,.29,.29))
-                if not coarse and int((chain+length)/18)!=int(chain/18):
-                    strip(-.095,5.06,.095,5.06,(.96,.84,.63))
+                strip(-half,5.1,half,5.1,(.28,.29,.29),.248)
+                if not coarse:
+                    # Two rows of warm fixtures following the bore, with their
+                    # own housings. Clip at span boundaries to keep spacing.
+                    at=-(chain%12.)
+                    while at<length:
+                        start,end=max(0.,at),min(length,at+3.)
+                        if start<end:
+                            for side in (-1,1):
+                                rail=side*(half-.65)
+                                band_at(start,end,rail-.19,rail+.19,4.98,(.26,.27,.25),.248)
+                                band_at(start,end,rail-.115,rail+.115,4.95,(1.,.90,.68),.247)
+                        at+=12.
             if not coarse:
                 lanes=max(1,round((half-PASSAGE_SHOULDER)/PASSAGE_HALF_LANE))
+                lanes,backward,reverse=passage_stripes(bridge,lanes)
+                paved=half-PASSAGE_SHOULDER
+                white=(.88,.88,.82)
+                yellow=(.94,.73,.27)
                 for j in range(lanes+1):
-                    offset=(2*j-lanes)*PASSAGE_HALF_LANE
-                    if j in (0,lanes) or int(chain/8)%2==0:
-                        strip(offset-.065,.018,offset+.065,.018,(.86,.83,.68))
+                    offset=paved*(2*j/lanes-1)
+                    if j in (0,lanes):
+                        color=yellow if backward==0 and j==(lanes if reverse else 0) else white
+                        strip(offset-.065,.018,offset+.065,.018,color)
+                    elif j==backward:
+                        for side in (-1,1):
+                            center=offset+side*.14
+                            strip(center-.065,.018,center+.065,.018,yellow)
+                    else:
+                        at=-(chain%12.)
+                        while at<length:
+                            start,end=max(0.,at),min(length,at+4.)
+                            if start<end:band_at(start,end,offset-.065,offset+.065,.018,white)
+                            at+=12.
         else:strip(-half,-.8,half,-.8,(.27,.28,.27))
         for side in (-1,1):
             edge=side*half
@@ -1256,7 +1355,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 if first<j:
                     left,right=first/steps,j/steps
                     for u,h,v,k,color in barrier:
-                        quad([edge_point(left,u,h),edge_point(right,u,h),edge_point(right,v,k),edge_point(left,v,k)],color,0.)
+                        quad([edge_point(left,u,h),edge_point(right,u,h),edge_point(right,v,k),edge_point(left,v,k)],color,.248 if kind=='tunnel' else 0.)
                 first=j+1
         if passage:
             chain+=length
@@ -1504,20 +1603,6 @@ def repair_shops():
     from pnw.terrain import location
     rows=json.loads((Path(__file__).resolve().parents[1]/'assets/seattle/repair-shops.json').read_text())
     return [(name,location('sound',lat/1e7,lon/1e7)) for name,lon,lat in rows]
-
-
-@lru_cache(maxsize=512)
-def signal_support(x,z):
-    from pnw.carriageways import contains
-    from pnw.regional_scenery import database_path
-    path=database_path().resolve()
-    (u,v),(nx,nz)=service_frontage((x,z))
-    for advance in (2.,5.,8.,12.,16.,22.):
-        for sign in (1,-1):
-            px=u+nx*.9+sign*nz*advance
-            pz=v+nz*.9-sign*nx*advance
-            if not contains(px,pz,path):return px,pz
-    return u+nx*.9,v+nz*.9
 
 
 @lru_cache(maxsize=1024)
