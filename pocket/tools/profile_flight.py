@@ -1,4 +1,4 @@
-"""Replay a low Seattle flight with identical camera positions and offline imagery."""
+"""Profile a Seattle flight replay or a live SR 99 drive with offline scenery."""
 import argparse
 import ctypes
 import gc
@@ -65,6 +65,40 @@ class FlightTrace:
         self.native_installed=True
 
 
+def trace_drive(args,run,RainierView,Neighborhood):
+    """Profile the normal driving controls, traffic and renderer for one minute."""
+    from gpu_scene import Context
+    from pnw.traffic import Traffic
+    trace=FlightTrace()
+    for owner,name,label in ((RainierView,'poll','Update outing'),(Traffic,'update','Update traffic'),
+            (RainierView,'prepare_flight_elevation','Request terrain'),(RainierView,'present_flight_elevation','Publish terrain'),
+            (RainierView,'present_city_tiles','Upload city tiles'),(Neighborhood,'drive','Select neighborhood'),
+            (Context,'present','Present GPU frame'),(run.shared.Platform,'present','Present desktop frame')):
+        setattr(owner,name,trace.timed(getattr(owner,name),label))
+    Neighborhood.prepare_drive=staticmethod(trace.timed(Neighborhood.prepare_drive,'Prepare neighborhood on worker'))
+    draw_scene=trace.timed(RainierView.draw_rainier,'Scene frame')
+    viewport=None
+    def draw(view,ctx):
+        nonlocal viewport
+        if not trace.native_installed:trace.instrument_renderer(ctx)
+        rect=draw_scene(view,ctx)
+        if rect:viewport=rect[2:4]
+        return rect
+    RainierView.draw_rainier=draw
+    with tempfile.TemporaryDirectory() as state:
+        sys.argv=[sys.argv[0],'--outing',args.route,'--state',state,'--seconds','60','--no-local-services']
+        if args.allow_software:sys.argv.append('--allow-software')
+        gc.callbacks.append(trace.collection)
+        try:run.main()
+        finally:
+            gc.callbacks.remove(trace.collection)
+            events=trace.events.copy()
+            args.trace.write_text(json.dumps({'traceEvents':events}))
+            native=[event['dur']/1e6 for event in events if event['name']=='Native scene draw']
+            print(json.dumps(dict(route=args.route,viewport=viewport,frames=len(native),trace=str(args.trace),
+                                  native_draw_ms=distribution(native) if native else None)),flush=True)
+
+
 def landmark_tour():
     """Repeatable Seattle scenery stress route. Distances are metres per frame."""
     from pnw.terrain import location
@@ -111,6 +145,8 @@ def replay(args):
     from pnw.terrain import location
     from pnw.regional_scenery import Neighborhood,database_path
 
+    if args.route.startswith('sr99-'):
+        return trace_drive(args,run,RainierView,Neighborhood)
     tour,needle=landmark_tour() if args.route=='landmark-tour' else ([],None)
     highway=args.route=='tacoma-i5'
     if highway:
@@ -369,7 +405,7 @@ def replay(args):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pack',required=True,type=Path)
-    parser.add_argument('--route',choices=['approach','lake-orbit','downtown-orbit','waterfront','landmark-tour','tacoma-i5'],default='approach')
+    parser.add_argument('--route',choices=['approach','lake-orbit','downtown-orbit','waterfront','landmark-tour','tacoma-i5','sr99-northbound','sr99-southbound'],default='approach')
     parser.add_argument('--area',default='sound')
     parser.add_argument('--mode',choices=['regional','survey'])
     parser.add_argument('--allow-software',action='store_true')
@@ -378,6 +414,8 @@ def main():
     parser.add_argument('--realtime',action='store_true',help='fly two orbit laps at 38 m/s using elapsed time')
     parser.add_argument('--compare-workers',action='store_true',help='hold the approach camera still and compare idle, threaded and separate-process scenery preparation')
     args=parser.parse_args()
+    if args.route.startswith('sr99-') and not args.trace:
+        parser.error('an interactive SR 99 drive requires --trace PATH and --mode')
     if args.orbit_radius<=0:
         parser.error('--orbit-radius must be positive')
     if args.orbit_radius!=520 and args.route not in ('downtown-orbit','lake-orbit'):

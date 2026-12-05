@@ -32,6 +32,14 @@ the S Royal Brougham Way approach. On foot, face a barrier or the side of a
 stopped car and press Space or tap **Jump** to vault it. The same control climbs
 a marked fire-escape ladder from its base or descends from its roof landing.
 
+To record a minute of driving with normal controls, including traffic updates,
+scenery preparation, full Python collections, native draws and presentation,
+run the following and drive through the portal. The trace opens in Perfetto.
+
+```sh
+make terrain-profile EXTRA="--mode survey --route sr99-northbound --trace /tmp/sr99-drive.json"
+```
+
 To bake a fixed road surface at the Chinatown entrance using installed Puget
 Sound scenery, fine elevation coverage and GDAL, run this from the repo root.
 
@@ -49,6 +57,10 @@ separate elevations. Choose another latitude and longitude inside the
 Seattle–Tacoma lowland mesh and an even width from 32 to 1024 metres to prepare
 another site. Each bake replaces the active square. To keep several files, set
 `POCKET_ROAD_SURFACE` to the desired file path for both baking and launching.
+To bake several sites together, repeat `--center LAT LON` and pass
+`--output-dir DIRECTORY`. The batch shares the lowland mesh and writes one
+`.rbs` file per site. Select a file with `POCKET_ROAD_SURFACE` before launching.
+The first launch for that file may need to prepare its regional mesh.
 Rebake after updating regional scenery or fine survey inputs.
 
 In a tow truck, back slowly up to either end of a stopped vehicle to hook it.
