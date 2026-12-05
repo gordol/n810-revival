@@ -310,6 +310,12 @@ def streamed_patch(key,parent,width,base=None):
     # Cruise imagery over the baked lowlands uses the exact same triangles as
     # streets, foundations and bridge approaches. A new photograph has no
     # elevation revision. Disjoint windows use the streamed DEM.
+    if base is None:base=parent
+    road=getattr(base,'road_surface',None)
+    cx,cz=(v*PATCH_STEP for v in key)
+    if road and road.contains(cx-width/2,cz-width/2) and road.contains(cx+width/2,cz+width/2):
+        # Only the photograph changes. Its slot uses the resident roadbed VBO.
+        return survey_image(key,width),base.inset.photo(key,base,None,width)
     if width==FLIGHT_WIDTH and baked_flight_window(parent,key):
         return survey_image(key,width),parent.inset.photo(key,parent,None,width)
     fine=width in (FINE_WIDTH,PORTAL_WIDTH)
@@ -324,7 +330,6 @@ def streamed_patch(key,parent,width,base=None):
     else:
         values=cached_samples(key,width)
     step=width/(size-1)
-    cx,cz=(v*PATCH_STEP for v in key)
     left,bottom=cx-width/2,cz-width/2
     if fine:
         from pnw.portal_terrain import approaches,fit_approaches,local_mouths,surface_streets
@@ -336,6 +341,10 @@ def streamed_patch(key,parent,width,base=None):
             segments,mouths=approaches(*cell),local_mouths(*cell)
         else:path=None
         fit_approaches(values,size,step,left,bottom,segments,mouths,surface_streets(path,left,bottom,width))
+    # Match both sides of the fixed footprint. A survey triangle crossing its
+    # perimeter can have a vertex up to one grid step away on either axis.
+    taper=max(8.,2*step)
+    if road and road.distance(cx,cz)>width/2+step+taper:road=None
     valid=False
     for j in range(size):
         for i in range(size):
@@ -347,8 +356,14 @@ def streamed_patch(key,parent,width,base=None):
                 bed=surface(parent,left+i*step,bottom+j*step)
                 t=min(1.,edge/8)
                 values[k]=bed+(values[k]-bed)*t*t*(3-2*t) if measured else bed
+            if road:
+                x,z=left+i*step,bottom+j*step
+                distance=road.distance(x,z)
+                if distance<step+taper:
+                    level=surface(base,x,z)
+                    t=max(0.,(distance-step)/taper)
+                    values[k]=level+(values[k]-level)*t*t*(3-2*t)
     if not valid:raise ValueError('No survey coverage in this window')
-    if base is None:base=parent
     offsets=array('f',(v-surface(base,left+(k%size)*step,bottom+(k//size)*step)
                        for k,v in enumerate(values)))
     grid=SurveyWindow(size,size,Vec(left,0.,bottom),step,step,tuple(values),'meters',offsets.tobytes())

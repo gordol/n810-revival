@@ -32,6 +32,23 @@ the S Royal Brougham Way approach. On foot, face a barrier or the side of a
 stopped car and press Space or tap **Jump** to vault it. The same control climbs
 a marked fire-escape ladder from its base or descends from its roof landing.
 
+To bake a fixed road surface at the Chinatown entrance using installed Puget
+Sound scenery, fine elevation coverage and GDAL, run this from the repo root.
+
+```sh
+make terrain-bake-roads EXTRA="--center 47.5934 -122.3352 --width 256"
+make gui EXTRA="--outing sr99-northbound"
+```
+
+The baker fits ground-level streets and shoulders to the survey and saves both
+the elevations and draw mesh. Driving, walking and flying use that surface from
+the first frame in the prepared square. Bridge and tunnel decks keep their
+separate elevations. Choose another latitude and longitude inside the
+Seattle–Tacoma lowland mesh and an even width from 32 to 1024 metres to prepare
+another site. Each bake replaces the active square. To keep several files, set
+`POCKET_ROAD_SURFACE` to the desired file path for both baking and launching.
+Rebake after updating regional scenery or fine survey inputs.
+
 In a tow truck, back slowly up to either end of a stopped vehicle to hook it.
 For a longer pull, get out and press **T** at the rear lift, walk the hook to
 the vehicle and press **T** to attach. Return to the truck and use **T** to

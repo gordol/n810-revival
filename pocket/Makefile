@@ -216,7 +216,10 @@ ifneq ($(findstring com.termux,$(PREFIX)),)
 terrain-profile terrain-live-gui: TERRAIN_GUI_ENV = $(TERMUX_GRAPHICS)
 endif
 
-.PHONY: terrain-profile
+.PHONY: terrain-profile terrain-bake-roads
+terrain-bake-roads: $(SURVEY_BOOTSTRAP)
+	$(SURVEY_PYTHON) tools/bake_road_surface.py $(EXTRA)
+
 terrain-profile: $(SURVEY_BOOTSTRAP)
 	$(SURVEY_PYTHON) graphics/build.py --runtime-only
 	$(TERRAIN_GUI_ENV) $(SURVEY_PYTHON) tools/profile_flight.py --pack "$(abspath $(TERRAIN_PACK))" --area "$(TERRAIN_AREA)" $(EXTRA)

@@ -17,6 +17,7 @@ ASSET=Path(__file__).resolve().parents[1]/'assets/seattle/lowland-overview.i16.z
 @dataclass(frozen=True)
 class LowlandTerrain(RegionalTerrain):
     covered: tuple=COVERED
+    road_surface: object=None
 
     def height(self,x,z):
         from pnw.elevation import surface
@@ -31,7 +32,8 @@ def adaptive_enabled():
 def attach(field):
     if adaptive_enabled():
         from pnw.lowland_mesh import LowlandMesh
-        return LowlandTerrain(field.nx,field.nz,field.origin,field.dx,field.dz,field.values,field.units,LowlandMesh(field))
+        from pnw.road_bake import installed_path,read
+        return LowlandTerrain(field.nx,field.nz,field.origin,field.dx,field.dz,field.values,field.units,LowlandMesh(field),road_surface=read(installed_path()))
     from pnw.elevation import surface
     west,south,east,north=COVERED
     nx,nz=(east-west)*DIVISIONS+1,(north-south)*DIVISIONS+1

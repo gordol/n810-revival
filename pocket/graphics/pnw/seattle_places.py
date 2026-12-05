@@ -259,6 +259,10 @@ def pavement_faces(points,field,patches=()):
     remaining=[points]
     faces=[]
     regions=[(cx-half,cx+half,cz-half,cz+half,grid) for _,cx,cz,half,grid in patches]
+    road=getattr(field,'road_surface',None)
+    if road is not None:
+        west,south=road.origin.x,road.origin.z
+        regions.insert(0,(west,west+(road.nx-1)*road.dx,south,south+(road.nz-1)*road.dz,road))
     child=getattr(field,'survey',None) or getattr(field,'inset',None)
     if child:
         west,south=child.origin.x,child.origin.z

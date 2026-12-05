@@ -3035,6 +3035,16 @@ class RainierView:
         sound_region=self.outing is not None and self.outing!='hoh'
         if self.upload:
             from pnw.quad import ASSETS
+            road=getattr(self.world[0],'road_surface',None)
+            upload_road=ctx.lib.pocket_scene_roadbed
+            upload_road.argtypes=[C.c_void_p,C.c_void_p,C.c_uint,C.c_float,C.c_float,C.c_float]
+            if road is None:
+                ctx.check(upload_road(ctx.handle,None,0,0,0,0))
+            else:
+                half=(road.nx-1)*road.dx/2
+                mesh=road.vertices
+                ctx.check(upload_road(ctx.handle,C.c_char_p(mesh),len(mesh)//28,
+                                      road.origin.x+half,road.origin.z+half,half))
             upload_ground=ctx.lib.pocket_scene_ground_map
             upload_ground.argtypes=[C.c_void_p,C.c_uint,C.c_char_p,C.c_uint]
             for slot,name in enumerate(('ground','quad-ground') if sound_region else ('ground',)):

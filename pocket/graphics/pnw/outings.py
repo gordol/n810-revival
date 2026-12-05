@@ -155,7 +155,9 @@ def build_world(outing,*,require_cache=False,prepare=False):
         field=attach(field)
     aerial=sound_aerial() if region=='sound' else None
     from pnw.river_scene_cache import regional_mesh
-    mesh=regional_mesh(region,raw,aerial is not None,lambda:build_mesh(region,field,raw,aerial),require_cache=require_cache,prepare=prepare,pilot=pilot)
+    road=getattr(field,'road_surface',None)
+    mesh=regional_mesh(region,raw,aerial is not None,lambda:build_mesh(region,field,raw,aerial),
+                       require_cache=require_cache,prepare=prepare,pilot=pilot,road_key=road.cache_key if road else b'')
     if prepare:return aerial is not None
     count=len(mesh)//7
     from pnw.park_wildlife import attach

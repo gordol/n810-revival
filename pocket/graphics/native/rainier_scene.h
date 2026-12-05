@@ -19,6 +19,7 @@ void pocket_scene_marine_fog(void *ptr,float amount){
 
 static GLuint rainier_program(void){
  const char *vs="#version 120\n"
+  "uniform vec3 roadbedArea;uniform int roadbedPass;"
   "varying vec3 pos,relativePos;varying vec4 tint;varying float distanceToEye;"
   "uniform float mediumSamples,fineSamples;uniform int fitBaked;uniform sampler2D mediumDelta,fineDelta;uniform vec3 mediumWindow,fineWindow;"
   "float surveyOffset(vec2 uv,sampler2D grid,float samples){vec2 p=clamp(uv,0.,1.)*(samples-1.);vec2 cell=min(floor(p),vec2(samples-2.));vec2 f=p-cell;"
@@ -27,13 +28,15 @@ static GLuint rainier_program(void){
   "float d=texture2D(grid,xy+step).r;return d+(c-d)*(1.-f.x)+(b-d)*(1.-f.y);}"
   "uniform vec3 waterEye;uniform float poseBlend;uniform int skyPass;"
   "void main(){if(skyPass!=0){pos=gl_Vertex.xyz;relativePos=pos;distanceToEye=0.;tint=vec4(1.);gl_Position=gl_Vertex;return;}pos=mix(gl_Vertex.xyz,gl_MultiTexCoord0.xyz,poseBlend);tint=gl_Color;"
-  "if(fitBaked!=0 && abs(tint.a-.193)>.0001 && (tint.a<.1969 || tint.a>.2191)){vec2 f=pos.xz-fineWindow.xy,m=pos.xz-mediumWindow.xy;"
+  "if(roadbedPass==1)tint.a=.216;"
+  "if(fitBaked!=0 && !(roadbedArea.z>0. && all(lessThanEqual(abs(pos.xz-roadbedArea.xy),vec2(roadbedArea.z)))) && abs(tint.a-.193)>.0001 && (tint.a<.1969 || tint.a>.2191)){vec2 f=pos.xz-fineWindow.xy,m=pos.xz-mediumWindow.xy;"
   "if(fineWindow.z>0. && max(abs(f.x),abs(f.y))<=fineWindow.z)pos.y+=surveyOffset(.5+f/(2.*fineWindow.z),fineDelta,fineSamples);"
   "else if(mediumWindow.z>0. && max(abs(m.x),abs(m.y))<=mediumWindow.z)pos.y+=surveyOffset(.5+m/(2.*mediumWindow.z),mediumDelta,mediumSamples);}"
   "relativePos=pos-waterEye;"
   "vec4 eye=gl_ModelViewMatrix*vec4(pos,1.);"
   "distanceToEye=length(eye.xyz);gl_Position=gl_ProjectionMatrix*eye;}";
  const char *fs="#version 120\n"
+  "uniform vec3 roadbedArea;uniform int roadbedPass;"
   "varying vec3 pos,relativePos;varying vec4 tint;varying float distanceToEye;"
   "uniform vec4 supplies;uniform int camp;uniform int season;uniform float originY;uniform float hazeDensity;uniform float waterTime;uniform vec3 picked;uniform int highDetail;uniform int animal;uniform sampler2D forestShade;uniform sampler2D flightPhoto;uniform vec3 photoArea;uniform vec3 flightAreas[111];uniform int photoSlot;uniform int checkPhotoCoverage;uniform int coastPass;uniform int runwayCount;uniform vec4 runwayFrames[8];uniform vec2 runwaySizes[8];uniform float hiddenPlane;uniform int underwater;"
   "float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}"
@@ -109,6 +112,7 @@ static GLuint rainier_program(void){
   "float side=dot(d,vec2(f.w,-f.z));if(side < -sides.x || side>sides.y)continue;"
   "float h=pos.y-s.z-s.w*at;if(h>-.18 && h<s.y)return true;}return false;}"
   "void main(){if(skyPass==0 && regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
+  "if(roadbedPass==0 && roadbedArea.z>0. && all(lessThanEqual(abs(pos.xz-roadbedArea.xy),vec2(roadbedArea.z))))discard;"
   "if(insidePassage())discard;if(tint.a<.218){if(hiddenGround(-1))discard;}else if(checkPhotoCoverage!=0 && hiddenGround(photoSlot))discard;}"
   "if(underwater!=0){vec3 fog=vec3(.035,.20,.21);"
   "if(skyPass!=0){vec3 ray=skyDirection();float glow=smoothstep(.25,1.,ray.y);"
@@ -946,6 +950,34 @@ int pocket_scene_sound_water(void *ptr,const unsigned char *pixels,unsigned byte
   s->sea_columns[row]=columns[2*row] | ((unsigned)columns[2*row+1]<<8);
  return 0;
 }
+/* One prepared surface supplies both the regional pass and any overlapping photos. */
+int pocket_scene_roadbed(void *ptr,const float *mesh,unsigned count,float x,float z,float half){
+ struct gpu_scene *s=ptr;
+ if(!s || count%3 || count>6u*512*512 || (count && (!mesh || half<=0)))return SDL_SetError("Invalid roadbed mesh");
+ s->roadbed_count=0;s->roadbed_area[2]=0;
+ glDeleteBuffers(1,&s->roadbed_buffer);s->roadbed_buffer=0;
+ free(s->roadbed_blocks);s->roadbed_blocks=NULL;
+ if(!count)return 0;
+ GLint previous,bytes;
+ glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&previous);
+ glGenBuffers(1,&s->roadbed_buffer);glBindBuffer(GL_ARRAY_BUFFER,s->roadbed_buffer);
+ glBufferData(GL_ARRAY_BUFFER,count*7*sizeof(float),mesh,GL_STATIC_DRAW);
+ glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&bytes);
+ glBindBuffer(GL_ARRAY_BUFFER,(GLuint)previous);
+ if(bytes!=(GLint)(count*7*sizeof(float)))return SDL_SetError("Insufficient graphics memory for baked roadbed");
+ s->roadbed_count=count;s->roadbed_area[0]=x;s->roadbed_area[1]=z;s->roadbed_area[2]=half;
+ s->roadbed_bounds=river_vertex_bounds(mesh,count);
+ river_bounds_build(&s->roadbed_blocks,mesh,count);
+ return 0;
+}
+static void river_draw_roadbed(struct gpu_scene *s,const struct river_frustum *view,GLint uniform,int pass){
+ glUniform1i(uniform,pass);
+ glBindBuffer(GL_ARRAY_BUFFER,s->roadbed_buffer);
+ glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
+ glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
+ river_draw_land(s->roadbed_blocks,0,s->roadbed_count,0,view,0);
+ glUniform1i(uniform,0);
+}
 int pocket_scene_survey_delta(void *ptr,unsigned slot,const float *delta){
  struct gpu_scene *s=ptr;
  if(!s || slot<109 || slot>110)return -1;
@@ -1640,6 +1672,9 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1i(glGetUniformLocation(s->rainier_program,"highDetail"),high);
  glUniform1i(glGetUniformLocation(s->rainier_program,"animal"),0);
  glUniform1f(blend,0.f);
+ GLint roadbed_pass=glGetUniformLocation(s->rainier_program,"roadbedPass");
+ glUniform1i(roadbed_pass,0);
+ glUniform3fv(glGetUniformLocation(s->rainier_program,"roadbedArea"),1,s->roadbed_area);
  GLint fit_baked=glGetUniformLocation(s->rainier_program,"fitBaked");
  glUniform1i(glGetUniformLocation(s->rainier_program,"mediumDelta"),6);
  glUniform1i(glGetUniformLocation(s->rainier_program,"fineDelta"),7);
@@ -1660,6 +1695,19 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(omit_end<terrain_count)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,terrain_count,omit_end?omit_end:water_count,&frustum,s->land_saved);
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  glUniform1i(fit_baked,0);
+ int roadbed_visible=lens==-2 && s->roadbed_count && !river_outside_view(&frustum,&s->roadbed_bounds,0);
+ /* A photo enclosing the entire bake also owns its base-pass pixels. Draw
+  * the roadbed only for that photo and any finer partial overlaps. */
+ int roadbed_priority=INT_MAX;
+ if(roadbed_visible){
+  for(int slot=0;slot<111;slot++){
+   const float *a=s->flight_areas[slot];
+   if(s->flight_count[slot] && flight_priority(slot)<roadbed_priority &&
+      fabsf(a[0]-s->roadbed_area[0])+s->roadbed_area[2]<=a[2] &&
+      fabsf(a[1]-s->roadbed_area[1])+s->roadbed_area[2]<=a[2])roadbed_priority=flight_priority(slot);
+  }
+  if(roadbed_priority==INT_MAX)river_draw_roadbed(s,&frustum,roadbed_pass,1);
+ }
  if(lens==-2){
   /* This surface is independent of all terrain and imagery LODs. */
   GLint coast_pass=glGetUniformLocation(s->rainier_program,"coastPass");
@@ -1683,7 +1731,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    * depth ties at low viewing angles preserve pavement and lane paint. */
   glPushAttrib(GL_POLYGON_BIT);glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.f,1.f);
   for(unsigned slot=0;slot<111;slot++){
-   if(!s->flight_count[slot]||river_outside_view(&frustum,&s->flight_bounds[slot],0))continue;
+   if(!s->flight_count[slot])continue;
+   const float *area=s->flight_areas[slot];
+   float reach=area[2]+s->roadbed_area[2];
+   int roadbed_photo=roadbed_visible && flight_priority(slot)<=roadbed_priority && fabsf(area[0]-s->roadbed_area[0])<reach && fabsf(area[1]-s->roadbed_area[1])<reach;
+   if(!roadbed_photo && river_outside_view(&frustum,&s->flight_bounds[slot],0))continue;
    unsigned columns=s->flight_columns[slot],rows=s->flight_rows[slot];
    struct flight_grid_cut *cut=&s->flight_cuts[slot];
    if(cut->dirty)flight_cut_grid(s,slot);
@@ -1707,6 +1759,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
     if((unsigned)s->flight_count[slot]>surface)glDrawArrays(GL_TRIANGLES,surface,s->flight_count[slot]-surface);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
    }else s->skipped_photo_triangles+=river_draw_land(cut->blocks,0,s->flight_count[slot],0,&frustum,0);
+   if(roadbed_photo)river_draw_roadbed(s,&frustum,roadbed_pass,2);
   }
   glPopAttrib();
   glUniform3f(photo_area,0,0,0);

@@ -154,7 +154,7 @@ def summit_world(*,prepare=False):
     return field,Vec(0,surface(field,0,0),0),vertices,terrain,indices,spans,base,canopy
 
 
-def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=False,pilot=False):
+def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=False,pilot=False,road_key=b''):
     """Keep one validated, atomically replaceable vertex buffer per region."""
     here=Path(__file__).resolve().parent
     graphics=here.parent
@@ -173,6 +173,9 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
         inputs.append(here/'lowland_ground.py')
         if adaptive_enabled():
             variant='-adaptive'
+            # Key the cache to the exact roadbed used by the mesh builder, even
+            # if a second process finishes a new bake during preparation.
+            digest.update(road_key)
             inputs.extend((here/'lowland_mesh.py',graphics/'assets/seattle/lowland-mesh.zlib'))
         else:inputs.append(graphics/'assets/seattle/lowland-overview.i16.zlib')
     if pilot:inputs.extend((here/'survey_ground.py',graphics/'assets/seattle/uw-ground.cm.zlib'))
