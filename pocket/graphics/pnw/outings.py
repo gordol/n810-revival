@@ -473,6 +473,7 @@ class StreetRide:
         self.tuned=False
         self.shop_target=None
         self.shop_route=()
+        self.autopilot=None
         self.poi_target=None
         self.cruise=self.delivered=False
         self.keys=set()
@@ -585,14 +586,43 @@ class StreetRide:
         self.contact=None
         self.drag=(0.,0.)
 
-    def advance(self,dt,sticks):
+    def toggle_autopilot(self):
+        from pnw.road_autopilot import RouteDriver
+        if self.autopilot:
+            self.autopilot=None
+            return 'Autopilot off'
+        if self.assist or len(self.shop_route)<2:return 'Choose a mapped destination in Places'
+        pilot=RouteDriver(self.shop_route,self.x,self.z,self.heading)
+        if pilot.leg is None:return 'Join the marked route facing the destination'
+        self.cruise=False
+        self.autopilot=pilot
+        return 'Autopilot on'
+
+    def toggle_accelerator(self):
+        if self.autopilot:self.autopilot=None
+        else:self.cruise=not self.cruise
+
+    def advance(self,dt,sticks,clearance=math.inf):
         steer=max(-1.,min(1.,sticks[0]+self.drag[0]+('right' in self.keys)-('left' in self.keys)))
         pedal=max(-1.,min(1.,-sticks[1]+self.drag[1]+('up' in self.keys)-('down' in self.keys)))
         maximum={'car':12.,'motorcycle':16.,'bicycle':6.,'scooter':5.5,'sports-car':62.}[self.kind]
         maximum={61:32.,11:25.,12:29.,17:40.,62:32.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
         if self.kind=='motorcycle':maximum=16.
         if self.tuned:maximum*=1.12
-        target=(pedal if pedal else float(self.cruise))*maximum*(1.-.60*self.damage)
+        maximum*=1.-.60*self.damage**2
+        target=(pedal if pedal else float(self.cruise))*maximum
+        if self.autopilot:
+            if abs(steer)>.12 or abs(pedal)>.12 or self.autopilot.route is not self.shop_route:
+                self.autopilot=None
+            else:
+                command=self.autopilot.controls(self.x,self.z,self.heading,self.speed,clearance)
+                if command is None:
+                    self.autopilot=None
+                    if abs(self.speed)<.35:self.speed=0.
+                else:
+                    steer,limit=command
+                    target=min(maximum,limit)
+                    pedal=1. if self.speed<=target+.2 else -min(1.,(self.speed-target)*.5)
         if self.assist:target=max(0.,min(5.,target))
         else:target=max(-2.5,target)
         change=(target-self.speed)*(-math.expm1(-dt*(3 if target==0 else 1.4)))
@@ -684,7 +714,7 @@ class StreetRide:
             self.poi_target=None
             self.shop_target=name,curb
             self.shop_route=road_route(here,curb)
-            return self.shop_target[0]
+            return self.shop_target[0] if self.shop_route else 'No mapped driving route to '+name
         if action=='leave-shop':
             self.shop_target=None
             self.shop_route=()
@@ -728,6 +758,7 @@ class StreetRide:
         draw_vehicle_map(ink,width,height,self.x,self.z,self.heading,self.speed,self)
 
     def hint(self):
+        if self.autopilot:return f'Autopilot · {mph(self.speed)}'
         if self.tunnel_drive:return f'SR 99 · {mph(self.speed)}'
         if self.scenic:return f'{self.scenic[0]} · {mph(self.speed)}'
         if self.kind=='sports-car':
@@ -882,7 +913,9 @@ class PauseMenu:
         if self.page=='Driving controls':
             from pnw.traffic import BEAM_PATTERNS
             road=self.view.road
-            if road.has_car_camera:return ('Beam spread: '+BEAM_PATTERNS[road.beam_setting],'Resume','Back')
+            if road.has_car_camera:
+                pilot=(('Disengage autopilot' if road.autopilot else 'Engage autopilot'),) if road.shop_route and not road.assist else ()
+                return (*pilot,'Beam spread: '+BEAM_PATTERNS[road.beam_setting],'Resume','Back')
             return ('Resume','Back')
         if self.page=='Flight guide':
             return ('Next page','Back')
@@ -958,7 +991,11 @@ class PauseMenu:
                 road.shop_target=None
                 road.poi_target=name,(x,z)
                 road.shop_route=road_route((road.x,road.z),(x,z))
-            if label not in ('Repair vehicle','Change paint','Toggle street tune'):self.view.resume_game()
+            if label not in ('Repair vehicle','Change paint','Toggle street tune'):
+                if (road.shop_target or road.poi_target) and not road.shop_route:
+                    self.view.photo_hint='No mapped driving route to this destination'
+                    self.view.hint_until=self.view.age+3.
+                self.view.resume_game()
         elif self.page=='Controller' and label!='Back':
             key,choices=(('stick-layout',('Standard','Southpaw')) if self.selected==0
                          else ('look-speed',('Gentle','Standard','Quick')))
@@ -989,6 +1026,10 @@ class PauseMenu:
             context=self.view.app_context
             value=choices[(choices.index(context.preferences[key])+direction)%len(choices)]
             context.registry.set_setting(context.identifier,key,value)
+        elif label in ('Engage autopilot','Disengage autopilot'):
+            self.view.photo_hint=self.view.road.toggle_autopilot()
+            self.view.hint_until=self.view.age+3.
+            self.view.resume_game()
         elif label.startswith('Beam spread:'):
             from pnw.traffic import BEAM_PATTERNS
             self.view.road.beam_setting=(self.view.road.beam_setting+direction)%len(BEAM_PATTERNS)

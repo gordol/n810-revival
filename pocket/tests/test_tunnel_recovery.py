@@ -314,7 +314,7 @@ class TunnelTests(unittest.TestCase):
         sim.bodies[key].deck=4
         sim.cars[key]=(20.,0.,True)
         sim.last=0.
-        driver=SimpleNamespace(x=0.,z=17.,heading=0.,speed=4.,slip=0.,spin=0.,actor_kind=14,damage=0.)
+        driver=SimpleNamespace(x=0.,z=17.,heading=0.,speed=10.,slip=0.,spin=0.,actor_kind=14,damage=0.)
         sim.strike(driver,(0.,16.),-20.)
         self.assertIn(key,sim.wrecks)
         prepared=({50:route},{(0,0):[50]},[],frozenset({50}))

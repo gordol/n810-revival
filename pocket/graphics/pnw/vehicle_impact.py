@@ -88,7 +88,7 @@ def collide(a, b):
         body.vx += nx*delta
         body.vz += nz*delta
         body.spin = max(-3.,min(3.,body.spin + sign*impulse*lever*inertia))
-        body.damage = min(1., body.damage + max(0., abs(delta)-1.5)/26.)
+        body.damage = min(1., body.damage + (max(0., abs(delta)-2.)/22.)**2)
     return closing
 
 

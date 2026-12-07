@@ -32,6 +32,8 @@ the S Royal Brougham Way approach. On foot, face a barrier or the side of a
 stopped car and press Space or tap **Jump** to vault it. The same control climbs
 a marked fire-escape ladder from its base or descends from its roof landing.
 
+In a car, select a destination in **Pause → Places**, then choose **Driving controls → Engage autopilot** from the pause menu. Join the marked route facing the destination. Steering, accelerating, braking or pressing **Stop** returns control to you. The car follows the selected route to its last mapped road point.
+
 To record a minute of driving with normal controls, including traffic updates,
 scenery preparation, full Python collections, native draws and presentation,
 run the following and drive through the portal. The trace opens in Perfetto.

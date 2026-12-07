@@ -438,7 +438,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
                     else:scene.road.keys.add(road_key)
                     return True
                 if key in (' ','space'):
-                    if kind=='press':scene.road.cruise=not scene.road.cruise
+                    if kind=='press':scene.road.toggle_accelerator()
                     return True
             if getattr(scene,'outing',None)=='hangar' and key in ('e','enter','\r'):
                 if kind=='press':self.ground_key(key)

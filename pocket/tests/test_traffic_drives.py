@@ -24,6 +24,37 @@ def distance_on_route(route, x, z):
 
 
 class TrafficDriveTests(unittest.TestCase):
+    def test_destination_autopilot_stops_for_red_then_turns_and_parks(self):
+        from pnw.outings import StreetRide
+        from pnw.road_signals import GREEN,RED
+        road=StreetRide('sr99-northbound')
+        road.x,road.z,road.heading=1.4,0.,0.
+        road.shop_route=((0.,0.),(0.,50.),(50.,50.))
+        road.toggle_autopilot()
+        sim=traffic.Traffic()
+        sim.signals=[(0.,35.,0.,(RED,GREEN),0.)]
+        def tick():
+            road.advance(.05,(0.,0.),sim.driving_clearance(road,0.,()))
+        for _ in range(350):tick()
+        self.assertTrue(24.<road.z<30.)
+        self.assertLess(road.speed,.05)
+        sim.signals=[]
+        for _ in range(500):tick()
+        self.assertIsNone(road.autopilot)
+        self.assertEqual(road.speed,0.)
+        self.assertLess(math.dist((road.x,road.z),road.shop_route[-1]),3.)
+
+    def test_destination_autopilot_hands_back_manual_control(self):
+        from pnw.outings import StreetRide
+        road=StreetRide('sr99-southbound')
+        road.x=road.z=road.heading=0.
+        road.shop_route=((0.,0.),(0.,30.))
+        road.toggle_autopilot()
+        self.assertIsNotNone(road.autopilot)
+        road.advance(.05,(.8,0.))
+        self.assertIsNone(road.autopilot)
+        self.assertGreater(road.steer,0.)
+
     def test_streaming_keeps_last_window_and_discards_obsolete_requests(self):
         from concurrent.futures import Future
         requests=[]

@@ -916,7 +916,7 @@ class RainierView:
         if self.outing=='scuba':labels=('Surface','Restart','Explore','Mute' if self.sound else 'Sound','Pause')
         if self.outing in rail.RIDES.values():labels=('Exit','Next stop','Explore','Mute' if self.sound else 'Sound','Pause')
         if self.glider and self.outing=='helicopter':labels=('Exit',*labels[1:])
-        if self.road:labels=('Exit','Stop' if self.road.cruise else 'Go','Explore','Pause','View (0)')
+        if self.road:labels=('Exit','Stop' if self.road.cruise or self.road.autopilot else 'Go','Explore','Pause','View (0)')
         if self.on_city_foot():
             label='Action'
             climb=self.climb_target()
@@ -1232,6 +1232,7 @@ class RainierView:
                     self.pixel_dirty=True
                     return True
                 road.cancel_input()
+                road.autopilot=None
                 road.cruise=road.siren=False
                 road.stop_target=None
                 road.speed=road.spin=road.slip=0.
@@ -1425,7 +1426,7 @@ class RainierView:
             return self.change_car()
         if self.road:
             if x<width//6:self.change_car()
-            elif x<width*3//7:self.road.cruise=not self.road.cruise
+            elif x<width*3//7:self.road.toggle_accelerator()
             elif x<width*4//7:self.notebook=ExploreMenu(self)
             elif x<width*3//4:self.pause_game()
             else:self.toggle_ground_view()
@@ -1797,7 +1798,7 @@ class RainierView:
         if button==0 and self.ferry_seat():return
         if self.road:
             if button in (7,2,10):self.vehicle_signal({7:'h',2:'j',10:'k'}[button])
-            if button==0:self.road.cruise=not self.road.cruise
+            if button==0:self.road.toggle_accelerator()
             if button==8:self.toggle_ground_view()
             if button in (1,3):self.change_car()
             self.pixel_dirty=True
@@ -2445,7 +2446,12 @@ class RainierView:
                     for w in (self.street_walls,self.nearby_walls) if w)
             previous_damage=road.damage
             entering=self.door_transition and self.door_transition[3] and self.age-self.door_transition[0]<.85
-            owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks)
+            patrol_before=road.patrol
+            clearance=math.inf
+            if road.autopilot:
+                parked=(b for _,b in self.service_bodies(*old,65.))
+                clearance=self.traffic.driving_clearance(road,self.walk_height(*old),parked)
+            owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks,clearance)
             if (road.actor_kind==62 and -2.<=road.speed<-.05 and self.age>=self.hook_retry
                     and not (self.winch and self.winch.load)):
                 self.hook_retry=self.age+.25
@@ -2465,7 +2471,8 @@ class RainierView:
                     sn,cs=math.sin(road.heading),math.cos(road.heading)
                     player=Body(road.x,road.z,road.heading,sn*road.speed+cs*road.slip,
                                 cs*road.speed-sn*road.slip,road.spin,1500.,2.2,.95,road.damage)
-                    unit=Body(px,pz,road.patrol_heading,0.,0.,0.,1800.,2.3,.98)
+                    pvx,pvz=((px-patrol_before[0])/dt,(pz-patrol_before[1])/dt) if patrol_before and dt else (0.,0.)
+                    unit=Body(px,pz,road.patrol_heading,pvx,pvz,0.,1800.,2.3,.98)
                     collide(player,unit)
                     road.patrol=(unit.x,unit.z)
                     road.x,road.z=owner.x,owner.z=player.x,player.z
@@ -3309,7 +3316,7 @@ class RainierView:
                         clock=self.age+int(lx/90)+int(lz/90)
                         level=terrain(lx,lz)
                         if meter:
-                            lamp=GREEN if clock%6<2 else RED
+                            lamp=GREEN if portal or clock%6<2 else RED
                             if lamp==RED:meters.append((lx,lz,bearing,'meter',level))
                         else:
                             phase=junction_phase(clock)

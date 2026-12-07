@@ -383,10 +383,38 @@ def prepare_window(path,extent):
     return network,by_cell,sections,frozenset(network)
 
 
+def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,clearance):
+    for lx,lz,bearing,red,height in signals:
+        if abs(py-height)>2.5:continue
+        cosine=math.cos(bearing-angle)
+        amber=False
+        if isinstance(red,tuple):
+            indication=red[0 if abs(cosine)>.707 else 1]
+            if indication==GREEN:continue
+            amber=indication==AMBER
+        elif red=='meter':
+            if cosine<=.707:continue
+        else:
+            aligned=abs(cosine)>.707
+            if not (aligned if red is None else aligned==red):continue
+        dx,dz=lx-px,lz-pz
+        along=dx*math.sin(angle)+dz*math.cos(angle)
+        across=dx*math.cos(angle)-dz*math.sin(angle)
+        # Stop behind the mouth. Traffic already inside clears
+        # the junction when the phase changes.
+        bar=length+(1.8 if red is None else 5.)
+        # Vehicles too close for comfortable braking clear the amber.
+        if amber and along-bar<speed*speed/7.+.5*speed:continue
+        if bar-.15<along<85 and left_edge-6.5<across<right_edge+6.5:
+            clearance=min(clearance,along-bar)
+    return clearance
+
+
 class Traffic:
     def __init__(self,submit=None):
         self.submit=submit
         self.pending=None
+        self.signals=()
         self.network={}
         self.by_cell={}
         self.sections=[]
@@ -442,6 +470,7 @@ class Traffic:
         return clearance
 
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,recovery_roads=None,recovery_walls=()):
+        self.signals=signals
         first_frame=self.window is None
         dt=min(.15,max(0.,age-self.last)) if self.last is not None else 0.
         old_center=self.center
@@ -774,31 +803,9 @@ class Traffic:
                         across=(u-px)*math.cos(angle)-(v-pz)*math.sin(angle)
                         bar=half_length(n+direction)+13.
                         if bar-.2<along<45 and abs(across)<8.:clearance=min(clearance,along-bar)
-                    for lx,lz,bearing,red,height in signals:
-                        if abs(py-height)>2.5:continue
-                        cosine=math.cos(bearing-angle)
-                        amber=False
-                        if isinstance(red,tuple):
-                            indication=red[0 if abs(cosine)>.707 else 1]
-                            if indication==GREEN:continue
-                            amber=indication==AMBER
-                        elif red=='meter':
-                            if cosine<=.707:continue
-                        else:
-                            aligned=abs(cosine)>.707
-                            if not (aligned if red is None else aligned==red):continue
-                        dx,dz=lx-px,lz-pz
-                        along=dx*math.sin(angle)+dz*math.cos(angle)
-                        across=dx*math.cos(angle)-dz*math.sin(angle)
-                        # Stop behind the mouth. Traffic already inside clears
-                        # the junction when the phase changes.
-                        bar=half_length(n+direction)+(1.8 if red is None else 5.)
-                        # Vehicles too close for comfortable braking clear the amber.
-                        if amber and along-bar<speed*speed/7.+.5*speed:continue
-                        right_edge=lane_offset(0)-lateral
-                        left_edge=right_edge-3.6*max(0,lane_count-1)
-                        if bar-.15<along<85 and left_edge-6.5<across<right_edge+6.5:
-                            clearance=min(clearance,along-bar)
+                    right_edge=lane_offset(0)-lateral
+                    clearance=signal_clearance(signals,px,pz,py,angle,speed,length,
+                                               right_edge-3.6*max(0,lane_count-1),right_edge,clearance)
                     obstacle_height=driver_height if driver else pedestrian.elevation if pedestrian else None
                     control_clearance=clearance
                     player_ahead=False
@@ -920,6 +927,19 @@ class Traffic:
         self.visible=sorted(visible)
         return self.visible
 
+    def driving_clearance(self,road,height,parked):
+        length=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]
+        gap=signal_clearance(self.signals,road.x,road.z,height,road.heading,road.speed,length,0.,0.,math.inf)
+        sn,cs=math.sin(road.heading),math.cos(road.heading)
+        for group in (self.bodies.values(),self.wrecks.values(),parked):
+            for body in group:
+                if abs(body.elevation-height)>2.7:continue
+                dx,dz=body.x-road.x,body.z-road.z
+                along=dx*sn+dz*cs
+                if along>0 and abs(dx*cs-dz*sn)<body.radius+1.:
+                    gap=min(gap,max(0.,along-length-body.length-2.))
+        return gap
+
     def car_ahead(self,road,elevation):
         sn,cs=math.sin(road.heading),math.cos(road.heading)
         choices=[]
@@ -982,8 +1002,10 @@ class Traffic:
                 if hit:
                     depth,nx,nz=hit
                     road.x,road.z=player.x-depth*nx,player.z-depth*nz
-                    if player.vx*nx+player.vz*nz>0:
-                        road.speed=road.slip=0.
+                    closing=(player.vx-body.vx)*nx+(player.vz-body.vz)*nz
+                    if closing>0:
+                        vx,vz=player.vx-closing*nx,player.vz-closing*nz
+                        road.speed,road.slip=vx*sn+vz*cs,vx*cs-vz*sn
                         road.cruise=False
                     return
             for key,body in (*self.bodies.items(),*self.wrecks.items()):
@@ -992,18 +1014,27 @@ class Traffic:
                 if elevation is not None and abs(elevation-body.elevation)>2.7:continue
                 if contact(player,body) is None:continue
                 old_damage=body.damage
-                if key not in self.wrecks:
-                    body.support_position=(body.x,body.z)
-                    body.incident_position=(body.x,body.z)
-                    body.parked_at=self.last or 0.
-                    if key in self.cars:body.crash_station=(self.cars[key][0],self.lanes.get(key,key[1]))
+                before=body.x,body.z
                 impact=collide(player,body)
                 if not damage:body.damage=old_damage
-                if impact>1. and key in self.tows:
-                    self.tows.pop(key)
-                    body.parked_at=self.last or 0.
-                self.wrecks[key]=body
-                self.bodies.pop(key,None)
+                if impact<4.5 and key in self.cars and key not in self.wrecks:
+                    # Keep a bumper tap on the traffic route. Coasting a new
+                    # wreck here would force another, harder impact next tick.
+                    station,_,blocked=self.cars[key]
+                    fx,fz=math.sin(body.heading),math.cos(body.heading)
+                    shift=(body.x-before[0])*fx+(body.z-before[1])*fz
+                    speed=max(0.,body.vx*fx+body.vz*fz)
+                    self.cars[key]=(max(0.,station+shift),speed,blocked)
+                else:
+                    if key not in self.wrecks:
+                        body.support_position=body.incident_position=before
+                        body.parked_at=self.last or 0.
+                        if key in self.cars:body.crash_station=(self.cars[key][0],self.lanes.get(key,key[1]))
+                    if impact>1. and key in self.tows:
+                        self.tows.pop(key)
+                        body.parked_at=self.last or 0.
+                    self.wrecks[key]=body
+                    self.bodies.pop(key,None)
                 road.x,road.z=player.x,player.z
                 road.speed=player.vx*sn+player.vz*cs
                 road.slip=player.vx*cs-player.vz*sn

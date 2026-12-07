@@ -57,6 +57,31 @@ class ImpactTests(unittest.TestCase):
         other.coast(.1)
         self.assertGreater(other.z,z)
 
+    def test_freeway_bumper_tap_preserves_speed_and_traffic_route(self):
+        from types import SimpleNamespace
+        from pnw.traffic import Traffic
+        mph=.44704
+        key=(50,0,1)
+        car=SimpleNamespace(x=0.,z=1.,heading=0.,speed=65*mph,slip=0.,spin=0.,actor_kind=14,damage=0.)
+        other=Body(0.,4.6,0.,0.,60*mph,0.,1500.,2.2,.95)
+        traffic=Traffic()
+        traffic.bodies[key]=other
+        traffic.cars[key]=(100.,60*mph,False)
+        traffic.strike(car,(0.,0.))
+        self.assertAlmostEqual(car.speed/mph,62.45)
+        self.assertAlmostEqual(traffic.cars[key][1]/mph,62.55)
+        self.assertEqual((car.damage,other.damage),(0.,0.))
+        self.assertIn(key,traffic.bodies)
+        self.assertNotIn(key,traffic.wrecks)
+
+    def test_bumping_a_moving_recovery_truck_preserves_its_forward_speed(self):
+        from types import SimpleNamespace
+        from pnw.traffic import Traffic
+        car=SimpleNamespace(x=0.,z=1.,heading=0.,speed=15.,slip=0.,spin=0.,actor_kind=14,damage=0.)
+        truck=Body(0.,5.,0.,0.,13.,0.,3100.,3.,1.)
+        Traffic().strike(car,(0.,0.),stationary=[truck])
+        self.assertAlmostEqual(car.speed,13.)
+
     def test_heavy_vehicle_absorbs_less_speed(self):
         def hit(mass):
             a=Body(0,0,0,0,19,0,1500,2.2,.95)
