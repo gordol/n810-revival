@@ -32,8 +32,10 @@ the S Royal Brougham Way approach. Add `--autopilot` to either command to
 start driving toward the tunnel exit. Steer, brake, accelerate or press **Stop**
 to take over. You can also add `--autopilot` to the SR 99 profiling command below.
 
-To watch a recovery, run `make gui EXTRA="--outing sr99-northbound --tow-test"`.
-This engages autopilot and places a disabled car 65 m ahead for the ordinary tow dispatcher.
+To drive the recovery truck, run `make gui EXTRA="--outing sr99-northbound --tow-test"`.
+You start in the wrecker. Autopilot reverses to hook a disabled sedan, then heads
+for the tunnel exit. You can take the wheel during pickup or towing. Both SR 99
+starts target 45 mph on clear pavement and slow for curves, traffic and stops.
 
 On foot, face a barrier or the side of a
 stopped car and press Space or tap **Jump** to vault it. The same control climbs

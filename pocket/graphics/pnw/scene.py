@@ -55,7 +55,7 @@ def prepare_outing(outing,ground_source,autopilot=False):
     vehicle=StreetRide(kind) if street else None
     if autopilot:
         from pnw.outings import sr99_autopilot_route
-        vehicle.shop_route=sr99_autopilot_route(outing)
+        vehicle.shop_route=vehicle.route=sr99_autopilot_route(outing)
         message=vehicle.toggle_autopilot()
         if not vehicle.autopilot:raise ValueError(message)
     if street:
@@ -1172,7 +1172,8 @@ class RainierView:
         else:
             point=winch.lift if self.road else self.camera[:2]
             if self.road and abs(truck.speed)>2.:hint='Slow down to hook'
-            elif winch.attach(self,*point,self.walk_height(*point),bool(self.road)):
+            elif winch.attach(self,*point,self.walk_height(*point),bool(self.road),
+                              target=truck.autopilot.pickup if automatic and truck.autopilot else None):
                 hint='Hook attached' if self.road else 'Hook attached · return to truck to reel in'
             elif automatic:return False
             else:hint='Move the hook close to either end of a stopped vehicle'
@@ -2279,7 +2280,12 @@ class RainierView:
                     else:self.road=StreetRide(kind)
                     if getattr(self,'pending_tow_test',False):
                         from pnw.road_recovery import stage_test_car
-                        self.parked_cars.append(stage_test_car(self.road.shop_route,bridges,self.age))
+                        self.road.actor_kind=62
+                        self.road.paint=2
+                        self.road.overhead=True
+                        target=stage_test_car(self.road,bridges,self.age)
+                        self.parked_cars.append(target)
+                        self.road.autopilot.pickup=target
                         self.pending_tow_test=False
                 self.outing=('tacoma' if self.pending_outing.startswith('tacoma-') else 'market') if self.road else self.pending_outing
                 self.lookout_site=self.meadow_site=None
@@ -2459,13 +2465,14 @@ class RainierView:
             patrol_before=road.patrol
             clearance=math.inf
             if road.autopilot:
-                parked=(b for _,b in self.service_bodies(*old,65.))
+                parked=(b for _,b in self.service_bodies(*old,max(65.,road.speed**2/5.+15.)))
                 clearance=self.traffic.driving_clearance(road,self.walk_height(*old),parked)
             owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks,clearance)
             if (road.actor_kind==62 and -2.<=road.speed<-.05 and self.age>=self.hook_retry
                     and not (self.winch and self.winch.load)):
                 self.hook_retry=self.age+.25
-                self.winch_action(automatic=True)
+                if self.winch_action(automatic=True) and road.autopilot and self.winch.load is road.autopilot.pickup:
+                    road.autopilot.pickup=None
             if not road.assist:
                 stationary=[b for _,b in self.service_bodies(*old,8.+abs(road.speed)*dt)]
                 self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage,stationary)
@@ -3309,6 +3316,7 @@ class RainierView:
                     local_parked.append((parked,body))
                     stationary.append(body)
                 for parked,body in local_parked:
+                    if player and player.autopilot and parked is player.autopilot.pickup:continue
                     if self.winch and (parked is self.winch.load or parked is self.winch.truck and
                                        (self.winch.load or self.winch.carrying)):continue
                     if not hasattr(parked,'parked_at') or getattr(parked,'recovered',False):continue

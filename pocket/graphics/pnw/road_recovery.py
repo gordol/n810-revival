@@ -5,20 +5,18 @@ from pnw.seattle_places import service_frontage
 from pnw.vehicle_impact import Body,contact
 
 
-def stage_test_car(path, bridges, now):
-    """Place one disabled car in the autopilot lane for the interactive recovery test."""
-    from bisect import bisect_left
+def stage_test_car(truck, bridges, now):
+    """Stage a disabled sedan behind the player's lift for a supervised pickup."""
     from copy import copy
     from pnw.outings import StreetRide
-    from pnw.traffic import make_route, mapped_decks, point
+    from pnw.player_winch import end_point
+    from pnw.traffic import BODY_SIZE
 
-    route = make_route(path, decks=mapped_decks())
-    station = 65.
     car = StreetRide('car')
-    car.x, car.z, car.heading = point(route, station, 1.4)
-    deck = route[0][bisect_left(route[1], station)][6]
+    car.actor_kind = 14
+    car.heading = truck.heading
+    car.x, car.z = end_point(truck, -(2.75 + BODY_SIZE[car.actor_kind][0] + 3.))
     car.bridge_roads = copy(bridges)
-    car.bridge_roads.deck = deck if deck >= 0 else None
     car.damage = .65
     car.parked_at = now
     return car

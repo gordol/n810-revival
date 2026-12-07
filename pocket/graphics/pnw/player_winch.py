@@ -50,10 +50,11 @@ class PlayerWinch:
     def lift(self):
         return end_point(self.truck,-2.75)
 
-    def attach(self,view,x,z,level,from_cab):
+    def attach(self,view,x,z,level,from_cab,target=None):
         best=None
         lift=self.lift
         for car,key,body,kind in targets(view,self.truck,x,z,level):
+            if target is not None and car is not target:continue
             for offset in (-body.length,body.length):
                 end=end_point(body,offset)
                 gap=math.dist(end,(x,z))

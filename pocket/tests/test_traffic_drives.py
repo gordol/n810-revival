@@ -55,6 +55,35 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertIsNone(road.autopilot)
         self.assertGreater(road.steer,0.)
 
+    def test_sr99_driver_reaches_limit_and_stops_after_short_final_segment(self):
+        from pnw.outings import StreetRide
+        road = StreetRide('sr99-northbound')
+        road.x, road.z, road.heading = 1.4, 0., 0.
+        road.route = road.shop_route = ((0., 0.), (0., 490.), (0., 495.), (0., 500.))
+        road.toggle_autopilot()
+        speeds = []
+        for _ in range(1000):
+            road.advance(.05, (0., 0.))
+            speeds.append(road.speed)
+            if road.autopilot is None:break
+        self.assertAlmostEqual(max(speeds) / .44704, 45., places=1)
+        self.assertEqual(road.speed, 0.)
+        self.assertLess(math.dist((road.x, road.z), road.route[-1]), 2.)
+
+    def test_steering_during_tow_pickup_cancels_reverse(self):
+        from pnw.outings import StreetRide
+        from pnw.road_recovery import stage_test_car
+        truck = StreetRide('sr99-northbound')
+        truck.actor_kind = 62
+        truck.route = truck.shop_route = ((truck.x, truck.z), (truck.x, truck.z+200.))
+        truck.toggle_autopilot()
+        truck.autopilot.pickup = stage_test_car(truck, None, 0.)
+        truck.advance(.05, (0., 0.))
+        self.assertLess(truck.speed, 0.)
+        truck.advance(.05, (.8, 0.))
+        self.assertIsNone(truck.autopilot)
+        self.assertGreater(truck.steer, 0.)
+
     def test_streaming_keeps_last_window_and_discards_obsolete_requests(self):
         from concurrent.futures import Future
         requests=[]

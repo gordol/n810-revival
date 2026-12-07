@@ -495,6 +495,7 @@ class StreetRide:
         self.beam_setting=0
         self.slip=self.spin=self.damage=0.
         self.actor_kind=fleet.get(kind,10) if self.kind=="sports-car" else {'motorcycle':19,'bicycle':13,'scooter':57}.get(self.kind,5)
+        if self.tunnel_drive:self.actor_kind=14  # passenger sedan on the tunnel outing
         self.paint=0
         self.siren=False
         self.stop_target=None
@@ -620,7 +621,8 @@ class StreetRide:
             self.autopilot=None
             return 'Autopilot off'
         if self.assist or len(self.shop_route)<2:return 'Choose a mapped destination in Places'
-        pilot=RouteDriver(self.shop_route,self.x,self.z,self.heading)
+        tunnel_route=self.tunnel_drive and self.shop_route is self.route
+        pilot=RouteDriver(self.shop_route,self.x,self.z,self.heading,limit=45*.44704 if tunnel_route else 8.)
         if pilot.leg is None:return 'Join the marked route facing the destination'
         self.cruise=False
         self.autopilot=pilot
@@ -635,6 +637,7 @@ class StreetRide:
         pedal=max(-1.,min(1.,-sticks[1]+self.drag[1]+('up' in self.keys)-('down' in self.keys)))
         maximum={'car':12.,'motorcycle':16.,'bicycle':6.,'scooter':5.5,'sports-car':62.}[self.kind]
         maximum={61:32.,11:25.,12:29.,17:40.,62:32.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
+        if self.tunnel_drive and self.actor_kind==14:maximum=32.
         if self.kind=='motorcycle':maximum=16.
         if self.tuned:maximum*=1.12
         maximum*=1.-.60*self.damage**2
@@ -786,6 +789,7 @@ class StreetRide:
         draw_vehicle_map(ink,width,height,self.x,self.z,self.heading,self.speed,self)
 
     def hint(self):
+        if self.autopilot and self.autopilot.pickup:return 'Tow autopilot · backing to hook'
         if self.autopilot:return f'Autopilot · {mph(self.speed)}'
         if self.tunnel_drive:return f'SR 99 · {mph(self.speed)}'
         if self.scenic:return f'{self.scenic[0]} · {mph(self.speed)}'

@@ -221,7 +221,7 @@ def main():
     from pnw.neighborhood_visits import VISITS
     p.add_argument('--outing',choices=(*VISITS,'sr99-northbound','sr99-southbound','mountain-drive','olympic-drive','colman-car','pier50-bicycle','tahlequah-ferry','ferry','bremerton-ferry','vashon-ferry','southworth-vashon','bremerton-fast','vashon-water-taxi','atv','dirt-bike','dune-buggy','golf-cart','moped','pickup','electric','motorbike','kayak','agua-kayak','canoe','seaplane','helicopter','hospital-helicopter','boat','speedboat','yacht','sailboat','jet-ski','sounder','cascades','link','tline','jet','thun','hangar','scuba','market','bakery','gum','car','sports-car','scooter','motorcycle','bicycle','tacoma-car','tacoma-motorcycle','tacoma-bicycle'),help='Open directly at a regional destination or in a vehicle')
     p.add_argument('--autopilot',action='store_true',help='Drive the selected SR 99 outing to its exit')
-    p.add_argument('--tow-test',action='store_true',help='Start SR 99 autopilot with a disabled vehicle ahead')
+    p.add_argument('--tow-test',action='store_true',help='Drive the tow truck, back up to hook a sedan, then follow SR 99')
     p.add_argument('--explore',action='store_true',help='Open Rainier Walk and Northwest outings at startup')
     p.add_argument('--mobile-shell',action='store_true')
     p.add_argument('--ui-scale',type=int,choices=(1,2,3,4),default=2 if os.environ.get('POCKET_TERMUX')=='1' else 1,help='Scale desktop pixels and pointer targets together')
