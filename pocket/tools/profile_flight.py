@@ -69,9 +69,11 @@ def trace_drive(args,run,RainierView,Neighborhood):
     """Profile the normal driving controls, traffic and renderer for one minute."""
     from gpu_scene import Context
     from pnw.traffic import Traffic
+    from pnw.road_autopilot import RouteDriver
     from pnw.vehicle_impact import StreetObstacles
     trace=FlightTrace()
     for owner,name,label in ((RainierView,'poll','Update outing'),(Traffic,'update','Update traffic'),
+            (RouteDriver,'controls','Autopilot controls'),(Traffic,'driving_clearance','Autopilot clearance'),
             (RainierView,'prepare_flight_elevation','Request terrain'),(RainierView,'present_flight_elevation','Publish terrain'),
             (RainierView,'present_city_tiles','Upload city tiles'),(Neighborhood,'drive','Select neighborhood'),
             (Neighborhood,'update','Build or reuse neighborhood'),(StreetObstacles,'__init__','Index scene collisions'),
@@ -83,11 +85,22 @@ def trace_drive(args,run,RainierView,Neighborhood):
     Neighborhood.prepare_bore=staticmethod(trace.timed(Neighborhood.prepare_bore,'Prepare tunnel on worker'))
     draw_scene=trace.timed(RainierView.draw_rainier,'Scene frame')
     viewport=None
+    previous_frame=None
+    intervals=[]
     def draw(view,ctx):
-        nonlocal viewport
+        nonlocal viewport,previous_frame
+        start=time.perf_counter_ns()
         if not trace.native_installed:trace.instrument_renderer(ctx)
         rect=draw_scene(view,ctx)
         if rect:viewport=rect[2:4]
+        if rect and view.road:
+            road=view.road
+            if previous_frame is not None:intervals.append((start-previous_frame)/1e9)
+            previous_frame=start
+            trace.events.append(dict(name='Drive position',ph='i',s='t',pid=os.getpid(),tid=threading.get_ident(),
+                                     ts=start/1000,args=dict(x=road.x,z=road.z,speed_mps=road.speed,
+                                     deck=getattr(road.bridge_roads,'deck',None),autopilot=bool(road.autopilot))))
+        else:previous_frame=None
         return rect
     RainierView.draw_rainier=draw
     with tempfile.TemporaryDirectory() as state:
@@ -102,6 +115,8 @@ def trace_drive(args,run,RainierView,Neighborhood):
             args.trace.write_text(json.dumps({'traceEvents':events}))
             native=[event['dur']/1e6 for event in events if event['name']=='Native scene draw']
             print(json.dumps(dict(route=args.route,viewport=viewport,frames=len(native),trace=str(args.trace),
+                                  drive_frame_interval_ms=distribution(intervals) if intervals else None,
+                                  drive_frames_over_50_ms=sum(t>.050 for t in intervals),
                                   native_draw_ms=distribution(native) if native else None)),flush=True)
 
 

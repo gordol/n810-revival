@@ -45,10 +45,10 @@ In a car, select a destination in **Pause → Places**, then choose **Driving co
 
 To record a minute of driving with normal controls, including traffic updates,
 scenery preparation, full Python collections, native draws and presentation,
-run the following and drive through the portal. The trace opens in Perfetto.
+run the following. Autopilot drives through the portal. The summary includes the time between driving frames, and the Perfetto trace records speed, position and time spent checking traffic ahead. Omit `--autopilot` for manual control.
 
 ```sh
-make terrain-profile EXTRA="--mode survey --route sr99-northbound --trace /tmp/sr99-drive.json"
+make terrain-profile EXTRA="--mode survey --route sr99-northbound --autopilot --trace /tmp/sr99-drive.json"
 ```
 
 To bake a fixed road surface at the Chinatown entrance using installed Puget
