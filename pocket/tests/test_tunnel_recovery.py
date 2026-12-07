@@ -17,6 +17,24 @@ from pnw.vehicle_impact import Body
 
 
 class TunnelTests(unittest.TestCase):
+    def test_footbridge_clearance_over_street_and_covered_road(self):
+        from pnw.seattle_places import clear_footbridges
+        def walk(bridge,x,z):
+            return (bridge,'footway',1.5,(x,z),(x+10.,z),10.,1.,0.)
+        spans=[walk(1,0.,0.),walk(1,10.,0.),walk(1,20.,0.),
+               walk(2,0.,80.),walk(3,0.,160.)]
+        tunnel=(4,'tunnel',4.,(15.,-10.),(15.,10.),20.,3.,0.)
+        street=((5.,70.),(5.,90.),3.,())
+        with patch('pnw.seattle_places.survey_road_cells',return_value={(0,0):[street]}), \
+             patch('pnw.regional_roads.tile',return_value=()):
+            result=list(clear_footbridges(spans,[tunnel],lambda *_:2.,None))
+        left,crossing,right,surface,untouched=result
+        self.assertAlmostEqual(crossing[6]-.8,3.+5.55)
+        self.assertAlmostEqual(left[6]+left[7]*left[5],crossing[6])
+        self.assertAlmostEqual(crossing[6]+crossing[7]*crossing[5],right[6])
+        self.assertAlmostEqual(surface[6]-.8,2.+5.)
+        self.assertEqual(untouched,spans[-1])
+
     def test_road_beside_retaining_wall_and_missing_survey(self):
         size=41
         raw=[-999999. if x==17 else 23. if x>=22 else 15.+z*.01

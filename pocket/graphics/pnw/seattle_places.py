@@ -560,7 +560,12 @@ def overpasses(include_region=True):
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='bridge_approaches'").fetchone():
                 approaches={way:(list(map(tuple,json.loads(a))),list(map(tuple,json.loads(b))))
                             for way,a,b in db.execute('SELECT * FROM bridge_approaches')}
+            # Earlier scenery packs assigned every link the single-lane width.
+            styles = dict(db.execute('SELECT way,lanes FROM bridge_styles')) if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='bridge_styles'").fetchone() else {}
             for way,name,kind,width,data in db.execute('SELECT way,name,kind,width,points FROM regional_bridges ORDER BY way'):
+                if kind.endswith('_link'):
+                    width=max(width,1.8*styles.get(way,0)+.55)
                 points=[tuple(p) for p in json.loads(data)]
                 spans.append((name,kind,width,points,*approaches.get(way,([],[]))))
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone():
@@ -653,6 +658,8 @@ def bridge_spans(height,include_region=True):
             if levels[other]>limit:
                 levels[other]=limit
                 heappush(queue,(limit,other))
+    footbridges=[]
+    covered_spans=[]
     bundled=len(overpasses(False))
     for bridge,kind,half,points,before,after,base,grade,total in records:
         start,end=points[0],points[-1]
@@ -703,7 +710,9 @@ def bridge_spans(height,include_region=True):
                 f=i/steps
                 point=b if i==steps else (a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]))
                 top=elevation(point,chain+length*f)
-                yield bridge,kind,half,prev,point,length/steps,y,(top-y)/(length/steps)
+                span=(bridge,kind,half,prev,point,length/steps,y,(top-y)/(length/steps))
+                if include_region and kind=='footway':footbridges.append(span)
+                else:yield span
                 prev,y=point,top
             chain+=length
 
@@ -747,7 +756,91 @@ def bridge_spans(height,include_region=True):
         floors=passage_profile(stations,[floor(p,d) for p,d in zip(samples,stations)])
         for i,(a,b) in enumerate(zip(samples,samples[1:])):
             length=stations[i+1]-stations[i]
-            yield bridge,kind,half,a,b,length,floors[i],(floors[i+1]-floors[i])/length
+            span=(bridge,kind,half,a,b,length,floors[i],(floors[i+1]-floors[i])/length)
+            if kind=='tunnel':covered_spans.append(span)
+            yield span
+    if footbridges:
+        yield from clear_footbridges(footbridges,covered_spans,height,database_path().resolve())
+
+
+def crossing_cells(a,b,margin=0.):
+    for i in range(math.floor((min(a[0],b[0])-margin)/32),math.floor((max(a[0],b[0])+margin)/32)+1):
+        for j in range(math.floor((min(a[1],b[1])-margin)/32),math.floor((max(a[1],b[1])+margin)/32)+1):
+            yield i,j
+
+
+def footbridge_streets(spans,path):
+    from pnw.regional_roads import tile
+    streets={cell:[] for _,_,_,a,b,*_ in spans for cell in crossing_cells(a,b)}
+    # Regional roads are indexed by midpoint, at most 24 m from a crossing.
+    tiles={(tx,tz) for i,j in streets for tx in {(i-1)//16,(i+1)//16}
+           for tz in {(j-1)//16,(j+1)//16}}
+    baked=survey_road_cells()
+    def index(a,b):
+        for cell in crossing_cells(a,b):
+            if cell in streets:streets[cell].append((a,b))
+    seen=set()
+    for tx,tz in tiles:
+        for a,b,_,_ in baked.get((tx,tz),()):
+            if (a,b) not in seen:
+                seen.add((a,b))
+                index(a,b)
+        for x,z,dx,dz,_,_ in tile(path,tx,tz):
+            index((x,z),(x+dx,z+dz))
+    return streets
+
+
+def clear_footbridges(spans, tunnels, ground, path):
+    """Keep a crossing walkway above the lining and carry its grade into the approaches."""
+    from collections import defaultdict
+    from heapq import heapify, heappop, heappush
+    cells=defaultdict(list)
+    for _,_,width,a,b,length,y,grade in tunnels:
+        for cell in crossing_cells(a,b,width):
+            cells[cell].append((a,b,length,width,y,grade))
+    streets=footbridge_streets(spans,path)
+    links=defaultdict(list)
+    lifts={}
+    for _,_,width,a,b,length,y,grade in spans:
+        links[a].append((b,length))
+        links[b].append((a,length))
+        ux,uz=b[0]-a[0],b[1]-a[1]
+        for cell in crossing_cells(a,b):
+            for p,q in streets[cell]:
+                vx,vz=q[0]-p[0],q[1]-p[1]
+                det=ux*vz-uz*vx
+                if abs(det)<=.3*length*math.hypot(vx,vz):continue
+                x,z=p[0]-a[0],p[1]-a[1]
+                t=(x*vz-z*vx)/det
+                u=(x*uz-z*ux)/det
+                if not (0<=t<=1 and .001<u<.999):continue
+                lift=ground(a[0]+t*ux,a[1]+t*uz)+5.8-(y+t*length*grade)
+                for node in (a,b):lifts[node]=max(lifts.get(node,0.),lift)
+        # Probe the start, middle and end of each (at most 12 m) span.
+        # Keep the 0.8 m deck slab above the 5.55 m tunnel crown.
+        for t in (0.,.5,1.):
+            x,z=(u+(v-u)*t for u,v in zip(a,b))
+            for p,q,run,half,base,slope in cells.get((math.floor(x/32),math.floor(z/32)),()):
+                dx,dz=(q[0]-p[0])/run,(q[1]-p[1])/run
+                if abs(dx*(b[0]-a[0])+dz*(b[1]-a[1]))>.9*length:continue
+                along=min(run,max(0.,(x-p[0])*dx+(z-p[1])*dz))
+                if math.hypot(x-p[0]-along*dx,z-p[1]-along*dz)>half+width:continue
+                lift=base+slope*along+5.55+.8-(y+grade*length*t)
+                if lift>0:
+                    for node in (a,b):lifts[node]=max(lifts.get(node,0.),lift)
+    queue=[(-lift,node) for node,lift in lifts.items()]
+    heapify(queue)
+    while queue:
+        neg,node=heappop(queue)
+        if -neg<lifts[node]:continue
+        for other,length in links[node]:
+            lift=-neg-.085*length
+            if lift>lifts.get(other,0.):
+                lifts[other]=lift
+                heappush(queue,(-lift,other))
+    for bridge,kind,width,a,b,length,y,grade in spans:
+        start,end=lifts.get(a,0.),lifts.get(b,0.)
+        yield bridge,kind,width,a,b,length,y+start,grade+(end-start)/length
 
 
 PASSAGE_HALF_LANE=1.85

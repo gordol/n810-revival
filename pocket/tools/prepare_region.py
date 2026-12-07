@@ -112,6 +112,7 @@ def add_regional_roads(region,folder,database):
                 except ValueError:lanes=1 if directed else 2
                 major=kind in ('primary','secondary','tertiary','trunk','motorway')
                 if major and props.get('lanes'):width=min(24.,lanes*1.8+.55)
+                if kind.endswith('_link') and lanes>1:width=max(width,lanes*1.8+.55)
                 bridge=props.get('bridge','no')!='no'
                 if bridge:
                     db.execute('INSERT INTO regional_bridges VALUES(?,?,?,?,?)',
