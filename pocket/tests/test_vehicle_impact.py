@@ -74,6 +74,31 @@ class ImpactTests(unittest.TestCase):
         self.assertIn(key,traffic.bodies)
         self.assertNotIn(key,traffic.wrecks)
 
+    def test_head_on_disables_both_vehicles_and_repair_restores_drive(self):
+        from pnw.outings import StreetRide
+        from pnw.traffic import Traffic
+        from unittest.mock import patch
+        car=StreetRide('sr99-northbound')
+        car.x,car.z,car.heading,car.speed=0.,1.,0.,72*.44704
+        other=Body(0.,4.6,math.pi,0.,-45*.44704,0.,1500.,2.2,.95)
+        key=(50,0,1)
+        traffic=Traffic()
+        traffic.bodies[key]=other
+        traffic.cars[key]=(100.,45*.44704,False)
+        traffic.strike(car,(0.,0.))
+        self.assertTrue(car.disabled)
+        self.assertIs(traffic.wrecks[key],other)
+        self.assertGreaterEqual(other.damage,.9)
+        car.speed=0.
+        for pedal in (-1.,1.):
+            car.advance(.1,(0.,pedal))
+            self.assertEqual(car.speed,0.)
+        self.assertIn('disabled',car.hint())
+        with patch.object(car,'at_shop',return_value=True):
+            self.assertEqual(car.shop_action('repair'),'Repaired')
+        car.advance(.1,(0.,-1.))
+        self.assertGreater(car.speed,0.)
+
     def test_parked_bicycle_yields_to_a_car_on_its_deck(self):
         from pnw.outings import StreetRide
         from pnw.scene import RainierView
