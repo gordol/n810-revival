@@ -87,3 +87,104 @@ def road_route(origin,destination):
     route=[best]
     while route[-1] in prev:route.append(prev[route[-1]])
     return tuple(reversed(route)) if math.dist(best,destination)<80 else ()
+
+
+@lru_cache(maxsize=64)
+def directed_tile(path,tx,tz):
+    """Index directed traffic edges by their start in this 512 m square."""
+    from pnw.traffic import traffic_tile
+    edges={}
+    crossing=set()
+    for _,(spans,ends,cells) in traffic_tile(path,tx,tz):
+        indices={i for x in (2*tx,2*tx+1) for z in (2*tz,2*tz+1)
+                 for i in cells.get((x,z),())}
+        for i in indices:
+            x,z,dx,dz,start,_,deck=spans[i]
+            length=ends[i]-start
+            a=(x,z)
+            b=(round(x+length*dx,1),round(z+length*dz,1))
+            crossing.add((a,b,deck))
+            if math.floor(x/512)==tx and math.floor(z/512)==tz:
+                edges.setdefault(a,set()).add((b,deck))
+    return edges,crossing
+
+
+def route_from_deck(origin,destination,roads,heading):
+    """Snap to the occupied deck and follow directed roads to a surface curb."""
+    from pnw.regional_scenery import database_path
+    from pnw.road_autopilot import projection
+    path=database_path().resolve()
+    def nearby(point,radius):
+        x,z=point
+        for tx in range(math.floor((x-radius)/512),math.floor((x+radius)/512)+1):
+            for tz in range(math.floor((z-radius)/512),math.floor((z+radius)/512)+1):
+                yield from directed_tile(path,tx,tz)[1]
+
+    starts=[]
+    for a,b,deck in nearby(origin,20):
+        if deck!=roads.deck:continue
+        x,z,left=projection(a,b,*origin)
+        gap=math.dist(origin,(x,z))
+        facing=math.sin(heading)*(b[0]-a[0])+math.cos(heading)*(b[1]-a[1])
+        if gap<=20 and facing>0:starts.append((gap,a,b,(x,z),left))
+    if not starts:return ()
+    _,a,b,entry,left=min(starts)
+    goals={}
+    for u,v,deck in nearby(destination,35):
+        if deck!=-1:continue
+        x,z,_=projection(u,v,*destination)
+        gap=math.dist(destination,(x,z))
+        if gap<=35:
+            goals.setdefault(u,set()).add(((x,z),gap))
+    if not goals:return ()
+
+    # Preserve the deck on stacked crossings. A change of level can happen
+    # only at a shared deck terminal or an actual approach to the ground.
+    def joined(node,old,new):
+        if old==new:return True
+        if -1 in (old,new):
+            endpoints=roads.entries.get(max(old,new),())
+        else:
+            spans=roads.regional_spans[old]
+            endpoints=(p for p in (spans[0][3],spans[-1][4]) if new in roads.joins[p])
+        return any((round(x,1),round(z,1))==node for x,z in endpoints)
+
+    start=(b,roads.deck)
+    queue=[(left+math.dist(b,destination),left,start)]
+    costs={start:left}
+    prev={}
+    finish=None
+    # Places offers local destinations. Bound the search when the chosen
+    # frontage belongs to a disconnected component of a regional pack.
+    shortest=2*math.dist(origin,destination)+12000.
+    while queue:
+        bound,cost,state=heapq.heappop(queue)
+        if bound>=shortest:break
+        if costs[state]!=cost:continue
+        node,deck=state
+        if node in goals and joined(node,deck,-1):
+            for curb,gap in goals[node]:
+                total=cost+math.dist(node,curb)+gap
+                if total<shortest:
+                    shortest=total
+                    finish=state,curb
+        edges,_=directed_tile(path,math.floor(node[0]/512),math.floor(node[1]/512))
+        for point,new in edges.get(node,()):
+            if not joined(node,deck,new):continue
+            step=cost+math.dist(node,point)
+            successor=(point,new)
+            if step>=costs.get(successor,math.inf):continue
+            costs[successor]=step
+            prev[successor]=state
+            heapq.heappush(queue,(step+math.dist(point,destination),step,successor))
+    if finish is None:return ()
+    state,curb=finish
+    route=[curb]
+    while True:
+        if state[0]!=route[-1]:route.append(state[0])
+        if state==start:break
+        state=prev[state]
+    # Keep the original first edge so a driver exactly at its end can engage.
+    if route[-1]!=entry:route.append(entry)
+    elif entry!=a:route.append(a)
+    return tuple(reversed(route))

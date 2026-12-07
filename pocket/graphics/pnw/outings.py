@@ -742,17 +742,24 @@ class StreetRide:
     def has_car_camera(self):
         return self.kind in ('car','sports-car')
 
+    def route_to(self,point):
+        from pnw.street_map import road_route,route_from_deck
+        here=self.x,self.z
+        roads=self.bridge_roads
+        if roads and roads.deck not in (None,-1):
+            return route_from_deck(here,point,roads,self.heading)
+        return road_route(here,point)
+
     def shop_action(self,action):
         from pnw.seattle_places import repair_shops
         here=self.x,self.z
         if action=='shop':
             from pnw.seattle_places import service_frontage
-            from pnw.street_map import road_route
             name,point=min(repair_shops(),key=lambda shop:math.dist(here,shop[1]))
             curb,_=service_frontage(point)
             self.poi_target=None
             self.shop_target=name,curb
-            self.shop_route=road_route(here,curb)
+            self.shop_route=self.route_to(curb)
             return self.shop_target[0] if self.shop_route else 'No mapped driving route to '+name
         if action=='leave-shop':
             self.shop_target=None
@@ -771,7 +778,8 @@ class StreetRide:
         return ''
 
     def at_shop(self):
-        return self.shop_target and abs(self.speed)<.8 and math.dist((self.x,self.z),self.shop_target[1])<=35.
+        return (self.shop_target and abs(self.speed)<.8 and getattr(self.bridge_roads,'deck',None) in (None,-1)
+                and math.dist((self.x,self.z),self.shop_target[1])<=35.)
 
     def drive_guidance(self):
         if self.scenic and not (self.shop_target or self.poi_target):
@@ -1026,11 +1034,10 @@ class PauseMenu:
                 road.shop_action('leave-shop')
             elif label in actions:road.shop_action(actions[label])
             else:
-                from pnw.street_map import road_route
                 x,z,name=self.destinations[self.selected-1]
                 road.shop_target=None
                 road.poi_target=name,(x,z)
-                road.shop_route=road_route((road.x,road.z),(x,z))
+                road.shop_route=road.route_to((x,z))
             if label not in ('Repair vehicle','Change paint','Toggle street tune'):
                 if (road.shop_target or road.poi_target) and not road.shop_route:
                     self.view.photo_hint='No mapped driving route to this destination'

@@ -17,6 +17,23 @@ from pnw.vehicle_impact import Body
 
 
 class TunnelTests(unittest.TestCase):
+    def test_shop_directions_follow_occupied_bore_to_surface_join(self):
+        from pnw.street_map import route_from_deck
+        start,cross,portal,shop=(0.,0.),(20.,0.),(120.,0.),(20.,80.)
+        edges={start:{(cross,7)},cross:{(portal,7),(shop,-1)},portal:{(shop,-1)}}
+        segments={(a,b,d) for a,links in edges.items() for b,d in links}
+        roads=SimpleNamespace(deck=7,entries={7:[(120.02,.01)]})
+        with patch('pnw.street_map.directed_tile',return_value=(edges,segments)):
+            self.assertEqual(route_from_deck((5.,0.),shop,roads,math.pi/2),
+                             ((5.,0.),cross,portal,shop))
+            self.assertFalse(route_from_deck((5.,0.),shop,roads,-math.pi/2))
+        ride=StreetRide('sr99-northbound')
+        ride.shop_target='Garage',(ride.x,ride.z)
+        ride.bridge_roads=roads
+        self.assertFalse(ride.at_shop())
+        roads.deck=None
+        self.assertTrue(ride.at_shop())
+
     def test_footbridge_clearance_over_street_and_covered_road(self):
         from pnw.seattle_places import clear_footbridges
         def walk(bridge,x,z):
