@@ -2767,7 +2767,7 @@ class RainierView:
         side=getattr(mover,'side_speed',0.)
         velocity=(forward*math.sin(heading)+side*math.cos(heading),
                   forward*math.cos(heading)-side*math.sin(heading))
-        patch=self.flight_imagery.update(x,z,field,self.ground_source,velocity)
+        patch=self.flight_imagery.update(x,z,field,self.ground_source,velocity,driving=bool(self.road))
         if self.flight_horizon is None:self.flight_horizon=FlightHorizon()
         long_range=self.outing in AIRCRAFT or self.outing=='helicopter'
         airborne_flight=long_range or self.outing in ('skydive','balloon')

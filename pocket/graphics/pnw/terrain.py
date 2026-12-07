@@ -889,17 +889,26 @@ class FlightImagery:
         self.resident={}
         self.retry={}
 
-    def update(self,x,z,field,source='Aerial',velocity=(0.,0.)):
+    def update(self,x,z,field,source='Aerial',velocity=(0.,0.),*,driving=False):
         cx,cz=(2*round(v/PATCH_WIDTH) for v in (x,z))
-        neighborhood=(cx,cz,source)
+        # Roads use the regional terrain for the distant horizon. Stream detailed
+        # imagery around the vehicle, including both sides of an upcoming seam.
+        def bounds(v,c):
+            if driving:
+                return (2*math.floor((v-1500+PATCH_STEP)/PATCH_WIDTH),
+                        2*math.floor((v+1500+PATCH_STEP)/PATCH_WIDTH))
+            return c-4,c+4
+        xmin,xmax=bounds(x,cx)
+        zmin,zmax=bounds(z,cz)
+        neighborhood=(cx,cz,source,xmin,xmax,zmin,zmax)
         if self.complete==neighborhood:return
         self.complete=None
         wanted={}
-        for dx in range(-4,5,2):
-            for dz in range(-4,5,2):
-                ring=max(abs(dx),abs(dz))//2
+        for ix in range(xmin,xmax+1,2):
+            for iz in range(zmin,zmax+1,2):
+                ring=max(abs(ix-cx),abs(iz-cz))//2
                 size=(2048,1024,512)[ring] if source=='Aerial' else 1024
-                wanted[cx+dx,cz+dz]=(source,size)
+                wanted[ix,iz]=(source,size)
         now=time.monotonic()
         self.retry={item:t for item,t in self.retry.items() if t>now and wanted.get(item[0])==item[1:]}
         def loaded(key):
@@ -921,7 +930,8 @@ class FlightImagery:
             self.resident[slot]=item
             result=slot,key,rgb,relief
             break  # Bound GL upload work to one patch per frame.
-        if len(self.jobs)<2:
+        workers=1 if driving else 2
+        if len(self.jobs)<workers:
             vx,vz=velocity
             lead=min(10.,PATCH_WIDTH*.65/max(1.,math.hypot(vx,vz)))
             tx,tz=x+vx*lead,z+vz*lead
@@ -929,7 +939,7 @@ class FlightImagery:
                 item=(key,*wanted[key])
                 if loaded(key) or item in self.jobs or item in self.retry:continue
                 self.jobs[item]=self.pool.submit(load_surface,key,field,*wanted[key])
-                if len(self.jobs)==2:break
+                if len(self.jobs)==workers:break
         if not self.jobs and not self.retry:self.complete=neighborhood
         return result
 

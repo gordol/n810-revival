@@ -277,20 +277,25 @@ class OutingTests(unittest.TestCase):
         imagery=pnw_terrain.FlightImagery()
         self.addCleanup(imagery.close)
         width=pnw_terrain.PATCH_WIDTH
-        def settle(x,source):
-            imagery.update(x,0,None,source)
+        def settle(x,source,driving=False):
+            imagery.update(x,0,None,source,driving=driving)
             for i in range(60):
                 if not imagery.jobs:return
                 self.assertLessEqual(len(imagery.jobs),2)
                 for job in imagery.jobs.values():job.result()
-                imagery.update(x,0,None,source)
+                imagery.update(x,0,None,source,driving=driving)
             self.fail('Tile queue did not finish')
         with patch('pnw.terrain.load_surface',return_value=(b'image',None)) as load:
-            imagery.update(0,0,None)
-            self.assertEqual(next(iter(imagery.jobs)),((0,0),'Aerial',2048))
+            settle(0,'Aerial',driving=True)
+            self.assertEqual(list(imagery.resident.values()),[((0,0),'Aerial',2048)])
+            settle(width*.45,'Aerial',driving=True)
+            self.assertEqual(len(imagery.resident),2)
+            settle(width*.55,'Aerial',driving=True)
+            self.assertIn(((2,0),'Aerial',2048),imagery.resident.values())
             settle(0,'Aerial')
             sizes=[size for key,source,size in imagery.resident.values()]
-            self.assertEqual([sizes.count(n) for n in (2048,1024,512)],[1,8,16])
+            # The higher resolution tile from the drive stays resident in flight.
+            self.assertEqual([sizes.count(n) for n in (2048,1024,512)],[2,7,16])
             settle(width,'Drawn terrain')
             load.reset_mock()
             settle(2*width,'Drawn terrain')
