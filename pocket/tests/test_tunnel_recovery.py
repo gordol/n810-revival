@@ -151,6 +151,17 @@ class TunnelTests(unittest.TestCase):
         self.assertEqual(car.speed,0.)
         self.assertEqual((body.x,body.z),(0.,0.))
 
+    def test_pedestrian_exclusion_follows_the_bore_and_approach_at_road_level(self):
+        rows=[(1,'tunnel',5.,(0.,0.),(0.,60.),60.,-8.,0.),
+              (2,'cut',5.,(0.,-30.),(0.,0.),30.,-8.,0.)]
+        ground=lambda *_:0.
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(ground)
+        for z in (-15.,0.,30.):
+            self.assertTrue(roads.on_passage_roadway(1.,-7.9,z,ground))
+            self.assertFalse(roads.on_passage_roadway(1.,0.,z,ground))
+            self.assertFalse(roads.on_passage_roadway(12.,-7.9,z,ground))
+
     def test_beams_stay_in_their_bore_and_follow_connected_openings(self):
         rows=[(1,'tunnel',5.,(0.,0.),(0.,900.),900.,-8.,0.),
               (2,'tunnel',5.,(0.,900.),(0.,940.),40.,-8.,0.),

@@ -1206,6 +1206,15 @@ class BridgeRoads:
             if math.hypot(x-ax-dx*along,z-az-dz*along)<=self.driving_width(span,along,(x-ax)*dz-(z-az)*dx):return True
         return False
 
+    def on_passage_roadway(self,x,y,z,survey):
+        """Check the actor's own level, including the open cuts at a tunnel mouth."""
+        for owner,kind,_,a,b,_,_,_ in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
+            if kind not in ('tunnel','cut'):continue
+            heading=math.atan2(b[0]-a[0],b[1]-a[1])
+            floor=self.lane_height(x,z,heading,math.inf,owner,survey=survey)
+            if -1.<=y-floor<=3.:return True
+        return False
+
     def joint_offset(self,x,z):
         """Small expansion seam at either abutment of the occupied bridge."""
         if self.deck is None:return 0.

@@ -3407,6 +3407,8 @@ class RainierView:
                     from pnw.crosswalks import nearby_crossings,pedestrian_trip
                     stops=[]
                     for crossing in nearby_crossings(x,z):
+                        u,v=crossing[:2]
+                        if self.traffic_bridges.on_passage_roadway(u,terrain(u,v),v,terrain):continue
                         walker,stop=pedestrian_trip(crossing,self.age,signals,terrain,crossing_walkers,self.weather in (2,5))
                         if walker:crossing_walkers.append(walker)
                         if stop:
@@ -3509,7 +3511,7 @@ class RainierView:
                         air_pitch=(83. if jet else 49.)*343./(343.+max(-130.,min(130.,radial)))
                 self.aircraft_ranges=ranges
             if self.neighborhood and self.neighborhood.room:
-                reserved.append(self.neighborhood.room.walker(self.age,ground))
+                reserved.append(self.neighborhood.room.walker(self.age,pedestrian_ground))
             parked_here=(car for car in self.parked_cars if not deep or getattr(car.bridge_roads,'deck',None)==viewer_deck)
             for car in sorted(parked_here,key=lambda car:math.hypot(car.x-x,car.z-z))[:8]:
                 if math.hypot(car.x-x,car.z-z)<350:
@@ -3525,6 +3527,9 @@ class RainierView:
             # Allocate the shared actor budget by proximity across road traffic,
             # pedestrians and props. A distant ferry cannot evict a nearby car.
             candidates=poses[protected:]+reserved
+            if self.traffic_bridges:
+                candidates=[p for p in candidates if p[0] not in (0,1) or
+                            not self.traffic_bridges.on_passage_roadway(p[1],p[2],p[3],terrain)]
             slots=max(0,actor_limit-2-protected)
             if len(candidates)>slots:
                 priority=sorted(range(len(candidates)),key=lambda i:
@@ -3535,7 +3540,7 @@ class RainierView:
             from pnw.vehicle_impact import Body
             walker=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
             layers=[w for w in (self.street_walls,self.nearby_walls) if w]
-            self.foot_contacts.update(poses,self.age,(x,z),ground,layers,self.traffic,walker,wheel_owners)
+            self.foot_contacts.update(poses,self.age,(x,z),pedestrian_ground,layers,self.traffic,walker,wheel_owners)
             for slot,joints in enumerate(self.foot_contacts.ragdolls):
                 upload_rig=ctx.lib.pocket_scene_casualty
                 upload_rig.argtypes=[C.c_void_p,C.c_uint,C.POINTER(C.c_float)]
@@ -3553,7 +3558,8 @@ class RainierView:
         if self.road and self.road.delivery_goal and len(poses)<actor_limit:
             from pnw.market_life import shopper,BOUQUET
             rx,rz=self.road.delivery_goal
-            if math.hypot(x-rx,z-rz)<120:
+            if (math.hypot(x-rx,z-rz)<120 and not (self.traffic_bridges and
+                    self.traffic_bridges.on_passage_roadway(rx+1.8,pedestrian_ground(rx+1.8,rz),rz,terrain))):
                 identity=shopper('flower delivery',0)|(BOUQUET if self.road.delivered else 0)
                 poses.append((0,rx+1.8,pedestrian_ground(rx+1.8,rz),rz,225.,12.5,identity))
         camera_x,camera_z=x,z
