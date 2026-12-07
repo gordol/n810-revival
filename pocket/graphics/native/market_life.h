@@ -1299,6 +1299,39 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     for(int side=-1;side<=1;side+=2)
      market_panel(side*.12f,2.46f,.112f,.077f,.053f,.01f,pose>.5f?1.f:.28f,pose>.5f?.58f:.19f,.025f);
    }
+  }else if(kind==67){
+   const float vest[]={.80f,.90f,.12f};
+   float hands[2][3]={{0}};
+   market_person_draw(&s->people[0],0,12.f,vest,0.f,0,hands,NULL,NULL);
+   market_panel(0,1.73f,0,.105f,.035f,.11f,.08f,.12f,.18f);
+   market_panel(0,1.70f,.08f,.10f,.012f,.08f,.08f,.12f,.18f);
+   glPushMatrix();
+   glTranslatef(hands[0][0],hands[0][1],hands[0][2]);
+   glRotatef(pose>.5f?50.f+22.f*sinf(age*3.f):10.f,0,0,1);
+   market_panel(0,.16f,0,.025f,.16f,.025f,1.f,.39f,.05f);
+   glPopMatrix();
+  }else if(kind==65){
+   market_panel(0,.035f,0,.21f,.035f,.21f,.13f,.13f,.13f);
+   const float heights[]={.06f,.30f,.40f,.64f},radii[]={.16f,.105f,.082f,.027f};
+   for(int band=0;band<3;band++){
+    if(band==1)glColor3f(.96f,.96f,.90f);else glColor3f(.99f,.30f,.035f);
+    glBegin(GL_QUAD_STRIP);
+    for(int k=0;k<=10;k++){
+     float a=k*.6283185f;
+     for(int j=band;j<=band+1;j++)glVertex3f(radii[j]*cosf(a),heights[j],radii[j]*sinf(a));
+    }
+    glEnd();
+   }
+  }else if(kind==66){
+   market_panel(0,.045f,0,.045f,.045f,.13f,.73f,.065f,.025f);
+   glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+   glDisable(GL_LIGHTING);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE);glDepthMask(GL_FALSE);
+   float pulse=.8f+.2f*sinf(age*13.f+p[1]);
+   glBegin(GL_TRIANGLE_FAN);glColor4f(1,.27f,.025f,pulse);glVertex3f(0,.055f,0);
+   for(int k=0;k<=12;k++){float a=k*.5235988f;
+    glColor4f(1,.10f,.01f,0);glVertex3f(.65f*cosf(a),.055f,.65f*sinf(a));}
+   glEnd();glPopAttrib();
+   market_panel(0,.105f,-.10f,.045f,.085f*pulse,.045f,1.f,.72f,.18f);
   }else if(kind==16 || kind==63 || kind==64){
    /* The mast extends along local X from the curb into the approach. A
     * portal meter hangs directly from the tunnel lintel. */

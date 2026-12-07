@@ -1,0 +1,203 @@
+"""Local police response and alternating traffic around a blocked road."""
+from bisect import bisect_left
+from collections import defaultdict
+import math
+
+
+def sample(route,at):
+    i=min(bisect_left(route[1],at),len(route[0])-1)
+    x,z,dx,dz,start,lanes,deck=route[0][i]
+    return x+(at-start)*dx,z+(at-start)*dz,math.atan2(dx,dz),lanes,deck
+
+
+def opposite_lane(network,by_cell,direction,at):
+    """Accept only the reverse path on the same undivided pavement for the full diversion."""
+    from pnw.traffic import road_connections
+    route=network[direction]
+    if at<60 or at+60>route[1][-1]:return None
+    x,z,h,lanes,deck=sample(route,at)
+    if lanes or deck not in (-1,None):return None
+    for i,end in enumerate(route[1]):
+        if at-45<end<at+40 and road_connections(direction,route,network,i,by_cell)[0]:return None
+    cell=math.floor(x/256),math.floor(z/256)
+    for other in by_cell.get(cell,()):
+        if other==direction:continue
+        reverse=network[other]
+        for i in reverse[2][cell]:
+            u,v,dx,dz,start,lanes,d=reverse[0][i]
+            rel=(x-u)*dx+(z-v)*dz
+            station=start+rel
+            if lanes or d!=deck or not start-.1<=station<=reverse[1][i]+.1:continue
+            if station<60 or station+60>reverse[1][-1]:continue
+            for dist in (-55,-30,-15,0,15,30,55):
+                a,b,heading,count,level=sample(route,at+dist)
+                c,e,back,n,k=sample(reverse,station-dist)
+                if count or n or level!=deck or k!=deck or math.hypot(a-c,b-e)>.3 or math.cos(heading-back)>-.98:break
+            else:return other,station
+    return None
+
+
+class PoliceControl:
+    """One responding unit in the active traffic window."""
+    def __init__(self):
+        self.route=None
+        self.next_scan=0.
+        self.waiting=None
+        self.borrowers=set()
+        self.reverse=None
+        self.arrived=False
+        self.cruiser=None
+        self.junction=None
+        self.phase='normal'
+
+    def dispatch(self,traffic,direction,lane,at,age,lane_height):
+        from pnw.traffic import road_connections
+        self.route,self.lane,self.at=direction,lane,at
+        route=traffic.network[direction]
+        x,z,h,_,deck=sample(route,at)
+        self.level=lane_height(x,z,h,deck) if lane_height else 0.
+        self.reverse=opposite_lane(traffic.network,traffic.by_cell,direction,at)
+        self.car_at=max(0.,at-125.)
+        self.parking=max(0.,at-17.)
+        self.last_demand=age
+        for i,end in enumerate(route[1]):
+            if at-4<=end<=at+32 and road_connections(direction,route,traffic.network,i,traffic.by_cell)[0]:
+                self.junction=sample(route,end)[:3]
+                self.reverse=None
+                break
+
+    def scan(self,traffic,closures,crashes):
+        groups=defaultdict(list)
+        for key,(at,speed,_) in traffic.cars.items():
+            if speed<.7:groups[key[0],traffic.lanes.get(key,key[1])].append(at)
+        wrecks={index:body for entries in crashes.values() for _,index,body in entries}
+        best=None
+        for road_lane in groups.keys()|closures.keys():
+            direction,lane=road_lane
+            if direction not in traffic.network:continue
+            if self.route is not None and direction!=self.route:continue
+            stopped=sorted(groups.get(road_lane,()))
+            blocks=sorted(closures.get(road_lane,()))
+            for head in blocks+stopped:
+                queue=bisect_left(stopped,head+.5)-bisect_left(stopped,head-95.)
+                crashed=[body for at,_,body in crashes.get(road_lane,()) if abs(at-head)<1.]
+                obstacles=max((sum(math.hypot(b.x-c.x,b.z-c.z)<42 and abs(b.elevation-c.elevation)<2.7
+                                   for b in wrecks.values()) for c in crashed),default=0)
+                if queue<5 and obstacles<2:continue
+                score=(obstacles>=2,queue,obstacles,head in blocks,head)
+                if best is None or score>best[0]:
+                    nearby=[at for at,_,_ in crashes.get(road_lane,()) if abs(at-head)<42.]
+                    center=(min(nearby)+max(nearby))/2 if obstacles>=2 and nearby else head
+                    best=score,direction,lane,center
+        return best
+
+    def update(self,traffic,age,dt,closures,crashes,driver,driver_height,lane_height):
+        if self.route is not None and self.route not in traffic.network:self.__init__()
+        if self.reverse and self.reverse[0] not in traffic.network:
+            self.reverse=None
+            self.borrowers.clear()
+        if age>=self.next_scan:
+            self.next_scan=age+1.
+            choice=self.scan(traffic,closures,crashes)
+            if self.route is None:
+                if not choice:self.waiting=None
+                else:
+                    score,direction,lane,at=choice
+                    if not self.waiting or self.waiting[:2]!=(direction,lane) or abs(self.waiting[2]-at)>65:
+                        self.waiting=(direction,lane,at,age)
+                    if score[0] or age-self.waiting[3]>=25.:
+                        self.dispatch(traffic,direction,lane,at,age,lane_height)
+            elif ((choice and choice[1]==self.route and abs(choice[3]-self.at)<95) or
+                  any(abs(p-self.at)<35 for p in closures.get((self.route,self.lane),()))):
+                self.last_demand=age
+        if self.route is None:return
+        if self.phase=='leaving':
+            self.car_at+=dt*12.
+            if self.car_at>=min(self.parking+90.,traffic.network[self.route][1][-1]):
+                self.__init__()
+                self.next_scan=age+2.
+            return
+        self.car_at=min(self.parking,self.car_at+dt*12.)
+        if self.car_at>=self.parking and not self.arrived:
+            self.arrived=True
+            self.phase='drain opposing' if self.reverse else 'directing'
+            self.since=age
+        if not self.arrived:return
+        self.borrowers.intersection_update(traffic.cars)
+        if age-self.last_demand>12. and not self.borrowers:
+            self.arrived=False
+            self.phase='leaving'
+            return
+        if not self.reverse:return
+        other,mid=self.reverse
+        # Close admission first; the last vehicle already in the section owns
+        # the lane until its rear bumper clears the exit.
+        if self.phase=='drain opposing':
+            from pnw.traffic import half_length
+            occupied=any(k[0]==other and abs(at-mid)<50.+half_length(k[0]+k[2])
+                         for k,(at,_,_) in traffic.cars.items())
+            occupied|=any(abs(at-mid)<53. for at in closures.get((other,0),()))
+            if driver:
+                route=traffic.network[self.route]
+                x,z,h,_,_=sample(route,self.at)
+                dx,dz=driver.x-x,driver.z-z
+                occupied|=(abs(dx*math.sin(h)+dz*math.cos(h))<55 and abs(dx*math.cos(h)-dz*math.sin(h))<4
+                           and math.cos(driver.heading-h)<-.5 and (driver_height is None or abs(driver_height-self.level)<2.7))
+            if not occupied:self.phase,self.since='bypass',age
+        elif self.phase=='bypass' and age-self.since>=14.:self.phase='drain bypass'
+        elif self.phase=='drain bypass' and not self.borrowers:self.phase,self.since='opposing',age
+        elif self.phase=='opposing' and age-self.since>=12.:self.phase='drain opposing'
+
+    def position_cruiser(self,traffic,height):
+        if self.route is None:return
+        from pnw.vehicle_impact import Body
+        x,z,h,lanes,deck=sample(traffic.network[self.route],self.car_at)
+        y=height(x,z,h,deck) if height else 0.
+        offset=4.6+max(0,lanes-1)*1.8
+        self.cruiser=Body(x+offset*math.cos(h),z-offset*math.sin(h),h,
+                          0.,0.,0.,1800.,2.33,.98,elevation=y)
+        self.cruiser.deck=deck
+
+    def movement(self,key,at,length):
+        """Return a virtual stop bar and a lateral target for a borrowing driver."""
+        bar=math.inf
+        if not self.arrived or not self.reverse:return bar,None
+        other,mid=self.reverse
+        if key[0]==other and self.phase!='opposing' and at<=mid-53.:
+            return mid-53.-at-length,None
+        if key[0]!=self.route:return bar,None
+        dist=at-self.at
+        if dist>40.:
+            self.borrowers.discard(key)
+        elif dist>=-48. and (key in self.borrowers or self.phase=='bypass'):
+            self.borrowers.add(key)
+            across=max(0.,min(1.,(dist+48.)/18.,(40.-dist)/18.))
+            return bar,1.8-3.6*across
+        elif self.phase!='bypass' and dist<=0.:
+            bar=max(0.,-48.-dist-length)
+        return bar,None
+
+    def actors(self,traffic,age,lane_height):
+        if self.route is None:return []
+        route=traffic.network[self.route]
+        def pose(kind,at,across,turn,action,paint):
+            x,z,h,lanes,deck=sample(route,max(0.,min(route[1][-1],at)))
+            y=lane_height(x,z,h,deck) if lane_height else 0.
+            offset=across+(max(1,lanes)-1)*1.8
+            return (kind,x+offset*math.cos(h),y+.04,z-offset*math.sin(h),math.degrees(h)+turn,action,paint)
+        car=self.cruiser
+        poses=[(9,car.x,car.elevation+.04,car.z,math.degrees(car.heading),age%1,0)]
+        if self.arrived:
+            waving=self.phase=='bypass' or self.phase=='directing'
+            if self.junction:waving=(age-self.since)%20<13.
+            poses.append(pose(67,self.parking+4.,3.4,180.,float(waving),0))
+            for i in range(6):
+                station=self.at-36.+4.*i
+                poses.append(pose(65,station,2.9-.39*i-3.6*self.lane,0.,0.,0))
+                if i%2==0:poses.append(pose(66,station-.9,2.9-.39*i-3.6*self.lane,0.,age,0))
+            if self.reverse:
+                for i in range(3):
+                    poses.append(pose(65,self.at+40.+4*i,-3.4,0.,0.,0))
+                poses.append(pose(66,self.at+54.,-3.4,0.,age,0))
+                poses.append(pose(67,self.at+48.,-3.4,0.,float(self.phase=='opposing'),0))
+        return poses

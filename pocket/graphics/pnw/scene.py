@@ -1141,6 +1141,9 @@ class RainierView:
             length=BODY_SIZE.get(car.actor_kind,(2.2,1.45))[0]
             if math.hypot(x-car.x,z-car.z)<=reach+length:
                 yield car,self.parked_body(car)
+        cruiser=self.traffic.control.cruiser
+        if cruiser and math.hypot(x-cruiser.x,z-cruiser.z)<=reach+cruiser.length:
+            yield None,cruiser
         for tow,_,_ in self.recovery_trucks():
             b=tow.truck
             if b and math.hypot(x-b.x,z-b.z)<=reach+b.length:yield None,b
@@ -3416,6 +3419,13 @@ class RainierView:
                     if truck and (not deep or truck.deck==viewer_deck):
                         vehicle_decks[truck.x,truck.z]=truck.deck
                         poses.append((62,truck.x,truck.elevation+.06,truck.z,math.degrees(truck.heading),0.,2))
+                incident=self.traffic.control
+                if incident.route is not None:
+                    from pnw.incident_control import sample
+                    deck=sample(self.traffic.network[incident.route],incident.at)[4]
+                    if not deep or deck==viewer_deck:
+                        vehicle_decks[incident.cruiser.x,incident.cruiser.z]=incident.cruiser.deck
+                        poses.extend(incident.actors(self.traffic,self.age,lane_height))
                 rendered_cars=0
                 for distance,px,pz,angle,index,braking,turn,road_y,curve,speed in cars:
                     deck=vehicle_decks.get((px,pz))
@@ -3765,7 +3775,7 @@ class RainierView:
             commands=animals(sightings,spans,self.age,x,z,lambda u,v:self.terrain_height(u,v)-origin.y,
                              self.neighborhood.encounters.alerts,moving)
         needed=set(range(min(2,len(hikers)//3)))
-        if actor_count:needed.update(int(p[6])%2 if p[0]==0 else 0 for p in poses if p[0]<=1)
+        if actor_count:needed.update(int(p[6])%2 if p[0]==0 else 0 for p in poses if p[0]<=1 or p[0]==67)
         if any(p[0] in (13,19,39,40,41,42,43,57) and int(p[5])&32 for p in poses):needed.add(0)
         for slot in sorted(needed-self.person_slots):
             if slot not in self.person_jobs:

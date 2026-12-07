@@ -535,6 +535,8 @@ class Traffic:
         self.approaches={}
         self.crossings={}
         self.circle_wait={}
+        from pnw.incident_control import PoliceControl
+        self.control=PoliceControl()
         self.network_keys=None
         self.window=None
         self.yielding=set()
@@ -876,10 +878,11 @@ class Traffic:
             # Reserve the old lane until the body has cleared its divider.
             if abs(offset-lane_offset(lane))>.7:
                 old_lane=lane+(1 if offset<lane_offset(lane) else -1)
-                if old_lane>=0:occupied.reserve(key,old_lane,at,speed)
+                if old_lane>=0 and key not in self.control.borrowers:occupied.reserve(key,old_lane,at,speed)
         # A parked van occupies lane space just like a stopped driver. Include
         # it in both the approach gap and the gap checked before a lane change.
         closures={}
+        crashes={}
         for index,body in enumerate((*parked,*self.wrecks.values())):
             if body.mass<200:continue
             tile=math.floor(body.x/256),math.floor(body.z/256)
@@ -904,6 +907,34 @@ class Traffic:
                     entry=(at,(direction,-1,index),0.,extent)
                     insort(occupied.lanes.setdefault((direction,lane),[]),entry)
                     closures.setdefault((direction,lane),[]).append(at)
+                    if index>=len(parked) and not getattr(body,'recovered',False):
+                        crashes.setdefault((direction,lane),[]).append((at,index,body))
+        control=self.control
+        control.update(self,age,dt,closures,crashes,driver,driver_height,lane_height)
+        if control.route is not None:
+            control.position_cruiser(self,lane_height)
+            reserve(('incident',0),control.cruiser)
+        # Moving leaders still constrain a diversion, even when the closed
+        # lane's stationary obstruction is temporarily outside the tire tracks.
+        diverted=LaneTraffic()
+        if control.arrived and control.reverse:
+            for key,(pos,speed,_) in self.cars.items():
+                if key[0]==control.route:diverted.reserve(key,0,pos,speed)
+        incident_signals=signals
+        if control.arrived and control.junction:
+            u,v,h=control.junction
+            # Only take over the local vehicle signal. Crosswalk stops and
+            # ramp meters continue to protect their own movements.
+            incident_signals=[s for s in signals if not (isinstance(s[3],tuple)
+                              and abs(s[4]-control.level)<2.5 and math.hypot(s[0]-u,s[1]-v)<12)]
+            incident_signals.append((u,v,h,(age-control.since)%20>=13.,control.level))
+        self.signals=incident_signals
+        if driver and control.arrived and control.reverse and control.phase!='opposing':
+            from pnw.incident_control import sample
+            reverse,mid=control.reverse
+            u,v,h,_,deck=sample(network[reverse],mid-53.)
+            level=lane_height(u,v,h,deck) if lane_height else control.level
+            self.signals=[*incident_signals,(u,v,h,'meter',level)]
         car_ids={}
         for direction,lane,n in self.cars:car_ids.setdefault((direction,lane),[]).append(n)
         for direction,route,indices in self.sections:
@@ -957,7 +988,12 @@ class Traffic:
                             prior=lane_point(direction,route,max(0.,at-dt*pace),lateral,current_lane)
                             if math.dist(prior[:2],old_center)<=radius+30:continue
                     front,front_speed,_,_=occupied.gaps(key,current_lane,at,length)
-                    clearance=math.inf
+                    stop,detour=control.movement(key,at,length)
+                    clearance=max(0.,stop)
+                    if detour is not None:
+                        home=detour
+                        front,front_speed,_,_=diverted.gaps(key,0,at,length)
+                        cruise=min(cruise,6.)
                     if current_lane==0 or lateral>0.:
                         for entry in merging.get(direction,()):
                             if 22<entry-at<48:clearance=min(clearance,entry-at-20.)
@@ -979,7 +1015,7 @@ class Traffic:
                         bar=half_length(n+direction)+13.
                         if bar-.2<along<45 and abs(across)<8.:clearance=min(clearance,along-bar)
                     right_edge=lane_offset(0)-lateral
-                    clearance=signal_clearance(signals,px,pz,py,angle,speed,length,
+                    clearance=signal_clearance(incident_signals,px,pz,py,angle,speed,length,
                                                right_edge-3.6*max(0,lane_count-1),right_edge,clearance)
                     obstacle_height=driver_height if driver else pedestrian.elevation if pedestrian else None
                     control_clearance=clearance
@@ -1007,7 +1043,9 @@ class Traffic:
                     else:
                         # Only plan a pass if the adjacent lane continues far
                         # enough to finish it before a narrowing or junction.
-                        passing=player_ahead or (front<horizon and front_speed+1.<cruise)
+                        directed=(control.arrived and direction==control.route and current_lane==control.lane
+                                  and -70.<at-control.at<5. and lane_count>1)
+                        passing=directed or player_ahead or (front<horizon and front_speed+1.<cruise)
                         if (key in previous and lane_count>=2 and lateral==home and
                                 at+horizon<ends[-1] and (passing or current_lane>0)):
                             ahead_span=bisect_left(ends,at+horizon)
@@ -1019,7 +1057,7 @@ class Traffic:
                             merging_right=lane_end<math.inf
                             passing=passing and not merging_right
                             bypass=(passing and current_lane==available-1 and current_lane>0 and
-                                    any(at<pos<at+horizon for pos in closures.get((direction,current_lane),())))
+                                    (directed or any(at<pos<at+horizon for pos in closures.get((direction,current_lane),()))))
                             other_lane=current_lane+(1 if passing and not bypass else -1)
                             allowed=0<=other_lane<available or merging_right
                             if not merging_right and at+horizon>=ends[-1]-180:
@@ -1030,7 +1068,7 @@ class Traffic:
                                 rear_room=max(8.,rear_speed*1.2+(rear_speed-speed)*1.5)
                                 room=other_gap>max(9.,speed*1.1) and rear>rear_room
                                 if passing:
-                                    useful=other_gap>front+5. or other_speed>front_speed+1. or player_ahead
+                                    useful=directed or other_gap>front+5. or other_speed>front_speed+1. or player_ahead
                                 else:
                                     useful=merging_right or (front>horizon and other_gap>max(horizon,(cruise-other_speed)*5.))
                                 if obstacle_on_level and abs(across-(lane_offset(other_lane)-lateral))<2.1:
@@ -1043,7 +1081,7 @@ class Traffic:
                                     lane_end=math.inf
                             clearance=min(clearance,lane_end-at-length)
                         lateral+=max(-2.2*dt,min(2.2*dt,home-lateral))
-                    if abs(lateral-home)>.7:
+                    if detour is None and abs(lateral-home)>.7:
                         other_lane=current_lane+(1 if lateral<home else -1)
                         if other_lane>=0:
                             old_gap,old_speed,_,_=occupied.gaps(key,other_lane,at,length)
