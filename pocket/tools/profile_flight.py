@@ -69,10 +69,14 @@ def trace_drive(args,run,RainierView,Neighborhood):
     """Profile the normal driving controls, traffic and renderer for one minute."""
     from gpu_scene import Context
     from pnw.traffic import Traffic
+    from pnw.vehicle_impact import StreetObstacles
     trace=FlightTrace()
     for owner,name,label in ((RainierView,'poll','Update outing'),(Traffic,'update','Update traffic'),
             (RainierView,'prepare_flight_elevation','Request terrain'),(RainierView,'present_flight_elevation','Publish terrain'),
             (RainierView,'present_city_tiles','Upload city tiles'),(Neighborhood,'drive','Select neighborhood'),
+            (Neighborhood,'update','Build or reuse neighborhood'),(StreetObstacles,'__init__','Index scene collisions'),
+            (Neighborhood,'tunnel_interior','Select tunnel interior'),(Traffic,'install_window','Install traffic routes'),
+            (RainierView,'refresh_parked_cars','Refresh parked vehicles'),
             (Context,'present','Present GPU frame'),(run.shared.Platform,'present','Present desktop frame')):
         setattr(owner,name,trace.timed(getattr(owner,name),label))
     Neighborhood.prepare_drive=staticmethod(trace.timed(Neighborhood.prepare_drive,'Prepare neighborhood on worker'))
