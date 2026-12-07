@@ -22,22 +22,27 @@ def stage_test_car(truck, bridges, now):
     return car
 
 
-def clear_lane(car,length,now,dt,ground,traffic,walls):
+def clear_lane(car,length,now,dt,ground,traffic,walls,*,elevation=None):
     bridges=getattr(car,'bridge_roads',None)
-    if getattr(car,'garage_slot',None) or bridges and bridges.deck is not None:return None
+    if getattr(car,'garage_slot',None) is not None:return None
     job=getattr(car,'recovery',None)
     if job is None:
         if now-getattr(car,'parked_at',now)<25:return None
         sn,cs=math.sin(car.heading),math.cos(car.heading)
         # Require a stopped driver facing this obstruction on the same level.
-        y=ground(car.x,car.z)
+        y=ground(car.x,car.z) if elevation is None else elevation
         if not any(0<(car.x-b.x)*math.sin(b.heading)+(car.z-b.z)*math.cos(b.heading)<length+14
                    and abs((car.x-b.x)*math.cos(b.heading)-(car.z-b.z)*math.sin(b.heading))<2.
                    and abs(b.elevation-y)<2. and math.hypot(b.vx,b.vz)<.6 for b in traffic):return None
+        if bridges and bridges.deck is not None:
+            car.needs_tow=True
+            return None
         ahead=car.x+sn*(length+9),car.z+cs*(length+9)
         curb,(nx,nz)=service_frontage(ahead)
         goal=curb[0]-1.05*nx,curb[1]-1.05*nz
-        if curb==ahead or math.dist(goal,ahead)>14 or abs(ground(*goal)-y)>4:return None
+        if curb==ahead or math.dist(goal,ahead)>14 or abs(ground(*goal)-y)>4:
+            car.needs_tow=True
+            return None
         car.recovery=(now,(car.x,car.z),goal)
         job=car.recovery
     start,origin,goal=job
@@ -62,7 +67,7 @@ def clear_lane(car,length,now,dt,ground,traffic,walls):
     if any(abs(b.elevation-probe.elevation)<2. and contact(probe,b) for b in traffic):return None
     if any(w.contact(u,v,probe.elevation+.65,probe.radius) for u,v in probe.discs() for w in walls):
         car.recovery=None
-        car.parked_at=now
+        car.needs_tow=True
         return None
     car.x,car.z,car.heading=x,z,heading
     return None

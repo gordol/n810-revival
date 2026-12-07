@@ -1253,6 +1253,7 @@ class RainierView:
                 road.recovery=road.tow_job=None
                 road.recovered=False
                 road.tow_retry=0.
+                road.needs_tow=False
                 road.parked_at=self.age
                 self.parked_cars.append(road)
                 self.patrol_owner=road if road.patrol else None
@@ -3352,7 +3353,7 @@ class RainierView:
                                        (self.winch.load or self.winch.carrying)):continue
                     if not hasattr(parked,'parked_at') or getattr(parked,'recovered',False):continue
                     job=getattr(parked,'recovery',None)
-                    if parked.damage>.15 or getattr(parked,'tow_job',None) or job and self.age-job[0]>20.:
+                    if parked.damage>.15 or getattr(parked,'needs_tow',False) or getattr(parked,'tow_job',None) or job and self.age-job[0]>20.:
                         truck=recover_parked(parked,body,self.traffic,self.age,elapsed,lane_height,
                                              terrain,walls,stationary,observer)
                         if truck and (not deep or truck.deck==viewer_deck):
@@ -3360,7 +3361,7 @@ class RainierView:
                             stationary.append(truck)
                             poses.append((62,truck.x,truck.elevation+.06,truck.z,math.degrees(truck.heading),0.,2))
                     else:
-                        attendant=clear_lane(parked,body.length,self.age,elapsed,terrain,self.traffic.bodies.values(),walls)
+                        attendant=clear_lane(parked,body.length,self.age,elapsed,terrain,self.traffic.bodies.values(),walls,elevation=body.elevation)
                         if attendant:crossing_walkers.append(attendant)
                         body.x,body.z,body.heading=parked.x,parked.z,parked.heading
                 signals=[]

@@ -474,6 +474,16 @@ class TunnelTests(unittest.TestCase):
             self.assertEqual(view.road.actor_kind,62)
             self.assertEqual(view.road.overhead,not outside_view)
 
+    def test_undamaged_van_on_a_deck_requests_recovery_only_for_its_own_queue(self):
+        from pnw.road_recovery import clear_lane
+        van=SimpleNamespace(x=0.,z=20.,heading=0.,bridge_roads=SimpleNamespace(deck=4),parked_at=0.)
+        driver=Body(0.,12.,0.,0.,0.,0.,1500.,2.,.95,elevation=0.)
+        clear_lane(van,3.,26.,.1,lambda *_:0.,(driver,),(),elevation=6.)
+        self.assertFalse(getattr(van,'needs_tow',False))
+        driver.elevation=6.
+        clear_lane(van,3.,27.,.1,lambda *_:0.,(driver,),(),elevation=6.)
+        self.assertTrue(van.needs_tow)
+
     def test_damaged_parked_car_remains_available_off_the_lane(self):
         route=make_route([(0,0),(0,100)],lane_count=1,decks={})
         traffic=SimpleNamespace(by_cell={(0,0):[50]},network={50:route},bodies={},wrecks={})

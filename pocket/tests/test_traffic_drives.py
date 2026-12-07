@@ -296,6 +296,88 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertIn(new,sim.cars)
         self.assertAlmostEqual(sim.bodies[new].x,0.)
 
+    def test_ramp_that_adds_a_lane_keeps_both_approaches_moving(self):
+        from pnw.vehicle_impact import Body,contact
+        left,right,out=10000010,10000012,10000014
+        routes={left:traffic.make_route([(-14.,0.),(0.,100.)],lane_count=1,motorway=True),
+                right:traffic.make_route([(14.,0.),(0.,100.)],lane_count=3,motorway=True),
+                out:traffic.make_route([(0.,100.),(0.,600.)],lane_count=4,motorway=True)}
+        sim=traffic.Traffic()
+        for direction,lane in ((left,0),(right,1)):
+            route=routes[direction]
+            x,z,h=traffic.point(route,50.,traffic.lane_offset(lane))
+            key=(direction,lane,0)
+            sim.cars[key]=(50.,15.,False)
+            sim.bodies[key]=Body(x,z,h,0.,15.,0.,1500.,2.,.95)
+        entries={}
+        with (patch.object(traffic,'traffic_tile',return_value=routes.items()),
+              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
+            for i in range(65):
+                sim.update(0.,120.,i*.1,400.)
+                self.assertEqual(len(sim.bodies),2)
+                self.assertIsNone(contact(*sim.bodies.values()))
+                for key in sim.bodies:
+                    if key[0]==out:entries.setdefault(key[2]+out,sim.offsets[key])
+        self.assertAlmostEqual(entries[left],traffic.lane_offset(3),delta=.25)
+        self.assertGreater(entries[right]-entries[left],3.)
+
+    def test_four_residential_approaches_can_cross_a_small_circle(self):
+        from pnw.vehicle_impact import Body
+        ring=[(round(7*math.cos(i*math.pi/8),2),round(7*math.sin(i*math.pi/8),2)) for i in range(16)]
+        roads={10000010:traffic.make_route([*ring,ring[0]],lane_count=1,local=True)}
+        sim=traffic.Traffic()
+        exits={}
+        for i,entry in enumerate(ring[::4]):
+            far=tuple(v*65 for v in entry)
+            approach=10000012+2*i
+            roads[approach]=traffic.make_route([far,entry],local=True)
+            roads[approach+1]=traffic.make_route([entry,far],local=True)
+            for j in range(2):
+                identity=10+2*i+j
+                key=(approach,0,identity-approach)
+                at=roads[approach][1][-1]-24.-11.*j
+                x,z,h=traffic.point(roads[approach],at,1.8)
+                sim.cars[key]=(at,4.,False)
+                sim.bodies[key]=Body(x,z,h,4*math.sin(h),4*math.cos(h),0.,1500.,traffic.half_length(identity),.95)
+                exits[identity]=10000013+2*((i+2)%4)
+        cleared=set()
+        with (patch.object(traffic,'traffic_tile',return_value=roads.items()),
+              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
+            for tick in range(640):
+                sim.update(0.,0.,tick*.1,90.)
+                for a,b in combinations(sim.bodies.values(),2):self.assertIsNone(contact(a,b))
+                for (d,_,n),(at,_,_) in sim.cars.items():
+                    if exits[n+d]==d and at>12.:cleared.add(n+d)
+        self.assertEqual(cleared,set(exits))
+
+    def test_semis_spawn_on_through_roads_and_skip_residential_streets(self):
+        direction=10000200
+        # Force the fleet draw so this checks the spawn policy independently of demand.
+        for local in (False,True):
+            route=traffic.make_route([(0.,-2000.),(0.,2000.)],lane_count=2,local=local)
+            sim=traffic.Traffic()
+            with (patch.object(traffic,'traffic_tile',return_value=[(direction,route)]),
+                  patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=2.),
+                  patch.object(traffic,'vehicle_type',return_value=12)):
+                sim.update(0.,0.,0.,600.)
+            self.assertEqual(bool(sim.bodies),not local)
+
+    def test_stopped_left_lane_van_can_be_bypassed_in_open_travel_lane(self):
+        from pnw.vehicle_impact import Body,contact
+        direction=10000200
+        route=traffic.make_route([(0.,0.),(0.,900.)],lane_count=2,motorway=True)
+        car=(direction,1,4)
+        sim=traffic.Traffic()
+        sim.cars[car]=(130.,10.,False)
+        sim.bodies[car]=Body(-1.8,130.,0.,0.,10.,0.,1500.,2.,.95)
+        van=Body(-1.8,158.,0.,0.,0.,0.,2200.,3.,1.)
+        with (patch.object(traffic,'traffic_tile',return_value=[(direction,route)]),
+              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
+            for i in range(100):
+                sim.update(0.,180.,i*.1,300.,parked=(van,))
+                self.assertIsNone(contact(sim.bodies[car],van))
+        self.assertGreater(sim.cars[car][0],van.z+20.)
+
     def test_faster_driver_passes_and_returns_with_clearance(self):
         from pnw.vehicle_impact import Body
         direction=10000200

@@ -310,20 +310,27 @@ def demand(x,z,hour):
 
 
 def road_connections(direction,route,network,index=-1,by_cell=None):
+    if index==-1 and hasattr(route,'circle_exit'):
+        return route.circle_exit,()
     spans,ends,_=route
     ax,az,dx,dz,start,_,_=spans[index]
     length=ends[index]-start
     x,z=ax+dx*length,az+dz*length
-    cell=(math.floor(x/256),math.floor(z/256))
+    # Projection can put an exact endpoint a few ulps across a tile seam.
+    # Search the same quarter-metre tolerance used to match the node below.
+    cells=[(i,j) for i in range(math.floor((x-.25)/256),math.floor((x+.25)/256)+1)
+           for j in range(math.floor((z-.25)/256),math.floor((z+.25)/256)+1)]
+    nearby=network if by_cell is None else {key for cell in cells for key in by_cell.get(cell,())}
     candidates=[]
-    for outgoing in network if by_cell is None else by_cell.get(cell,()):
-        parts,_,cells=network[outgoing]
+    for outgoing in nearby:
+        parts,_,index_cells=network[outgoing]
         if network[outgoing].local and not route.local:continue
-        for i in cells.get(cell,()):
+        for i in {i for cell in cells for i in index_cells.get(cell,())}:
             u,v,ex,ez,station,lanes,_=parts[i]
             # A closed way continues through its first station, retaining
             # the same identity. Ignore its own internal continuation.
             if outgoing==direction and (index!=-1 or i!=0):continue
+            if i and hasattr(network[outgoing],'circle_exit'):continue
             if outgoing<2 and not lanes:continue
             if math.hypot(x-u,z-v)>.25:continue
             alignment=dx*ex+dz*ez
@@ -377,6 +384,82 @@ def fork_entrances(network,by_cell):
     return entrances
 
 
+def merge_approaches(network,by_cell):
+    """Assign incoming carriageways their lanes where the road gains all their lanes."""
+    groups={}
+    for direction,road in network.items():
+        if not road.motorway or not road[0] or not road[0][-1][5]:continue
+        turn,fork=road_connections(direction,road,network,by_cell=by_cell)
+        if not turn or fork or turn[1]!=0.:continue
+        outgoing=turn[0]
+        receiving=network[outgoing][0][0]
+        dx,dz=road[0][-1][2:4]
+        ux,uz=receiving[2:4]
+        if dx*ux+dz*uz>.8:
+            groups.setdefault(outgoing,[]).append((dx*uz-dz*ux,direction))
+    approaches={}
+    for outgoing,entries in groups.items():
+        if len(entries)!=2:continue
+        (_,right),(_,left)=sorted(entries)
+        a,b=network[right],network[left]
+        ra,lb=a[0][-1][5],b[0][-1][5]
+        if ra+lb!=network[outgoing][0][0][5]:continue
+        # The mapped centrelines coincide at the join. Keep the approach lanes
+        # side by side until their physical separation supplies the full width.
+        ux,uz=network[outgoing][0][0][2:4]
+        run=min(200.,a[1][-1],b[1][-1])
+        distance=0.
+        while distance<run:
+            distance=min(distance+4.,run)
+            rx,rz,_=point(a,a[1][-1]-distance,lane_offset((ra-1)/2))
+            lx,lz,_=point(b,b[1][-1]-distance,lane_offset((lb-1)/2))
+            if (rx-lx)*uz-(rz-lz)*ux>=1.8*(ra+lb):break
+        if distance:
+            approaches[right]=(outgoing,0,1.8*lb,distance)
+            approaches[left]=(outgoing,ra,-1.8*ra,distance)
+    return approaches
+
+
+def connect_small_circles(network,by_cell):
+    """Give each entry to a compact one-way circle a continuous trip to the far side."""
+    for direction,ring in tuple(network.items()):
+        spans,ends,_=ring
+        if not spans or spans[0][5]!=1 or not 12.<ends[-1]<150.:continue
+        nodes=[span[:2] for span in spans]
+        if math.dist(nodes[0],point(ring,ends[-1],0.)[:2])>.15:continue
+        exits={}
+        for i in range(len(nodes)):
+            turn,_=road_connections(direction,ring,network,(i-1)%len(nodes),by_cell)
+            if turn:exits[i]=turn
+        if len(exits)<3:continue
+        center=tuple(round(sum(p[axis] for p in nodes)/len(nodes),1) for axis in (0,1))
+        perimeter=ends[-1]
+        # Entries may be one-way, separate from an exit. Match the mapped
+        # centerline endpoint even if the incoming road has several lanes.
+        nearby={d for cell in ring[2] for d in by_cell.get(cell,()) if d!=direction}
+        incoming=set()
+        for other in nearby:
+            road=network[other]
+            x,z,dx,dz,start,_,_=road[0][-1]
+            length=road[1][-1]-start
+            incoming.add((round(x+dx*length,1),round(z+dz*length,1)))
+        for i,(x,z) in enumerate(nodes):
+            if (round(x,1),round(z,1)) not in incoming:continue
+            start=spans[i][4]
+            end=min((j for j in exits if j!=i),
+                    key=lambda j:abs((spans[j][4]-start)%perimeter-perimeter*.5))
+            path=nodes[i:end+1] if end>i else nodes[i:]+nodes[:end+1]
+            arc=make_route(path,lane_count=1,local=ring.local,
+                           decks={(a,b):spans[(i+k)%len(nodes)][6] for k,(a,b) in enumerate(zip(path,path[1:]))})
+            arc.circle_center=center
+            arc.circle_exit=exits[end]
+            key=direction+((i+1)<<52)
+            network[key]=arc
+            for cell in arc[2]:by_cell.setdefault(cell,[]).append(key)
+        for cell in ring[2]:by_cell[cell].remove(direction)
+        del network[direction]
+
+
 def prepare_window(path,extent):
     left,right,bottom,top=extent
     nearby=[(i,j) for i in range(left,right+1) for j in range(bottom,top+1)]
@@ -388,11 +471,13 @@ def prepare_window(path,extent):
     for i,j in {(cx//2,cz//2) for cx,cz in nearby}:
         network.update(traffic_tile(path,i,j))
     by_cell={}
-    sections=[]
     near=set(nearby)
     for direction,route in sorted(network.items()):
         for cell in route[2]:
             by_cell.setdefault(cell,[]).append(direction)
+    connect_small_circles(network,by_cell)
+    sections=[]
+    for direction,route in sorted(network.items()):
         indices={i for cell in near.intersection(route[2]) for i in route[2][cell]}
         if indices:sections.append((direction,route,indices))
     return network,by_cell,sections,frozenset(network)
@@ -447,7 +532,9 @@ class Traffic:
         self.impact=0.
         self.turns={}
         self.entrances={}
+        self.approaches={}
         self.crossings={}
+        self.circle_wait={}
         self.network_keys=None
         self.window=None
         self.yielding=set()
@@ -457,6 +544,7 @@ class Traffic:
         if keys!=self.network_keys:
             self.turns.clear()
             self.entrances=fork_entrances(self.network,self.by_cell)
+            self.approaches=merge_approaches(self.network,self.by_cell)
         self.network_keys=keys
         self.window=window
 
@@ -485,6 +573,7 @@ class Traffic:
         return clearance
 
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,recovery_roads=None,recovery_walls=()):
+        parked=tuple(parked)
         self.signals=signals
         first_frame=self.window is None
         dt=traffic_step(age,self.last,driver)
@@ -531,9 +620,12 @@ class Traffic:
             if 0<=lane<len(fork):
                 outgoing,lane=fork[lane]
                 turn=(outgoing,0.)
+            merge=self.approaches.get(direction)
+            if merge and turn==(merge[0],0.) and station==route[1][-1]:lane+=merge[1]
             return station,turn,lane
         def turn_length(route,station,outgoing,entry):
-            return min(12.,station*.45,(outgoing[1][-1]-entry)*.45)
+            reach=3. if hasattr(route,'circle_exit') or hasattr(outgoing,'circle_exit') else 12.
+            return min(reach,station*.45,(outgoing[1][-1]-entry)*.45)
 
         def taper(span):
             return recovery_roads.outgoing_lane_taper(span[6],span[5]) if recovery_roads else None
@@ -554,6 +646,11 @@ class Traffic:
                 shift,length=entrance
                 lateral=shift*(1.-at/length)
                 return u+lateral*math.cos(yaw),v-lateral*math.sin(yaw),yaw-math.atan(shift/length),u,v
+            merge=self.approaches.get(direction)
+            remaining=route[1][-1]-at
+            if merge and remaining<merge[3]:
+                shift=merge[2]*(1.-remaining/merge[3])
+                return u+shift*math.cos(yaw),v-shift*math.sin(yaw),yaw+math.atan(merge[2]/merge[3]),u,v
             return u,v,yaw,u,v
 
         def lane_point(direction,route,at,offset,lane):
@@ -709,6 +806,8 @@ class Traffic:
         crossings={node:who for node,who in self.crossings.items() if who in live and
                    math.dist(node, (live[who].x,live[who].z))<17.+live[who].length}
         gates={}
+        circle_wait={}
+        admissions={}
         for key,(at,speed,_) in self.cars.items():
             route=network.get(key[0])
             body=previous.get(key)
@@ -722,12 +821,34 @@ class Traffic:
             if not 0.<gap<length+body.length+16.:continue
             u,v,yaw=point(route,station,0.)
             _,_,exit_yaw=point(receiving,min(receiving[1][-1],entry+length),1.8)
-            if math.cos(exit_yaw-yaw)>.93:continue
-            node=round(u,1),round(v,1)
+            if hasattr(route,'circle_exit'):continue
+            circle=getattr(receiving,'circle_center',None)
+            if not circle and math.cos(exit_yaw-yaw)>.93:continue
+            node=circle or (round(u,1),round(v,1))
             who=key[0]+key[2],key[1]
             if crossings.get(node)==who:continue
             bar=gap-length-body.length
-            if node not in crossings and bar<6.:
+            if circle and bar<6.:
+                arrival=self.circle_wait.get(key,age)
+                circle_wait[key]=arrival
+                gates[key]=max(0.,bar)
+                if node in crossings:continue
+                # Wait outside if the far exit is occupied. Another approach
+                # can use the circle while this driver waits for space.
+                dest,entry=receiving.circle_exit
+                ex,ez,h=point(network[dest],entry,lane_offset(0))
+                sn,cs=math.sin(h),math.cos(h)
+                cx,cz=math.floor(ex/20),math.floor(ez/20)
+                blocked_exit=any(
+                    abs(other.elevation-body.elevation)<2.7 and math.cos(other.heading-h)>.7
+                    and abs((other.x-ex)*cs-(other.z-ez)*sn)<2.
+                    and -1.<(other.x-ex)*sn+(other.z-ez)*cs<body.length*2+other.length+2.
+                    for ix in range(cx-1,cx+2) for iz in range(cz-1,cz+2)
+                    for other in space.get((ix,iz),{}).values())
+                if not blocked_exit:
+                    candidate=(arrival,bar,key,who)
+                    if node not in admissions or candidate<admissions[node]:admissions[node]=candidate
+            elif node not in crossings and bar<6.:
                 clear=True
                 for ix in range(math.floor((u-25)/20),math.floor((u+25)/20)+1):
                     for iz in range(math.floor((v-25)/20),math.floor((v+25)/20)+1):
@@ -736,6 +857,10 @@ class Traffic:
                             if math.hypot(u-other.x,v-other.z)<length+other.length+4.:clear=False
                 if clear:crossings[node]=who
             if crossings.get(node)!=who and bar>-.25:gates[key]=bar
+        for node,(_,_,key,who) in admissions.items():
+            crossings[node]=who
+            gates.pop(key,None)
+        self.circle_wait=circle_wait
         self.crossings=crossings
         merging={}
         for key,(at,speed,_) in self.cars.items():
@@ -752,6 +877,33 @@ class Traffic:
             if abs(offset-lane_offset(lane))>.7:
                 old_lane=lane+(1 if offset<lane_offset(lane) else -1)
                 if old_lane>=0:occupied.reserve(key,old_lane,at,speed)
+        # A parked van occupies lane space just like a stopped driver. Include
+        # it in both the approach gap and the gap checked before a lane change.
+        closures={}
+        for index,body in enumerate((*parked,*self.wrecks.values())):
+            if body.mass<200:continue
+            tile=math.floor(body.x/256),math.floor(body.z/256)
+            for direction in self.by_cell.get(tile,()):
+                route=network[direction]
+                nearest={}
+                for j in route[2][tile]:
+                    ax,az,dx,dz,start,_,deck=route[0][j]
+                    at=start+(body.x-ax)*dx+(body.z-az)*dz
+                    if not start<=at<=route[1][j]:continue
+                    for lane in range(max(1,through_count(route[0][j]))):
+                        px,pz,h,surface,sx,sz=lane_point(direction,route,at,lane_offset(lane),lane)
+                        gap=math.hypot(px-body.x,pz-body.z)
+                        delta=h-body.heading
+                        width=abs(math.cos(delta))*body.radius+abs(math.sin(delta))*body.length
+                        if gap>width+1.:continue
+                        level=lane_height(sx,sz,h,surface) if lane_height else 0.
+                        if abs(level-body.elevation)>2.7:continue
+                        extent=abs(math.cos(delta))*body.length+abs(math.sin(delta))*body.radius
+                        nearest[lane]=min(nearest.get(lane,(math.inf,0.,0.)),(gap,at,extent))
+                for lane,(_,at,extent) in nearest.items():
+                    entry=(at,(direction,-1,index),0.,extent)
+                    insort(occupied.lanes.setdefault((direction,lane),[]),entry)
+                    closures.setdefault((direction,lane),[]).append(at)
         car_ids={}
         for direction,lane,n in self.cars:car_ids.setdefault((direction,lane),[]).append(n)
         for direction,route,indices in self.sections:
@@ -787,7 +939,8 @@ class Traffic:
                     distance=math.hypot(x-px,z-pz)
                     if distance>radius+30:continue
                     if key not in previous:
-                        if ends[-1]<50:continue
+                        if ends[-1]<50 or hasattr(route,'circle_exit'):continue
+                        if route.local and vehicle_type(n+direction)==12:continue
                         if ends[-1]-at<2*radius:
                             station,turn,_=departure(direction,route,current_lane)
                             if at>station or (turn is None and math.dist(point(route,station,0)[:2],(x,z))<radius):
@@ -865,7 +1018,9 @@ class Traffic:
                                 if current_lane>=available:lane_end=min(lane_end,ends[index-1])
                             merging_right=lane_end<math.inf
                             passing=passing and not merging_right
-                            other_lane=current_lane+(1 if passing else -1)
+                            bypass=(passing and current_lane==available-1 and current_lane>0 and
+                                    any(at<pos<at+horizon for pos in closures.get((direction,current_lane),())))
+                            other_lane=current_lane+(1 if passing and not bypass else -1)
                             allowed=0<=other_lane<available or merging_right
                             if not merging_right and at+horizon>=ends[-1]-180:
                                 turn_at,_,_=departure(direction,route,current_lane)
