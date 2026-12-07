@@ -17,6 +17,21 @@ from pnw.vehicle_impact import Body
 
 
 class TunnelTests(unittest.TestCase):
+    def test_minimap_shows_connected_bore_and_exit_ramp(self):
+        ride=StreetRide('sr99-northbound')
+        def segment(deck,kind,a,b):return deck,kind,4.,a,b,math.dist(a,b),0.,0.
+        a,tip,end=(0.,0.),(20.,0.),(50.,0.)
+        bore=segment(1,'tunnel',a,tip)
+        ramp=segment(2,'cut',tip,end)
+        crossing=segment(3,'tunnel',(10.,-10.),(10.,10.))
+        ride.bridge_roads=SimpleNamespace(deck=1,is_tunnel=lambda deck:deck==1,
+            regional_spans={1:[bore],2:[ramp],3:[crossing]},joins={tip:{1,2}})
+        edges=ride.tunnel_map(0,0,6)
+        self.assertEqual(edges,{(a,tip),(tip,end)})
+        self.assertIs(ride.tunnel_map(0,0,6),edges)
+        ride.bridge_roads.deck=None
+        self.assertIsNone(ride.tunnel_map(0,0,6))
+
     def test_shop_directions_follow_occupied_bore_to_surface_join(self):
         from pnw.street_map import route_from_deck
         start,cross,portal,shop=(0.,0.),(20.,0.),(120.,0.),(20.,80.)

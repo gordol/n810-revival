@@ -482,6 +482,7 @@ class StreetRide:
         self.heading=self.bearing(self.route[1])
         self.chase_heading=self.heading
         self.bridge_roads=None
+        self.bore_map=None
         self.speed=self.steer=self.bank=self.fork=self.pedal_phase=self.pedal_sway=0.
         self.suspension=0.
         self.suspension_rate=0.
@@ -801,6 +802,35 @@ class StreetRide:
         _,target,_=min((marks[0],marks[-2]),key=lambda mark:math.dist(here,mark[1]))
         return target,'I-5 ramp',math.dist(here,target)
 
+    def tunnel_map(self,cx,cz,reach):
+        roads=self.bridge_roads
+        if not roads or not roads.is_tunnel(roads.deck):return None
+        key=(roads,roads.deck,cx,cz,reach)
+        if self.bore_map and self.bore_map[0]==key:return self.bore_map[1]
+        # A surface street, and the opposite bore directly over this one, can
+        # have the same position on the map. Follow actual passage junctions.
+        segments=set()
+        pending=[roads.deck]
+        seen=set(pending)
+        west,east=(cx-reach)*32,(cx+reach+1)*32
+        south,north=(cz-reach)*32,(cz+reach+1)*32
+        while pending:
+            deck=pending.pop()
+            spans=roads.regional_spans[deck]
+            for _,_,_,a,b,*_ in spans:
+                if (max(a[0],b[0])<west or min(a[0],b[0])>east or
+                    max(a[1],b[1])<south or min(a[1],b[1])>north):continue
+                u,v=(tuple(round(n,1) for n in point) for point in (a,b))
+                segments.add((u,v) if u<v else (v,u))
+            for tip in (spans[0][3],spans[-1][4]):
+                if not (west<=tip[0]<=east and south<=tip[1]<=north):continue
+                for other in roads.joins.get(tip,()):
+                    if other not in seen and roads.regional_spans[other][0][1] in ('cut','tunnel'):
+                        seen.add(other)
+                        pending.append(other)
+        self.bore_map=(key,segments)
+        return segments
+
     def draw_minimap(self,ink,width,height):
         draw_vehicle_map(ink,width,height,self.x,self.z,self.heading,self.speed,self)
 
@@ -847,15 +877,22 @@ def draw_vehicle_map(ink,width,height,x,z,heading,speed,road=None,target=None):
     def add(segments):
         for x,z,dx,dz,_,_ in segments:
             roads.extend((*project(x,z),*project(x+dx,z+dz)))
-    add(nearby_driving_segments(cx,cz,reach,False))
-    if road and road.scenic:
+    bore=road.tunnel_map(cx,cz,reach) if road else None
+    if bore is None:add(nearby_driving_segments(cx,cz,reach,False))
+    else:
+        for a,b in bore:roads.extend((*project(*a),*project(*b)))
+    if bore is None and road and road.scenic:
         from pnw.scenic_highways import nearby
         for a,b,u,v,_ in nearby(x,z):roads.extend((*project(a,b),*project(u,v)))
     ordinary=len(roads)//4
-    if road and (road.shop_target or road.poi_target):
-        for a,b in zip(road.shop_route,road.shop_route[1:]):
+    if road and (road.shop_target or road.poi_target or (bore is not None and road.autopilot)):
+        for i,(a,b) in enumerate(zip(road.shop_route,road.shop_route[1:])):
+            # The first leg of a freshly selected route starts at the car's
+            # projection inside the occupied segment.
+            if bore is not None and (min(a,b),max(a,b)) not in bore:
+                if i or not any(b in edge for edge in bore):continue
             if math.dist(a,(x,z))<radius*1.65:roads.extend((*project(*a),*project(*b)))
-    elif road:add(nearby_driving_segments(cx,cz,reach,True))
+    elif road and bore is None:add(nearby_driving_segments(cx,cz,reach,True))
     guidance=road.drive_guidance() if road else target
     access,label,distance=guidance or ((x,z),"",0.)
     ax,ay=project(*access)
