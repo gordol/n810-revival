@@ -169,6 +169,21 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertEqual(road.speed, 0.)
         self.assertLess(math.dist((road.x, road.z), road.route[-1]), 2.)
 
+    def test_vehicle_max_mode_can_reach_vehicle_limit_and_switch_back_in_motion(self):
+        from pnw.outings import StreetRide
+        road=StreetRide('sr99-northbound')
+        road.x,road.z,road.heading=1.4,0.,0.
+        road.route=road.shop_route=((0.,0.),(0.,1600.))
+        road.toggle_autopilot_speed()
+        road.toggle_autopilot()
+        for _ in range(400):road.advance(.05,(0.,0.))
+        self.assertAlmostEqual(road.speed,32.,places=2)
+        self.assertAlmostEqual(road.x,1.4)
+        road.toggle_autopilot_speed()
+        for _ in range(400):road.advance(.05,(0.,0.))
+        self.assertAlmostEqual(road.speed/.44704,55.,delta=.5)
+        self.assertIsNotNone(road.autopilot)
+
     def test_mapped_motorway_cruise_brakes_for_surface_street(self):
         from pnw.road_autopilot import RouteDriver,motorway_speeds
         a,b,c,d=(0.,0.),(0.,700.),(0.,710.),(0.,910.)

@@ -99,10 +99,11 @@ def trace_drive(args,run,RainierView,Neighborhood):
     viewport=None
     previous_frame=None
     intervals=[]
+    worst_interval=(0,0)
     outcome=None
     exit_point=None
     def draw(view,ctx):
-        nonlocal viewport,previous_frame,outcome,exit_point
+        nonlocal viewport,previous_frame,worst_interval,outcome,exit_point
         start=time.perf_counter_ns()
         if not trace.native_installed:trace.instrument_renderer(ctx)
         rect=draw_scene(view,ctx)
@@ -115,7 +116,10 @@ def trace_drive(args,run,RainierView,Neighborhood):
                     exit_point=road.route[-1]
                 if exit_point and not road.autopilot and abs(road.speed)<.35 and math.dist((road.x,road.z),exit_point)<3.:
                     outcome='arrived'
-            if previous_frame is not None:intervals.append((start-previous_frame)/1e9)
+            if previous_frame is not None:
+                delta=start-previous_frame
+                intervals.append(delta/1e9)
+                if delta>worst_interval[1]-worst_interval[0]:worst_interval=(previous_frame,start)
             previous_frame=start
             trace.events.append(dict(name='Drive position',ph='i',s='t',pid=os.getpid(),tid=threading.get_ident(),
                                      ts=start/1000,args=dict(x=road.x,z=road.z,speed_mps=road.speed,
@@ -143,7 +147,18 @@ def trace_drive(args,run,RainierView,Neighborhood):
             status=outcome or ('interrupted' if args.autopilot else 'ended')
             last=next((e['args'] for e in reversed(events) if e['name']=='Drive position'),None)
             remaining=math.dist((last['x'],last['z']),exit_point) if last and exit_point else None
+            samples=[e['args']['speed_mps'] for e in events if e['name']=='Drive position']
+            start,end=(v/1000 for v in worst_interval)
+            # Report nested spans individually. A parent includes its children.
+            spans=[]
+            for event in events:
+                if event['ph']!='X' or event['tid']!=threading.get_ident():continue
+                overlap=min(end,event['ts']+event['dur'])-max(start,event['ts'])
+                if overlap>0:spans.append((overlap,event['name']))
+            longest=sorted(spans,reverse=True)[:5]
             drive=dict(route=args.route,outcome=status,drive_seconds=round(sum(intervals),1),
+                      peak_mph=round(max(samples,default=0.)/.44704,1),
+                      worst_frame_start_us=start,worst_frame_spans_ms=[(label,round(us/1000,1)) for us,label in longest],
                       distance_to_exit_m=round(remaining,1) if remaining is not None else None)
             args.trace.write_text(json.dumps({'traceEvents':events,'drive':drive}))
             native=[event['dur']/1e6 for event in events if event['name']=='Native scene draw']

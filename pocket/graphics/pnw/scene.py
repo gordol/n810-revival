@@ -56,6 +56,7 @@ def prepare_outing(outing,ground_source,autopilot=False):
     if autopilot:
         from pnw.outings import sr99_autopilot_route
         vehicle.shop_route=vehicle.route=sr99_autopilot_route(outing)
+        vehicle.autopilot_max=True
         message=vehicle.toggle_autopilot()
         if not vehicle.autopilot:raise ValueError(message)
     if street:

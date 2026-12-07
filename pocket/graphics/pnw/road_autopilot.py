@@ -35,6 +35,8 @@ def projection(a,b,x,z):
 class RouteDriver:
     def __init__(self,route,x,z,heading,limit=None):
         self.route=route
+        self.vehicle_max=False
+        self.steering_geometry=None
         if limit is not None:
             self.limits=[limit]*(len(route)-1)
         else:
@@ -43,12 +45,17 @@ class RouteDriver:
             self.limits=[speeds.get(edge,8.) for edge in zip(nodes,nodes[1:])]
         # Propagate braking distance across short segments before a slower road.
         self.exit_speeds=[0.]*len(self.limits)
+        self.corner_exits=[0.]*len(self.limits)
         self.pickup=None
         self.remaining=[0.]*len(route)
         for i in range(len(route)-2,-1,-1):
             length=math.dist(route[i],route[i+1])
             self.remaining[i]=self.remaining[i+1]+length
             if i:
+                a,b,c=route[i-1:i+2]
+                turn=abs(math.remainder(math.atan2(c[0]-b[0],c[1]-b[1])-math.atan2(b[0]-a[0],b[1]-a[1]),math.tau))
+                radius=min(length,math.dist(a,b))/max(.001,2.*math.sin(turn*.5))
+                self.corner_exits[i-1]=min(math.sqrt(3.*radius),math.sqrt(self.corner_exits[i]**2+5.*length))
                 self.exit_speeds[i-1]=min(self.limits[i],math.sqrt(self.exit_speeds[i]**2+5.*length))
         # Join a nearby segment in the direction the car is facing. Once
         # engaged, advance in order so a crossing cannot skip a route leg.
@@ -100,6 +107,7 @@ class RouteDriver:
             self.leg+=1
         remaining=left+self.remaining[self.leg+1]
         limit=min(self.limits[self.leg],math.sqrt(self.exit_speeds[self.leg]**2+5.*left))
+        if self.vehicle_max:limit=math.sqrt(self.corner_exits[self.leg]**2+5.*left)
         look=min(22.,4.+max(0.,speed)*.8)
         ahead=look
         i=self.leg
@@ -123,5 +131,9 @@ class RouteDriver:
         curvature=2.*abs(math.sin(angle))/max(1.,math.hypot(tx-x,tz-z))
         turn_limit=math.sqrt(3./max(.001,curvature))
         target=min(limit,turn_limit,traffic_speed,math.sqrt(5.*max(0.,remaining-1.)))
-        steer=max(-1.,min(1.,angle*2.4))
+        steer=angle*2.4
+        if self.steering_geometry:
+            wheelbase,lock=self.steering_geometry(speed)
+            steer=math.atan(wheelbase*math.copysign(curvature,angle))/lock
+        steer=max(-1.,min(1.,steer))
         return steer,target

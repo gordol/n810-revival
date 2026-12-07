@@ -529,6 +529,7 @@ class StreetRide:
         self.shop_target=None
         self.shop_route=()
         self.autopilot=None
+        self.autopilot_max=False
         self.poi_target=None
         self.cruise=self.delivered=False
         self.keys=set()
@@ -645,9 +646,29 @@ class StreetRide:
     def disabled(self):
         return self.damage>=.9
 
+    def steering_geometry(self,speed):
+        two_wheels=self.actor_kind in (13,19,40,43,57)
+        wheelbase={'car':2.6,'motorcycle':1.45,'bicycle':1.1,'scooter':1.,'sports-car':2.65}[self.kind]
+        wheelbase={61:2.40,19:1.45,39:1.25,40:1.44,41:2.1,42:1.65,43:1.2}.get(self.actor_kind,wheelbase)
+        steer_angle=.48/(1.+abs(speed)*.075)
+        if self.kind=='car' and not two_wheels:
+            # Full lock while parking, bounded lateral acceleration at road speed.
+            steer_angle=min(steer_angle,math.atan2(7.5*wheelbase,speed**2))
+        if two_wheels:
+            # Limit lateral acceleration as speed rises. At walking pace the
+            # fork still reaches full lock for tight turns.
+            max_bank=.32 if self.actor_kind==57 else .63
+            steer_angle=min(.48,math.atan(9.81*math.tan(max_bank)*wheelbase/max(.01,speed**2)))
+        return wheelbase,steer_angle
+
+    def toggle_autopilot_speed(self):
+        self.autopilot_max=not self.autopilot_max
+        if self.autopilot:self.autopilot.vehicle_max=self.autopilot_max
+        return 'Autopilot speed · '+('Vehicle max' if self.autopilot_max else 'Route speed')
+
     def toggle_autopilot(self):
         from pnw.road_autopilot import RouteDriver,highway_cruise
-        if self.disabled:return 'Vehicle disabled · tow to a repair shop'
+        if self.disabled:return 'Vehicle disabled · E to exit for a tow'
         if self.autopilot:
             self.autopilot=None
             return 'Autopilot off'
@@ -656,6 +677,8 @@ class StreetRide:
         pilot=RouteDriver(self.shop_route,self.x,self.z,self.heading,limit=highway_cruise(45.) if tunnel_route else None)
         if pilot.leg is None:return 'Join the marked route facing the destination'
         self.cruise=False
+        pilot.steering_geometry=self.steering_geometry
+        pilot.vehicle_max=self.autopilot_max
         self.autopilot=pilot
         return 'Autopilot on'
 
@@ -734,17 +757,8 @@ class StreetRide:
                 self.leg+=1
             if self.leg==len(self.route):self.speed=0.;self.cruise=False
         else:
-            wheelbase={'car':2.6,'motorcycle':1.45,'bicycle':1.1,'scooter':1.,'sports-car':2.65}[self.kind]
-            wheelbase={61:2.40,19:1.45,39:1.25,40:1.44,41:2.1,42:1.65,43:1.2}.get(self.actor_kind,wheelbase)
-            steer_angle=.48/(1.+abs(self.speed)*.075)
-            if self.kind=='car' and not two_wheels:
-                # Full lock while parking, bounded lateral acceleration at road speed.
-                steer_angle=min(steer_angle,math.atan2(7.5*wheelbase,self.speed**2))
+            wheelbase,steer_angle=self.steering_geometry(self.speed)
             if two_wheels:
-                # Limit lateral acceleration as speed rises. At walking pace the
-                # fork still reaches full lock for tight turns.
-                max_bank=.32 if self.actor_kind==57 else .63
-                steer_angle=min(.48,math.atan(9.81*math.tan(max_bank)*wheelbase/max(.01,self.speed**2)))
                 self.fork=steer_angle*self.steer
             self.heading+=distance*math.tan(steer_angle*self.steer)*(1.-.22*self.wetness*min(1.,abs(self.speed)/16.))/wheelbase+self.spin*dt
             self.spin*=math.exp(-1.8*dt)
@@ -871,7 +885,7 @@ class StreetRide:
         draw_vehicle_map(ink,width,height,self.x,self.z,self.heading,self.speed,self)
 
     def hint(self):
-        if self.disabled:return 'Vehicle disabled · tow to a repair shop'
+        if self.disabled:return 'Vehicle disabled · E to exit for a tow'
         if self.autopilot and self.autopilot.pickup:return 'Tow autopilot · backing to hook'
         if self.autopilot:return f'Autopilot · {mph(self.speed)}'
         if self.tunnel_drive:return f'SR 99 · {mph(self.speed)}'
@@ -1037,7 +1051,7 @@ class PauseMenu:
             road=self.view.road
             if road.has_car_camera:
                 pilot=(('Disengage autopilot' if road.autopilot else 'Engage autopilot'),) if road.shop_route and not road.assist else ()
-                return (*pilot,'Beam spread: '+BEAM_PATTERNS[road.beam_setting],'Resume','Back')
+                return (*pilot,'Autopilot speed · '+('Vehicle max' if road.autopilot_max else 'Route speed'),'Beam spread: '+BEAM_PATTERNS[road.beam_setting],'Resume','Back')
             return ('Resume','Back')
         if self.page=='Flight guide':
             return ('Next page','Back')
@@ -1151,6 +1165,8 @@ class PauseMenu:
             self.view.photo_hint=self.view.road.toggle_autopilot()
             self.view.hint_until=self.view.age+3.
             self.view.resume_game()
+        elif label.startswith('Autopilot speed ·'):
+            self.view.road.toggle_autopilot_speed()
         elif label.startswith('Beam spread:'):
             from pnw.traffic import BEAM_PATTERNS
             self.view.road.beam_setting=(self.view.road.beam_setting+direction)%len(BEAM_PATTERNS)
