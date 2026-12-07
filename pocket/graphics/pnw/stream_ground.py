@@ -277,23 +277,25 @@ class SurveyWindow(HeightField):
         # Split only where the survey departs from a plane. Integer grid
         # boundaries keep the exact DEM diagonal available in the last cell.
         faces=[]
-        def visit(piece,i0,i1,j0,j1):
+        # A self-referencing closure here would keep every finished polygon and
+        # its survey alive until a cyclic collection during the drive.
+        pending=[(points,i0,i1,j0,j1)]
+        while pending:
+            piece,i0,i1,j0,j1=pending.pop()
             if self.planar_pavement(i0,i1,j0,j1):
                 faces.append(piece)
-                return
-            if i1-i0>=j1-j0 and i1-i0>1:
+            elif i1-i0>=j1-j0 and i1-i0>1:
                 mid=(i0+i1)//2
                 lo,hi=split_pavement(piece,1,0,self.origin.x+mid*self.dx)
-                if len(lo)>=3:visit(lo,i0,mid,j0,j1)
-                if len(hi)>=3:visit(hi,mid,i1,j0,j1)
+                if len(hi)>=3:pending.append((hi,mid,i1,j0,j1))
+                if len(lo)>=3:pending.append((lo,i0,mid,j0,j1))
             elif j1-j0>1:
                 mid=(j0+j1)//2
                 lo,hi=split_pavement(piece,0,1,self.origin.z+mid*self.dz)
-                if len(lo)>=3:visit(lo,i0,i1,j0,mid)
-                if len(hi)>=3:visit(hi,i0,i1,mid,j1)
+                if len(hi)>=3:pending.append((hi,i0,i1,mid,j1))
+                if len(lo)>=3:pending.append((lo,i0,i1,j0,mid))
             else:
                 faces.extend(cell_faces(piece,i0,j0))
-        visit(points,i0,i1,j0,j1)
         return faces
 
 
