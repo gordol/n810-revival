@@ -345,12 +345,16 @@ def outdoor_position(path,x,z):
 
 def mesh_writer(mesh):
     pack_triangle=Struct('=21f').pack
+    pack_quad=Struct('=42f').pack
     pack_vertex=Struct('=7f').pack
     def face(vertices,color,material):
         tint=(*color,material)
         if isinstance(vertices,(tuple,list)) and len(vertices)==3:
             a,b,c=vertices
             mesh.frombytes(pack_triangle(*a,*tint,*b,*tint,*c,*tint))
+        elif isinstance(vertices,(tuple,list)) and len(vertices)==6:
+            a,b,c,d,e,f=vertices
+            mesh.frombytes(pack_quad(*a,*tint,*b,*tint,*c,*tint,*d,*tint,*e,*tint,*f,*tint))
         else:
             mesh.frombytes(b''.join(pack_vertex(*point,*tint) for point in vertices))
     return face

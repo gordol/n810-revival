@@ -267,7 +267,13 @@ def pavement_faces(points,field,patches=()):
     if child:
         west,south=child.origin.x,child.origin.z
         regions.append((west,west+(child.nx-1)*child.dx,south,south+(child.nz-1)*child.dz,child))
+    if regions:
+        xs,zs=zip(*points)
+        xmin,xmax,zmin,zmax=min(xs),max(xs),min(zs),max(zs)
     for west,east,south,north,grid in regions:
+        if west<xmin and xmax<east and south<zmin and zmax<north:
+            for piece in remaining:faces.extend(pavement_faces(piece,grid))
+            return faces
         outside=[]
         for piece in remaining:
             for a,b,offset in ((1,0,west),(-1,0,-east),(0,1,south),(0,-1,-north)):
@@ -1442,6 +1448,13 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
         after=index+len(spans)
         if after<len(whole):edges[-1]=joint(normals[-1],normal(whole[after]))
     kind, half = spans[0][1:3]
+    deck_id=spans[0][0]
+    passage=kind in ('tunnel','cut')
+    @lru_cache(maxsize=128)
+    def merge_candidates(cell):
+        return tuple(other for other in neighbors(cell) or ()
+                     if other[0]!=deck_id and (kind=='footway')==(other[1]=='footway')
+                     and (not passage or not roads or other[0] in roads.connected_decks[deck_id]))
     guides=()
     if kind=='tunnel' and roads:
         from pnw.tunnel_signs import guide_boards,guide_sites
@@ -1595,10 +1608,8 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 if passage:
                     mx+=side*dz*.24
                     mz-=side*dx*.24
-                for other in neighbors((math.floor(mx/32),math.floor(mz/32))) or ():
-                    owner,other_kind,w,(u,v),(bu,bv),dist,bottom,slope=other
-                    if owner==bridge or (kind=='footway')!=(other_kind=='footway'):continue
-                    if passage and roads and owner not in roads.connected_decks[bridge]:continue
+                for other in merge_candidates((math.floor(mx/32),math.floor(mz/32))):
+                    _,other_kind,w,(u,v),(bu,bv),dist,bottom,slope=other
                     t=((mx-u)*(bu-u)+(mz-v)*(bv-v))/dist
                     if not 0<=t<=dist:continue
                     px,pz=u+t*(bu-u)/dist,v+t*(bv-v)/dist
@@ -1613,8 +1624,15 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     if abs(top+bank*((mx-u)*nx+(mz-v)*nz)-my)<.85:return True
                 return False
             steps=max(1,math.ceil(length))
+            # Most edges never meet another deck. Check the containing cells
+            # before doing a metre-by-metre search for an opening.
+            ox,oz=(side*dz*.24,-side*dx*.24) if passage else (0.,0.)
+            ix,jx=sorted((math.floor((start[0]+ox)/32),math.floor((end[0]+ox)/32)))
+            iz,jz=sorted((math.floor((start[2]+oz)/32),math.floor((end[2]+oz)/32)))
+            check=(jx-ix+1)*(jz-iz+1)>steps or any(merge_candidates((u,v))
+                    for u in range(ix,jx+1) for v in range(iz,jz+1))
             first=0
-            for j in range(steps+1):
+            for j in range(0 if check else steps,steps+1):
                 if j<steps and not in_merge((j+.5)/steps):continue
                 if first<j:
                     left,right=first/steps,j/steps
