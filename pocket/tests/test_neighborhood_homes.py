@@ -137,3 +137,33 @@ class HousingTests(unittest.TestCase):
             self.assertLess(layer.roof_height(6,1),17.)
             counts.append(len(mesh))
         self.assertGreater(counts[1],counts[0])
+
+    def test_binoculars_stream_mapped_blocks_at_arbitrary_locations(self):
+        import json
+        import tempfile
+        import zlib
+        from unittest.mock import patch
+        from pnw.regional_scenery import Neighborhood,sightline_cells
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'tiles.sqlite'
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE features(tx,tz,model,data)')
+                for cx,cz in ((0,0),(-23,67)):
+                    tx,tz=sightline_cells(cx,cz,0,8.,1.8)[0]
+                    row=[7,[[0,0],[50,0],[50,50],[0,50]],tx*5120,tz*5120]
+                    db.execute("INSERT INTO features VALUES(?,?,'house',?)",
+                               (tx,tz,zlib.compress(json.dumps(row).encode())))
+            with patch('pnw.regional_scenery.database_path',return_value=path):
+                region=Neighborhood()
+                self.addCleanup(region.close)
+                ground=lambda x,z:10.
+                for cx,cz in ((0,0),(-23,67),(100,100)):
+                    region.cell=(cx,cz,False)
+                    cells=sightline_cells(cx,cz,0,8.,1.8)
+                    self.assertTrue(all(max(abs(i-cx),abs(j-cz))>2 for i,j in cells))
+                    for _ in range(len(cells)+1):
+                        tiles=region.sightline(0.,8.,1.8,ground)
+                        if region.optic_job:region.optic_job.result(timeout=5.)
+                    self.assertEqual(len(tiles),int(cx!=100))
+                    if tiles:self.assertEqual(len(tiles[0])//7,30)
+                    self.assertFalse(region.sightline(3.14159,4.,1.8,ground))

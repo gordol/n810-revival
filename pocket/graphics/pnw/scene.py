@@ -841,6 +841,7 @@ class RainierView:
         self.parked_bike=None
         self.third_person=False
         self.city_tile_slots={}
+        self.optic_tiles_visible=False
         self.city_tile_buffers={}
         self.neighborhood=None
         self.notebook=None
@@ -3190,8 +3191,14 @@ class RainierView:
                 upload.argtypes=[C.c_void_p,*([C.POINTER(C.c_float)]*3),C.c_int]
                 ctx.check(upload(ctx.handle,frames,sections,widths,len(openings)))
                 self.opening_key=opening_key
+            tiles=self.neighborhood.render_tiles
+            magnified=self.on_city_foot() and not in_tunnel and focal>1 and (self.binoculars or self.lens)
+            if magnified:
+                tiles=tiles+self.neighborhood.sightline(yaw,focal,rect[2]/rect[3],terrain)
+            if stand is not None or magnified or self.optic_tiles_visible:
+                self.present_city_tiles(ctx,tiles)
+            self.optic_tiles_visible=magnified
             if stand is not None:
-                self.present_city_tiles(ctx,self.neighborhood.render_tiles)
                 if not deep:self.refresh_parked_cars(x,z)
                 self.nearby_walls=prepared_walls or StreetObstacles(stand,len(stand)//7)
                 if not airborne and prepared_walls is None:

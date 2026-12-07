@@ -191,6 +191,53 @@ def flight_silhouettes(path,revision,tx,tz):
     return tuple(selected)
 
 
+def building_shell(kind,h,cx,cz,ring,ground,face):
+    top=ground(cx/10,cz/10)+h
+    tone=((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60))[(cx+cz)%4]
+    roof_color=(.42,.43,.42)
+    if kind=='house':
+        tone=((.44,.53,.49),(.63,.58,.48),(.43,.49,.54),(.69,.66,.56))[(cx*73+cz*19)%4]
+        roof_color=(.30,.28,.26)
+    for a,b in zip(ring,ring[1:]+ring[:1]):
+        lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
+        roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
+        material=.229 if h>28 else .228
+        if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
+        face((lo,hi,roof_b,lo,roof_b,roof_a),tone,0. if kind=='house' else material)
+    for tri in roof_faces(ring):
+        face([(u,top,v) for u,v in tri],roof_color,0.)
+
+
+@lru_cache(maxsize=64)
+def sightline_cells(cx,cz,bearing,zoom,aspect):
+    """512 m tiles ahead of the walking mesh, ordered from foreground to horizon."""
+    yaw=bearing*math.tau/64
+    sn,cs=math.sin(yaw),math.cos(yaw)
+    spread=aspect/(zoom*1.2)+.05
+    cells=[]
+    for i in range(-9,10):
+        for j in range(-9,10):
+            if max(abs(i),abs(j))<=2:continue
+            along=i*sn+j*cs
+            if 0<along<=9 and abs(i*cs-j*sn)<=along*spread+1.4:
+                cells.append((i*i+j*j,cx+i,cz+j))
+    return tuple((u,v) for _,u,v in sorted(cells)[:48])
+
+
+def sightline_tile(path,revision,tx,tz,ground):
+    from pnw.pike_market import occupies_arcade
+    from pnw.seattle_places import arcade_origin
+    mesh=array('f')
+    face=mesh_writer(mesh)
+    for _,kind,row in flight_silhouettes(path,revision,tx,tz):
+        if kind=='tree':continue
+        h,outline,cx,cz=row[:4]
+        ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
+        if not occupies_arcade(ring,arcade_origin()):
+            building_shell(kind,h,cx,cz,ring,ground,face)
+    return FlightTile(memoryview(mesh))
+
+
 def flight_tree(row,ground,face):
     """Keep the same crown and trunk when a street tree crosses a flight tile ring."""
     x,z=row[0]/10,row[1]/10
@@ -367,6 +414,11 @@ class Neighborhood:
         self.air_cache_limit=2 if os.environ.get("POCKET_TERMUX")=="1" else 4
         self.loaded_key=None
         self.render_tiles=[]
+        self.optic_tiles=OrderedDict()
+        self.optic_job=None
+        self.optic_view=None
+        self.optic_source=database_path().resolve()
+        self.optic_revision=self.optic_source.stat().st_mtime_ns
         self.cell=None
         self.escapes=[]
         self.doors=[]
@@ -382,9 +434,36 @@ class Neighborhood:
     def close(self):
         if self.pending:self.obsolete.set()
         if self.bore_job:self.bore_job.cancel()
+        if self.optic_job:self.optic_job.cancel()
         if self.loader:
             self.loader.shutdown(wait=False,cancel_futures=True)
         self.db.close()
+
+    def sightline(self,yaw,zoom,aspect,ground):
+        from concurrent.futures import ThreadPoolExecutor
+        cx,cz=self.cell[:2]
+        cells=sightline_cells(cx,cz,round(yaw/math.tau*64)%64,zoom,round(aspect,1))
+        path,revision=self.optic_source,self.optic_revision
+        if self.optic_view!=(cells,ground):
+            detail=getattr(ground,'cell_detail',None)
+            self.optic_keys=[(tx,tz,detail(tx,tz,768)[1] if detail else ground) for tx,tz in cells]
+            self.optic_view=cells,ground
+        if self.optic_job and self.optic_job.done():
+            self.optic_tiles[self.optic_key]=self.optic_job.result()
+            self.optic_job=None
+            if len(self.optic_tiles)>72:self.optic_tiles.popitem(last=False)
+        tiles=[]
+        for key in self.optic_keys:
+            tx,tz,_=key
+            if key in self.optic_tiles:
+                tile=self.optic_tiles[key]
+                self.optic_tiles.move_to_end(key)
+                if tile:tiles.append(tile)
+            elif self.optic_job is None:
+                if self.loader is None:self.loader=ThreadPoolExecutor(max_workers=1)
+                self.optic_key=key
+                self.optic_job=self.loader.submit(sightline_tile,path,revision,tx,tz,ground)
+        return tiles
 
     @staticmethod
     def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None,tile_meshes=None,flight_radius=3,retained_detail=()):
@@ -1038,10 +1117,10 @@ class Neighborhood:
                 rows=flight_silhouettes(path,revision,tx,tz)
                 budget=1320+1920+16*18
             else:
-                budget=min(1000,246000-vertex_count())
-                if budget<12:continue
-                blobs=self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house','tree')",(tx,tz))
-                rows=((i,kind,json.loads(zlib.decompress(blob))) for i,kind,blob in blobs if i not in drawn)
+                # Dense roads and bridges can exhaust the detailed mesh before
+                # any homes are drawn. Give each block its own building allowance.
+                budget=1920
+                rows=flight_silhouettes(path,revision,tx,tz)
             for rowid,kind,row in rows:
                 if rowid in drawn:continue
                 if budget<12:break
@@ -1053,26 +1132,13 @@ class Neighborhood:
                     budget-=18
                     continue
                 h,outline,cx,cz,*_=row
-                if not 3<=len(outline)<=(64 if airborne else 24) or authored_building(h,outline,cx,cz):continue
+                if not 3<=len(outline)<=64:continue
                 if 9*len(outline)-6>budget:continue
                 ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
                 from pnw.pike_market import occupies_arcade
                 from pnw.seattle_places import arcade_origin
                 if occupies_arcade(ring,arcade_origin()):continue
-                top=ground(cx/10,cz/10)+h
-                tone=((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60))[(cx+cz)%4]
-                roof_color=(.42,.43,.42)
-                if kind=='house':
-                    tone=((.44,.53,.49),(.63,.58,.48),(.43,.49,.54),(.69,.66,.56))[(cx*73+cz*19)%4]
-                    roof_color=(.30,.28,.26)
-                for a,b in zip(ring,ring[1:]+ring[:1]):
-                    lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
-                    roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
-                    material=.229 if h>28 else .228
-                    if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
-                    face((lo,hi,roof_b,lo,roof_b,roof_a),tone,0. if kind=='house' else material)
-                for tri in roof_faces(ring):
-                    face([(u,top,v) for u,v in tri],roof_color,0.)
+                building_shell(kind,h,cx,cz,ring,ground,face)
                 budget-=9*len(outline)-6
         from pnw.park_wildlife import habitat_sites
         from pnw.seattle_places import nearby_driving_segments
