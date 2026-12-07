@@ -56,6 +56,35 @@ class RoadSurfaceTests(unittest.TestCase):
                 h=sum(surface(field,*p) for p in tri)/3
                 self.assertAlmostEqual(h,surface(field,x,z),delta=.008)
 
+    def test_legacy_bridge_approach_ends_at_first_connected_junction(self):
+        import json,sqlite3,zlib
+        from pnw.seattle_places import clip_traffic_approaches
+        db=sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.execute('CREATE TABLE traffic_cells(tx,tz,way)')
+        db.execute('CREATE TABLE traffic_paths(way,points)')
+        for way,line in enumerate(([(1,1),(10,1),(20,1),(30,1)],[(20,1),(20,15)],[(10,-1),(10,3)])):
+            db.execute('INSERT INTO traffic_paths VALUES(?,?)',(way,zlib.compress(json.dumps(line).encode())))
+            db.execute('INSERT INTO traffic_cells VALUES(0,0,?)',(way,))
+        extension=[(10,1),(20,1),(30,1)]
+        approaches={11:([],extension.copy()),12:([],extension.copy())}
+        clip_traffic_approaches(db,approaches,[(11,'motorway_link',[(0,1),(1,1)]),(12,'footway',[(0,1),(1,1)])])
+        self.assertEqual(approaches[11][1],extension[:2])
+        self.assertEqual(approaches[12][1],extension)
+
+    def test_divided_surface_road_edges_follow_traffic_direction(self):
+        from pnw import regional_roads,traffic
+        routes=[(1,traffic.make_route([(10,10),(10,100)],lane_count=2,decks={},motorway=True)),
+                (2,traffic.make_route([(20,100),(20,10)],lane_count=2,decks={},motorway=True))]
+        routes.extend([(3,traffic.make_route([(80,10),(80,100)],lane_count=3,decks={})),
+                       (4,traffic.make_route([(67,100),(67,10)],lane_count=3,decks={})),
+                       (5,traffic.make_route([(140,10),(140,100)],lane_count=3,decks={}))])
+        segments=[(x,10,0,90,8100,4) for x in (10,20,30,80,67,140)]
+        self.addCleanup(regional_roads.motorway_edges.cache_clear)
+        with (patch.object(traffic,'traffic_tile',return_value=routes),
+              patch.object(regional_roads,'tile',return_value=segments)):
+            self.assertEqual(regional_roads.motorway_edges(None,0,0),{0:1,1:-1,3:1,4:-1})
+
     def test_airport_pavement_has_one_owner_across_cell_boundaries(self):
         from pnw.regional_scenery import airport_road_index,airport_road_quads
         # The middle quad crosses x=0 with its midpoint exactly on the boundary.

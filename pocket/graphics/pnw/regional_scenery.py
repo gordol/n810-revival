@@ -708,7 +708,8 @@ class Neighborhood:
             if not segments and not road_quads and flight_local is None:continue
             style_row=self.db.execute('SELECT data FROM road_styles WHERE tx=? AND tz=?',(tx,tz)).fetchone() if self.road_styles and local else None
             styles=zlib.decompress(style_row[0]) if style_row else ()
-            from pnw.regional_roads import road_joints
+            from pnw.regional_roads import motorway_edges,road_joints
+            edge_directions=motorway_edges(path,tx,tz) if styles else {}
             joints,mouths=road_joints(path,tx,tz)
             junctions={}
             for index,(ax,az,dx,dz,l2,w) in enumerate(segments):
@@ -723,11 +724,17 @@ class Neighborhood:
                 if index<len(styles) and (len(mesh)-start_road)//7<9800:
                     lanes=styles[index]&15
                     directed=styles[index]&16
-                    for divider in range(1,lanes):
+                    direction=edge_directions.get(index) if directed else None
+                    dividers=range(lanes+1) if direction and lanes else range(1,lanes)
+                    for divider in dividers:
+                        edge=divider in (0,lanes)
                         offset=-1+2*divider/lanes
+                        if edge:offset*=1.-.24/w
                         center=not directed and divider==lanes//2
-                        for start in range(0,math.ceil(length),14 if not center else 64):
-                            end=min(length,start+(4 if not center else 64))
+                        yellow=center or (edge and divider==(0 if direction==1 else lanes))
+                        solid=center or edge
+                        for start in range(0,math.ceil(length),64 if solid else 14):
+                            end=min(length,start+(64 if solid else 4))
                             start=max(trim_a,start)
                             end=min(length-trim_b,end)
                             if end<=start:continue
@@ -740,7 +747,7 @@ class Neighborhood:
                             for poly in pavement_faces(corners,field,road_patches):
                                 vs=[(u,ground(u,v)+.064,v) for u,v in poly]
                                 for k in range(1,len(vs)-1):
-                                    face((vs[0],vs[k],vs[k+1]),(.85,.70,.36) if center else (.85,.85,.8),0.)
+                                    face((vs[0],vs[k],vs[k+1]),(.85,.70,.36) if yellow else (.85,.85,.8),0.)
                 road_quads.append(((sx-snx,sz-snz),(ex-enx,ez-enz),(ex+enx,ez+enz),(sx+snx,sz+snz)))
             if flight_local is not None:
                 # Junction centers belong to the tile containing the node, even

@@ -30,6 +30,48 @@ def tile(path,tx,tz):
     return tuple(result)
 
 
+@lru_cache(maxsize=48)
+def motorway_edges(path,tx,tz):
+    """Match ground pavement to the direction of its mapped one-way carriageway."""
+    from pnw.traffic import traffic_tile
+    lines={}
+    for _,route in traffic_tile(path,tx,tz):
+        if route.local:continue
+        indices={k for i in (2*tx,2*tx+1) for j in (2*tz,2*tz+1) for k in route[2].get((i,j),())}
+        for k in indices:
+            x,z,dx,dz,start,lanes,deck=route[0][k]
+            end=route[1][k]
+            if deck!=-1 or lanes<1 or (not route.motorway and lanes<2):continue
+            length=end-start
+            ex,ez=x+dx*length,z+dz*length
+            for i in range(math.floor((min(x,ex)-.2)/32),math.floor((max(x,ex)+.2)/32)+1):
+                for j in range(math.floor((min(z,ez)-.2)/32),math.floor((max(z,ez)+.2)/32)+1):
+                    lines.setdefault((i,j),[]).append((x,z,dx,dz,length,lanes,route.motorway))
+    def has_opposing_lanes(x,z,sn,cs,lanes):
+        # Older packs store trunk roads as ordinary one-way roads. Look to
+        # the driver's left for a parallel, opposite carriageway at road level.
+        for i in range(math.floor((x-26)/32),math.floor((x+26)/32)+1):
+            for j in range(math.floor((z-26)/32),math.floor((z+26)/32)+1):
+                for u,v,dx,dz,length,count,_ in lines.get((i,j),()):
+                    if sn*dx+cs*dz>-.95:continue
+                    along=(x-u)*dx+(z-v)*dz
+                    gap=(x-u)*cs-(z-v)*sn
+                    if 0<=along<=length and 2.<gap<min(26.,1.8*(lanes+count)+8.):return True
+        return False
+
+    directions={}
+    for index,(x,z,dx,dz,l2,_) in enumerate(tile(path,tx,tz)):
+        mx,mz=x+dx*.5,z+dz*.5
+        for u,v,sn,cs,length,lanes,motorway in lines.get((math.floor(mx/32),math.floor(mz/32)),()):
+            along=(mx-u)*sn+(mz-v)*cs
+            dot=dx*sn+dz*cs
+            if (0<=along<=length and abs((mx-u)*cs-(mz-v)*sn)<.2 and
+                    abs(dot)>.99*math.sqrt(l2) and (motorway or has_opposing_lanes(mx,mz,sn,cs,lanes))):
+                directions[index]=1 if dot>0 else -1
+                break
+    return directions
+
+
 def nearby(x,z,radius):
     from pnw.regional_scenery import database_path
     path=database_path().resolve()

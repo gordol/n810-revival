@@ -43,6 +43,7 @@ def bake_approaches(database):
             result=[];used={q,p};length=0.
             while length<105:
                 options=branches(math.floor(p[0]/512),math.floor(p[1]/512),foot).get(p,())
+                if not foot and len(options)>2:break
                 choices=[((p[0]-q[0])*(b[0]-p[0])+(p[1]-q[1])*(b[1]-p[1]),b) for b in options if b not in used]
                 choices=[(dot/(math.dist(q,p)*math.dist(p,b)),b) for dot,b in choices]
                 if not choices:break

@@ -547,6 +547,40 @@ def streets(height,quad,field=None):
             lettering(label,-1.76,bottom+lift,-.025,.48,sign_face,ink,board_width=3.52)
 
 
+def clip_traffic_approaches(db,approaches,records):
+    """Trim legacy baked bridge extensions at the first shared surface junction."""
+    import json
+    import zlib
+    # Only inspect network cells touched by a road extension. Neighbours are
+    # distinct geometric edges; duplicate ways at a tile seam count once.
+    tiles={}
+    for way,kind,points in records:
+        before,after=approaches[way]
+        for start,extension in ((points[0],before),(points[-1],after)):
+            if not extension or kind=='footway':continue
+            for p in (start,*extension):
+                node=tuple(round(v,1) for v in p)
+                tile=tuple(math.floor(v/512) for v in node)
+                tiles.setdefault(tile,{}).setdefault(node,set())
+    joins=set()
+    for tile,nodes in tiles.items():
+        for blob, in db.execute('SELECT points FROM traffic_cells JOIN traffic_paths USING(way) WHERE tx=? AND tz=?',tile):
+            points=json.loads(zlib.decompress(blob))
+            for a,b in zip(points,points[1:]):
+                a,b=tuple(a),tuple(b)
+                if a==b:continue
+                if a in nodes:nodes[a].add(b)
+                if b in nodes:nodes[b].add(a)
+        joins.update(p for p,edges in nodes.items() if len(edges)>2)
+    for way,kind,points in records:
+        if kind=='footway':continue
+        for start,extension in zip((points[0],points[-1]),approaches[way]):
+            for i,p in enumerate((start,*extension)):
+                if tuple(round(v,1) for v in p) in joins:
+                    del extension[i:]
+                    break
+
+
 @lru_cache(maxsize=2)
 def overpasses(include_region=True):
     import json
@@ -575,6 +609,10 @@ def overpasses(include_region=True):
             # Earlier scenery packs assigned every link the single-lane width.
             styles = dict(db.execute('SELECT way,lanes FROM bridge_styles')) if db.execute(
                 "SELECT 1 FROM sqlite_master WHERE name='bridge_styles'").fetchone() else {}
+            if approaches and db.execute("SELECT 1 FROM sqlite_master WHERE name='traffic_cells'").fetchone():
+                legacy=[(way,kind,json.loads(points)) for way,kind,points in
+                        db.execute('SELECT way,kind,points FROM regional_bridges JOIN bridge_approaches USING(way)')]
+                clip_traffic_approaches(db,approaches,legacy)
             for way,name,kind,width,data in db.execute('SELECT way,name,kind,width,points FROM regional_bridges ORDER BY way'):
                 if kind.endswith('_link'):
                     width=max(width,1.8*styles.get(way,0)+.55)
@@ -688,6 +726,10 @@ def bridge_spans(height,include_region=True):
         ramp_profile=(regional or kind=='motorway_link') and not (lead or tail)
         y0=height(*start)+.055 if joins_ground[0] else levels[start,kind=='footway']
         y1=height(*end)+.055 if joins_ground[1] else levels[end,kind=='footway']
+        if regional and (lead or tail):
+            approach_start=height(*path[0])+.055 if lead else y0
+            approach_end=height(*path[-1])+.055 if tail else y1
+            approach_grade=max(.085,abs(approach_end-approach_start)/(lead_len+total+tail_len))
         def elevation(point,d):
             if ramp_profile and not all(joins_ground):
                 return y0+(y1-y0)*max(0.,min(1.,d/total))
@@ -708,6 +750,9 @@ def bridge_spans(height,include_region=True):
                 rise=min(max(0.,deck-chord),total*.08/3.)
                 return chord+rise*weight
             result=bed+(deck-bed)*weight
+            if regional and (lead or tail):
+                result=min(result,approach_start+approach_grade*(d+lead_len),
+                           approach_end+approach_grade*(total+tail_len-d))
             if ramp_profile:
                 grade_limit=max(.08,abs(y1-y0)/total)
                 result=min(result,y0+grade_limit*d,y1+grade_limit*(total-d))
@@ -1579,11 +1624,11 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
         if passage:
             chain+=length
             continue
-        if kind!='footway':strip(half-.55,.012,half-.42,.012,(.89,.87,.77))
         if kind!='footway':
             lanes,backward,reverse=bridge_stripes().get(bridge,(max(1,round((half-.55)/1.8)),
                 0 if kind.endswith('_link') or kind=='motorway' or half<3. else max(1,round((half-.55)/3.6)),False))
             stripe_color=(.86,.74,.40)
+            strip(half-.55,.018,half-.42,.018,stripe_color if backward==0 and reverse else (.86,.86,.83))
             strip(-half+.35,.018,-half+.48,.018,stripe_color if backward==0 and not reverse else (.86,.86,.83))
             for lane in range(1,lanes):
                 stripe=-half+.55+(2*half-1.1)*lane/lanes
