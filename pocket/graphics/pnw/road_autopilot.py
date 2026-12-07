@@ -61,7 +61,28 @@ class RouteDriver:
             if gap<=8 and math.cos(heading-angle)>.35:choices.append((gap,i))
         self.leg=min(choices)[1] if choices else None
 
-    def controls(self,x,z,heading,speed,clearance):
+    def lane_ahead(self,x,z,reach):
+        """Lane segments ahead, with distance measured from the center of the car."""
+        lane=[]
+        distance=0.
+        u,v=x,z
+        for i in range(self.leg,len(self.route)-1):
+            a,b=self.route[i],self.route[i+1]
+            dx,dz=b[0]-a[0],b[1]-a[1]
+            length=math.hypot(dx,dz)
+            if not length:continue
+            # The same right-hand lane offset used by the steering lookahead.
+            ex,ez=b[0]+1.4*dz/length,b[1]-1.4*dx/length
+            lx,lz=ex-u,ez-v
+            span=math.hypot(lx,lz)
+            if span<.1 or lx*dx+lz*dz<=0.:continue
+            lane.append((u,v,lx/span,lz/span,span,distance))
+            distance+=span
+            if distance>=reach:break
+            u,v=ex,ez
+        return lane
+
+    def controls(self,x,z,heading,speed,traffic_speed):
         if self.pickup:
             # The test stages a stopped car directly behind the rear lift.
             # Stop reversing at the bumper even if the cable cannot attach.
@@ -96,10 +117,11 @@ class RouteDriver:
         tx+=dx*min(left,ahead)+1.4*dz
         tz+=dz*min(left,ahead)-1.4*dx
         angle=math.remainder(math.atan2(tx-x,tz-z)-heading,math.tau)
-        clearance=max(0.,clearance-2.)
         if remaining<1.5 and abs(speed)<.35:return None
-        clearance=min(clearance,max(0.,remaining-1.))
-        turn_limit=limit/(1.+2.5*abs(angle)) if abs(angle)>.05 else limit
-        target=min(turn_limit,math.sqrt(5.*clearance))
+        # Pure pursuit curvature depends on both bearing and lookahead distance.
+        # Small corrections on a straight can be made at highway speed.
+        curvature=2.*abs(math.sin(angle))/max(1.,math.hypot(tx-x,tz-z))
+        turn_limit=math.sqrt(3./max(.001,curvature))
+        target=min(limit,turn_limit,traffic_speed,math.sqrt(5.*max(0.,remaining-1.)))
         steer=max(-1.,min(1.,angle*2.4))
         return steer,target

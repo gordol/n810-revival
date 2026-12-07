@@ -2472,11 +2472,11 @@ class RainierView:
             previous_damage=road.damage
             entering=self.door_transition and self.door_transition[3] and self.age-self.door_transition[0]<.85
             patrol_before=road.patrol
-            clearance=math.inf
+            traffic_speed=math.inf
             if road.autopilot:
                 parked=(b for _,b in self.service_bodies(*old,max(65.,road.speed**2/5.+15.)))
-                clearance=self.traffic.driving_clearance(road,self.walk_height(*old),parked)
-            owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks,clearance)
+                traffic_speed=self.traffic.driving_speed_limit(road,self.walk_height(*old),parked)
+            owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks,traffic_speed)
             if (road.actor_kind==62 and -2.<=road.speed<-.05 and self.age>=self.hook_retry
                     and not (self.winch and self.winch.load)):
                 self.hook_retry=self.age+.25

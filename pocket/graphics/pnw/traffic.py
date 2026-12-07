@@ -962,18 +962,43 @@ class Traffic:
         self.visible=sorted(visible)
         return self.visible
 
-    def driving_clearance(self,road,height,parked):
+    def driving_speed_limit(self,road,height,parked):
         length=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]
-        gap=signal_clearance(self.signals,road.x,road.z,height,road.heading,road.speed,length,0.,0.,math.inf)
-        sn,cs=math.sin(road.heading),math.cos(road.heading)
+        bar=signal_clearance(self.signals,road.x,road.z,height,road.heading,road.speed,length,0.,0.,math.inf)
+        limit=math.sqrt(5.*max(0.,bar-2.))
+        reach=max(35.,road.speed**2/5.+15.)
+        lane=road.autopilot.lane_ahead(road.x,road.z,reach)
+        deck=getattr(road.bridge_roads,'deck',None)
         for group in (self.bodies.values(),self.wrecks.values(),parked):
             for body in group:
-                if abs(body.elevation-height)>2.7:continue
-                dx,dz=body.x-road.x,body.z-road.z
-                along=dx*sn+dz*cs
-                if along>0 and abs(dx*cs-dz*sn)<body.radius+1.:
-                    gap=min(gap,max(0.,along-length-body.length-2.))
-        return gap
+                if math.hypot(body.x-road.x,body.z-road.z)>reach+body.length:continue
+                same_deck=deck is not None and deck>=0 and deck==getattr(body,'deck',None)
+                if not same_deck and abs(body.elevation-height)>2.7:continue
+                sn,cs=math.sin(body.heading),math.cos(body.heading)
+                for x,z,dx,dz,span,start in lane:
+                    ux,uz=body.x-x,body.z-z
+                    along=ux*dx+uz*dz
+                    if along<0 or along>span:continue
+                    aligned=abs(sn*dx+cs*dz)
+                    sideways=abs(sn*dz-cs*dx)
+                    width=aligned*body.radius+sideways*body.length
+                    # A motorcycle anywhere in our lane is a leader, even
+                    # before its wheels intersect the predicted tire tracks.
+                    if abs(ux*dz-uz*dx)>max(1.8,1.+width):continue
+                    gap=start+along-length-(aligned*body.length+sideways*body.radius)-4.
+                    pace=max(0.,body.vx*dx+body.vz*dz)
+                    # Match a moving leader. Open a short following gap gradually
+                    # when speeds already match, and brake for actual closure.
+                    closing=max(0.,road.speed-pace)
+                    safe=math.sqrt(max(0.,pace**2+5.*(gap-.65*closing)))
+                    if pace>0.:
+                        following=pace+max(-1.,(gap-1.2*road.speed)*.35)
+                        # Creating headway is a gradual speed adjustment. Only
+                        # the stopping-distance bound may demand hard braking.
+                        safe=min(safe,max(0.,road.speed-1.5,following))
+                    limit=min(limit,safe)
+                    break
+        return limit
 
     def car_ahead(self,road,elevation):
         sn,cs=math.sin(road.heading),math.cos(road.heading)

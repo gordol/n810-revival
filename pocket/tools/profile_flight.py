@@ -73,7 +73,7 @@ def trace_drive(args,run,RainierView,Neighborhood):
     from pnw.vehicle_impact import StreetObstacles
     trace=FlightTrace()
     for owner,name,label in ((RainierView,'poll','Update outing'),(Traffic,'update','Update traffic'),
-            (RouteDriver,'controls','Autopilot controls'),(Traffic,'driving_clearance','Autopilot clearance'),
+            (Traffic,'driving_speed_limit','Autopilot clearance'),
             (RainierView,'prepare_flight_elevation','Request terrain'),(RainierView,'present_flight_elevation','Publish terrain'),
             (RainierView,'present_city_tiles','Upload city tiles'),(Neighborhood,'drive','Select neighborhood'),
             (Neighborhood,'update','Build or reuse neighborhood'),(StreetObstacles,'__init__','Index scene collisions'),
@@ -83,6 +83,14 @@ def trace_drive(args,run,RainierView,Neighborhood):
         setattr(owner,name,trace.timed(getattr(owner,name),label))
     Neighborhood.prepare_drive=staticmethod(trace.timed(Neighborhood.prepare_drive,'Prepare neighborhood on worker'))
     Neighborhood.prepare_bore=staticmethod(trace.timed(Neighborhood.prepare_bore,'Prepare tunnel on worker'))
+    controls=RouteDriver.controls
+    speed_request={}
+    def trace_controls(pilot,x,z,heading,speed,traffic_speed):
+        command=controls(pilot,x,z,heading,speed,traffic_speed)
+        speed_request.update(target_mps=command[1] if command else None,
+                             traffic_limit_mps=traffic_speed if math.isfinite(traffic_speed) else None)
+        return command
+    RouteDriver.controls=trace.timed(trace_controls,'Autopilot controls')
     draw_scene=trace.timed(RainierView.draw_rainier,'Scene frame')
     viewport=None
     previous_frame=None
@@ -107,7 +115,8 @@ def trace_drive(args,run,RainierView,Neighborhood):
             previous_frame=start
             trace.events.append(dict(name='Drive position',ph='i',s='t',pid=os.getpid(),tid=threading.get_ident(),
                                      ts=start/1000,args=dict(x=road.x,z=road.z,speed_mps=road.speed,
-                                     deck=getattr(road.bridge_roads,'deck',None),autopilot=bool(road.autopilot))))
+                                     deck=getattr(road.bridge_roads,'deck',None),autopilot=bool(road.autopilot),
+                                     brake_pressure=road.brake_pressure,**(speed_request if road.autopilot else {}))))
         else:previous_frame=None
         return rect
     RainierView.draw_rainier=draw

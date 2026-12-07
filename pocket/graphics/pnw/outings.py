@@ -630,7 +630,7 @@ class StreetRide:
         if self.autopilot:self.autopilot=None
         else:self.cruise=not self.cruise
 
-    def advance(self,dt,sticks,clearance=math.inf):
+    def advance(self,dt,sticks,traffic_speed=math.inf):
         steer=max(-1.,min(1.,sticks[0]+self.drag[0]+('right' in self.keys)-('left' in self.keys)))
         pedal=max(-1.,min(1.,-sticks[1]+self.drag[1]+('up' in self.keys)-('down' in self.keys)))
         maximum={'car':12.,'motorcycle':16.,'bicycle':6.,'scooter':5.5,'sports-car':62.}[self.kind]
@@ -644,14 +644,19 @@ class StreetRide:
             if abs(steer)>.12 or abs(pedal)>.12 or self.autopilot.route is not self.shop_route:
                 self.autopilot=None
             else:
-                command=self.autopilot.controls(self.x,self.z,self.heading,self.speed,clearance)
+                command=self.autopilot.controls(self.x,self.z,self.heading,self.speed,traffic_speed)
                 if command is None:
                     self.autopilot=None
                     if abs(self.speed)<.35:self.speed=0.
                 else:
                     steer,limit=command
                     target=min(maximum,limit)
-                    pedal=1. if self.speed<=target+.2 else -min(1.,(self.speed-target)*.5)
+                    overspeed=self.speed-target
+                    # Use ordinary service braking to adjust cruise speed. Keep
+                    # full braking available for an unexpectedly close obstacle.
+                    service=min(.32,overspeed*.17)
+                    urgent=max(0.,self.speed-traffic_speed-1.5)*.23
+                    pedal=1. if overspeed<=.2 else -min(1.,service+urgent)
         if self.assist:target=max(0.,min(5.,target))
         else:target=max(-2.5,target)
         change=(target-self.speed)*(-math.expm1(-dt*(3 if target==0 else 1.4)))

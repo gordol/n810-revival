@@ -34,7 +34,7 @@ class TrafficDriveTests(unittest.TestCase):
         sim=traffic.Traffic()
         sim.signals=[(0.,35.,0.,(RED,GREEN),0.)]
         def tick():
-            road.advance(.05,(0.,0.),sim.driving_clearance(road,0.,()))
+            road.advance(.05,(0.,0.),sim.driving_speed_limit(road,0.,()) if road.autopilot else math.inf)
         for _ in range(350):tick()
         self.assertTrue(24.<road.z<30.)
         self.assertLess(road.speed,.05)
@@ -43,6 +43,62 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertIsNone(road.autopilot)
         self.assertEqual(road.speed,0.)
         self.assertLess(math.dist((road.x,road.z),road.shop_route[-1]),3.)
+
+    def test_merge_follows_a_moving_leader_and_brakes_for_a_stopped_one(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        road=StreetRide('sr99-northbound')
+        road.x,road.z,road.heading,road.speed=1.4,0.,0.,24.
+        road.route=road.shop_route=((0.,0.),(0.,700.))
+        road.toggle_autopilot()
+        traffic_ahead=traffic.Traffic()
+        lead=Body(1.4,12.,0.,0.,24.,0.,1500.,2.3,.95)
+        for _ in range(160):
+            speed=road.speed
+            road.advance(.05,(0.,0.),traffic_ahead.driving_speed_limit(road,0.,(lead,)))
+            lead.z+=lead.vz*.05
+            self.assertLess((speed-road.speed)/.05,2.)
+            self.assertGreater(lead.z-road.z,10.)
+        self.assertGreater(lead.z-road.z,18.)
+        lead.z,lead.vz=road.z+50.,0.
+        for _ in range(350):
+            road.advance(.05,(0.,0.),traffic_ahead.driving_speed_limit(road,0.,(lead,)))
+            self.assertGreater(lead.z-road.z,4.7)
+        self.assertLess(road.speed,.1)
+
+    def test_motorcycle_offset_in_the_merge_lane_is_detected_early(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        road=StreetRide('sr99-northbound')
+        road.x,road.z,road.heading,road.speed=1.4,0.,0.,23.
+        road.route=road.shop_route=((0.,0.),(0.,180.))
+        road.toggle_autopilot()
+        bike=Body(-.15,54.,0.,0.,10.,0.,260.,1.,.36)
+        sim=traffic.Traffic()
+        self.assertLess(sim.driving_speed_limit(road,0.,(bike,)),road.speed)
+        bike.x=1.4-3.6
+        self.assertEqual(sim.driving_speed_limit(road,0.,(bike,)),math.inf)
+
+    def test_obstacles_follow_the_route_around_a_bend(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        road=StreetRide('sr99-northbound')
+        road.x,road.z,road.heading,road.speed=1.4,0.,0.,20.
+        road.route=road.shop_route=((0.,0.),(0.,20.),(25.,45.),(50.,70.))
+        road.toggle_autopilot()
+        scene=traffic.Traffic()
+        car=Body(1.4,45.,0.,0.,0.,0.,1500.,2.,.95)
+        self.assertEqual(scene.driving_speed_limit(road,0.,(car,)),math.inf)
+        car.x=26.
+        self.assertLess(scene.driving_speed_limit(road,0.,(car,)),road.speed)
+
+    def test_highway_lane_correction_does_not_trigger_a_brake_step(self):
+        from pnw.road_autopilot import RouteDriver
+        pilot=RouteDriver(((0.,0.),(0.,600.)),1.4,0.,0.,limit=55*.44704)
+        for heading in (.049,.051):
+            steer,target=pilot.controls(1.4,100.,heading,55*.44704,math.inf)
+            self.assertLess(steer,0.)
+            self.assertAlmostEqual(target,55*.44704)
 
     def test_destination_autopilot_hands_back_manual_control(self):
         from pnw.outings import StreetRide
