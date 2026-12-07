@@ -84,6 +84,9 @@ class TunnelTests(unittest.TestCase):
             bridge_sections([span],lambda *_:0.,lambda p,c,m:faces.append((p,c,m)),
                             lambda *a,**k:None,{}.get)
         bulbs=[points for points,_,material in faces if material==.247]
+        housings=[ps for ps,color,_ in faces if color==(.42,.43,.40)]
+        self.assertEqual(len(housings),len(bulbs))
+        self.assertTrue(all(max(y for _,y,_ in ps)-min(y for _,y,_ in ps)>.1 for ps in housings))
         self.assertEqual(len(bulbs),6)
         for points in bulbs:
             self.assertTrue(all(y>4. and abs(x)>3. for x,y,z in points))
@@ -91,6 +94,45 @@ class TunnelTests(unittest.TestCase):
         yellow=[points for points,color,_ in faces if color==(.94,.73,.27)]
         self.assertEqual(len(yellow),2)
         self.assertTrue(all(y<.03 and abs(x)<.25 for pts in yellow for x,y,z in pts))
+
+    def test_tunnel_lane_drop_keeps_both_through_lanes_full_width(self):
+        # The Royal Brougham merge feeds a two-lane bore. Bake one span
+        # at a time as the regional tile builder can do at the shared node.
+        rows=[(1,'tunnel',6.6,(0.,z),(0.,z+4),4.,0.,0.) for z in range(0,124,4)]
+        rows += [(2,'tunnel',4.75,(0.,124.),(0.,140.),16.,0.,0.)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(lambda *_:0.)
+        def paint_at(span,station):
+            faces=[]
+            bridge_sections([span],lambda *_:0.,lambda ps,c,m:faces.append(ps),
+                            lambda *a:None,{}.get,roads=roads)
+            return sorted(round(sum(xs)/len(xs),3) for ps in faces
+                          if all(abs(y-.018)<1e-8 for _,y,_ in ps)
+                          and (xs:=[x for x,_,z in ps if z==station]))
+        with patch('pnw.seattle_places.passage_stripes',side_effect=lambda _,n:(n,0,False)):
+            middle=paint_at(rows[24],96.)
+            tip=paint_at(rows[-2],124.)
+            continued=paint_at(rows[-1],124.)
+        self.assertEqual(len(middle),4)
+        self.assertAlmostEqual(middle[1]-middle[0],3.7,places=3)
+        self.assertAlmostEqual(middle[2]-middle[1],3.7,places=3)
+        self.assertTrue(0.<middle[3]-middle[2]<3.7)
+        self.assertEqual(tip,[-3.7,0.,3.7,3.7])
+        self.assertEqual(continued,[-3.7,0.,3.7])
+
+    def test_emergency_bay_widens_only_the_shoulder(self):
+        rows=[(1,'tunnel',4.75,(0.,z),(0.,z+4),4.,0.,0.) for z in range(0,600,4)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(lambda *_:0.)
+        with patch('pnw.seattle_places.passage_stripes',return_value=(2,0,False)):
+            for station,width in ((240,4.75),(276,6.25),(300,7.75)):
+                faces=[]
+                bridge_sections([rows[station//4]],lambda *_:0.,lambda ps,c,m:faces.append(ps),
+                                lambda *a:None,{}.get,roads=roads)
+                self.assertEqual(max(x for x,y,z in faces[0] if z==station),width)
+                paint=[ps for ps in faces if all(abs(y-.018)<1e-8 for _,y,_ in ps)]
+                centers=sorted(round(sum(p[0] for p in ps)/4,3) for ps in paint)
+                self.assertEqual(centers,[-3.7,0.,3.7])
 
     def test_walls_meet_at_width_change_and_bay_is_on_one_side(self):
         spans=[(1,'tunnel',6.6,(0.,0.),(0.,20.),20.,0.,0.)]

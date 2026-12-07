@@ -1180,6 +1180,53 @@ def passage_stripes(bridge, lanes):
     return lanes,0,False
 
 
+def passage_lane_tapers(roads, bridge, lanes, backward, reverse):
+    """Find one-lane drops into a connected, narrower one-way bore."""
+    if roads is None or backward or lanes < 2:
+        return ()
+    whole = roads.regional_spans[bridge]
+    ends = (whole[0][3], whole[-1][4])
+    tapers = []
+    for end, node in enumerate(ends):
+        adjacent = roads.joins[node] - {bridge}
+        if len(adjacent) != 1 or (bridge, node) not in roads.passage_ends:
+            continue
+        other = adjacent.pop()
+        rows = roads.regional_spans[other]
+        half = rows[0][2]
+        count = round((half - PASSAGE_SHOULDER) / PASSAGE_HALF_LANE)
+        if count != lanes - 1:
+            continue
+        count, opposing, reversed_way = passage_stripes(other, count)
+        if opposing or count != lanes - 1:
+            continue
+        # A continuation leaves the node in the same travel direction.
+        enters_here = bool(end) == bool(reverse)
+        other_enters_here = (rows[-1][4] == node) == bool(reversed_way)
+        if enters_here == other_enters_here:
+            continue
+        side = -1 if reverse else 1
+        # If a ramp joins at the other end, its approach gives the side
+        # occupied by the auxiliary lane, including left-side merges.
+        fork = ends[1-end]
+        branches = roads.joins[fork] - {bridge}
+        if len(branches) == 2:
+            main, ramp = sorted(branches, key=lambda k: roads.regional_spans[k][0][2], reverse=True)
+            def tip(owner):
+                spans = roads.regional_spans[owner]
+                return spans[0][4] if spans[0][3] == fork else spans[-1][3]
+            if roads.regional_spans[ramp][0][2] < roads.regional_spans[main][0][2]:
+                a, b = tip(main), tip(ramp)
+                span = whole[-1] if end == 0 else whole[0]
+                dx, dz = span[4][0]-span[3][0], span[4][1]-span[3][1]
+                # Compare unit tangents so unequal sample spacing has no effect.
+                def lateral(point):
+                    return ((point[0]-fork[0])*dz - (point[1]-fork[1])*dx) / math.dist(point, fork)
+                side = 1 if lateral(b) > lateral(a) else -1
+        tapers.append((end, side))
+    return tapers
+
+
 def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None):
     def normal(span):
         a,b,length=span[3:6]
@@ -1203,6 +1250,10 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
         if index:edges[0]=joint(normal(whole[index-1]),normals[0])
         after=index+len(spans)
         if after<len(whole):edges[-1]=joint(normals[-1],normal(whole[after]))
+    kind, half = spans[0][1:3]
+    if kind in ('tunnel','cut'):
+        lanes,backward,reverse=passage_stripes(spans[0][0],max(1,round((half-PASSAGE_SHOULDER)/PASSAGE_HALF_LANE)))
+        tapers=passage_lane_tapers(roads,spans[0][0],lanes,backward,reverse)
     next_pier=16.+32.*max(0,math.ceil((chain-16.)/32.))
     for i,(bridge,kind,half,(x,z),(ex,ez),length,base,grade) in enumerate(spans):
         dx,dz=(ex-x)/length,(ez-z)/length
@@ -1260,11 +1311,12 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             while next_pier<chain:next_pier+=32.
             continue
         if passage:
-            def band_at(first,last,left,right,rise,color,material=0.):
+            def band_at(first,last,left,right,rise,color,material=0.,end_shift=0.,right_rise=None):
                 points=[]
-                for distance,lateral in ((first,left),(last,left),(last,right),(first,right)):
-                    a=section_point(0,lateral,rise)
-                    b=section_point(1,lateral,rise)
+                top=rise if right_rise is None else right_rise
+                for distance,lateral,h in ((first,left,rise),(last,left,rise),(last,right,top),(first,right,top)):
+                    a=section_point(0,lateral,h)
+                    b=section_point(1,lateral+end_shift,h)
                     points.append(tuple(u+(v-u)*distance/length for u,v in zip(a,b)))
                 quad(points,color,material)
 
@@ -1280,19 +1332,32 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                             for side in (-1,1):
                                 rail=side*(half-.65)
                                 band_at(start,end,rail-.19,rail+.19,4.98,(.26,.27,.25),.248)
+                                lip=rail-side*.19
+                                band_at(start,end,lip,lip,4.98,(.42,.43,.40),.248,right_rise=5.1)
                                 band_at(start,end,rail-.115,rail+.115,4.95,(1.,.90,.68),.247)
                         at+=12.
             if not coarse:
-                lanes=max(1,round((half-PASSAGE_SHOULDER)/PASSAGE_HALF_LANE))
-                lanes,backward,reverse=passage_stripes(bridge,lanes)
                 paved=half-PASSAGE_SHOULDER
                 white=(.88,.88,.82)
                 yellow=(.94,.73,.27)
                 for j in range(lanes+1):
                     offset=paved*(2*j/lanes-1)
+                    shifts=[0.,0.]
+                    for end,side in tapers:
+                        # Move the through stripes together, closing only the
+                        # auxiliary lane. At the join both edge lines and all
+                        # through dividers coincide with the narrower bore.
+                        outer = j == (lanes if side > 0 else 0)
+                        delta = side * PASSAGE_HALF_LANE * (-1 if outer else 1)
+                        run = min(45., total/2)
+                        for k,station in enumerate((chain,chain+length)):
+                            distance = total-station if end else station
+                            shifts[k] += delta*max(0.,1.-distance/run)
+                    offset+=shifts[0]
+                    change=shifts[1]-shifts[0]
                     if j in (0,lanes):
                         color=yellow if backward==0 and j==(lanes if reverse else 0) else white
-                        strip(offset-.065,.018,offset+.065,.018,color)
+                        band_at(0.,length,offset-.065,offset+.065,.018,color,end_shift=change)
                     elif j==backward:
                         for side in (-1,1):
                             center=offset+side*.14
@@ -1301,7 +1366,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                         at=-(chain%12.)
                         while at<length:
                             start,end=max(0.,at),min(length,at+4.)
-                            if start<end:band_at(start,end,offset-.065,offset+.065,.018,white)
+                            if start<end:band_at(start,end,offset-.065,offset+.065,.018,white,end_shift=change)
                             at+=12.
         else:strip(-half,-.8,half,-.8,(.27,.28,.27))
         for side in (-1,1):
