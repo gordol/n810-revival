@@ -55,6 +55,49 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertIsNone(road.autopilot)
         self.assertGreater(road.steer,0.)
 
+    def test_tunnel_destinations_do_not_create_or_complete_a_delivery(self):
+        from pnw.outings import StreetRide
+        for direction in ('northbound','southbound'):
+            road=StreetRide('sr99-'+direction)
+            road.x,road.z=road.route[-1]
+            road.advance(.05,(0.,0.))
+            self.assertIsNone(road.delivery_goal)
+            self.assertFalse(road.delivered)
+        market=StreetRide('car')
+        market.x,market.z=market.delivery_goal
+        market.advance(.05,(0.,0.))
+        self.assertTrue(market.delivered)
+
+    def test_sedan_and_wrecker_keep_parking_lock_and_limit_highway_steering(self):
+        from pnw.outings import StreetRide
+        for kind in (14,62):
+            road=StreetRide('sr99-northbound')
+            road.actor_kind=kind
+            for speed in (1.,45*.44704):
+                road.speed,road.steer,road.heading=speed,1.,0.
+                road.advance(.05,(1.,0.))
+                yaw_rate=road.heading/.05
+                if speed==1.:
+                    self.assertGreater(yaw_rate,.15)
+                else:self.assertLessEqual(yaw_rate*road.speed,7.51)
+            road.speed=0.
+            road.advance(.1,(0.,-1.))
+            self.assertTrue(0.<road.speed<=.36)
+
+    def test_walker_steps_aside_at_creeping_speed(self):
+        from pnw.foot_contacts import FootContacts
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        people=FootContacts()
+        person=Body(0.,2.5,0.,0.,0.,0.,75.,.32,.32)
+        person.walker_key=(0,123)
+        road=StreetRide('sr99-northbound')
+        road.x,road.z,road.heading,road.speed=0.,.1,0.,1.
+        road.strike_walkers((0.,0.),0.,[person],people.hit)
+        self.assertEqual((road.speed,road.z),(1.,.1))
+        self.assertIn(person.walker_key,people.dodges)
+        self.assertFalse(people.incidents)
+
     def test_sr99_driver_reaches_limit_and_stops_after_short_final_segment(self):
         from pnw.outings import StreetRide
         road = StreetRide('sr99-northbound')

@@ -192,6 +192,9 @@ BODY_SIZE={62:(2.6,1.95),61:(2.05,1.54),5:(2.95,2.64),9:(2.33,1.61),10:(2.25,1.1
            18:(2.24,1.51),19:(1.02,1.),22:(2.04,1.54),23:(2.44,1.63),
            24:(2.61,1.95),25:(2.62,1.83),39:(1.1,1.25),40:(1.08,1.27),41:(1.78,1.52),42:(1.24,1.78),43:(.94,1.13)}
 
+# Unoccupied bicycle, scooter, motorcycle, dirt bike and moped masses in kg.
+PARKED_CYCLE_MASS={13:16.,57:18.,19:195.,40:110.,43:85.}
+
 def vehicle_type(identity,household=False):
     # Mix consecutive spawn IDs before indexing the weighted lookup.
     seed=identity & 0xffffffff
@@ -986,7 +989,7 @@ class Traffic:
         self.wrecks.pop(key,None)
         self.tows.pop(key,None)
 
-    def strike(self,road,previous,elevation=None,damage=True,stationary=()):
+    def strike(self,road,previous,elevation=None,damage=True,stationary=(),cycles=()):
         sn,cs=math.sin(road.heading),math.cos(road.heading)
         player=Body(*previous,road.heading,road.speed*sn+road.slip*cs,road.speed*cs-road.slip*sn,
                     road.spin,{11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.,13:90.,57:85.}.get(road.actor_kind,1500.),
@@ -1008,6 +1011,17 @@ class Traffic:
                         road.speed,road.slip=vx*sn+vz*cs,vx*cs-vz*sn
                         road.cruise=False
                     return
+            for cycle,body in cycles:
+                if elevation is not None and abs(elevation-body.elevation)>2.7:continue
+                if not contact(player,body):continue
+                collide(player,body)
+                cycle.x,cycle.z=body.x,body.z
+                cycle.parked_motion=body
+                road.x,road.z=player.x,player.z
+                road.speed,road.slip=player.vx*sn+player.vz*cs,player.vx*cs-player.vz*sn
+                road.spin=player.spin
+                if damage:road.damage=player.damage
+                return
             for key,body in (*self.bodies.items(),*self.wrecks.items()):
                 tow=self.tows.get(key)
                 if tow and tow.driver is road:continue

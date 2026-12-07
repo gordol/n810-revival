@@ -429,23 +429,19 @@ class StreetRide:
         distance=math.hypot(dx,dz)
         candidates=[p for p in people if abs(p.elevation-elevation)<1.8 and
                     math.hypot(p.x-car.x,p.z-car.z)<length+distance+1.5]
-        if not candidates:return
+        if not candidates or distance < 1e-6:return
         steps=max(1,math.ceil(distance/.35))
         for step in range(1,steps+1):
             car.x=previous[0]+dx*step/steps
             car.z=previous[1]+dz*step/steps
             hit=[p for p in candidates if contact(car,p)]
-            if hit and abs(self.speed)>=2.:
-                for person in hit:
-                    on_hit(person,abs(self.speed),math.atan2(dx,dz))
+            if not hit:continue
+            for person in hit:
+                on_hit(person,abs(self.speed),math.atan2(dx,dz))
+                if abs(self.speed)>=2.:
                     self.speed*=.95 if car.radius>.5 else .74
-                candidates=[p for p in candidates if p not in hit]
-                if not candidates:return
-            elif hit:
-                self.x=previous[0]+dx*(step-1)/steps
-                self.z=previous[1]+dz*(step-1)/steps
-                self.speed=self.slip=self.spin=0.
-                return
+            candidates=[p for p in candidates if p not in hit]
+            if not candidates:return
 
     def __init__(self,kind):
         import os
@@ -479,6 +475,8 @@ class StreetRide:
             gx,gz=market_visit.site('golf')
             self.route=((gx-5,gz-10),(gx-5,gz+25))
             self.assist=False
+        self.delivery_goal = self.route[-1] if kind.removeprefix('tacoma-') in ('car','motorcycle','bicycle','scooter') else None
+        self.parked_motion = None
         self.x,self.z=self.route[0]
         self.leg=1
         self.heading=self.bearing(self.route[1])
@@ -657,7 +655,9 @@ class StreetRide:
         if self.assist:target=max(0.,min(5.,target))
         else:target=max(-2.5,target)
         change=(target-self.speed)*(-math.expm1(-dt*(3 if target==0 else 1.4)))
-        if self.kind=='sports-car':change=max(-11*dt,min(({61:2.4,11:2.,12:1.5,17:4.,62:3.,18:9.}.get(self.actor_kind,7.))*(1.3 if self.tuned else 1.)*dt,change))
+        if self.kind=='sports-car' or self.tunnel_drive:
+            acceleration={61:2.4,11:2.,12:1.5,17:4.,62:3.,18:9.}.get(self.actor_kind,3.5 if self.kind=='car' else 7.)
+            change=max(-11*dt,min(acceleration*(1.3 if self.tuned else 1.)*dt,change))
         pressure=max(0.,-pedal)
         self.brake_pressure+=(pressure-self.brake_pressure)*(-math.expm1(-dt*18))
         if pressure==0:self.brake_hold=False
@@ -694,7 +694,10 @@ class StreetRide:
         else:
             wheelbase={'car':2.6,'motorcycle':1.45,'bicycle':1.1,'scooter':1.,'sports-car':2.65}[self.kind]
             wheelbase={61:2.40,19:1.45,39:1.25,40:1.44,41:2.1,42:1.65,43:1.2}.get(self.actor_kind,wheelbase)
-            steer_angle=.48/(1.+abs(self.speed)*.075) if self.kind=='sports-car' else .48
+            steer_angle=.48/(1.+abs(self.speed)*.075)
+            if self.kind=='car' and not two_wheels:
+                # Full lock while parking, bounded lateral acceleration at road speed.
+                steer_angle=min(steer_angle,math.atan2(7.5*wheelbase,self.speed**2))
             if two_wheels:
                 # Limit lateral acceleration as speed rises. At walking pace the
                 # fork still reaches full lock for tight turns.
@@ -715,7 +718,7 @@ class StreetRide:
             if position:
                 self.leg=min(len(self.route)-1,1+bisect_right(corridor_path()[1],position[0]+8.))
             self.advance_patrol(dt)
-        if abs(self.speed)<.5 and math.dist((self.x,self.z),self.route[-1])<6:self.delivered=True
+        if not self.tunnel_drive and abs(self.speed)<.5 and math.dist((self.x,self.z),self.route[-1])<6:self.delivered=True
         if two_wheels and dt>0:
             rate=math.remainder(self.heading-previous_heading,math.tau)/dt
             if self.actor_kind==13 and target>0:

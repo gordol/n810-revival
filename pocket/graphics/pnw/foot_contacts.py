@@ -52,6 +52,12 @@ class FootContacts:
     def hit(self,body,speed,heading):
         from pnw.street_rescue import Casualty
         key=body.walker_key
+        if speed<2.:
+            # A walking-speed nudge gives the walker room to step aside.
+            side=1 if key[1]%2 else -1
+            self.dodges.setdefault(key,((self.age or 0.)+1.4,body.x+side*math.cos(heading)*2.,
+                                        body.z-side*math.sin(heading)*2.))
+            return
         if key not in self.incidents:
             self.incidents[key]=Casualty(body,speed,heading,self.age or 0.)
             self.people.pop(key,None)

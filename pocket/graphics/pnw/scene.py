@@ -20,7 +20,7 @@ from pnw.river_detail import RiverQuality, shade_tree
 from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spruce_sprays, trail_cover
 from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understory
 from pnw import fremont_troll, market_visit
-from pnw.traffic import BODY_SIZE,vehicle_type,vehicle_paint
+from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,vehicle_type,vehicle_paint
 from pnw.locomotion import FootGait
 from pnw import coastal_sites, ferries, rail
 from pnw.outings import AIRCRAFT,AIR_SPORTS,start_sport,HANGAR,BAYS,ExploreMenu,PauseMenu,regional_vehicle
@@ -1125,13 +1125,21 @@ class RainierView:
             if getattr(car,'tow_job',None):
                 yield car.tow_job,car,None
 
-    def service_bodies(self,x,z,reach):
+    def parked_body(self,car):
         from pnw.vehicle_impact import Body
+        body=car.parked_motion
+        if body is None:
+            cycle=car.actor_kind in PARKED_CYCLE_MASS
+            length=BODY_SIZE.get(car.actor_kind,(2.2,1.45))[0]
+            body=Body(car.x,car.z,car.heading,0.,0.,0.,PARKED_CYCLE_MASS.get(car.actor_kind,1500.),length,.36 if cycle else 1.)
+        body.elevation=self.parked_level(car)
+        return body
+
+    def service_bodies(self,x,z,reach):
         for car in self.parked_cars:
             length=BODY_SIZE.get(car.actor_kind,(2.2,1.45))[0]
-            if math.hypot(x-car.x,z-car.z)>reach+length:continue
-            radius=.32 if car.kind in ('bicycle','scooter') else 1.
-            yield car,Body(car.x,car.z,car.heading,0.,0.,0.,1500.,length,radius,elevation=self.parked_level(car))
+            if math.hypot(x-car.x,z-car.z)<=reach+length:
+                yield car,self.parked_body(car)
         for tow,_,_ in self.recovery_trucks():
             b=tow.truck
             if b and math.hypot(x-b.x,z-b.z)<=reach+b.length:yield None,b
@@ -1296,6 +1304,7 @@ class RainierView:
                     self.garage_taken.add(slot)
                     parked.garage_slot=None
                 parked.recovery=parked.tow_job=None
+                parked.parked_motion=None
                 self.road=parked
                 self.parked_cars.remove(parked)
             else:
@@ -2474,8 +2483,14 @@ class RainierView:
                 if self.winch_action(automatic=True) and road.autopilot and self.winch.load is road.autopilot.pickup:
                     road.autopilot.pickup=None
             if not road.assist:
-                stationary=[b for _,b in self.service_bodies(*old,8.+abs(road.speed)*dt)]
-                self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage,stationary)
+                stationary=[]
+                cycles=[]
+                for parked,body in self.service_bodies(*old,8.+abs(road.speed)*dt):
+                    if (parked and parked.actor_kind in PARKED_CYCLE_MASS and not getattr(parked,'tow_job',None)
+                            and not (self.winch and self.winch.load is parked)):
+                        cycles.append((parked,body))
+                    else:stationary.append(body)
+                self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage,stationary,cycles)
                 if self.traffic.impact>.65:road.alert_patrol(incident=True)
                 owner.x,owner.z=road.x,road.z
             if self.foot_contacts.people:
@@ -2541,6 +2556,20 @@ class RainierView:
             road.suspension=target+(delta+rate*dt)*decay
             road.suspension_rate=(road.suspension_rate-13*rate*dt)*decay
             owner.pitch-=road.suspension
+        if not self.notebook:
+            for car in self.parked_cars:
+                motion=car.parked_motion
+                if motion is None:continue
+                if (self.winch and self.winch.load is car) or getattr(car,'tow_job',None):
+                    car.parked_motion=None
+                    continue
+                from pnw.vehicle_impact import walk_past_obstacles
+                motion.coast(dt)
+                walls=[wall for wall in (self.street_walls,self.nearby_walls) if wall]
+                x,z=walk_past_obstacles((car.x,car.z),(motion.x,motion.z),lambda u,v:motion.elevation,walls)
+                car.x,car.z,car.heading=x,z,motion.heading
+                if math.hypot(motion.vx,motion.vz)<.1 or math.hypot(x-motion.x,z-motion.z)>.001:
+                    car.parked_motion=None
         if self.winch and not self.notebook:
             self.winch.advance(self,dt)
         if self.vehicle_slip and self.road and not self.travel_job:
@@ -2863,6 +2892,9 @@ class RainierView:
         if self.on_city_foot() and self.walk_bridges and self.walk_bridges.deck is not None:
             bed=self.terrain_height(x,z)
             return self.walk_bridges.sample(x,z,bed)
+        return self.surface_walk_height(x,z)
+
+    def surface_walk_height(self,x,z):
         if (self.on_city_foot() or self.road or self.outing in market_visit.STREETS):
             from pnw.pike_market import floor_height
             from pnw.seattle_places import arcade_origin
@@ -3222,18 +3254,19 @@ class RainierView:
         actor_count=0
         poses=[]
         ground=self.walk_height
+        pedestrian_ground=self.surface_walk_height if viewer_deck is not None else ground
         if sound_region and not deep and self.outing not in market_visit.FLOORS and not self.needle_deck and hasattr(self,'fish_counter'):
             from pnw.market_life import plaza_walkers,street_walkers
             from pnw.seattle_places import places
             if math.dist((x,z),places()['Pike Place Fish Market'])<120:
                 from pnw.market_life import actors
-                poses=actors(self.age,self.walk_height,self.fish_counter.advance(self.age))
-                van=self.delivery.advance(self.age,(x,z),poses,self.walk_height)
+                poses=actors(self.age,pedestrian_ground,self.fish_counter.advance(self.age))
+                van=self.delivery.advance(self.age,(x,z),poses,pedestrian_ground)
                 if van and not self.road:poses.append(van)
-            poses.extend(street_walkers(self.age,ground,x,z,self.wet_walk_time))
+            poses.extend(street_walkers(self.age,pedestrian_ground,x,z,self.wet_walk_time))
             nx,nz=places()['Space Needle']
             if math.hypot(x-nx,z-(nz-183))<140:
-                poses.extend(plaza_walkers(self.age,ground))
+                poses.extend(plaza_walkers(self.age,pedestrian_ground))
         elif self.outing in market_visit.FLOORS:
             from pnw.market_life import stroll
             for i,lane in enumerate((-4.4,-1.55,1.55,4.4)):
@@ -3310,9 +3343,7 @@ class RainierView:
                 for parked in self.parked_cars:
                     if math.hypot(parked.x-x,parked.z-z)>radius:continue
                     if deep and getattr(parked.bridge_roads,'deck',None)!=viewer_deck:continue
-                    length=BODY_SIZE.get(parked.actor_kind,(2.2,1.45))[0]
-                    body=Body(parked.x,parked.z,parked.heading,0,0,0,1500,length,
-                              .32 if parked.kind in ('bicycle','scooter') else 1.,elevation=self.parked_level(parked))
+                    body=self.parked_body(parked)
                     local_parked.append((parked,body))
                     stationary.append(body)
                 for parked,body in local_parked:
@@ -3416,7 +3447,7 @@ class RainierView:
                 reserved.extend(port_actors(x,z,self.age,terrain))
                 reserved.extend(trains)
                 from pnw import timetables
-                reserved.extend(timetables.actors(x,z,ground))
+                reserved.extend(timetables.actors(x,z,pedestrian_ground))
                 if altitude<120:
                     from pnw.neighborhood_visits import actors as neighbors
                     if self.golf and math.dist((x,z),self.golf.origin)<145:
@@ -3426,8 +3457,8 @@ class RainierView:
                     from pnw.foot_traffic import actors as foot_trips
                     from pnw.regional_scenery import database_path
                     routes=self.neighborhood.foot_routes if airborne else None
-                    reserved.extend(foot_trips(x,z,self.age,ground,database_path().resolve(),routes))
-                    reserved.extend(neighbors(x,z,self.age,self.season,ground,self.outing=='gameday'))
+                    reserved.extend(foot_trips(x,z,self.age,pedestrian_ground,database_path().resolve(),routes))
+                    reserved.extend(neighbors(x,z,self.age,self.season,pedestrian_ground,self.outing=='gameday'))
                 reserved.extend(coastal_sites.actors(x,z,self.age,terrain,(self.street_walls,self.nearby_walls)))
                 from pnw.airport_traffic import aircraft_near
                 flights=aircraft_near(x,z,self.age,terrain,self.airport_traffic,eye+origin.y)
@@ -3490,12 +3521,12 @@ class RainierView:
             px,pz=patrol.patrol
             flash=self.age%1 if patrol.pursuit in ('responding','following','At collision') else -1.
             poses.append((9,px,self.terrain_height(px,pz),pz,math.degrees(patrol.patrol_heading),flash,0))
-        if self.road and self.road.kind!='sports-car' and len(poses)<actor_limit:
+        if self.road and self.road.delivery_goal and len(poses)<actor_limit:
             from pnw.market_life import shopper,BOUQUET
-            rx,rz=self.road.route[-1]
+            rx,rz=self.road.delivery_goal
             if math.hypot(x-rx,z-rz)<120:
                 identity=shopper('flower delivery',0)|(BOUQUET if self.road.delivered else 0)
-                poses.append((0,rx+1.8,ground(rx+1.8,rz),rz,225.,12.5,identity))
+                poses.append((0,rx+1.8,pedestrian_ground(rx+1.8,rz),rz,225.,12.5,identity))
         camera_x,camera_z=x,z
         if self.outing=='helicopter' and self.glider:
             yaw+=self.glider.look_yaw

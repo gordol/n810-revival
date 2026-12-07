@@ -74,6 +74,26 @@ class ImpactTests(unittest.TestCase):
         self.assertIn(key,traffic.bodies)
         self.assertNotIn(key,traffic.wrecks)
 
+    def test_parked_bicycle_yields_to_a_car_on_its_deck(self):
+        from pnw.outings import StreetRide
+        from pnw.scene import RainierView
+        from pnw.traffic import Traffic
+        from types import SimpleNamespace
+        car=StreetRide('sr99-northbound')
+        car.x,car.z,car.heading,car.speed=0.,1.,0.,12.
+        bike=StreetRide('bicycle')
+        bike.x,bike.z,bike.heading=0.,3.5,0.
+        body=RainierView.parked_body(SimpleNamespace(parked_level=lambda _:4.),bike)
+        sim=Traffic()
+        sim.strike(car,(0.,0.),12.,cycles=[(bike,body)])
+        self.assertIsNone(bike.parked_motion)
+        sim.strike(car,(0.,0.),4.,cycles=[(bike,body)])
+        self.assertGreater(car.speed,11.8)
+        self.assertEqual(car.damage,0.)
+        self.assertIs(bike.parked_motion,body)
+        self.assertGreater(body.vz,0.)
+        self.assertGreater(bike.z,3.5)
+
     def test_bumping_a_moving_recovery_truck_preserves_its_forward_speed(self):
         from types import SimpleNamespace
         from pnw.traffic import Traffic
