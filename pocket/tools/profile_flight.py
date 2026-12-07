@@ -76,6 +76,7 @@ def trace_drive(args,run,RainierView,Neighborhood):
             (Context,'present','Present GPU frame'),(run.shared.Platform,'present','Present desktop frame')):
         setattr(owner,name,trace.timed(getattr(owner,name),label))
     Neighborhood.prepare_drive=staticmethod(trace.timed(Neighborhood.prepare_drive,'Prepare neighborhood on worker'))
+    Neighborhood.prepare_bore=staticmethod(trace.timed(Neighborhood.prepare_bore,'Prepare tunnel on worker'))
     draw_scene=trace.timed(RainierView.draw_rainier,'Scene frame')
     viewport=None
     def draw(view,ctx):

@@ -71,8 +71,9 @@ static GLuint rainier_program(void){
   "float width=.48+aim.w*along;float side=1.-smoothstep(.22,1.,abs(abs(across)-source.w)/width);"
   "float cutoff=1.-smoothstep(-.015*along,.18+.012*along,height);"
   "float lower=smoothstep(-1.8-.24*along,-.95-.16*along,height);"
-  "light+=side*cutoff*lower*smoothstep(0.,2.,along)*(1.-smoothstep(36.,68.,along))/(1.+.00065*along*along);}"
-  "return light*vec3(1.,.95,.83)*(.10+surfaceColor*1.55);}"
+  "float fade=1.-smoothstep(95.,145.,distance(waterEye,source.xyz));"
+  "light+=fade*side*cutoff*lower*smoothstep(0.,2.,along)*(1.-smoothstep(36.,68.,along))/(1.+.00065*along*along);}"
+  "return (light/(1.+light))*vec3(1.,.95,.83)*(.08+surfaceColor*1.10);}"
   "uniform sampler2D groundDetail,quadGround;uniform sampler2D marketMaterials;uniform vec3 marketLamps[4];uniform int marketNear;"
   "vec3 lampGlow(vec3 ray,float depth){vec3 glow=vec3(0.);"
   "for(int i=0;i<4;i++){vec3 d=marketLamps[i]-waterEye;float t=dot(d,ray);"
@@ -1693,13 +1694,15 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,(float)(wide/.2),(float)(half/.2));
  float padding=fmaxf(s->survey_extent[0],s->survey_extent[1]);
- if(lens==-2 && s->coverage_changed)refresh_ground_coverage(s);
+ /* An enclosed bore supplies its own complete road and lining mesh. */
+ int exterior=lens!=-2 || omit_first || omit_end!=terrain_count;
+ if(exterior && lens==-2 && s->coverage_changed)refresh_ground_coverage(s);
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->land_indices);
  if(omit_end)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,omit_first,0,&frustum,s->land_saved);
  if(omit_end<terrain_count)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,terrain_count,omit_end?omit_end:water_count,&frustum,s->land_saved);
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  glUniform1i(fit_baked,0);
- int roadbed_visible=lens==-2 && s->roadbed_count && !river_outside_view(&frustum,&s->roadbed_bounds,0);
+ int roadbed_visible=exterior && lens==-2 && s->roadbed_count && !river_outside_view(&frustum,&s->roadbed_bounds,0);
  /* A photo enclosing the entire bake also owns its base-pass pixels. Draw
   * the roadbed only for that photo and any finer partial overlaps. */
  int roadbed_priority=INT_MAX;
@@ -1712,7 +1715,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   }
   if(roadbed_priority==INT_MAX)river_draw_roadbed(s,&frustum,roadbed_pass,1);
  }
- if(lens==-2){
+ if(exterior && lens==-2){
   /* This surface is independent of all terrain and imagery LODs. */
   GLint coast_pass=glGetUniformLocation(s->rainier_program,"coastPass");
   glUniform1i(coast_pass,1);glPushAttrib(GL_CURRENT_BIT);

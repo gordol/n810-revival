@@ -321,29 +321,39 @@ def regional_landmarks(x,z,cell,field,ground,face,mesh,bridges):
     return service_signs(x,z,ground,face)
 
 
+def bridge_faces(bridges,spans,ground,face,detail_cells=None):
+    from pnw.seattle_places import bridge_mesh
+    def deck_quad(points,color,material=0.):
+        a,b,c,d=points
+        face((a,b,c,a,c,d),color,material)
+    def pier(x,z,y,w,d,h,color,rotation):
+        c,s=rotation
+        ring=[(x+c*u-s*v,z+s*u+c*v) for u,v in ((-w/2,-d/2),(w/2,-d/2),(w/2,d/2),(-w/2,d/2))]
+        for (a,b),(e,f) in zip(ring,ring[1:]+ring[:1]):
+            deck_quad(((a,y,b),(e,y,f),(e,y+h,f),(a,y+h,b)),color)
+    bridge_mesh(ground,deck_quad,pier,[bridges.fitted_span(span,ground) for span in spans],
+                detail_cells=detail_cells,roads=bridges)
+
+
 def regional_bridges(bridges,cells,nearby,ground,face,airborne):
     if bridges:
-        from pnw.seattle_places import bridge_mesh
         ids=set().union(*(bridges.regional_tiles.get(key,()) for key in cells))
-        def deck_quad(points,color,material=0.):
-            a,b,c,d=points
-            face((a,b,c,a,c,d),color,material)
-        def pier(x,z,y,w,d,h,color,rotation):
-            c,s=rotation
-            ring=[(x+c*u-s*v,z+s*u+c*v) for u,v in ((-w/2,-d/2),(w/2,-d/2),(w/2,d/2),(-w/2,d/2))]
-            for (a,b),(e,f) in zip(ring,ring[1:]+ring[:1]):
-                deck_quad(((a,y,b),(e,y,f),(e,y+h,f),(a,y+h,b)),color)
         footprint=set(cells)
         spans=(span for i in sorted(ids) for span in bridges.regional_spans[i]
                if (math.floor((span[3][0]+span[4][0])/1024),
                    math.floor((span[3][1]+span[4][1])/1024)) in footprint)
-        bridge_mesh(ground,deck_quad,pier,[bridges.fitted_span(span,ground) for span in spans],
-                    detail_cells=set(nearby) if airborne else None,roads=bridges)
+        bridge_faces(bridges,spans,ground,face,set(nearby) if airborne else None)
+
+
+# Leave both approaches resident while the daylight view can reach a way end.
+BORE_PORTAL_RANGE=300.
 
 
 class Neighborhood:
     def __init__(self,first_drive=None):
         self.first_drive=first_drive
+        self.bore_key=self.bore_job=None
+        self.bore_active=None
         self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.loader=self.pending=self.pending_cell=None
@@ -371,6 +381,7 @@ class Neighborhood:
 
     def close(self):
         if self.pending:self.obsolete.set()
+        if self.bore_job:self.bore_job.cancel()
         if self.loader:
             self.loader.shutdown(wait=False,cancel_futures=True)
         self.db.close()
@@ -503,6 +514,41 @@ class Neighborhood:
             radius=1 if airborne and (not self.cell or not self.cell[2]) else 3
             self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes if airborne else None,radius,self.flight_detail)
         return result
+
+    @staticmethod
+    def prepare_bore(deck,ground,bridges):
+        from pnw.vehicle_impact import StreetObstacles
+        mesh=array('f')
+        bridge_faces(bridges,bridges.regional_spans[deck],lru_cache(maxsize=2048)(ground),mesh_writer(mesh))
+        return mesh,StreetObstacles(mesh,len(mesh)//7)
+
+    def tunnel_interior(self,x,z,deck,ground,bridges,enclosed):
+        """Prepare the occupied bore once, keeping the current scene until it is ready."""
+        from concurrent.futures import ThreadPoolExecutor
+        key=(deck,ground)
+        if self.bore_key!=key:
+            if self.bore_job:self.bore_job.cancel()
+            if not self.loader:self.loader=ThreadPoolExecutor(max_workers=1,thread_name_prefix='city-scenery')
+            self.bore_key=key
+            self.bore_job=self.loader.submit(self.prepare_bore,deck,ground,bridges)
+        if not enclosed or not self.bore_job.done():return None
+        # Keep the approach streaming path asynchronous at the far end. The
+        # invalid exterior key forces a fresh mesh even after a U-turn.
+        self.cell=(math.floor(x/512),math.floor(z/512),False)
+        if self.bore_active==key:return (None,None)
+        self.bore_active=key
+        self.room=None
+        self.doors=[]
+        self.escapes=[]
+        self.places=[]
+        self.foot_routes=()
+        self.wildlife=[]
+        self.parking={}
+        self.signals=[]
+        self.loaded_key=None
+        if self.pending:self.obsolete.set()
+        self.render_tiles=[]
+        return self.bore_job.result()
 
     def keeps_flight_detail(self,state):
         cx,cz,_=state['cell']

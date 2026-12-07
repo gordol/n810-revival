@@ -48,7 +48,7 @@ static GLuint fleet_surface_program(void){
   "c*=1.-.13*seam+.014*grain;"
   "float tide=1.-smoothstep(.12,.58,abs(at.y-.32));c=mix(c,vec3(.12,.16,.12),.21*tide);}"
   "c*=mix(vec3(.23,.31,.43),vec3(1.),day);"
-  "if(finish==13 || finish==14)c=max(c,base.rgb*.70);gl_FragColor=vec4(c,1.);}";
+  "if(finish==13)c=max(c,base.rgb*.70);if(finish==14 && base.r>.95)c=base.rgb;gl_FragColor=vec4(c,1.);}";
  GLuint vs=wildlife_shader(GL_VERTEX_SHADER,vertex);
  if(!vs)return 0;
  GLuint fs=wildlife_shader(GL_FRAGMENT_SHADER,fragment);

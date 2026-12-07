@@ -95,6 +95,40 @@ class TunnelTests(unittest.TestCase):
         self.assertEqual(car.speed,0.)
         self.assertEqual((body.x,body.z),(0.,0.))
 
+    def test_beams_stay_in_their_bore_and_follow_connected_openings(self):
+        rows=[(1,'tunnel',5.,(0.,0.),(0.,900.),900.,-8.,0.),
+              (2,'tunnel',5.,(0.,900.),(0.,940.),40.,-8.,0.),
+              (3,'tunnel',5.,(1.,0.),(1.,900.),900.,-2.,0.),
+              (4,'cut',5.,(0.,-40.),(0.,0.),40.,-8.,0.)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(lambda *_:0.)
+        self.assertTrue(roads.shares_light(1,1,0,440,0,500))
+        self.assertFalse(roads.shares_light(1,3,0,440,1,445))
+        self.assertFalse(roads.shares_light(-1,1,0,440,0,445))
+        self.assertTrue(roads.shares_light(1,2,0,875,0,910))
+        self.assertTrue(roads.shares_light(4,1,0,-15,0,30))
+
+    def test_bore_snapshot_spans_city_cells_and_yields_at_the_portal(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock
+        from pnw.regional_scenery import Neighborhood
+        scene=Neighborhood.__new__(Neighborhood)
+        scene.pending=scene.bore_key=scene.bore_job=scene.bore_active=None
+        scene.loader=Mock()
+        job=Future()
+        scene.loader.submit.return_value=job
+        ground,roads=object(),object()
+        def sample(z,enclosed):
+            return scene.tunnel_interior(0,z,7,ground,roads,enclosed)
+        self.assertIsNone(sample(450,True))
+        snapshot=(object(),object())
+        job.set_result(snapshot)
+        self.assertEqual(sample(450,True),snapshot)
+        self.assertEqual(sample(1550,True),(None,None))
+        self.assertIsNone(sample(1950,False))
+        self.assertIsNone(scene.loaded_key)
+        scene.loader.submit.assert_called_once()
+
     def test_tunnel_fixtures_and_two_way_centerlines(self):
         span=(1,'tunnel',4.75,(0.,0.),(0.,30.),30.,0.,0.)
         faces=[]

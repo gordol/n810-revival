@@ -980,6 +980,29 @@ class BridgeRoads:
         self.last_height=None
         self.last_position=None
 
+    def is_tunnel(self,deck):
+        spans=self.regional_spans.get(deck)
+        return bool(spans and spans[0][1]=='tunnel')
+
+    def end_distance(self,deck,x,z):
+        spans=self.regional_spans[deck]
+        return min(math.dist((x,z),node) for node in (spans[0][3],spans[-1][4]))
+
+    def shares_light(self,viewer,source,x,z,px,pz):
+        """A beam can cross a way boundary at a common opening."""
+        if viewer==source:return True
+        inside=self.is_tunnel(viewer)
+        if not inside and not self.is_tunnel(source):return True
+        tunnel,other=(viewer,source) if inside else (source,viewer)
+        spans=self.regional_spans[tunnel]
+        for node in (spans[0][3],spans[-1][4]):
+            owners=self.joins[node]
+            if other not in owners:
+                if other not in (None,-1) or node not in self.entries[tunnel]:continue
+                if any(self.is_tunnel(deck) for deck in owners if deck!=tunnel):continue
+            if math.dist((x,z),node)+math.dist((px,pz),node)<145.:return True
+        return False
+
     def fitted_span(self,span,ground):
         if ground is self.height and span[1] not in ('tunnel','cut'):return span
         bridge,kind,width,a,b,length,y,grade=span
