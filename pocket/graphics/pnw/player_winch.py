@@ -26,6 +26,15 @@ def targets(view,truck,x,z,level):
                 yield None,key,b,vehicle_type(key[0]+key[2])
 
 
+def blocks_pull(current, proposed, other):
+    if abs(other.elevation-proposed.elevation)>=2.7:return False
+    hit=contact(proposed,other)
+    if not hit:return False
+    # A disabled car may already be touching the vehicle behind it.
+    old=contact(current,other) if abs(other.elevation-current.elevation)<2.7 else None
+    return old is None or hit[0]>=old[0]
+
+
 class PlayerWinch:
     reach=18.
 
@@ -102,6 +111,7 @@ class PlayerWinch:
         car=self.load
         if not car or dt<=0:return
         x,z=self.lift
+        available=self.slack
         if self.reeling:self.slack=max(.25,self.slack-2.*dt)
         dx,dz=x-car.x,z-car.z
         gap=math.hypot(dx,dz)
@@ -140,14 +150,22 @@ class PlayerWinch:
             if not blocked:
                 others=(b for other,b in view.service_bodies(u,v,probe.length+2.)
                         if other is not car and other is not self.truck)
-                blocked=any(abs(b.elevation-height)<2.7 and contact(probe,b)
+                current=Body(car.x,car.z,car.heading,0,0,0,1500,probe.length,probe.radius,elevation=floor)
+                probe.elevation=height
+                blocked=any(blocks_pull(current,probe,b)
                             for bodies in (others,view.traffic.bodies.values(),view.traffic.wrecks.values())
                             for b in bodies)
             if blocked:
-                self.reeling=False
-                self.truck.speed=0.
-                self.truck.cruise=False
-                view.photo_hint='Load blocked'
+                # The drum can only take up cable the load actually yielded.
+                # Leave the motor engaged so a passing vehicle can clear the pull.
+                hook=end_point(car,self.offset)
+                separation=math.dist((x,z),hook)
+                self.slack=min(available,separation)
+                outward=(x-hook[0])*math.sin(self.truck.heading)+(z-hook[1])*math.cos(self.truck.heading)
+                if separation>available and outward*self.truck.speed>0:
+                    self.truck.speed=0.
+                    self.truck.cruise=False
+                view.photo_hint='Winch waiting for clearance'
                 view.hint_until=view.age+2.
                 return
             car.x,car.z,car.heading=u,v,heading

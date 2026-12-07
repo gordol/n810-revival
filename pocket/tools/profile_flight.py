@@ -93,6 +93,7 @@ def trace_drive(args,run,RainierView,Neighborhood):
     with tempfile.TemporaryDirectory() as state:
         sys.argv=[sys.argv[0],'--outing',args.route,'--state',state,'--seconds','60','--no-local-services']
         if args.allow_software:sys.argv.append('--allow-software')
+        if args.autopilot:sys.argv.append('--autopilot')
         gc.callbacks.append(trace.collection)
         try:run.main()
         finally:
@@ -411,6 +412,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pack',required=True,type=Path)
     parser.add_argument('--route',choices=['approach','lake-orbit','downtown-orbit','waterfront','landmark-tour','tacoma-i5','sr99-northbound','sr99-southbound'],default='approach')
+    parser.add_argument('--autopilot',action='store_true',help='Engage the regular driving autopilot for an SR 99 trace')
     parser.add_argument('--area',default='sound')
     parser.add_argument('--mode',choices=['regional','survey'])
     parser.add_argument('--allow-software',action='store_true')
@@ -419,6 +421,8 @@ def main():
     parser.add_argument('--realtime',action='store_true',help='fly two orbit laps at 38 m/s using elapsed time')
     parser.add_argument('--compare-workers',action='store_true',help='hold the approach camera still and compare idle, threaded and separate-process scenery preparation')
     args=parser.parse_args()
+    if args.autopilot and not args.route.startswith('sr99-'):
+        parser.error('--autopilot requires an SR 99 route')
     if args.route.startswith('sr99-') and not args.trace:
         parser.error('an interactive SR 99 drive requires --trace PATH and --mode')
     if args.orbit_radius<=0:

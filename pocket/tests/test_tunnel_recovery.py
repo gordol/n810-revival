@@ -343,6 +343,30 @@ class TunnelTests(unittest.TestCase):
         self.assertIsNone(winch.load)
         self.assertEqual(load.parked_at,27.)
 
+    def test_winch_waits_for_traffic_then_pulls_free_of_a_bumper(self):
+        from pnw.player_winch import PlayerWinch
+        from pnw.traffic import Traffic
+        truck, load = (StreetRide('car') for _ in range(2))
+        truck.x = load.x = truck.heading = load.heading = truck.z = 0.
+        load.z = -14.
+        winch = PlayerWinch(truck)
+        winch.load, winch.offset, winch.reeling = load, 2., True
+        winch.slack = 9.25
+        front = Body(0., -10., 0., 0., 0., 0., 1500., 2., .95)
+        behind = Body(0., -17.8, 0., 0., 0., 0., 1500., 2., .95)
+        view = SimpleNamespace(service_bodies=lambda *_: (), traffic=Traffic(), street_walls=None,
+                               nearby_walls=None, parked_level=lambda _:0., terrain_height=lambda *_:0., age=1.)
+        view.traffic.bodies = {1: front, 2: behind}
+        for _ in range(40):
+            winch.advance(view, .05)
+        self.assertEqual(load.z, -14.)
+        self.assertEqual(winch.slack, 9.25)
+        self.assertTrue(winch.reeling)
+        del view.traffic.bodies[1]
+        for _ in range(100):
+            winch.advance(view, .05)
+        self.assertAlmostEqual(load.z, -5., places=2)
+
     def test_tow_waits_hooks_and_clears_a_disabled_car_on_the_lower_road(self):
         route=make_route([(0,0),(0,100)],lane_count=1,decks={((0,0),(0,100)):4})
         wreck=Body(0,20,0,0,0,0,1500,2,.95,elevation=-19.)

@@ -55,6 +55,34 @@ SR99_DRIVES = {
     'sr99-southbound': ((-12519.7806, 43763.9897), (-12521.5, 43757.8), (-11837.5, 40757.1)),
 }
 
+def sr99_autopilot_route(outing):
+    """Join the directed traffic paths from the outing spawn to its signed exit."""
+    import json
+    import sqlite3
+    import zlib
+    from contextlib import closing
+    from pnw.regional_scenery import database_path
+
+    ways = {
+        'sr99-northbound': (635718966, 668520065, 548597250),
+        'sr99-southbound': (1063049067, 548597251, 1010477876),
+    }
+    start, _, exit_point = SR99_DRIVES[outing]
+    points = [start]
+    with closing(sqlite3.connect(database_path().resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        for way in ways[outing]:
+            row = db.execute('SELECT points FROM traffic_paths WHERE way=?', (way,)).fetchone()
+            if row is None:
+                raise ValueError('SR 99 autopilot requires the Puget Sound regional scenery')
+            path = list(map(tuple, json.loads(zlib.decompress(row[0]))))
+            if len(path) < 2 or (len(points) > 1 and points[-1] != path[0]):
+                raise ValueError('Disconnected SR 99 traffic path in the installed scenery')
+            points.extend(path if len(points) == 1 else path[1:])
+    if math.dist(start, points[1]) > 30 or math.dist(exit_point, points[-1]) > 2:
+        raise ValueError('SR 99 traffic path does not reach the expected portals')
+    return tuple(points)
+
+
 ROAD_RIDES={'Market delivery car':'car','Market motorcycle':'motorcycle','Market bicycle':'bicycle'}
 ROAD_RIDES.update({f'Tacoma {kind}':f'tacoma-{kind}' for kind in ('car','motorcycle','bicycle')})
 from pnw.scenic_highways import STARTS as SCENIC_DRIVES

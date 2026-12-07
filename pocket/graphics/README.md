@@ -28,7 +28,14 @@ map and background effects by default. The 3D scene uses OpenGL.
 
 To drive the Seattle SR 99 tunnel with the installed Puget Sound scenery, run
 `make gui EXTRA="--outing sr99-southbound"`. Use `sr99-northbound` to start on
-the S Royal Brougham Way approach. On foot, face a barrier or the side of a
+the S Royal Brougham Way approach. Add `--autopilot` to either command to
+start driving toward the tunnel exit. Steer, brake, accelerate or press **Stop**
+to take over. You can also add `--autopilot` to the SR 99 profiling command below.
+
+To watch a recovery, run `make gui EXTRA="--outing sr99-northbound --tow-test"`.
+This engages autopilot and places a disabled car 65 m ahead for the ordinary tow dispatcher.
+
+On foot, face a barrier or the side of a
 stopped car and press Space or tap **Jump** to vault it. The same control climbs
 a marked fire-escape ladder from its base or descends from its roof landing.
 

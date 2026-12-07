@@ -38,7 +38,7 @@ from vegetation import ground_color, noise
 
 GROUND_ROLL=('boarding','taxi','parked','takeoff','rollout')
 
-def prepare_outing(outing,ground_source):
+def prepare_outing(outing,ground_source,autopilot=False):
     from pnw.outings import StreetRide,build_world,is_road_ride
     world=build_world(outing)
     if outing in ('hoh','scuba',*market_visit.FLOORS):return world,None,None,None,None
@@ -53,6 +53,11 @@ def prepare_outing(outing,ground_source):
     kind=terminal[0] if terminal else outing
     street=is_road_ride(kind)
     vehicle=StreetRide(kind) if street else None
+    if autopilot:
+        from pnw.outings import sr99_autopilot_route
+        vehicle.shop_route=sr99_autopilot_route(outing)
+        message=vehicle.toggle_autopilot()
+        if not vehicle.autopilot:raise ValueError(message)
     if street:
         x,z=ferries.SERVICES[terminal[1]].road_exit(0)[:2] if terminal else (vehicle.x,vehicle.z)
     if ((outing in AIRCRAFT or street) and ground_source=='Aerial'
@@ -2174,7 +2179,7 @@ class RainierView:
             self.cruise=self.binoculars=self.lens=False
             self.zoom=1.
 
-    def start_outing(self,outing,landing=None):
+    def start_outing(self,outing,landing=None,*,autopilot=False,tow_test=False):
         if self.winch:self.winch.release(self.age)
         self.winch=None
         self.roof_level=self.climb_trip=None
@@ -2192,14 +2197,15 @@ class RainierView:
         self.ferry_vehicle=self.arriving_vehicle=None
         self.boarding_time=0.
         self.pending_outing=outing
+        self.pending_tow_test=tow_test
         self.travel_error=''
-        if self.outing and self.outing not in ('hoh','scuba') and outing not in ('hoh','scuba') and self.world and not (
+        if not autopilot and self.outing and self.outing not in ('hoh','scuba') and outing not in ('hoh','scuba') and self.world and not (
                 self.outing in market_visit.FLOORS or outing in market_visit.FLOORS):
             self.travel_job=Future()
             self.travel_job.set_result((self.world,self.traffic_bridges,self.street_walls,None,None))
             return
         self.travel_pool=ThreadPoolExecutor(max_workers=1)
-        self.travel_job=self.travel_pool.submit(prepare_outing,outing,self.ground_source)
+        self.travel_job=self.travel_pool.submit(prepare_outing,outing,self.ground_source,autopilot)
 
     def start_region(self,lookout_arrival=False,meadow_arrival=False):
         self.pending_outing=self.pending_sport=None
@@ -2271,6 +2277,10 @@ class RainierView:
                 if is_road_ride(kind):
                     if departure:self.road,self.flight_horizon=departure
                     else:self.road=StreetRide(kind)
+                    if getattr(self,'pending_tow_test',False):
+                        from pnw.road_recovery import stage_test_car
+                        self.parked_cars.append(stage_test_car(self.road.shop_route,bridges,self.age))
+                        self.pending_tow_test=False
                 self.outing=('tacoma' if self.pending_outing.startswith('tacoma-') else 'market') if self.road else self.pending_outing
                 self.lookout_site=self.meadow_site=None
                 self.flower_sites=[]

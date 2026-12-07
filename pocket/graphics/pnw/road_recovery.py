@@ -5,6 +5,25 @@ from pnw.seattle_places import service_frontage
 from pnw.vehicle_impact import Body,contact
 
 
+def stage_test_car(path, bridges, now):
+    """Place one disabled car in the autopilot lane for the interactive recovery test."""
+    from bisect import bisect_left
+    from copy import copy
+    from pnw.outings import StreetRide
+    from pnw.traffic import make_route, mapped_decks, point
+
+    route = make_route(path, decks=mapped_decks())
+    station = 65.
+    car = StreetRide('car')
+    car.x, car.z, car.heading = point(route, station, 1.4)
+    deck = route[0][bisect_left(route[1], station)][6]
+    car.bridge_roads = copy(bridges)
+    car.bridge_roads.deck = deck if deck >= 0 else None
+    car.damage = .65
+    car.parked_at = now
+    return car
+
+
 def clear_lane(car,length,now,dt,ground,traffic,walls):
     bridges=getattr(car,'bridge_roads',None)
     if getattr(car,'garage_slot',None) or bridges and bridges.deck is not None:return None
