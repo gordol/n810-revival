@@ -761,7 +761,9 @@ class FlightHorizon:
                     if entry is None:continue
                     current,width=entry
                     if slot==110 and not approaching:continue
-                    arrival,key=next_window(x,z,velocity,width,current)
+                    crossing=next_window(x,z,velocity,width,current)
+                    if crossing is None:continue
+                    arrival,key=crossing
                     if arrival>lead or arrival>=earliest:continue
                     if slot==110:
                         if not aircraft:

@@ -51,6 +51,17 @@ class StreamGroundTests(unittest.TestCase):
         self.assertEqual(ground.next_window(-40,0,(-10,0),128,current),(0.,(-stride,0)))
         self.assertIsNone(ground.next_window(0,0,(0,0),128,current))
 
+    def test_stopped_car_with_residual_speed_has_no_upcoming_survey(self):
+        from pnw.terrain import FlightHorizon
+        horizon=FlightHorizon()
+        self.addCleanup(horizon.close)
+        horizon.resident[109]=((0.,0.),ground.MEDIUM_WIDTH)
+        with patch.dict(os.environ,POCKET_TERRAIN_STREAM='1',TERRAIN_MEDIUM_DEM='installed.vrt'), \
+             patch.object(ground,'street_window',return_value=((0.,0.),ground.FINE_WIDTH)), \
+             patch.object(ground,'fine_available',return_value=False):
+            self.assertEqual(horizon.update(0.,0.,object(),'Street',velocity=(1e-320,0.)),([],None))
+            self.assertIsNone(horizon.job)
+
     def test_flight_orbit_keeps_10m_survey_and_predicts_departure(self):
         import math
         width=ground.FLIGHT_WIDTH
