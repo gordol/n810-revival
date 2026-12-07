@@ -480,10 +480,9 @@ class Neighborhood:
             else:
                 mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,obsolete=obsolete)
             if mesh is None or (obsolete and obsolete.is_set()):return None
-            from pnw import foot_traffic
-            path=database_path().resolve()
-            cx,cz=staging.cell[:2]
-            staging.foot_routes=foot_traffic.neighborhood_routes(path,cx,cz)
+            if airborne and tile_meshes is not None:
+                from pnw import foot_traffic
+                staging.foot_routes=foot_traffic.neighborhood_routes(database_path().resolve(),*staging.cell[:2])
             walls=StreetObstacles(mesh,len(mesh)//7)
             fence_colliders(x,z,ground,walls)
             for tile in staging.render_tiles:
@@ -1155,6 +1154,9 @@ class Neighborhood:
                 if math.hypot(px-ax-f*dx,pz-az-f*dz)<radius+w:return True
             return False
         self.wildlife=habitat_sites(woods,trees,blocked)
+        if flight_local is None:
+            from pnw import foot_traffic
+            self.foot_routes=foot_traffic.neighborhood_routes(path,*cell[:2])
         return mesh
 
     def nearby(self,x,z):

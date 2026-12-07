@@ -35,15 +35,18 @@ class RegionalWalkwayTests(unittest.TestCase):
 
     def test_walker_visible_midway_between_distant_path_vertices(self):
         from unittest.mock import patch
-        from pnw.foot_traffic import actors,journey
+        from pnw.foot_traffic import actors,journey,neighborhood_routes
         way=7
         line=((-400.,0.),(400.,0.))
         age=400/(1.15+(way%19)*.025)-(way*2654435761)%65521
         with patch('pnw.foot_traffic.tile',return_value=((way,'path',line),)):
-            walkers=actors(0,0,age,lambda *_:0.,'test-straight-path')
+            routes=neighborhood_routes('test-straight-path',0,0)
+        with patch('pnw.foot_traffic.neighborhood_routes',side_effect=AssertionError('route lookup during draw')):
+            walkers=actors(0,0,age,lambda *_:0.,routes=routes)
         self.assertEqual(len(walkers),1)
         self.assertAlmostEqual(walkers[0][1],0.)
         journey.cache_clear()
+        neighborhood_routes.cache_clear()
 
     def test_walker_between_two_neighbors_clears_both(self):
         from pnw.foot_contacts import separate

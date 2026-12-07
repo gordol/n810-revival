@@ -53,7 +53,7 @@ def neighborhood_routes(path,cx,cz):
     return tuple((way,*journey(path,way,points)) for way,points in candidates.items())
 
 
-def actors(x,z,age,ground,path,routes=None):
+def actors(x,z,age,ground,path=None,routes=None):
     from pnw.market_life import shopper
     if routes is None:routes=neighborhood_routes(path,math.floor(x/512),math.floor(z/512))
     walkers=[]
