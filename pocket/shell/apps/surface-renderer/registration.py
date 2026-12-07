@@ -363,6 +363,11 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
             if not scene or getattr(scene,'notebook',None) or getattr(scene,'album',None):return False
             if key in ('e','f') and ((key=='e' and getattr(scene,'outing',None)=='helicopter') or getattr(scene,'road',None) or getattr(scene,'outing',None) in ('market','tacoma') or (getattr(scene,'on_city_foot',lambda:False)() and (key=='f' or scene.outing!='hangar'))):
                 return scene.change_car()
+            if key=='p' and getattr(scene,'road',None) and scene.road.has_car_camera:
+                scene.photo_hint=scene.road.toggle_autopilot()
+                scene.hint_until=scene.age+3.
+                scene.pixel_dirty=True
+                return True
             if key=='m' and getattr(scene,'road',None):
                 scene.pause_game()
                 scene.notebook.selected=scene.notebook.rows().index('Places')
@@ -426,7 +431,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
                 if kind=='press':self.ground_key(key)
                 return True
             if getattr(scene,'road',None):
-                if key in ('h','j','k','m'):
+                if key in ('h','j','k','m','p'):
                     if kind=='press':return self.ground_key(key)
                     return True
                 if key=='?' or (key=='0' and scene.road.has_car_camera):
