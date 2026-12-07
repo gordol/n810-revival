@@ -66,7 +66,7 @@ class FlightTrace:
 
 
 def trace_drive(args,run,RainierView,Neighborhood):
-    """Profile the normal driving controls, traffic and renderer for one minute."""
+    """Profile the full autopilot route or a minute of manual driving."""
     from gpu_scene import Context
     from pnw.traffic import Traffic
     from pnw.road_autopilot import RouteDriver
@@ -79,7 +79,7 @@ def trace_drive(args,run,RainierView,Neighborhood):
             (Neighborhood,'update','Build or reuse neighborhood'),(StreetObstacles,'__init__','Index scene collisions'),
             (Neighborhood,'tunnel_interior','Select tunnel interior'),(Traffic,'install_window','Install traffic routes'),
             (RainierView,'refresh_parked_cars','Refresh parked vehicles'),
-            (Context,'present','Present GPU frame'),(run.shared.Platform,'present','Present desktop frame')):
+            (Context,'present','Present GPU frame')):
         setattr(owner,name,trace.timed(getattr(owner,name),label))
     Neighborhood.prepare_drive=staticmethod(trace.timed(Neighborhood.prepare_drive,'Prepare neighborhood on worker'))
     Neighborhood.prepare_bore=staticmethod(trace.timed(Neighborhood.prepare_bore,'Prepare tunnel on worker'))
@@ -87,14 +87,22 @@ def trace_drive(args,run,RainierView,Neighborhood):
     viewport=None
     previous_frame=None
     intervals=[]
+    outcome=None
+    exit_point=None
     def draw(view,ctx):
-        nonlocal viewport,previous_frame
+        nonlocal viewport,previous_frame,outcome,exit_point
         start=time.perf_counter_ns()
         if not trace.native_installed:trace.instrument_renderer(ctx)
         rect=draw_scene(view,ctx)
+        if args.autopilot and view.travel_error:outcome=view.travel_error
         if rect:viewport=rect[2:4]
         if rect and view.road:
             road=view.road
+            if args.autopilot:
+                if exit_point is None and road.tunnel_drive and road.autopilot:
+                    exit_point=road.route[-1]
+                if exit_point and not road.autopilot and abs(road.speed)<.35 and math.dist((road.x,road.z),exit_point)<3.:
+                    outcome='arrived'
             if previous_frame is not None:intervals.append((start-previous_frame)/1e9)
             previous_frame=start
             trace.events.append(dict(name='Drive position',ph='i',s='t',pid=os.getpid(),tid=threading.get_ident(),
@@ -103,8 +111,15 @@ def trace_drive(args,run,RainierView,Neighborhood):
         else:previous_frame=None
         return rect
     RainierView.draw_rainier=draw
+    present=trace.timed(run.shared.Platform.present,'Present desktop frame')
+    def present_drive(platform,*args,**kwargs):
+        result=present(platform,*args,**kwargs)
+        if outcome is not None:platform.closed=True
+        return result
+    run.shared.Platform.present=present_drive
     with tempfile.TemporaryDirectory() as state:
-        sys.argv=[sys.argv[0],'--outing',args.route,'--state',state,'--seconds','60','--no-local-services']
+        sys.argv=[sys.argv[0],'--outing',args.route,'--state',state,'--no-local-services']
+        if not args.autopilot:sys.argv.extend(['--seconds','60'])
         if args.allow_software:sys.argv.append('--allow-software')
         if args.autopilot:sys.argv.append('--autopilot')
         gc.callbacks.append(trace.collection)
@@ -112,12 +127,18 @@ def trace_drive(args,run,RainierView,Neighborhood):
         finally:
             gc.callbacks.remove(trace.collection)
             events=trace.events.copy()
-            args.trace.write_text(json.dumps({'traceEvents':events}))
+            status=outcome or ('interrupted' if args.autopilot else 'ended')
+            last=next((e['args'] for e in reversed(events) if e['name']=='Drive position'),None)
+            remaining=math.dist((last['x'],last['z']),exit_point) if last and exit_point else None
+            drive=dict(route=args.route,outcome=status,drive_seconds=round(sum(intervals),1),
+                      distance_to_exit_m=round(remaining,1) if remaining is not None else None)
+            args.trace.write_text(json.dumps({'traceEvents':events,'drive':drive}))
             native=[event['dur']/1e6 for event in events if event['name']=='Native scene draw']
-            print(json.dumps(dict(route=args.route,viewport=viewport,frames=len(native),trace=str(args.trace),
+            print(json.dumps(dict(**drive,viewport=viewport,frames=len(native),trace=str(args.trace),
                                   drive_frame_interval_ms=distribution(intervals) if intervals else None,
                                   drive_frames_over_50_ms=sum(t>.050 for t in intervals),
                                   native_draw_ms=distribution(native) if native else None)),flush=True)
+        if args.autopilot and outcome!='arrived':raise SystemExit(outcome or 'Drive ended before the exit')
 
 
 def landmark_tour():

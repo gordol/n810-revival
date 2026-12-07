@@ -43,9 +43,9 @@ a marked fire-escape ladder from its base or descends from its roof landing.
 
 In a car, select a destination in **Pause → Places**, then choose **Driving controls → Engage autopilot** from the pause menu. Join the marked route facing the destination. Steering, accelerating, braking or pressing **Stop** returns control to you. The car follows the selected route to its last mapped road point.
 
-To record a minute of driving with normal controls, including traffic updates,
+To profile the complete northbound SR 99 drive, including traffic updates,
 scenery preparation, full Python collections, native draws and presentation,
-run the following. Autopilot drives through the portal. The summary includes the time between driving frames, and the Perfetto trace records speed, position and time spent checking traffic ahead. Omit `--autopilot` for manual control.
+run the following. Recording ends when the car stops at the far exit. Closing the window early saves a partial trace. The summary includes the time between driving frames, and the Perfetto trace records speed, position and time spent checking traffic ahead. Omit `--autopilot` for a one-minute manual sample.
 
 ```sh
 make terrain-profile EXTRA="--mode survey --route sr99-northbound --autopilot --trace /tmp/sr99-drive.json"
