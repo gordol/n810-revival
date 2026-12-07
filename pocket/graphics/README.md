@@ -53,6 +53,12 @@ run the following. Recording ends when the car stops at the far exit. Closing th
 make terrain-profile EXTRA="--mode survey --route sr99-northbound --autopilot --trace /tmp/sr99-drive.json"
 ```
 
+For a repeatable surface comparison across builds, run the following on the same machine with the same scenery pack and window size. The replay moves one metre per frame along the Market delivery route, skips the first 25 frame intervals and measures the next 120. Run several passes to see how much the streaming timings vary.
+
+```sh
+make terrain-profile EXTRA="--mode survey --route market-replay"
+```
+
 To bake a fixed road surface at the Chinatown entrance using installed Puget
 Sound scenery, fine elevation coverage and GDAL, run this from the repo root.
 

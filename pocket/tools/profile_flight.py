@@ -196,6 +196,9 @@ def replay(args):
     from pnw.terrain import location
     from pnw.regional_scenery import Neighborhood,database_path
 
+    if args.route=='market-replay':
+        from profile_street import replay_market
+        return replay_market(args.allow_software)
     if args.route.startswith('sr99-'):
         return trace_drive(args,run,RainierView,Neighborhood)
     tour,needle=landmark_tour() if args.route=='landmark-tour' else ([],None)
@@ -456,7 +459,7 @@ def replay(args):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pack',required=True,type=Path)
-    parser.add_argument('--route',choices=['approach','lake-orbit','downtown-orbit','waterfront','landmark-tour','tacoma-i5','sr99-northbound','sr99-southbound'],default='approach')
+    parser.add_argument('--route',choices=['market-replay','approach','lake-orbit','downtown-orbit','waterfront','landmark-tour','tacoma-i5','sr99-northbound','sr99-southbound'],default='approach')
     parser.add_argument('--autopilot',action='store_true',help='Engage the regular driving autopilot for an SR 99 trace')
     parser.add_argument('--area',default='sound')
     parser.add_argument('--mode',choices=['regional','survey'])
@@ -466,6 +469,7 @@ def main():
     parser.add_argument('--realtime',action='store_true',help='fly two orbit laps at 38 m/s using elapsed time')
     parser.add_argument('--compare-workers',action='store_true',help='hold the approach camera still and compare idle, threaded and separate-process scenery preparation')
     args=parser.parse_args()
+    if args.route=='market-replay' and args.trace:parser.error('market-replay reports frame intervals without tracing')
     if args.autopilot and not args.route.startswith('sr99-'):
         parser.error('--autopilot requires an SR 99 route')
     if args.route.startswith('sr99-') and not args.trace:
