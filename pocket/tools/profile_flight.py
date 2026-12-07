@@ -69,6 +69,8 @@ def trace_drive(args,run,RainierView,Neighborhood):
     """Profile the full autopilot route or a minute of manual driving."""
     from gpu_scene import Context
     from pnw.traffic import Traffic
+    from pnw.outings import StreetRide
+    from pnw import foot_traffic,road_signals
     from pnw.road_autopilot import RouteDriver
     from pnw.vehicle_impact import StreetObstacles
     trace=FlightTrace()
@@ -79,6 +81,8 @@ def trace_drive(args,run,RainierView,Neighborhood):
             (Neighborhood,'update','Build or reuse neighborhood'),(StreetObstacles,'__init__','Index scene collisions'),
             (Neighborhood,'tunnel_interior','Select tunnel interior'),(Traffic,'install_window','Install traffic routes'),
             (RainierView,'refresh_parked_cars','Refresh parked vehicles'),
+            (StreetRide,'draw_minimap','Draw driving minimap'),(road_signals,'mount','Place traffic signal'),
+            (foot_traffic,'neighborhood_routes','Look up pedestrian routes'),
             (Context,'present','Present GPU frame')):
         setattr(owner,name,trace.timed(getattr(owner,name),label))
     Neighborhood.prepare_drive=staticmethod(trace.timed(Neighborhood.prepare_drive,'Prepare neighborhood on worker'))

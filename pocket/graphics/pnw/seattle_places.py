@@ -142,8 +142,13 @@ def road_lines():
     return (*freeway_lines(),*(row for row in tacoma_corridor() if row[1]!='freeway' and row[0]!='Ramp'),
             *street_lines('seattle'),*street_lines('tacoma'))
 
-@lru_cache(maxsize=2)
 def driving_lanes(corridor_only=False):
+    # Default and explicit city requests must share one index with the minimap.
+    return _driving_lanes(corridor_only)
+
+
+@lru_cache(maxsize=2)
+def _driving_lanes(corridor_only):
     cells={}
     lines=tacoma_corridor() if corridor_only else (*road_lines(),*street_lines('airports'),('Delivery','access',delivery_route(),3.,()))
     if not corridor_only:

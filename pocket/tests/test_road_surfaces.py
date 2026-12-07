@@ -14,6 +14,14 @@ from pnw.vehicle_impact import Body,StreetObstacles,walk_past_obstacles
 
 
 class RoadSurfaceTests(unittest.TestCase):
+    def test_minimap_and_surface_checks_share_the_city_lane_index(self):
+        from pnw.seattle_places import driving_lanes
+        city=driving_lanes()
+        corridor=driving_lanes(True)
+        self.assertIs(driving_lanes(False),city)
+        self.assertIs(driving_lanes(),city)
+        self.assertIs(driving_lanes(True),corridor)
+
     def test_survey_street_removes_short_hump_and_preserves_grade_and_bank(self):
         from pnw.portal_terrain import fit_approaches
         size=65
