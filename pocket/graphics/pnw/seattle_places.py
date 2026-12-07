@@ -290,9 +290,11 @@ def pavement_faces(points,field,patches=()):
             if fitted is None:outside.append(piece)
             else:faces.extend(fitted)
         remaining=outside
-    for a,b,offset in ((1/field.dx,0,field.origin.x/field.dx),
-                       (0,1/field.dz,field.origin.z/field.dz),
-                       (1/field.dx,1/field.dz,field.origin.x/field.dx+field.origin.z/field.dz)):
+    return faces+grid_pavement(remaining,field.origin.x,field.origin.z,field.dx,field.dz)
+
+
+def grid_pavement(remaining,x,z,dx,dz):
+    for a,b,offset in ((1/dx,0,x/dx),(0,1/dz,z/dz),(1/dx,1/dz,x/dx+z/dz)):
         strips=[]
         for piece in remaining:
             values=[a*x+b*z-offset for x,z in piece]
@@ -302,7 +304,7 @@ def pavement_faces(points,field,patches=()):
                 if len(piece)<3:break
             if len(piece)>=3:strips.append(piece)
         remaining=strips
-    return faces+remaining
+    return remaining
 
 @lru_cache(maxsize=1)
 def elevated_street_segments():
@@ -366,10 +368,18 @@ ROAD_PAINT=.012
 
 def streets(height,quad,field=None):
     from pnw import carriageways
+    from pnw.portal_terrain import portal_cells
     from pnw.regional_scenery import database_path
     path=database_path().resolve()
+    mouths={p for rows in portal_cells(path,path.stat().st_mtime_ns).values() for p,_ in rows} if path.is_file() else set()
+    bed=getattr(field,'road_surface',None)
     def pavement(points,color,material,lift):
-        for face in pavement_faces(points,field):
+        faces=pavement_faces(points,field)
+        if at_mouth and not (bed and all(bed.contains(x,z) for x,z in points)):
+            # Give the shader short, grid-aligned faces on both the pavement
+            # and its stripes when fitting the live portal survey.
+            faces=grid_pavement(faces,0.,0.,2.,2.)
+        for face in faces:
             vertices=[(x,height(x,z)+lift,z) for x,z in face]
             if len(vertices)==4:quad(vertices,color,material)
             else:
@@ -386,6 +396,8 @@ def streets(height,quad,field=None):
             length=math.hypot(ex-x,ez-z)
             if length<.2 or frozenset(((x,z),(ex,ez))) in elevated:continue
             dx,dz=(ex-x)/length,(ez-z)/length
+            at_mouth=kind in ('motorway','motorway_link','connector') and (
+                (round(x,1),round(z,1)) in mouths or (round(ex,1),round(ez,1)) in mouths)
             def offset_point(d,w):
                 f=d/length
                 a,b=edges[i:i+2]
@@ -1367,6 +1379,10 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
         after=index+len(spans)
         if after<len(whole):edges[-1]=joint(normals[-1],normal(whole[after]))
     kind, half = spans[0][1:3]
+    guides=()
+    if kind=='tunnel' and roads:
+        from pnw.tunnel_signs import guide_boards,guide_sites
+        guides=guide_sites().get((whole[0][3],whole[-1][4]),())
     if kind in ('tunnel','cut'):
         lanes,backward,reverse=passage_stripes(spans[0][0],max(1,round((half-PASSAGE_SHOULDER)/PASSAGE_HALF_LANE)))
         tapers=passage_lane_tapers(roads,spans[0][0],lanes,backward,reverse)
@@ -1439,6 +1455,10 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             if kind=='tunnel':
                 strip(-half,5.1,half,5.1,(.28,.29,.29),.248)
                 if not coarse:
+                    for station,panels in guides:
+                        at=(total+station if station<0 else station)-chain
+                        if 0<=at<length:
+                            guide_boards(quad,x+dx*at,base+grade*at,z+dz*at,dx,dz,half,panels)
                     # Two rows of warm fixtures following the bore, with their
                     # own housings. Clip at span boundaries to keep spacing.
                     at=-(chain%12.)

@@ -218,7 +218,12 @@ def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=()):
     directions=dict(mouths)
     nearest={}  # In overlapping shoulders, fit each pixel to its nearest lane.
     for (ax,az),(bx,bz),width,station in chain(segments,((*road,None) for road in streets)):
-        reach=width+2.
+        # At a mouth a single survey triangle can span the pavement and the
+        # retaining wall or roof. Fit its outer support vertices as well, so
+        # interpolation at the edge stripe still lands on the approach grade.
+        mouth=directions.get((ax,az)) if station==0. else None
+        margin=math.sqrt(2.)*step if mouth else 0.
+        reach=width+margin+2.
         i0=max(0,math.ceil((min(ax,bx)-reach-left)/step))
         i1=min(size-1,math.floor((max(ax,bx)+reach-left)/step))
         j0=max(0,math.ceil((min(az,bz)-reach-bottom)/step))

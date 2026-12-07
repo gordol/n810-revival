@@ -56,6 +56,30 @@ class TunnelTests(unittest.TestCase):
             self.assertAlmostEqual(values[z*size+20],8.-.06*z)
         self.assertAlmostEqual(values[27*size+20],12.-.06*27)
 
+    def test_both_pavement_edges_keep_the_approach_grade_at_an_oblique_portal(self):
+        from geometry import HeightField,Vec
+        from pnw.elevation import surface
+        size=49
+        mouth=(24.4,30.9)
+        dx,dz=.6,-.8
+        width=4.2
+        def position(at,offset):
+            return mouth[0]+dx*at+dz*offset,mouth[1]+dz*at-dx*offset
+        def survey(x,z):
+            u,v=x-mouth[0],z-mouth[1]
+            at=u*dx+v*dz
+            return 9. if at<0. or abs(u*dz-v*dx)>width else 2.+.05*at
+        heights=[survey(x,z) for z in range(size) for x in range(size)]
+        road=(mouth,position(24.,0.),width,0.)
+        fit_approaches(heights,size,1.,0.,0.,[road],[(mouth,(dx,dz))])
+        field=HeightField(size,size,Vec(0,0,0),1.,1.,heights)
+        for at in (0.,.25,1.,3.,7.):
+            level=surface(field,*position(at,0.))
+            for side in (-width,width):
+                self.assertAlmostEqual(surface(field,*position(at,side)),level,delta=.08)
+        self.assertEqual(surface(field,*position(0.,10.)),9.)
+        self.assertEqual(surface(field,*position(-10.,0.)),9.)
+
     def test_surface_ramp_connects_to_the_portal_across_road_sources(self):
         from pnw.portal_terrain import approaches
         # The bundled ramp uses full precision. The regional network stores decimetres.
