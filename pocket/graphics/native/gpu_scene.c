@@ -56,10 +56,11 @@ struct gpu_scene {
  unsigned ground_blocks; int coverage_changed; uint64_t skipped_ground_triangles;
  float casualty[96][11][2];
  float avatar_motion[7];
+ float wheel_travel[96];unsigned wheel_count;
  int motion_actor;float fork_angle,bank_angle,door_angle,pedal_phase;
  float winch_line[6];int winch_visible;
  float marine_fog;float headlamps[4][8];int headlamp_count;
- float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish,trailer_grade,part_pass,part_bounds;
+ float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish,wheel_turn,trailer_grade,part_pass,part_bounds;
  unsigned short sea_columns[16]; /* Occupied 8 km cells in each regional mask row. */
  GLuint ground_maps[2];
  GLuint quad_tree,quad_textures[2];unsigned quad_wood,quad_cards;

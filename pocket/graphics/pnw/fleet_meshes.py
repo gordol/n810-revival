@@ -1,5 +1,6 @@
 """Upload a vehicle body on its first visible frame in the current scene."""
 import ctypes as C
+import math
 from pathlib import Path
 import zlib
 
@@ -20,3 +21,26 @@ def upload_visible(ctx,poses,loaded):
         groups=(C.c_uint*29).from_buffer_copy(mesh)
         ctx.check(upload(ctx.handle,slot,groups,mesh[116:],(len(mesh)-116)//24))
         loaded.add(slot)
+
+
+def wheel_travel(poses,owners,previous):
+    """Signed rolling distance for each final draw slot, tracked by vehicle identity."""
+    state={}
+    distances=(C.c_float*len(poses))()
+    for i,(kind,x,height,z,yaw,pose,paint) in enumerate(poses):
+        owner=owners.get((kind,x,z))
+        if owner is None:continue
+        distance=0.
+        if owner in previous:
+            last_x,last_z,last_yaw,distance=previous[owner]
+            dx,dz=x-last_x,z-last_z
+            # Project along the mean heading. Side slip and steering in place
+            # do not roll a wheel. A respawn starts a fresh contact patch.
+            if dx*dx+dz*dz>=60.**2:
+                distance=0.
+            elif dx or dz:
+                heading=math.radians(last_yaw+math.remainder(yaw-last_yaw,360.)*.5)
+                distance+=dx*math.sin(heading)+dz*math.cos(heading)
+        state[owner]=(x,z,yaw,distance)
+        distances[i]=distance
+    return state,distances

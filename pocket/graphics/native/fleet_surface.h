@@ -2,8 +2,11 @@
 static GLuint fleet_surface_program(void){
  const char *vertex="#version 120\n"
   "varying vec3 at,eye,normal,up;varying vec4 base;"
-  "uniform float trailerGrade;void main(){vec4 vertex=gl_Vertex;vertex.y+=min(0.,vertex.z-2.7)*trailerGrade;at=vertex.xyz;eye=(gl_ModelViewMatrix*vertex).xyz;"
-  "up=normalize(gl_ModelViewMatrix[1].xyz);normal=gl_NormalMatrix*gl_Normal;"
+  "uniform float trailerGrade;uniform vec2 wheelTurn;uniform int finish;"
+  "void main(){vec4 vertex=gl_Vertex;vec3 n=gl_Normal;vec2 hub=gl_MultiTexCoord0.xy;"
+  "if(finish>=0 && hub.x>0.){mat2 roll=mat2(wheelTurn.x,wheelTurn.y,-wheelTurn.y,wheelTurn.x);"
+  "vertex.yz=hub+roll*(vertex.yz-hub);n.yz=roll*n.yz;}vertex.y+=min(0.,vertex.z-2.7)*trailerGrade;at=vertex.xyz;eye=(gl_ModelViewMatrix*vertex).xyz;"
+  "up=normalize(gl_ModelViewMatrix[1].xyz);normal=gl_NormalMatrix*n;"
   "base=gl_Color;gl_Position=gl_ModelViewProjectionMatrix*vertex;}";
  const char *fragment="#version 120\n"
   "varying vec3 at,eye,normal,up;varying vec4 base;uniform int finish;uniform float day;"

@@ -62,7 +62,7 @@ class FootContacts:
             self.incidents[key]=Casualty(body,speed,heading,self.age or 0.)
             self.people.pop(key,None)
 
-    def update(self,poses,age,observer,height,layers,traffic,player):
+    def update(self,poses,age,observer,height,layers,traffic,player,wheel_owners=None):
         if self.age is not None and age<self.age:self.incidents.clear()
         self.dodges={key:dodge for key,dodge in self.dodges.items() if age<=dodge[0]<=age+1.41}
         # Wrecks and moving traffic can strike an exposed pedestrian between frames.
@@ -133,7 +133,10 @@ class FootContacts:
             if loaded and not responders and key not in seen:
                 del self.incidents[key]
                 continue
-            emergency.extend(p for p in responders if math.dist((p[1],p[3]),observer)<420)
+            for p in responders:
+                if math.dist((p[1],p[3]),observer)>=420:continue
+                emergency.append(p)
+                if p[0]==60 and wheel_owners is not None:wheel_owners[60,p[1],p[3]]=('ambulance',key)
             px,pz=incident.position(incident.joints[0][1])
             if loaded or math.dist((px,pz),observer)>180 or len(self.ragdolls)>=96:continue
             x,y,z=incident.x,incident.base,incident.z

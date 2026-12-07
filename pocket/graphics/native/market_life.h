@@ -27,7 +27,7 @@ static const GLfloat fleet_paint[][3]={
  {.68f,.022f,.032f},{.14f,.27f,.41f},{.83f,.84f,.82f},{.12f,.15f,.18f},{.37f,.035f,.072f},
  {.58f,.61f,.64f},{.28f,.30f,.32f},{.065f,.073f,.080f},{.17f,.26f,.22f},{.57f,.50f,.40f}
 };
-static void street_vehicle(int van,unsigned paint,int lamps){
+static void street_vehicle(int van,unsigned paint,int lamps,float travel){
  static const float coupe[][5]={
   {-2.18f,.78f,.76f,.82f,.70f},{-1.74f,.94f,.85f,.92f,.78f},
   {-1.26f,.98f,.87f,.97f,.78f},{-.70f,.96f,.89f,1.33f,.62f},
@@ -88,7 +88,7 @@ static void street_vehicle(int van,unsigned paint,int lamps){
     glVertex3f(side*(.992f+.002f*ring),.36f,z);
     for(int j=0;j<=24;j++){
      float shade=ring?(j%3==0?.32f:.68f):.095f;
-     glColor3f(shade,shade,shade);glVertex3f(side*(.992f+.002f*ring),.36f+radius*cosf(j*.2617994f),z+radius*sinf(j*.2617994f));
+     glColor3f(shade,shade,shade);glVertex3f(side*(.992f+.002f*ring),.36f+radius*cosf(j*.2617994f+travel/.34f),z+radius*sinf(j*.2617994f+travel/.34f));
     }
     glEnd();
    }
@@ -108,7 +108,7 @@ static void bike_tube(float x,float y,float z,float ey,float ez,float r){
  }
  glEnd();
 }
-static void trail_bike(float steer,float phase){
+static void trail_bike(float steer,float phase,float travel){
  for(int wheel=-1;wheel<=1;wheel+=2){
   glPushMatrix();if(wheel>0)steer_about(steer,.33f);
   static const float section[][2]={{-.018f,.30f},{-.024f,.335f},{-.014f,.35f},{.014f,.35f},{.024f,.335f},{.018f,.30f}};
@@ -123,7 +123,7 @@ static void trail_bike(float steer,float phase){
   }
   glColor3f(.53f,.56f,.57f);glBegin(GL_LINES);
   for(int j=0;j<16;j++){
-   float a=j*.3926991f;glVertex3f((j%2?.038f:-.038f),.36f,wheel*.57f);
+   float a=j*.3926991f+travel/.35f;glVertex3f((j%2?.038f:-.038f),.36f,wheel*.57f);
    glVertex3f(0,.36f+.30f*cosf(a),wheel*.57f+.30f*sinf(a));
   }
   glEnd();glPopMatrix();
@@ -151,7 +151,33 @@ static void trail_bike(float steer,float phase){
  market_body(0,.91f,-.23f,.085f,.035f,.13f,.09f,.09f,.10f);
 }
 
-static void heavy_vehicle(int kind,int lamps){
+/* Low-detail wheels roll around the same lateral axle as the mesh wheels. */
+static void rolling_wheel(float x,float radius,float z,float half_width,float travel){
+ glPushMatrix();glTranslatef(x,radius,z);glRotatef(travel/radius*57.29578f,1,0,0);
+ glColor3f(.08f,.085f,.09f);glBegin(GL_QUAD_STRIP);
+ for(int j=0;j<=16;j++){
+  float a=j*.3926991f,y=radius*cosf(a),w=radius*sinf(a);
+  glVertex3f(-half_width,y,w);glVertex3f(half_width,y,w);
+ }
+ glEnd();
+ for(int side=-1;side<=1;side+=2){
+  glBegin(GL_TRIANGLE_FAN);glColor3f(.38f,.40f,.42f);glVertex3f(side*half_width,0,0);
+  for(int j=0;j<=16;j++){
+   float a=side*j*.3926991f;
+   glColor3f(.09f,.095f,.10f);glVertex3f(side*half_width,radius*cosf(a),radius*sinf(a));
+  }
+  glEnd();glColor3f(.62f,.64f,.66f);glBegin(GL_TRIANGLES);
+  for(int j=0;j<5;j++){
+   float a=side*j*1.2566371f,r=radius*.59f,face=side*(half_width+.002f);
+   glVertex3f(face,0,0);glVertex3f(face,r*cosf(a),r*sinf(a));
+   glVertex3f(face,r*cosf(a+side*.37f),r*sinf(a+side*.37f));
+  }
+  glEnd();
+ }
+ glPopMatrix();
+}
+
+static void heavy_vehicle(int kind,int lamps,float travel){
  int bus=kind==11;
  if(bus){
   market_panel(0,.44f,0,1.24f,2.62f,5.8f,.22f,.43f,.57f);
@@ -169,12 +195,51 @@ static void heavy_vehicle(int kind,int lamps){
  for(int side=-1;side<=1;side+=2){
   for(int n=0;n<(bus?2:4);n++){
    float axle=bus?(n?3.7f:-3.4f):(float[]){6.2f,2.95f,-5.5f,-6.8f}[n];
-   market_body(side*1.17f,.52f,axle,.24f,.54f,.54f,.09f,.10f,.10f);
-   market_body(side*1.36f,.52f,axle,.065f,.29f,.29f,.43f,.45f,.44f);
+   rolling_wheel(side*1.17f,.52f,axle,.24f,travel);
   }
   market_panel(side*.93f,.79f,bus?5.84f:7.49f,.19f,.14f,.025f,1.f,.94f,.78f);
   market_panel(side*.94f,.98f,bus?-5.84f:-7.83f,.17f,.14f,.025f,lamps&1?1.f:.6f,.035f,.025f);
  }
+}
+
+/* Hub heights and longitudinal axle positions in the shipped fleet meshes.
+ * Slot order follows fleet_meshes.MODELS. The tractor has five axle groups. */
+struct wheel_layout {float radius;int count;float axle[5];};
+static const struct wheel_layout fleet_wheels[]={
+ {.3967f,2,{-1.60315f,1.28884f}}, {.36f,2,{-1.85f,1.79f}},
+ {.49f,2,{-3.731f,3.7884f}}, {.50f,5,{6.55f,3.38f,2.16f,-5.61f,-6.82f}},
+ {.32f,2,{-1.449f,1.426f}}, {.37f,2,{-1.3986f,1.3764f}},
+ {.32f,2,{-1.449f,1.426f}}, {.40f,2,{-1.72f,1.64f}},
+ {.34f,2,{-1.39f,1.39f}}, {.30f,2,{-.72f,.70f}},
+ {.32f,2,{-1.2537f,1.2338f}}, {.32f,2,{-1.5057f,1.4818f}},
+ {.37f,2,{-1.6128f,1.5872f}}, {.37f,2,{-1.6191f,1.5934f}},
+ {.315f,2,{-1.19f,1.21f}}
+};
+static int wheel_triangle(unsigned slot,unsigned material,const float *tri){
+ const struct wheel_layout *w=&fleet_wheels[slot];
+ if(slot==0){
+  /* CarConcept has separate caliper, rotor, tire and rim materials. */
+  if(material<17 || material>21)return -1;
+  return tri[2]<0?0:1;
+ }
+ if(material!=0 && material!=15)return -1;
+ for(int a=0;a<w->count;a++){
+  int j=0;
+  for(;j<3;j++){
+   const float *v=tri+6*j;
+   float y=v[1]-w->radius,z=v[2]-w->axle[a],r=w->radius+.002f;
+   if(y*y+z*z>r*r || (slot==9?fabsf(v[0])>.085f:fabsf(v[0])<.45f))break;
+  }
+  if(j==3)return a;
+ }
+ return -1;
+}
+
+void pocket_scene_wheel_travel(void *ptr,const float *meters,unsigned count){
+ struct gpu_scene *s=ptr;
+ if(!s)return;
+ s->wheel_count=meters && count<=96?count:0;
+ if(s->wheel_count)memcpy(s->wheel_travel,meters,count*sizeof(float));
 }
 
 static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,int lamps){
@@ -190,7 +255,9 @@ static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,in
  glUseProgram(s->fleet_program);
  glBindBuffer(GL_ARRAY_BUFFER,s->vehicle_mesh[slot]);
  glEnableClientState(GL_VERTEX_ARRAY);glEnableClientState(GL_NORMAL_ARRAY);glDisableClientState(GL_COLOR_ARRAY);
- glVertexPointer(3,GL_FLOAT,24,0);glNormalPointer(GL_FLOAT,24,(void *)12);
+ glVertexPointer(3,GL_FLOAT,32,0);glNormalPointer(GL_FLOAT,32,(void *)12);
+ glClientActiveTexture(GL_TEXTURE0);glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+ glTexCoordPointer(2,GL_FLOAT,32,(void *)24);
  unsigned first=0;
  for(unsigned m=0;m<29;m++){
   unsigned n=s->vehicle_groups[slot][m];if(!n)continue;
@@ -212,7 +279,11 @@ static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,in
 
 /* Partition the existing painted mesh only while a hinge is moving. Both
  * passes use the same local coordinates for trim, glazing and paint. */
-static void hinged_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,int lamps,float angle){
+static void hinged_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,int lamps,float angle,float travel){
+ if(s->fleet_program){
+  float roll=travel/fleet_wheels[slot].radius;
+  glUseProgram(s->fleet_program);glUniform2f(s->wheel_turn,cosf(roll),sinf(roll));
+ }
  if(fabsf(angle)<.01f || !s->fleet_program){detailed_vehicle(s,slot,paint,lamps);return;}
  /* side skin, rear jamb, front hinge, roof rail in mesh coordinates */
  static const float jamb[][4]={
@@ -771,7 +842,7 @@ static void marina_craft(int kind,float heel,float paint){
  }
 }
 
-static void leisure_ride(int kind,float steer){
+static void leisure_ride(int kind,float steer,float travel){
  int bike=kind==40||kind==43,cart=kind==42,buggy=kind==41;
  float axle=cart?.82f:buggy?1.05f:bike?.70f:.62f;
  float half=bike?.18f:buggy?.82f:cart?.58f:.51f;
@@ -780,8 +851,7 @@ static void leisure_ride(int kind,float steer){
   if(bike&&side==1)continue;
   glPushMatrix();if(bike && end>0)steer_about(steer,.48f);
   float x=bike?0:side*half;
-  market_body(x,radius,end*axle,bike?.12f:.19f,radius,radius,.09f,.09f,.10f);
-  market_body(x,radius,end*axle,bike?.13f:.20f,radius*.48f,radius*.48f,.5f,.52f,.51f);glPopMatrix();
+  rolling_wheel(x,radius,end*axle,bike?.12f:.19f,travel);glPopMatrix();
  }
  market_body(0,.45f,0,half,.22f,axle*1.30f,.22f,.23f,.24f);
  market_body(0,bike?.67f:.59f,axle*.60f,half,.19f,axle*.73f,buggy?.89f:.16f,cart?.63f:.42f,.18f);
@@ -856,7 +926,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
  for(unsigned i=0;i<count;i++){
   const float *p=actors+9*i;
   int kind=(int)p[0];
-  float pose=p[5];
+  float pose=p[5],travel=i<s->wheel_count?s->wheel_travel[i]:0.f;
   int active=(int)i==s->motion_actor;
   int road_vehicle=kind==5 || (kind>=10 && kind<=12) || kind==14 || kind==15 ||
                   (kind>=17 && kind<=19) || (kind>=22 && kind<=25) || kind==61 || kind==62;
@@ -946,7 +1016,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glPopMatrix();
    }
   }else if(kind==60){
-   street_vehicle(1,2,2);
+   street_vehicle(1,2,2,travel);
    market_panel(0,1.12f,-.78f,.95f,1.20f,1.4f,.92f,.94f,.91f);
    for(int side=-1;side<=1;side+=2){
     market_panel(side*.953f,1.42f,-.78f,.006f,.12f,1.4f,.08f,.3f,.54f);
@@ -986,9 +1056,9 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    if(kind==12 && s->fleet_program){
     glUseProgram(s->fleet_program);glUniform1f(s->trailer_grade,fmaxf(-.45f,fminf(.45f,p[8])));glUseProgram(0);
    }
-   if((paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door);
-   else if(kind==11 || kind==12)heavy_vehicle(kind,(int)pose);
-   else street_vehicle(kind==5,paint%32,(int)pose);
+   if((paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door,travel);
+   else if(kind==11 || kind==12)heavy_vehicle(kind,(int)pose,travel);
+   else street_vehicle(kind==5,paint%32,(int)pose,travel);
    if(kind==62){
     market_panel(0,1.23f,-.96f,.24f,.52f,.30f,.28f,.30f,.29f);
     glPushMatrix();glTranslatef(0,1.62f,-1.68f);glRotatef(17.f,1,0,0);
@@ -1090,7 +1160,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    glTranslatef(0,1.88f,3.75f);glRotatef(age*1210.f,0,0,1);
    market_body(0,0,0,.12f,1.23f,.07f,.23f,.23f,.21f);
   }else if(kind>=39 && kind<=43){
-   leisure_ride(kind,fork);
+   leisure_ride(kind,fork,travel);
   }else if(kind==35){
    market_panel(0,0,0,7.3f,.08f,7.3f,.27f,.30f,.31f);
    for(int side=-1;side<=1;side+=2){
@@ -1353,15 +1423,15 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
   }else if(kind==57){
    market_panel(0,.10f,0,.085f,.035f,.40f,.18f,.48f,.40f);
-   market_body(0,.11f,-.40f,.043f,.11f,.11f,.10f,.11f,.10f);
+   rolling_wheel(0,.11f,-.40f,.043f,travel);
    steer_about(fork,.37f);
    market_panel(0,.59f,.37f,.023f,.49f,.023f,.48f,.52f,.50f);
    market_panel(0,1.08f,.37f,.19f,.025f,.026f,.13f,.15f,.14f);
-   market_body(0,.11f,.40f,.043f,.11f,.11f,.10f,.11f,.10f);
+   rolling_wheel(0,.11f,.40f,.043f,travel);
   }else if(kind==13){
-   trail_bike(fork,active?s->pedal_phase*6.2831853f:0.f);
+   trail_bike(fork,active?s->pedal_phase*6.2831853f:0.f,travel);
   }else if(kind==9 && s->vehicle_mesh[6]){
-   hinged_vehicle(s,6,3,2,door);
+   hinged_vehicle(s,6,3,2,door,travel);
    market_panel(-.29f,1.60f,-.12f,.26f,.055f,.11f,pose>=0 && pose<.5f?1.f:.30f,.04f,.04f);
    market_panel(.29f,1.60f,-.12f,.26f,.055f,.11f,.04f,.10f,pose>=.5f?1.f:.30f);
   }else if(kind==9){
@@ -1372,7 +1442,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    for(int side=-1;side<=1;side+=2){
     market_panel(side*.92f,.51f,0,.02f,.25f,.93f,.84f,.85f,.81f);
     for(int axle=-1;axle<=1;axle+=2)
-     market_body(side*.87f,.35f,axle*1.42f,.14f,.35f,.35f,.11f,.12f,.13f);
+     rolling_wheel(side*.87f,.35f,axle*1.42f,.14f,travel);
    }
    market_panel(-.25f,1.46f,0,.23f,.07f,.11f,pose>=0 && pose<.5f?1.f:.30f,.08f,.09f);
    market_panel(.25f,1.46f,0,.23f,.07f,.11f,.09f,.16f,pose>=.5f?1.f:.32f);

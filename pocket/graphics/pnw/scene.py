@@ -832,6 +832,7 @@ class RainierView:
         self.street_walls=self.nearby_walls=None
         self.wheel_surface=None
         self.wheel_poses={}
+        self.wheel_travel={}
         self.traffic_bridges=None
         self.walk_bridges=None
         self.opening_key=None
@@ -1979,6 +1980,7 @@ class RainierView:
         self.signal_surface=self.signal_mount=None
         self.wheel_surface=None
         self.wheel_poses={}
+        self.wheel_travel={}
         if self.neighborhood:self.neighborhood.close();self.neighborhood=None
         self._elevation=None
         self.pending_relief=None
@@ -3264,6 +3266,7 @@ class RainierView:
         market=None
         actor_count=0
         poses=[]
+        wheel_owners={}
         ground=self.walk_height
         pedestrian_ground=self.surface_walk_height if viewer_deck is not None else ground
         if sound_region and not deep and self.outing not in market_visit.FLOORS and not self.needle_deck and hasattr(self,'fish_counter'):
@@ -3273,7 +3276,9 @@ class RainierView:
                 from pnw.market_life import actors
                 poses=actors(self.age,pedestrian_ground,self.fish_counter.advance(self.age))
                 van=self.delivery.advance(self.age,(x,z),poses,pedestrian_ground)
-                if van and not self.road:poses.append(van)
+                if van and not self.road:
+                    wheel_owners[van[0],van[1],van[3]]=id(self.delivery)
+                    poses.append(van)
             poses.extend(street_walkers(self.age,pedestrian_ground,x,z,self.wet_walk_time))
             nx,nz=places()['Space Needle']
             if math.hypot(x-nx,z-(nz-183))<140:
@@ -3369,6 +3374,7 @@ class RainierView:
                         if truck and (not deep or truck.deck==viewer_deck):
                             vehicle_decks[truck.x,truck.z]=truck.deck
                             stationary.append(truck)
+                            wheel_owners[62,truck.x,truck.z]=('recovery',id(parked))
                             poses.append((62,truck.x,truck.elevation+.06,truck.z,math.degrees(truck.heading),0.,2))
                     else:
                         attendant=clear_lane(parked,body.length,self.age,elapsed,terrain,self.traffic.bodies.values(),walls,elevation=body.elevation)
@@ -3412,12 +3418,16 @@ class RainierView:
                 signals.extend(meters)
                 cars=self.traffic.update(x,z,self.age,radius,self.road,lane_height,stationary,pedestrian,signals,ground(x,z) if self.road else None,
                                          (12.,17.5,2.,(12.+self.age/30.)%24.)[self.time_mode],self.traffic_bridges,walls)
-                vehicle_decks.update(((b.x,b.z),getattr(b,'deck',None)) for bodies in
-                                     (self.traffic.bodies,self.traffic.wrecks) for b in bodies.values())
+                for bodies in (self.traffic.bodies,self.traffic.wrecks):
+                    for traffic_key,body in bodies.items():
+                        identity=traffic_key[0]+traffic_key[2]
+                        vehicle_decks[body.x,body.z]=getattr(body,'deck',None)
+                        wheel_owners[vehicle_type(identity),body.x,body.z]=traffic_key
                 for tow in self.traffic.tows.values():
                     truck=tow.truck
                     if truck and (not deep or truck.deck==viewer_deck):
                         vehicle_decks[truck.x,truck.z]=truck.deck
+                        wheel_owners[62,truck.x,truck.z]=('tow',id(tow))
                         poses.append((62,truck.x,truck.elevation+.06,truck.z,math.degrees(truck.heading),0.,2))
                 incident=self.traffic.control
                 if incident.route is not None:
@@ -3425,6 +3435,7 @@ class RainierView:
                     deck=sample(self.traffic.network[incident.route],incident.at)[4]
                     if not deep or deck==viewer_deck:
                         vehicle_decks[incident.cruiser.x,incident.cruiser.z]=incident.cruiser.deck
+                        wheel_owners[9,incident.cruiser.x,incident.cruiser.z]=("incident",incident.route)
                         poses.extend(incident.actors(self.traffic,self.age,lane_height))
                 rendered_cars=0
                 for distance,px,pz,angle,index,braking,turn,road_y,curve,speed in cars:
@@ -3509,6 +3520,7 @@ class RainierView:
                     y=self.parked_level(car)
                     settling=max(0.,self.age-getattr(car,'parked_at',-10.))
                     if settling<1.5:y+=.018*math.exp(-3*settling)*math.sin(11*settling)
+                    wheel_owners[car.actor_kind,car.x,car.z]=id(car)
                     reserved.append((car.actor_kind,car.x,y+.05,car.z,math.degrees(car.heading),
                                   -1. if car.actor_kind==9 else 16*int(car.damage>.35),car.paint))
             protected=len(poses) if self.outing in ferries.SERVICES else 0
@@ -3525,7 +3537,7 @@ class RainierView:
             from pnw.vehicle_impact import Body
             walker=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
             layers=[w for w in (self.street_walls,self.nearby_walls) if w]
-            self.foot_contacts.update(poses,self.age,(x,z),ground,layers,self.traffic,walker)
+            self.foot_contacts.update(poses,self.age,(x,z),ground,layers,self.traffic,walker,wheel_owners)
             for slot,joints in enumerate(self.foot_contacts.ragdolls):
                 upload_rig=ctx.lib.pocket_scene_casualty
                 upload_rig.argtypes=[C.c_void_p,C.c_uint,C.POINTER(C.c_float)]
@@ -3538,6 +3550,7 @@ class RainierView:
         if sound_region and not deep and patrol and patrol.patrol and math.dist((x,z),patrol.patrol)<240:
             px,pz=patrol.patrol
             flash=self.age%1 if patrol.pursuit in ('responding','following','At collision') else -1.
+            wheel_owners[9,px,pz]=('patrol',id(patrol))
             poses.append((9,px,self.terrain_height(px,pz),pz,math.degrees(patrol.patrol_heading),flash,0))
         if self.road and self.road.delivery_goal and len(poses)<actor_limit:
             from pnw.market_life import shopper,BOUQUET
@@ -3582,6 +3595,7 @@ class RainierView:
         vehicle_motion=None
         if self.road and self.road.overhead:
             equipment=None
+            wheel_owners[self.road.actor_kind,x,z]=id(self.road)
             player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),int(self.road.braking)+64*int(self.weather in (2,5) and abs(self.road.speed)>4)+2.*int(lights_on or in_tunnel)+16*int(self.road.damage>.35)+160*int(self.road.actor_kind in (13,19,39,40,41,42,43,57) and not self.door_transition),self.road.paint)
             if self.road.actor_kind==9:player=(*player[:5],self.age%1 if self.road.siren else -1.,player[6])
             if self.road.actor_kind in (13,19,40,43,57):
@@ -3609,6 +3623,7 @@ class RainierView:
                                       or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values())):
             foot=(self.roof_level if self.roof_level is not None else ground(x,z))-origin.y+(self.jump_height() if self.on_city_foot() else 0.)
             if self.bike:
+                wheel_owners[13,x,z]=id(self.bike)
                 poses=poses[:actor_limit-1]+[(13,x,foot,z,math.degrees(yaw),160.,0.)]
                 vehicle_motion=((13,x,z),self.bike.fork,self.bike.bank+self.bike.pedal_sway,0.)
             else:
@@ -3695,6 +3710,12 @@ class RainierView:
             bank=self.road.bank if self.road else 0.
         motion(ctx.handle,index,math.degrees(fork),math.degrees(bank),math.degrees(door),
                self.road.pedal_phase if self.road else self.bike.pedal_phase if self.bike else 0.)
+        from pnw.fleet_meshes import wheel_travel
+        self.wheel_travel,travel=wheel_travel(poses,wheel_owners,self.wheel_travel)
+        wheels=ctx.lib.pocket_scene_wheel_travel
+        wheels.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.c_uint]
+        wheels.restype=None
+        wheels(ctx.handle,travel,len(poses))
         if poses:
             if sound_region and hasattr(self,'uploaded_vehicle_slots'):
                 from pnw.fleet_meshes import upload_visible

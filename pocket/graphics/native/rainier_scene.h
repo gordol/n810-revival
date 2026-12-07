@@ -1051,13 +1051,34 @@ int pocket_scene_vehicle_mesh(void *ptr,unsigned slot,const unsigned *groups,con
  unsigned total=0;
  for(int i=0;i<29;i++){if(groups[i]>count-total)return -1;total+=groups[i];}
  if(total!=count||scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
+ /* Attach the axle to whole wheel triangles at upload. Keep the original
+  * material batches so rolling a fleet adds no geometry uploads or draws. */
+ float *vertices=malloc(count*8*sizeof(float));
+ if(!vertices)return -1;
+ const struct wheel_layout *layout=&fleet_wheels[slot];
+ unsigned first=0;
+ for(unsigned m=0;m<29;m++){
+  if(groups[m]%3){free(vertices);return -1;}
+  for(unsigned i=first;i<first+groups[m];i+=3){
+   const float *tri=mesh+i*6;
+   int axle=wheel_triangle(slot,m,tri);
+   for(unsigned j=0;j<3;j++){
+    float *dst=vertices+(i+j)*8;
+    memcpy(dst,tri+j*6,6*sizeof(float));
+    dst[6]=axle<0?0.f:layout->radius;
+    dst[7]=axle<0?0.f:layout->axle[axle];
+   }
+  }
+  first+=groups[m];
+ }
  GLint previous,size;
  glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&previous);
  glGenBuffers(1,&s->vehicle_mesh[slot]);glBindBuffer(GL_ARRAY_BUFFER,s->vehicle_mesh[slot]);
- glBufferData(GL_ARRAY_BUFFER,count*6*sizeof(float),mesh,GL_STATIC_DRAW);
+ glBufferData(GL_ARRAY_BUFFER,count*8*sizeof(float),vertices,GL_STATIC_DRAW);
+ free(vertices);
  glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&size);
  glBindBuffer(GL_ARRAY_BUFFER,(GLuint)previous);
- if(size!=(GLint)(count*6*sizeof(float))){
+ if(size!=(GLint)(count*8*sizeof(float))){
   glDeleteBuffers(1,&s->vehicle_mesh[slot]);s->vehicle_mesh[slot]=0;return -1;
  }
  memcpy(s->vehicle_groups[slot],groups,sizeof(s->vehicle_groups[slot]));
@@ -1844,6 +1865,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    if(s->fleet_program){s->fleet_finish=glGetUniformLocation(s->fleet_program,"finish");
     s->part_pass=glGetUniformLocation(s->fleet_program,"partPass");
     s->part_bounds=glGetUniformLocation(s->fleet_program,"partBounds");
+    s->wheel_turn=glGetUniformLocation(s->fleet_program,"wheelTurn");
     s->trailer_grade=glGetUniformLocation(s->fleet_program,"trailerGrade");}
   }
   if(s->fleet_program){
