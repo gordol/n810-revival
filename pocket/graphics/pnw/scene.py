@@ -3338,6 +3338,7 @@ class RainierView:
             headlights(self.road.actor_kind,x,ground(x,z),z,angle,grade,
                        .48*self.road.steer/(1.+abs(self.road.speed)*.075),self.road.beam_setting)
         vehicle_decks={}
+        disabled_wrecks=set()
         crossing_walkers=[]
         actor_limit=96
         self.traffic_gain=0.
@@ -3429,6 +3430,7 @@ class RainierView:
                 for bodies in (self.traffic.bodies,self.traffic.wrecks):
                     for traffic_key,body in bodies.items():
                         identity=traffic_key[0]+traffic_key[2]
+                        if body.damage>=.9:disabled_wrecks.add((body.x,body.z))
                         vehicle_decks[body.x,body.z]=getattr(body,'deck',None)
                         wheel_owners[vehicle_type(identity),body.x,body.z]=traffic_key
                 for tow in self.traffic.tows.values():
@@ -3453,7 +3455,7 @@ class RainierView:
                     rendered_cars+=1
                     self.traffic_gain=max(self.traffic_gain,1./(1.+distance/12.)**2)
                     car_lights=lights_on or self.traffic_bridges.is_tunnel(deck)
-                    lamps=int(braking)+2*int(car_lights)
+                    lamps=int(braking)+2*int(car_lights)+256*int((px,pz) in disabled_wrecks)
                     if self.weather in (2,5) and distance<100 and speed>4:lamps+=64
                     if turn==2:lamps+=16
                     if (self.age+index*.17)% .78<.39:lamps+=12 if turn==2 else 4 if turn<0 else 8 if turn>0 else 0
@@ -3528,7 +3530,7 @@ class RainierView:
                     if settling<1.5:y+=.018*math.exp(-3*settling)*math.sin(11*settling)
                     wheel_owners[car.actor_kind,car.x,car.z]=id(car)
                     reserved.append((car.actor_kind,car.x,y+.05,car.z,math.degrees(car.heading),
-                                  -1. if car.actor_kind==9 else 16*int(car.damage>.35),car.paint))
+                                  -1. if car.actor_kind==9 else 16*int(car.damage>.35)+256*int(car.disabled),car.paint))
             protected=len(poses) if self.outing in ferries.SERVICES else 0
             # Allocate the shared actor budget by proximity across road traffic,
             # pedestrians and props. A distant ferry cannot evict a nearby car.
@@ -3606,7 +3608,7 @@ class RainierView:
         if self.road and self.road.overhead:
             equipment=None
             wheel_owners[self.road.actor_kind,x,z]=id(self.road)
-            player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),int(self.road.braking)+64*int(self.weather in (2,5) and abs(self.road.speed)>4)+2.*int(lights_on or in_tunnel)+16*int(self.road.damage>.35)+160*int(self.road.actor_kind in (13,19,39,40,41,42,43,57) and not self.door_transition),self.road.paint)
+            player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),int(self.road.braking)+64*int(self.weather in (2,5) and abs(self.road.speed)>4)+2.*int(lights_on or in_tunnel)+16*int(self.road.damage>.35)+256*int(self.road.disabled)+160*int(self.road.actor_kind in (13,19,39,40,41,42,43,57) and not self.door_transition),self.road.paint)
             if self.road.actor_kind==9:player=(*player[:5],self.age%1 if self.road.siren else -1.,player[6])
             if self.road.actor_kind in (13,19,40,43,57):
                 vehicle_motion=((self.road.actor_kind,x,z),self.road.fork,self.road.bank+self.road.pedal_sway,0.)

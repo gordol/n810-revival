@@ -242,6 +242,24 @@ void pocket_scene_wheel_travel(void *ptr,const float *meters,unsigned count){
  if(s->wheel_count)memcpy(s->wheel_travel,meters,count*sizeof(float));
 }
 
+/* Small crossed, feathered puffs stay visible from either side of the hood. */
+static void wreck_smoke(float age,float axle,float height){
+ glPushAttrib(GL_CURRENT_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT);
+ glDisable(GL_LIGHTING);glDisable(GL_CULL_FACE);glEnable(GL_BLEND);
+ glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
+ for(int i=0;i<5;i++){
+  float t=fmodf(age*.54f+i*.2f,1.f),y=height+1.85f*t,r=.13f+.45f*t;
+  float x=.22f+t*.35f+sinf(age*.9f+t*4.f)*t*.21f,z=axle+.16f*t;
+  for(int axis=0;axis<2;axis++){
+   glBegin(GL_TRIANGLE_FAN);glColor4f(.28f,.27f,.26f,.42f*(1.f-t));glVertex3f(x,y,z);
+   glColor4f(.40f,.39f,.37f,0.f);
+   for(int k=0;k<=12;k++){float a=k*.523599f,d=r*cosf(a);glVertex3f(x+(axis?0.f:d),y+r*sinf(a),z+(axis?d:0.f));}
+   glEnd();
+  }
+ }
+ glPopAttrib();
+}
+
 static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,int lamps){
 
  const GLfloat sun[]={-.45f,.85f,.35f,0}, ambient[]={.41f,.44f,.48f,1};
@@ -1053,12 +1071,22 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    unsigned slot=kind==61?14:(kind>=22 && kind<=25)?10+(unsigned)(kind-22):kind==5?1:kind==11?2:kind==12?3:kind==14?4:(kind==17 || kind==62)?7:kind==18?8:kind==19?9:kind==15?5:0;
    unsigned paint=(unsigned)p[6];
+   int disabled=((int)pose&256)!=0;
+   float front_axle=0.f;
+   if(disabled){
+    for(int j=0;j<fleet_wheels[slot].count;j++)front_axle=fmaxf(front_axle,fleet_wheels[slot].axle[j]);
+    if(s->fleet_program){glUseProgram(s->fleet_program);glUniform1f(s->crush_axle,front_axle);glUseProgram(0);}
+   }
    if(kind==12 && s->fleet_program){
     glUseProgram(s->fleet_program);glUniform1f(s->trailer_grade,fmaxf(-.45f,fminf(.45f,p[8])));glUseProgram(0);
    }
-   if((paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door,travel);
+   if((disabled || paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door,travel);
    else if(kind==11 || kind==12)heavy_vehicle(kind,(int)pose,travel);
    else street_vehicle(kind==5,paint%32,(int)pose,travel);
+   if(disabled){
+    if(s->fleet_program){glUseProgram(s->fleet_program);glUniform1f(s->crush_axle,0.f);glUseProgram(0);}
+    wreck_smoke(age,front_axle,kind==12||kind==11?1.85f:.94f);
+   }
    if(kind==62){
     market_panel(0,1.23f,-.96f,.24f,.52f,.30f,.28f,.30f,.29f);
     glPushMatrix();glTranslatef(0,1.62f,-1.68f);glRotatef(17.f,1,0,0);

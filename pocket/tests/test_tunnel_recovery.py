@@ -455,6 +455,35 @@ class TunnelTests(unittest.TestCase):
         self.assertIn(key,sim.taken)
         self.assertFalse(sim.wrecks or sim.tows)
 
+    def test_opposing_npc_crash_dispatches_police_and_both_tows_clear(self):
+        from pnw.traffic import Traffic,half_length,point
+        sim=Traffic()
+        routes=((10000010,make_route([(0.,-100.),(0.,150.)],lane_count=1)),
+                (10000012,make_route([(3.,150.),(-3.,-100.)],lane_count=1)))
+        keys=set()
+        for (direction,route),number,at,speed in zip(routes,(17,21),(97.,147.),(32.,20.)):
+            key=(direction,0,number)
+            keys.add(key)
+            x,z,h=point(route,at,1.8)
+            body=Body(x,z,h,speed*math.sin(h),speed*math.cos(h),0.,1500.,half_length(direction+number),.95)
+            body.deck,body.lane_heading=-1,h
+            sim.bodies[key]=body
+            sim.cars[key]=(at,speed,False)
+        sim.last=0.
+        hauled=set()
+        police=False
+        with patch('pnw.traffic.traffic_tile',return_value=routes),patch('pnw.traffic.road_cells',return_value={}):
+            for tick in range(1,1001):
+                sim.update(0.,0.,tick*.1,100,lane_height=lambda *_:0.)
+                if tick==1:self.assertEqual(set(sim.wrecks),keys)
+                police|=sim.control.arrived
+                hauled.update(key for key,tow in sim.tows.items() if tow.hauling)
+                if keys.issubset(sim.taken):break
+        self.assertTrue(police)
+        self.assertEqual(hauled,keys)
+        self.assertTrue(keys.issubset(sim.taken))
+        self.assertFalse(sim.wrecks or sim.tows)
+
     def test_tow_stages_at_the_wreck_after_a_long_slide(self):
         from pnw.traffic import Traffic
         route=make_route([(0.,0.),(0.,200.)],lane_count=1,decks={((0.,0.),(0.,200.)):4})

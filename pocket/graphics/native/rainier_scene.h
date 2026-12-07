@@ -1865,6 +1865,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    if(s->fleet_program){s->fleet_finish=glGetUniformLocation(s->fleet_program,"finish");
     s->part_pass=glGetUniformLocation(s->fleet_program,"partPass");
     s->part_bounds=glGetUniformLocation(s->fleet_program,"partBounds");
+    s->crush_axle=glGetUniformLocation(s->fleet_program,"crushAxle");
     s->wheel_turn=glGetUniformLocation(s->fleet_program,"wheelTurn");
     s->trailer_grade=glGetUniformLocation(s->fleet_program,"trailerGrade");}
   }

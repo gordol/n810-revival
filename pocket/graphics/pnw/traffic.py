@@ -1124,11 +1124,28 @@ class Traffic:
                     cx,cz=cell(body)
                     body.deck,body.lane_heading=deck,angle
                     body.elevation=lane_height(ax,az,angle,deck) if lane_height else py
-                    blocked_by_traffic=any(abs(body.elevation-other.elevation)<2.7 and contact(body,other) for u in range(cx-1,cx+2)
-                        for v in range(cz-1,cz+2) for k,other in space.get((u,v),{}).items() if k!=key)
-                    if blocked_by_traffic:
+                    obstruction=next(((k,other,hit) for u in range(cx-1,cx+2) for v in range(cz-1,cz+2)
+                        for k,other in space.get((u,v),{}).items() if k!=key and abs(body.elevation-other.elevation)<2.7
+                        and (hit:=contact(body,other))),None)
+                    if obstruction:
                         if key not in previous:
                             del active[key]
+                            continue
+                        peer,other,(_,nx,nz)=obstruction
+                        closing=(body.vx-other.vx)*nx+(body.vz-other.vz)*nz
+                        if peer in previous and peer not in self.wrecks and closing>=9.:
+                            reservations=((key,body,cell(previous[key])),(peer,other,cell(other)))
+                            collide(body,other)
+                            for who,damaged,old_cell in reservations:
+                                damaged.incident_position=damaged.support_position=(damaged.x,damaged.z)
+                                damaged.parked_at=age
+                                station=active.get(who,self.cars[who])[0]
+                                damaged.crash_station=(station,lanes.get(who,self.lanes.get(who,who[1])))
+                                self.wrecks[who]=damaged
+                                self.bodies.pop(who,None)
+                                active.pop(who,None)
+                                space.get(old_cell,{}).pop(who,None)
+                                reserve(who,damaged)
                             continue
                         body=previous[key]
                         px,pz,angle=body.x,body.z,body.heading

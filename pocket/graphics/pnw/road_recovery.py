@@ -98,7 +98,12 @@ class Tow:
         if self.length<self.hitch+8. and origin_station>self.length:
             self.legs=[(0.,first,origin_station,-1.)]
             self.length=min(1200.,origin_station)
+        self.reverse_approach=None
+        if self.legs and self.legs[0][3]>0 and origin_station>self.hitch+8.:
+            self.reverse_approach=([(0.,first,origin_station,-1.)],min(1200.,origin_station))
         self.station=min(self.length,self.hitch+25.)
+        self.blocked_time=0.
+        self.back_to=None
         self.loading=0.
         self.hauling=False
         self.origin=wreck.x,wreck.z,wreck.heading
@@ -166,50 +171,74 @@ class Tow:
             from bisect import bisect_left
             count=route[0][bisect_left(route[1],self.legs[0][2])][5]
             original=self.lane
-            for lane in dict.fromkeys((original,*range(max(1,count)))):
-                self.lane=lane
-                probe=truck_at(self.hitch)
-                if blocked(probe):continue
-                at=self.hitch
-                while at<self.station:
-                    ahead=min(self.station,at+1.5)
-                    candidate=truck_at(ahead)
-                    if blocked(candidate):break
-                    at,probe=ahead,candidate
-                self.station,self.truck=at,probe
-                break
+            forward=self.legs,self.length
+            approaches=[forward]
+            if self.reverse_approach:approaches.append(self.reverse_approach)
+            for self.legs,self.length in approaches:
+                for lane in dict.fromkeys((original,*range(max(1,count)))):
+                    self.lane=lane
+                    probe=truck_at(self.hitch)
+                    if blocked(probe):continue
+                    at=self.hitch
+                    stage=min(self.length,self.hitch+25.)
+                    while at<stage:
+                        ahead=min(stage,at+1.5)
+                        candidate=truck_at(ahead)
+                        if blocked(candidate):break
+                        at,probe=ahead,candidate
+                    # Check there is room to pull away after the hook catches.
+                    # Where oncoming traffic is nose-to-nose, stage at the
+                    # other bumper and haul back along the occupied pavement.
+                    if at<min(self.length,self.hitch+6.):continue
+                    self.station,self.truck=at,probe
+                    break
+                if self.truck is not None:break
             if self.truck is None:
+                self.legs,self.length=forward
                 self.lane=original
                 return False
         at=self.station
-        if self.hauling:at=min(self.length,at+dt*6.)
+        if self.back_to is not None:at=max(self.back_to,at-dt*2.5)
+        elif self.hauling:at=min(self.length,at+dt*6.)
         elif at>self.hitch:at=max(self.hitch,at-dt*3.)
         truck=truck_at(at)
-        if blocked(truck):return False
+        if blocked(truck):
+            self.blocked_time+=dt
+            if self.hauling and self.drop is None and self.back_to is None and self.blocked_time>=5.:
+                _,first,origin,sign=self.legs[0]
+                to_end=origin if sign>0 else first[1][-1]-origin
+                # A short approach can be cleared by backing the coupled vehicles
+                # to its mapped end if the forward escape has filled with traffic.
+                if self.station-self.hitch+to_end<=120.:self.back_to=self.hitch-to_end
+            return False
+        self.blocked_time=0.
         if not self.hauling and at==self.hitch:
             self.loading+=dt
             self.hauling=self.loading>=3.
             if self.hauling:
                 self.hook_angle=math.pi if math.cos(wreck.heading-truck.heading)<0. else 0.
                 self.origin=wreck.x,wreck.z,wreck.heading
-        self.truck=truck
-        self.station=at
         if self.hauling:
-            distance=max(0.,at-self.hitch)
+            distance=at-self.hitch
             x,z,h,deck=self.sample(distance)
             # Take up the cable smoothly even when the impact left the car across its lane.
-            t=max(0.,1.-distance/8.)
+            t=max(0.,1.-abs(distance)/8.)
             ox,oz,oh=self.origin
             sx,sz,_,_=self.sample(0.)
-            wreck.x,wreck.z=x+t*(ox-sx),z+t*(oz-sz)
+            x,z=x+t*(ox-sx),z+t*(oz-sz)
             target=h+self.hook_angle
             angle=target+t*math.remainder(oh-target,math.tau)
+            level=height(x,z,h,deck) if height else truck.elevation
+            if self.back_to is not None and blocked(Body(x,z,angle,0.,0.,0.,wreck.mass,wreck.length,wreck.radius,elevation=level)):
+                return False
+            wreck.x,wreck.z=x,z
             wreck.heading+=math.remainder(angle-wreck.heading,math.tau)
             wreck.deck,wreck.lane_heading=deck,h
-            wreck.elevation=height(wreck.x,wreck.z,h,deck) if height else truck.elevation
+            wreck.elevation=level
             wreck.support_position=(wreck.x,wreck.z)
-            return at>=self.length
-        return False
+        self.truck=truck
+        self.station=at
+        return self.hauling and (at>=self.length or at==self.back_to)
 
 
 def parked_dispatch(car,body,traffic,height):
