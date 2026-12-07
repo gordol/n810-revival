@@ -1045,6 +1045,9 @@ class BridgeRoads:
                 for q,run in links[p]:
                     if distance+run<=350. and q not in seen:heappush(todo,(distance+run,q))
             self.grade_anchors[node]=anchors
+        self.fixed_passages={}
+        self.passage_mouths={node for node in links if len(links[node])==1
+                             or any(self.regional_spans[k][0][1] not in ('cut','tunnel') for k in self.joins[node])}
         self.deck=None
         self.last_height=None
         self.last_position=None
@@ -1089,10 +1092,35 @@ class BridgeRoads:
             if math.dist((x,z),node)+math.dist((px,pz),node)<145.:return True
         return False
 
+    def fix_passage_profiles(self,levels):
+        """Fix each connected road's profile before terrain tiles start arriving."""
+        self.fixed_passages.clear()
+        def reference(x,z):
+            point=(x,z)
+            return levels[point] if point in levels else self.height(x,z)
+        self.passage_reference={node:reference(*node) for node in self.grade_anchors}
+        self.fixed_passages={(span[0],span[3]):self.fitted_span(span,reference)
+                             for spans in self.regional_spans.values() if spans[0][1] in ('cut','tunnel')
+                             for span in spans}
+
     def fitted_span(self,span,ground):
         if ground is self.height and span[1] not in ('tunnel','cut'):return span
         bridge,kind,width,a,b,length,y,grade=span
         start,end,base_start,base_end,f,df,_,_=self.anchors[bridge,a]
+        fixed=self.fixed_passages.get((bridge,a))
+        if fixed is not None:
+            # Only an exposed connection follows the local street up or down.
+            # Ease that correction out before the next internal way boundary.
+            at=self.anchors[bridge,a][-1]
+            total=self.lengths[bridge]
+            run=min(45.,total*.5)
+            start_y,end_y=fixed[6],fixed[6]+length*fixed[7]
+            for node,d,e in ((start,at,at+length),(end,total-at,total-at-length)):
+                if node not in self.passage_mouths or min(d,e)>=run:continue
+                correction=ground(*node)-self.passage_reference[node]
+                start_y+=correction*max(0.,1.-d/run)
+                end_y+=correction*max(0.,1.-e/run)
+            return (*fixed[:6],start_y,(end_y-start_y)/length)
         da=ground(*start)-base_start
         db=ground(*end)-base_end
         top=y+da+(db-da)*f

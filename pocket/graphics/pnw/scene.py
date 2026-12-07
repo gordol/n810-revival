@@ -75,6 +75,11 @@ def prepare_outing(outing,ground_source,autopilot=False):
             else:
                 horizon.prime_departure(x,z,field,vehicle.speed,street=True)
     bridges=BridgeRoads(ground)
+    from pnw.stream_ground import passage_anchor_samples
+    bed=getattr(field,'road_surface',None)
+    nodes=tuple(sorted(p for p in bridges.grade_anchors if bed is None or not bed.contains(*p)))
+    dem=os.environ.get('TERRAIN_FINE_DEM') or os.environ.get('TERRAIN_MEDIUM_DEM')
+    bridges.fix_passage_profiles(passage_anchor_samples(dem,nodes))
     if street:
         from pnw.regional_scenery import Neighborhood
         survey=horizon.departure_surface(field) if horizon else Elevation(field)

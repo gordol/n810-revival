@@ -231,6 +231,27 @@ def prune(db,limit):
             if size<=limit:break
 
 
+@lru_cache(maxsize=2)
+def passage_anchor_samples(source,nodes):
+    """Read all covered road endpoints in one offline DEM query on the outing loader."""
+    if not source or not nodes or not shutil.which('gdallocationinfo'):return {}
+    coordinates=''.join('%s %s\n'%patch_corner(*node) for node in nodes)
+    try:
+        result=subprocess.run(['gdallocationinfo','-wgs84','-valonly','-b','1',source],
+                              input=coordinates,text=True,capture_output=True,timeout=10)
+    except (OSError,subprocess.TimeoutExpired):return {}
+    # GDAL prints an empty line for a point outside the mosaic and exits with
+    # status 1 even when all the points inside its extent were read correctly.
+    values=result.stdout.splitlines()
+    if len(values)!=len(nodes):return {}
+    levels={}
+    for node,value in zip(nodes,values):
+        try:level=float(value)
+        except ValueError:continue
+        if -500<level<6000:levels[node]=level
+    return levels
+
+
 def window_raster(sources,key,width,size=GRID):
     # GDAL reads only intersecting blocks from a tiled GeoTIFF or VRT mosaic.
     url=relief_url(key,width,size)

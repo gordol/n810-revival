@@ -234,6 +234,20 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertEqual(roads.sample(x,z,ground(x,z)),y)
             self.assertEqual(roads.lane_height(x,z,0.,ground(x,z),3),y)
 
+    def test_streaming_keeps_a_connected_tunnel_fork_level(self):
+        fork=(0.,0.)
+        edges=[((0.,-100.),fork),(fork,(0.,100.)),(fork,(16.,100.))]
+        rows=[(i,'tunnel',4.,a,b,math.dist(a,b),0.,0.) for i,(a,b) in enumerate(edges)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(lambda *_:0.)
+        roads.fix_passage_profiles({node:8. for edge in edges for node in edge})
+        for row in rows:
+            cold=roads.fitted_span(row,lambda *_:0.)
+            warm=roads.fitted_span(row,lambda *_:8.)
+            for point,d in ((row[3],0.),(row[4],row[5])):
+                self.assertAlmostEqual(cold[6]+d*cold[7],8. if point==fork else 0.)
+                self.assertAlmostEqual(warm[6]+d*warm[7],8.)
+
     def test_streaming_half_a_bent_bridge_preserves_all_its_geometry(self):
         from pnw.seattle_places import bridge_mesh
         ground=lambda x,z:0.
