@@ -614,13 +614,13 @@ class StreetRide:
         self.drag=(0.,0.)
 
     def toggle_autopilot(self):
-        from pnw.road_autopilot import RouteDriver
+        from pnw.road_autopilot import RouteDriver,highway_cruise
         if self.autopilot:
             self.autopilot=None
             return 'Autopilot off'
         if self.assist or len(self.shop_route)<2:return 'Choose a mapped destination in Places'
         tunnel_route=self.tunnel_drive and self.shop_route is self.route
-        pilot=RouteDriver(self.shop_route,self.x,self.z,self.heading,limit=45*.44704 if tunnel_route else 8.)
+        pilot=RouteDriver(self.shop_route,self.x,self.z,self.heading,limit=highway_cruise(45.) if tunnel_route else None)
         if pilot.leg is None:return 'Join the marked route facing the destination'
         self.cruise=False
         self.autopilot=pilot

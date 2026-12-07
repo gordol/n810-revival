@@ -20,7 +20,7 @@ from pnw.river_detail import RiverQuality, shade_tree
 from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spruce_sprays, trail_cover
 from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understory
 from pnw import fremont_troll, market_visit
-from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,vehicle_type,vehicle_paint
+from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,MAX_DRIVE_STEP,traffic_step,vehicle_type,vehicle_paint
 from pnw.locomotion import FootGait
 from pnw import coastal_sites, ferries, rail
 from pnw.outings import AIRCRAFT,AIR_SPORTS,start_sport,HANGAR,BAYS,ExploreMenu,PauseMenu,regional_vehicle
@@ -2434,7 +2434,7 @@ class RainierView:
             owner.x,owner.z,owner.yaw,owner.pitch=self.valley_pose
             self.valley_pose=None
         now=owner.clock()
-        dt=min(.1,max(0.,now-(self.last_tick or now)))
+        dt=min(MAX_DRIVE_STEP,max(0.,now-(self.last_tick or now)))
         if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()) and not self.notebook:
             from pnw.outings import ride_pose
             previous=ride_pose(self.outing,self.ride_time)
@@ -3330,7 +3330,7 @@ class RainierView:
                 stationary=list(self.foot_contacts.people.values())
                 from pnw.road_recovery import clear_lane,recover_parked
                 walls=[w for w in (self.street_walls,self.nearby_walls) if w]
-                elapsed=min(.15,max(0.,self.age-self.traffic.last)) if self.traffic.last is not None else 0.
+                elapsed=traffic_step(self.age,self.traffic.last,self.road)
                 pedestrian=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
                 player=self.road
                 observer=(Body(x,z,player.heading,0,0,0,1500,BODY_SIZE.get(player.actor_kind,(2.2,1.45))[0],

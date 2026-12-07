@@ -35,7 +35,9 @@ to take over. You can also add `--autopilot` to the SR 99 profiling command belo
 To drive the recovery truck, run `make gui EXTRA="--outing sr99-northbound --tow-test"`.
 You start in the wrecker. Autopilot reverses to hook a disabled sedan, then heads
 for the tunnel exit. You can take the wheel during pickup or towing. Both SR 99
-starts target 45 mph on clear pavement and slow for curves, traffic and stops.
+starts target 55 mph on clear pavement and slow for curves, traffic and stops.
+On other mapped freeway segments with a posted speed, autopilot cruises up to
+10 mph over that speed when the vehicle and traffic allow.
 
 On foot, face a barrier or the side of a
 stopped car and press Space or tap **Jump** to vault it. The same control climbs

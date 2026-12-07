@@ -109,9 +109,31 @@ class TrafficDriveTests(unittest.TestCase):
             road.advance(.05, (0., 0.))
             speeds.append(road.speed)
             if road.autopilot is None:break
-        self.assertAlmostEqual(max(speeds) / .44704, 45., places=1)
+        self.assertAlmostEqual(max(speeds) / .44704, 55., places=1)
         self.assertEqual(road.speed, 0.)
         self.assertLess(math.dist((road.x, road.z), road.route[-1]), 2.)
+
+    def test_mapped_motorway_cruise_brakes_for_surface_street(self):
+        from pnw.road_autopilot import RouteDriver,motorway_speeds
+        a,b,c,d=(0.,0.),(0.,700.),(0.,710.),(0.,910.)
+        lines=[('I 5','motorway',(a,b,c),8.,()),('Main','secondary',(c,d),5.,())]
+        ways=[(1,'motorway',{'maxspeed':'60 mph'},()),(2,'secondary',{'maxspeed':'35 mph'},())]
+        # Exercise the map lookup without replacing the process-wide cached index.
+        with (patch('pnw.seattle_places.freeway_data',return_value={'roads':ways}),
+              patch('pnw.seattle_places.freeway_lines',return_value=lines)):
+            speeds=motorway_speeds.__wrapped__()
+        with patch('pnw.road_autopilot.motorway_speeds',return_value=speeds):
+            pilot=RouteDriver((a,b,c,d),1.4,0.,0.)
+        def target(z):return pilot.controls(1.4,z,0.,25.,math.inf)[1]
+        self.assertAlmostEqual(target(300.)/.44704,70.)
+        self.assertLess(target(695.),12.)
+        self.assertLess(target(700.),11.)
+        self.assertAlmostEqual(target(711.),8.)
+
+    def test_long_frame_advances_traffic_by_one_driving_step(self):
+        self.assertAlmostEqual(traffic.traffic_step(.6,0.,object()),.1)
+        self.assertAlmostEqual(traffic.traffic_step(.03,0.,object()),.03)
+        self.assertEqual(traffic.traffic_step(.6,None,object()),0.)
 
     def test_steering_during_tow_pickup_cancels_reverse(self):
         from pnw.outings import StreetRide

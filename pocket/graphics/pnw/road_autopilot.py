@@ -1,5 +1,27 @@
 """Follow the player's selected driving directions using the ordinary car controls."""
+from functools import lru_cache
 import math
+
+MPH_TO_MPS=.44704
+HIGHWAY_EXTRA_MPH=10.
+
+
+def highway_cruise(posted_mph):
+    return (posted_mph+HIGHWAY_EXTRA_MPH)*MPH_TO_MPS
+
+
+@lru_cache(maxsize=1)
+def motorway_speeds():
+    """Posted speeds for directed freeway edges in the street routing graph."""
+    from pnw.seattle_places import freeway_data,freeway_lines
+    speeds={}
+    for (_,kind,tags,_),(_,_,points,_,_) in zip(freeway_data()['roads'],freeway_lines()):
+        value,_,unit=tags.get('maxspeed','').partition(' ')
+        if kind!='motorway' or unit!='mph' or not value.isdecimal():continue
+        cruise=highway_cruise(int(value))
+        nodes=[(round(x,1),round(z,1)) for x,z in points]
+        for a,b in zip(nodes,nodes[1:]):speeds[a,b]=cruise
+    return speeds
 
 
 def projection(a,b,x,z):
@@ -11,13 +33,23 @@ def projection(a,b,x,z):
 
 
 class RouteDriver:
-    def __init__(self,route,x,z,heading,limit=8.):
+    def __init__(self,route,x,z,heading,limit=None):
         self.route=route
-        self.limit=limit
+        if limit is not None:
+            self.limits=[limit]*(len(route)-1)
+        else:
+            nodes=[(round(x,1),round(z,1)) for x,z in route]
+            speeds=motorway_speeds()
+            self.limits=[speeds.get(edge,8.) for edge in zip(nodes,nodes[1:])]
+        # Propagate braking distance across short segments before a slower road.
+        self.exit_speeds=[0.]*len(self.limits)
         self.pickup=None
         self.remaining=[0.]*len(route)
         for i in range(len(route)-2,-1,-1):
-            self.remaining[i]=self.remaining[i+1]+math.dist(route[i],route[i+1])
+            length=math.dist(route[i],route[i+1])
+            self.remaining[i]=self.remaining[i+1]+length
+            if i:
+                self.exit_speeds[i-1]=min(self.limits[i],math.sqrt(self.exit_speeds[i]**2+5.*length))
         # Join a nearby segment in the direction the car is facing. Once
         # engaged, advance in order so a crossing cannot skip a route leg.
         choices=[]
@@ -46,6 +78,7 @@ class RouteDriver:
             if left>1.6 or self.leg==len(route)-2:break
             self.leg+=1
         remaining=left+self.remaining[self.leg+1]
+        limit=min(self.limits[self.leg],math.sqrt(self.exit_speeds[self.leg]**2+5.*left))
         look=min(22.,4.+max(0.,speed)*.8)
         ahead=look
         i=self.leg
@@ -66,7 +99,7 @@ class RouteDriver:
         clearance=max(0.,clearance-2.)
         if remaining<1.5 and abs(speed)<.35:return None
         clearance=min(clearance,max(0.,remaining-1.))
-        turn_limit=self.limit/(1.+2.5*abs(angle)) if abs(angle)>.05 else self.limit
+        turn_limit=limit/(1.+2.5*abs(angle)) if abs(angle)>.05 else limit
         target=min(turn_limit,math.sqrt(5.*clearance))
         steer=max(-1.,min(1.,angle*2.4))
         return steer,target

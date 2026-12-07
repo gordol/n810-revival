@@ -8,6 +8,13 @@ from pnw.terrain import location
 from pnw.road_signals import GREEN,AMBER
 from pnw.vehicle_impact import Body, collide, contact
 
+MAX_DRIVE_STEP=.1
+
+
+def traffic_step(age,last,driver):
+    return min(MAX_DRIVE_STEP if driver is not None else .15,max(0.,age-last)) if last is not None else 0.
+
+
 @lru_cache(maxsize=1)
 def mapped_decks():
     decks={}
@@ -480,7 +487,7 @@ class Traffic:
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,recovery_roads=None,recovery_walls=()):
         self.signals=signals
         first_frame=self.window is None
-        dt=min(.15,max(0.,age-self.last)) if self.last is not None else 0.
+        dt=traffic_step(age,self.last,driver)
         old_center=self.center
         self.center=(x,z)
         self.last=age
