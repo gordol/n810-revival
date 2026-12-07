@@ -14,6 +14,9 @@ from pnw.terrain import GRIDS,elevations,layout,location,sound_aerial
 from pnw.hiking import HangGlider,HikeMenu,pedal_phase,pedal_sway,rider_bank
 
 _VERTEX = Struct('=7f')
+_WATER_COLOR = (.11,.32,.37)
+_SNOW_COLOR = (.88,.92,.95)
+_LAND_COLOR = (.28,.39,.24)
 
 PLACES=(('Thun Field',47.104,-122.287),('Tacoma waterfront',47.266,-122.449),
         ('Tacoma Narrows Airport',47.268,-122.578),('Seattle waterfront',47.604,-122.339),
@@ -368,8 +371,32 @@ def build_mesh(region,field,raw,aerial):
                 fern(px,pz,field.height(px,pz),rng.uniform(.6,1.4),face,rng,compact=True)
     return mesh
 
+def survey_photo_vertices(field, raw, np):
+    """Pack a complete indexed photo grid in array operations on the survey worker."""
+    heights=np.asarray(field.values,dtype=np.float64).reshape(field.nz,field.nx)
+    padded=np.pad(heights,1,mode='edge')
+    dx=(padded[1:-1,2:]-padded[1:-1,:-2])/(2*field.dx)
+    dz=(padded[2:,1:-1]-padded[:-2,1:-1])/(2*field.dz)
+    shade=np.clip(.88+.52*(dx-dz),.45,1.2)
+    water=np.asarray(raw).reshape(heights.shape)<=0
+    land=np.where(heights[:,:,None]>2400,_SNOW_COLOR,_LAND_COLOR)
+    vertices=np.empty((field.nz,field.nx,7),dtype=np.float32)
+    vertices[:,:,0]=field.origin.x+np.arange(field.nx,dtype=np.float64)*field.dx
+    vertices[:,:,1]=heights
+    vertices[:,:,2]=(field.origin.z+np.arange(field.nz,dtype=np.float64)*field.dz)[:,None]
+    vertices[:,:,3:6]=np.where(water[:,:,None],_WATER_COLOR,land)*shade[:,:,None]
+    vertices[:,:,6]=.219
+    mesh=array('f')
+    mesh.frombytes(memoryview(vertices).cast('B'))
+    return mesh
+
+
 def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False):
     nx,nz=field.nx,field.nz
+    if indexed and photo:
+        try:import numpy as np
+        except ImportError:pass
+        else:return survey_photo_vertices(field,raw,np)
     d=field.dx
     mesh=array('f')
     child=getattr(field,'survey',None) or (getattr(field,'inset',None) if hasattr(field,'covered') else None)
@@ -383,7 +410,7 @@ def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False)
             dx=(field.values[j*nx+min(nx-1,i+1)]-field.values[j*nx+max(0,i-1)])/(2*d)
             dz=(field.values[min(nz-1,j+1)*nx+i]-field.values[max(0,j-1)*nx+i])/(2*field.dz)
             shade=max(.45,min(1.2,.88+.52*(dx-dz)))
-            color=(.11,.32,.37) if raw[k]<=0 else (.88,.92,.95) if y>2400 else (.28,.39,.24)
+            color=_WATER_COLOR if raw[k]<=0 else _SNOW_COLOR if y>2400 else _LAND_COLOR
             material = .20 if raw[k]<=0 else .216 if aerial is not None else .974 if region=='hoh' else .197
             if photo:material=.219
             r,g,b = color

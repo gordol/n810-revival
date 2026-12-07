@@ -15,6 +15,18 @@ from pnw import stream_ground as ground
 
 
 class StreamGroundTests(unittest.TestCase):
+    def test_indexed_survey_keeps_scalar_vertex_bytes(self):
+        from pnw.outings import terrain_grid_mesh
+        try:import numpy
+        except ImportError:self.skipTest('NumPy unavailable')
+        heights=(-1.,1.,2400.,2400.01,23.,9.14,23.2,18.17,5.,21.,21.3,5.)
+        grid=HeightField(4,3,Vec(-101.3,0,11.6),3.2,4.1,heights)
+        raw=array('f',(0.,0.,1.,1.,5.,0.,1.,1.,1.,1.,1.,1.))
+        mesh=terrain_grid_mesh(grid,raw,None,'sound',photo=True,indexed=True)
+        with patch.dict(sys.modules,numpy=None):
+            scalar=terrain_grid_mesh(grid,raw,None,'sound',photo=True,indexed=True)
+        self.assertEqual(mesh.tobytes(),scalar.tobytes())
+
     def test_street_survey_stays_on_paired_mouths_in_both_directions(self):
         mouths=(((0.,0.),(0.,1.)),((10.,0.),(0.,1.)))
         self.addCleanup(ground.portal_window.cache_clear)
