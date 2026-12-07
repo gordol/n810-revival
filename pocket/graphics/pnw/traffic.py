@@ -251,14 +251,19 @@ class LaneTraffic:
         return front_gap,front_speed,back_gap,back_speed
 
 
-def point(route,at,lane):
+def point(route,at,lane,taper=None):
     spans,ends,_=route
     i=min(bisect_left(ends,at),len(spans)-1)
     x,z,dx,dz,start,lanes,_=spans[i]
     if lanes>0:
         # Align offsets with the mapped right edge as the carriageway changes width.
+        if taper and taper[0]>0:lane-=3.6
         outer=(lanes-1)*1.8
         lane=max(-outer,min(outer,lane+outer-1.8))
+        if taper:
+            side,tip,run=taper
+            remaining=math.hypot(x+dx*(at-start)-tip[0],z+dz*(at-start)-tip[1])
+            lane+=side*1.8*max(0.,1.-remaining/run)
     # Adjacent offset lines meet at the angle bisector, including at bends.
     # Interpolate those endpoints so the lane never jumps sideways at a node.
     length=ends[i]-start
@@ -523,13 +528,20 @@ class Traffic:
         def turn_length(route,station,outgoing,entry):
             return min(12.,station*.45,(outgoing[1][-1]-entry)*.45)
 
+        def taper(span):
+            return recovery_roads.outgoing_lane_taper(span[6],span[5]) if recovery_roads else None
+
+        def through_count(span):
+            return span[5]-int(taper(span) is not None)
+
         def exit_lane(receiving,at,lane):
             span=min(bisect_left(receiving[1],at),len(receiving[0])-1)
-            return min(lane,max(0,receiving[0][span][5]-1))
+            return min(lane,max(0,through_count(receiving[0][span])-1))
 
         def driving_point(direction,route,at,offset):
             # Keep the original sample for support on the mapped deck.
-            u,v,yaw=point(route,at,offset)
+            i=min(bisect_left(route[1],at),len(route[0])-1)
+            u,v,yaw=point(route,at,offset,taper(route[0][i]))
             entrance=self.entrances.get(direction)
             if entrance and at<entrance[1]:
                 shift,length=entrance
@@ -564,8 +576,8 @@ class Traffic:
                         # outside the footprint at the receiving end.
                         support,station_at,lateral=(route,station-length+2*t*length,offset) if t<.5 else (
                             receiving,entry+(2*t-1)*length,exit_offset)
-                        ax,az,_=point(support,station_at,lateral)
                         span=min(bisect_left(support[1],station_at),len(support[0])-1)
+                        ax,az,_=point(support,station_at,lateral,taper(support[0][span]))
                         deck=support[0][span][6]
                         return (u,v,yaw,deck,u,v) if deck==-1 else (u,v,yaw,deck,ax,az)
             u,v,yaw,ax,az=driving_point(direction,route,at,offset)
@@ -753,7 +765,7 @@ class Traffic:
                     at,speed,blocked=self.cars.get(key,(n*gap+shift,pace,False))
                     if not 0<=at<=ends[-1]:continue
                     span_index=bisect_left(ends,at)
-                    lane_count=spans[span_index][5]
+                    lane_count=through_count(spans[span_index])
                     # The itinerary includes local access streets. Their own
                     # traffic routes already serve those blocks.
                     if direction<2 and not lane_count:continue
@@ -825,6 +837,7 @@ class Traffic:
                                 and (driver_height is None or abs(py-driver_height)<2.7)
                                 and abs(across)<10 and
                                 (-80<along<12 or (along>=0 and math.cos(driver.heading-angle)<-.7)))
+                    horizon=max(35.,speed*2.5)
                     if pulling_over or siren_near:
                         yielding.add(key)
                         lateral+=max(0.,min(2.8-lateral,dt*1.4))
@@ -834,7 +847,6 @@ class Traffic:
                     else:
                         # Only plan a pass if the adjacent lane continues far
                         # enough to finish it before a narrowing or junction.
-                        horizon=max(35.,speed*2.5)
                         passing=player_ahead or (front<horizon and front_speed+1.<cruise)
                         if (key in previous and lane_count>=2 and lateral==home and
                                 at+horizon<ends[-1] and (passing or current_lane>0)):
@@ -842,7 +854,7 @@ class Traffic:
                             available=lane_count
                             lane_end=math.inf
                             for index in range(span_index+1,ahead_span+1):
-                                available=min(available,max(1,spans[index][5]))
+                                available=min(available,max(1,through_count(spans[index])))
                                 if current_lane>=available:lane_end=min(lane_end,ends[index-1])
                             merging_right=lane_end<math.inf
                             passing=passing and not merging_right
@@ -858,7 +870,7 @@ class Traffic:
                                 if passing:
                                     useful=other_gap>front+5. or other_speed>front_speed+1. or player_ahead
                                 else:
-                                    useful=merging_right or other_gap>max(horizon,(cruise-other_speed)*5.)
+                                    useful=merging_right or (front>horizon and other_gap>max(horizon,(cruise-other_speed)*5.))
                                 if obstacle_on_level and abs(across-(lane_offset(other_lane)-lateral))<2.1:
                                     room=room and abs(along)>horizon
                                 if room and useful:
@@ -880,6 +892,19 @@ class Traffic:
                         # Allow for the leader's stopping distance and our reaction time.
                         target=min(target,math.sqrt(max(0.,front_speed**2+12.*(front-3.-speed*.9))))
                         clearance=min(clearance,front-1.)
+                    # Pace moving through traffic to our left. A stopped
+                    # vehicle or a separate branch at a fork may be passed.
+                    if fast and current_lane+1<lane_count and not (pulling_over or siren_near):
+                        fork_ahead=ends[-1]-at<horizon
+                        if not (fork_ahead and self.turns.get(direction,(0,None,()))[2]):
+                            for left in range(current_lane+1,lane_count):
+                                left_gap,pace_left,_,_=occupied.gaps(key,left,at,length)
+                                if pace_left>.5 and left_gap<math.inf:
+                                    target=min(target,pace_left+max(0.,left_gap-4.)*.35)
+                            if driver and obstacle_on_level and along>=0 and getattr(driver,'speed',0.)>.5 and math.cos(driver.heading-angle)>.85:
+                                across_left=across-(home-initial_offset)
+                                if -3.6*(lane_count-current_lane-.5)<across_left<-2.1:
+                                    target=min(target,driver.speed+max(0.,along-length-5.)*.35)
                     if pulling_over or siren_near:
                         # Clear the intersection before stopping at its far curb.
                         in_junction=any(abs(py-h)<2.5 and math.hypot(px-u,pz-v)<9

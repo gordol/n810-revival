@@ -248,6 +248,86 @@ class TrafficDriveTests(unittest.TestCase):
                 self.assertGreater(sim.cars[fast][0],sim.cars[slow][0]+20.)
                 self.assertEqual(sim.offsets[fast],traffic.lane_offset(0))
 
+    def test_through_traffic_follows_the_two_stripes_past_a_taper(self):
+        from pnw.vehicle_impact import Body
+        from pnw.seattle_places import PASSAGE_HALF_LANE,PASSAGE_SHOULDER
+        ids=(10000020,10000022)
+        points=[(0.,0.),(0.,100.)]
+        approach=traffic.make_route(points,lane_count=3,decks={tuple(points):101},motorway=True)
+        tunnel=[points[-1],(0.,800.)]
+        bore=traffic.make_route(tunnel,lane_count=2,decks={tuple(tunnel):102},motorway=True)
+        spans=[(deck,'tunnel',count*PASSAGE_HALF_LANE+PASSAGE_SHOULDER,a,b,b[1]-a[1],-10.,0.)
+               for deck,count,(a,b) in ((101,3,points),(102,2,tunnel))]
+        network=tuple(zip(ids,(approach,bore)))
+        sim=traffic.Traffic()
+        with (patch('pnw.seattle_places.bridge_spans',return_value=spans),
+              patch('pnw.seattle_places.passage_stripes',side_effect=lambda deck,count:(count,0,False)),
+              patch.object(traffic,'traffic_tile',return_value=network),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=0)):
+            roads=BridgeRoads(lambda x,z:0.)
+            for lane,station in ((0,30.),(1,45.)):
+                key=(ids[0],lane,lane)
+                x=-3.6*lane
+                sim.cars[key]=(station,15.,False)
+                sim.bodies[key]=Body(x,station,0.,0.,15.,0.,1500.,2.,.95)
+            for tick in range(225):
+                sim.update(0.,300.,tick*.1,600.,recovery_roads=roads)
+                self.assertEqual(len(sim.bodies),2)
+                for key,body in sim.bodies.items():
+                    if key[0]==ids[0]:
+                        # The shoulder is beyond the solid line to the right.
+                        self.assertLessEqual(body.x,1.81)
+                    else:
+                        self.assertAlmostEqual(body.x,sim.offsets[key],delta=.01)
+                        self.assertLessEqual(abs(body.x),1.81)
+                    self.assertLess(sim.lanes[key],2)
+            self.assertTrue(all(key[0]==ids[1] for key in sim.cars))
+            self.assertGreater(min(body.z for body in sim.bodies.values()),435.)
+
+    def test_faster_npc_in_right_lane_waits_behind_left_lane_traffic(self):
+        from pnw.vehicle_impact import Body
+        direction=10000020
+        route=traffic.make_route([(0.,0.),(0.,1200.)],lane_count=2,motorway=True)
+        sim=traffic.Traffic()
+        right,left=(direction,0,4),(direction,1,1)
+        for key,station,speed in ((right,100.,22.),(left,121.,12.)):
+            sim.cars[key]=(station,speed,False)
+            sim.bodies[key]=Body(traffic.lane_offset(key[1]),station,0.,0.,speed,0.,1500.,2.,.95)
+        with (patch.object(traffic,'traffic_tile',return_value=[(direction,route)]),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=0),
+              patch.object(traffic,'cruise_factor',side_effect=lambda i:.48 if i==direction+1 else 1.)):
+            for tick in range(150):
+                sim.update(0.,200.,tick*.1,420.)
+                self.assertLess(sim.bodies[right].z,sim.bodies[left].z)
+            self.assertEqual((sim.lanes[right],sim.lanes[left]),(0,1))
+            self.assertAlmostEqual(sim.cars[right][1],sim.cars[left][1],delta=.2)
+
+    def test_right_lane_paces_a_moving_driver_in_the_left_lane(self):
+        from pnw.vehicle_impact import Body
+        from pnw.outings import StreetRide
+        direction=10000020
+        route=traffic.make_route([(0.,0.),(0.,1200.)],lane_count=2,motorway=True)
+        sim=traffic.Traffic()
+        key=(direction,0,5)
+        sim.cars[key]=(100.,22.,False)
+        sim.bodies[key]=Body(1.8,100.,0.,0.,22.,0.,1500.,2.,.95)
+        driver=StreetRide('sr99-northbound')
+        driver.x,driver.z,driver.heading,driver.speed=-1.8,138.,0.,12.
+        with (patch.object(traffic,'traffic_tile',return_value=[(direction,route)]),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=0)):
+            for tick in range(150):
+                driver.z+=driver.speed*.1
+                sim.update(0.,200.,tick*.1,420.,driver=driver,driver_height=0.)
+                self.assertLess(sim.bodies[key].z,driver.z)
+            self.assertAlmostEqual(sim.cars[key][1],driver.speed,delta=.2)
+            driver.speed=0.
+            for tick in range(150,180):
+                sim.update(0.,200.,tick*.1,420.,driver=driver,driver_height=0.)
+            self.assertGreater(sim.bodies[key].z,driver.z)
+
     def test_pass_waits_for_fast_rear_traffic_and_respects_single_lane(self):
         from pnw.vehicle_impact import Body
         direction=10000200

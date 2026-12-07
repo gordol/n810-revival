@@ -929,6 +929,7 @@ class BridgeRoads:
         self.passage_ends={}
         self.lining_limits={}
         self.passage_widths={}
+        self.traffic_tapers={}
         self.lane_survey=None
         self.lane_profiles={}
         for node,owners in self.joins.items():
@@ -995,6 +996,23 @@ class BridgeRoads:
     def is_tunnel(self,deck):
         spans=self.regional_spans.get(deck)
         return bool(spans and spans[0][1]=='tunnel')
+
+    def outgoing_lane_taper(self,deck,lanes):
+        """Side, tip and length of the auxiliary lane that ends on this deck."""
+        if lanes<2 or deck is None or deck<0:return None
+        key=(deck,lanes)
+        if key not in self.traffic_tapers:
+            taper=None
+            spans=self.regional_spans.get(deck)
+            if spans and spans[0][1] in ('cut','tunnel'):
+                count,backward,reverse=passage_stripes(deck,lanes)
+                if count==lanes and not backward:
+                    for end,side in passage_lane_tapers(self,deck,count,backward,reverse):
+                        if end!=int(reverse):
+                            tip=spans[-1][4] if end else spans[0][3]
+                            taper=(-side if reverse else side,tip,min(45.,self.lengths[deck]/2))
+            self.traffic_tapers[key]=taper
+        return self.traffic_tapers[key]
 
     def end_distance(self,deck,x,z):
         spans=self.regional_spans[deck]
