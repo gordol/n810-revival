@@ -54,6 +54,33 @@ Search runs offline. The index is stored in the local Rainier Walk data
 directory, or at `POCKET_PLACES_INDEX` if set. Map coverage determines which
 addresses are available. The Places menu also offers the nearest repair shop. Press **P** to engage or disengage autopilot. The same action is available in **Pause → Driving controls**. Join the marked route facing the destination. Steering, accelerating, braking or pressing **Stop** returns control to you. The car follows the selected route to its last mapped road point.
 
+For longer drives, build the offline driving graph from OpenStreetMap and replay
+a trip. The default extract is Washington. Supply another region with
+`make road-trip-index OSM_PBF=/absolute/path/region.osm.pbf`. Preparation
+needs osmium-tool, disk space for the extract and graph, and a Python supported
+by the pinned pyvalhalla wheel (Python 3.12 on Apple Silicon with macOS 15 or
+newer works with the published wheel). The generated graph and address index
+live in the local Rainier Walk data directory.
+
+```sh
+make road-trip-index
+make road-trip FROM="400 Broad Street, Seattle" VIA="Snoqualmie Pass" TO="Easton" RATE=12 SEASON=Winter WEATHER="Snow flurries" DEPART=2026-12-15T09:00
+```
+
+Preparation needs network access for missing tools and the default extract.
+Subsequent trips use the local graph. Available routes are printed with
+distance and estimated time. Use `ROUTE=2` to select a listed alternative or
+`VIA` to require a stop. In a car, Places offers the available route choices
+after a search. The tunnel planner retains the current road deck.
+
+Replay follows the route geometry at its offline estimated travel times. At
+12× a three-hour itinerary plays in 15 minutes. Use **Pause → Driving controls**
+to cycle ½×, 1×, 2×, 4× and 12×. Steering hands control back to the driver.
+**P** engages the traffic-aware driving autopilot when aligned with the route.
+Traffic, weather and vehicle physics run on the normal game clock. Scenery
+coverage comes from the installed terrain and scenery packs. The routing graph
+can extend beyond their detailed roads and buildings.
+
 To profile the complete northbound SR 99 drive, including traffic updates,
 scenery preparation, full Python collections, native draws and presentation,
 run the following. Recording ends when the car stops at the far exit. Closing the window early saves a partial trace. The summary reports intervals between driving frames for the whole outing and for uninterrupted driving with the game focused and its menus closed. The Perfetto trace records changes in focus and menus alongside vehicle speed, position and time spent checking traffic ahead. Omit `--autopilot` for a one-minute manual sample.

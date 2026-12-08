@@ -1,0 +1,147 @@
+"""Build a local Valhalla graph or plan a timed driving itinerary from it."""
+import argparse
+import fcntl
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from build_places_index import build, index_path
+from pnw.destination_search import search
+from pnw.street_map import coordinates
+from pnw.terrain import location
+from valhalla import Actor, PYVALHALLA_DIR, get_config
+from valhalla._valhalla import decode_polyline
+
+
+def prepare(source, root):
+    from washington_source import cached_state
+    source = (source or cached_state()).resolve()
+    info = source.stat()
+    key = hashlib.sha256(f'{source}:{info.st_size}:{info.st_mtime_ns}'.encode()).hexdigest()[:24]
+    root.mkdir(parents=True,exist_ok=True)
+    with (root/'build.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        version = root/key
+        if not version.exists():
+            with tempfile.TemporaryDirectory(dir=root) as staging:
+                pack = Path(staging)/'pack'
+                tiles = pack/'tiles'
+                tiles.mkdir(parents=True)
+                config = get_config(tile_dir=tiles,tile_extract='')
+                config['mjolnir']['concurrency'] = min(4,os.cpu_count() or 1)
+                config_file = Path(staging)/'config.json'
+                config_file.write_text(json.dumps(config))
+                subprocess.run([PYVALHALLA_DIR/'bin/valhalla_build_tiles','-c',config_file,source],
+                               check=True,cwd=staging)
+                build(source,pack/'places.sqlite')
+                pack.rename(version)
+        with tempfile.TemporaryDirectory(dir=root) as staging:
+            link = Path(staging)/'current'
+            link.symlink_to(key,target_is_directory=True)
+            link.replace(root/'current')
+    print(f'Prepared offline driving data in {version}')
+
+
+def point(query, origin, pack):
+    result = search(query,origin,(),pack_index=pack/'places.sqlite')
+    if not result:
+        raise ValueError(f'No mapped place or address matches {query!r}')
+    x,z,name = result[0]
+    lat,lon = coordinates(x,z)
+    return {'lat':lat,'lon':lon},(x,z),name
+
+
+def itinerary(trip):
+    points = []
+    elapsed = 0.
+    for leg in trip['legs']:
+        shape = decode_polyline(leg['shape'])
+        for turn in leg['maneuvers']:
+            section = shape[turn['begin_shape_index']:turn['end_shape_index']+1]
+            world = [location('sound',lat,lon) for lon,lat in section]
+            lengths = [math.dist(a,b) for a,b in zip(world,world[1:])]
+            total = sum(lengths)
+            if total:
+                if not points:
+                    points.append([0.,*world[0]])
+                walked = 0.
+                for length,(x,z) in zip(lengths,world[1:]):
+                    walked += length
+                    if length:
+                        points.append([elapsed+turn['time']*walked/total,x,z])
+            elapsed += turn['time']
+    if len(points)<2 or elapsed<=0:
+        raise ValueError('The route is too short to drive')
+    return points
+
+
+def routes(pack,request):
+    result = Actor(get_config(tile_dir=pack/'tiles',tile_extract='')).route(request)
+    return [result['trip'],*(alternative['trip'] for alternative in result.get('alternates',[]))]
+
+
+def route_label(trip):
+    info = trip['summary']
+    names = [(turn['length'],turn['street_names'][0]) for leg in trip['legs']
+             for turn in leg['maneuvers'] if turn.get('street_names')]
+    via = max(names)[1] if names else ''
+    return f'{info["length"]:.1f} km · {info["time"]/60:.0f} min · {via}'.rstrip(' ·')
+
+
+def plan(args,root):
+    pack = (root/'current').resolve()
+    if not (pack/'tiles').is_dir():
+        raise ValueError('Prepare the offline routing graph with make road-trip-index')
+    here = (0.,0.)
+    stops = []
+    for query in [args.start,*args.via,args.end]:
+        stop,here,name = point(query,here,pack)
+        stops.append(stop)
+        print(f'{query} → {name}',flush=True)
+    request = dict(locations=stops,costing='auto',alternates=2)
+    if args.depart:
+        request['date_time'] = {'type':1,'value':args.depart}
+    trips = routes(pack,request)
+    for i,trip in enumerate(trips,1):
+        print(f'Route {i}: {route_label(trip)}')
+    if not 1<=args.route<=len(trips):
+        raise ValueError('Choose one of the route numbers listed above')
+    trip = trips[args.route-1]
+    args.output.write_text(json.dumps(dict(destination=name,points=itinerary(trip)),
+                                      separators=(',',':')))
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='command',required=True)
+    setup = sub.add_parser('build')
+    setup.add_argument('--source',type=Path)
+    drive = sub.add_parser('plan')
+    drive.add_argument('--from',dest='start',required=True)
+    drive.add_argument('--to',dest='end',required=True)
+    drive.add_argument('--via',action='append',default=[])
+    drive.add_argument('--route',type=int,default=1)
+    drive.add_argument('--depart',help='Local departure date and time, e.g. 2026-12-15T09:00')
+    drive.add_argument('--output',type=Path,required=True)
+    choices = sub.add_parser('choices')
+    choices.add_argument('--coords',nargs=4,type=float,required=True)
+    choices.add_argument('--heading',type=float,required=True)
+    args = parser.parse_args()
+    root = index_path().parent/'road-routing'
+    try:
+        if args.command=='build':
+            prepare(args.source,root)
+        elif args.command=='choices':
+            a,b,c,d = args.coords
+            stops = [dict(lat=a,lon=b,heading=round(args.heading)%360),dict(lat=c,lon=d)]
+            trips = routes((root/'current').resolve(),dict(locations=stops,costing='auto',alternates=2))
+            print(json.dumps([dict(label=route_label(t),points=itinerary(t)) for t in trips]))
+        else:
+            plan(args,root)
+    except (OSError,ValueError,RuntimeError) as error:
+        parser.exit(1,f'{error}\n')

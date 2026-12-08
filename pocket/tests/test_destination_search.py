@@ -46,7 +46,8 @@ class DestinationTests(unittest.TestCase):
         with patch.dict(os.environ,POCKET_PLACES_INDEX='/missing-index'):
             menu.activate()
         self.assertEqual(menu.rows()[0],'Test dock')
-        menu.activate()
+        with patch('pnw.destination_search.router_available',return_value=False):
+            menu.activate()
         road.route_to.assert_called_once_with((5.,2.))
         self.assertEqual(road.poi_target,('Test dock',(5.,2.)))
         view.resume_game.assert_called_once()

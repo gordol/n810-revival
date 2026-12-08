@@ -25,7 +25,8 @@ def entries(feature):
     labels = []
     if address:
         labels.append(f'{address}, {city}' if city else address)
-    if tags.get('name') and (place_type(tags) or tags.get('place')):
+    if tags.get('name') and (place_type(tags) or tags.get('place') or
+                             tags.get('mountain_pass')=='yes' or tags.get('natural')=='saddle'):
         labels.append(tags['name'])
     geometry = feature.get('geometry')
     if not labels or not geometry:
@@ -50,7 +51,7 @@ def build(source, target):
         folder = Path(work)
         features = folder/'destinations.osm.pbf'
         tags = ['addr:housenumber','addr:full','place','amenity','shop','tourism',
-                'office','craft','leisure','public_transport']
+                'office','craft','leisure','public_transport','mountain_pass=yes','natural=saddle']
         subprocess.run(['osmium','tags-filter',source,*('nwr/'+tag for tag in tags),
                         '-o',features],check=True)
         temp = folder/'index.sqlite'

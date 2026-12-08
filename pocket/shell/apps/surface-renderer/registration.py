@@ -73,7 +73,10 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
         def poll(self,force=False):
             if not self.needs_grid:
                 if not self._sync():return
-                if getattr(getattr(self.pixel_scene,'notebook',None),'button',None):return
+                menu=getattr(self.pixel_scene,'notebook',None)
+                if getattr(menu,'button',None):
+                    if hasattr(menu,'poll_route'):menu.poll_route()
+                    return
                 self.advance_drag()
                 if self.pixel_scene:
                     now=self.clock()

@@ -40,7 +40,7 @@ $(MAC_GUI_BOOTSTRAP): requirements-graphics-macos.txt Makefile
 	"$$(brew --prefix python@3.12)/bin/python3.12" -m venv build/mac-gui
 	$(GUI_PYTHON) -m pip install Pillow -r requirements-graphics-macos.txt
 	touch $@
-gui explore jet uw-terrain terrain-stream terrain-on-demand terrain-live terrain-live-gui terrain-profile terrain-play terrain-offline: export SDL_RENDER_DRIVER ?= opengl
+gui explore jet uw-terrain terrain-stream terrain-on-demand terrain-live terrain-live-gui terrain-profile terrain-play road-trip terrain-offline: export SDL_RENDER_DRIVER ?= opengl
 endif
 
 .PHONY: scenery regional-scenery scenic-highways regional-scenery-launch
@@ -116,6 +116,28 @@ include maps.mk
 
 REGION ?= seattle
 REGION_DIR ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/pocket/regions/$(REGION)
+
+TRIP_ENV = build/road-router
+TRIP_PYTHON ?= $(GUI_PYTHON)
+FROM ?= Seattle
+TO ?= Snoqualmie Pass
+ROUTE ?= 1
+RATE ?= 1
+SEASON ?= Summer
+WEATHER ?= Clear
+$(TRIP_ENV)/.installed: $(MAC_GUI_BOOTSTRAP)
+	$(TRIP_PYTHON) -m venv $(TRIP_ENV)
+	$(TRIP_ENV)/bin/python -m pip install pyvalhalla==3.9.3
+	touch $@
+
+.PHONY: road-trip-index road-trip
+road-trip-index: $(TRIP_ENV)/.installed
+	$(TRIP_ENV)/bin/python tools/plan_road_trip.py build $(if $(OSM_PBF),--source "$(OSM_PBF)")
+
+road-trip: $(TRIP_ENV)/.installed $(MAC_GUI_BOOTSTRAP)
+	@set -e; trip=$$(mktemp -d); trap 'rm -rf "$$trip"' EXIT; \
+	$(TRIP_ENV)/bin/python tools/plan_road_trip.py plan --from "$(FROM)" --to "$(TO)" --route "$(ROUTE)" $(if $(VIA),--via "$(VIA)") $(if $(DEPART),--depart "$(DEPART)") --output "$$trip/route.json"; \
+	$(GUI_PYTHON) graphics/gui.py --outing car --road-trip "$$trip/route.json" --trip-rate "$(RATE)" --season "$(SEASON)" --weather "$(WEATHER)" $(EXTRA)
 
 .PHONY: places-index
 places-index:

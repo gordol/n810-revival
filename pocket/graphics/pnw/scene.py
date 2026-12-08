@@ -936,7 +936,7 @@ class RainierView:
         if self.outing=='scuba':labels=('Surface','Restart','Explore','Mute' if self.sound else 'Sound','Pause')
         if self.outing in rail.RIDES.values():labels=('Exit','Next stop','Explore','Mute' if self.sound else 'Sound','Pause')
         if self.glider and self.outing=='helicopter':labels=('Exit',*labels[1:])
-        if self.road:labels=('Exit','Stop' if self.road.cruise or self.road.autopilot else 'Go','Explore','Pause','View (0)')
+        if self.road:labels=('Exit','Stop' if self.road.cruise or self.road.autopilot or getattr(self.road,'replay',None) else 'Go','Explore','Pause','View (0)')
         if self.on_city_foot():
             label='Action'
             climb=self.climb_target()
@@ -1272,7 +1272,7 @@ class RainierView:
                     self.pixel_dirty=True
                     return True
                 road.cancel_input()
-                road.autopilot=None
+                road.autopilot=road.replay=None
                 road.cruise=road.siren=False
                 road.stop_target=None
                 road.speed=road.spin=road.slip=0.
@@ -2235,6 +2235,7 @@ class RainierView:
         self.ferry_vehicle=self.arriving_vehicle=None
         self.boarding_time=0.
         self.pending_outing=outing
+        self.pending_trip_replay=None
         self.pending_tow_test=tow_test
         self.travel_error=''
         if not autopilot and self.outing and self.outing not in ('hoh','scuba','terrain-pack') and outing not in ('hoh','scuba','terrain-pack') and self.world and not (
@@ -2315,6 +2316,13 @@ class RainierView:
                 if is_road_ride(kind):
                     if departure:self.road,self.flight_horizon=departure
                     else:self.road=StreetRide(kind)
+                    if getattr(self,'pending_trip_replay',None):
+                        replay=self.pending_trip_replay
+                        self.road.replay=replay
+                        self.pending_trip_replay=None
+                        self.road.assist=False
+                        self.road.shop_route=replay.route
+                        self.road.poi_target=replay.name,replay.route[-1]
                     if getattr(self,'pending_tow_test',False):
                         from pnw.road_recovery import stage_test_car
                         self.road.actor_kind=62
@@ -2486,8 +2494,20 @@ class RainierView:
         if not self.road and self.patrol_owner and self.patrol_owner.pursuit in ('reported','responding'):
             self.patrol_owner.can_see_driver=False
             self.patrol_owner.advance_patrol(dt)
-        if self.road and not self.notebook:
-            road=self.road
+        road=self.road
+        preview=getattr(road,'replay',None) if not self.notebook else None
+        if preview and (road.keys or any(abs(v)>.12 for v in (*road.drag,*self.pad_sticks[:2]))):
+            road.replay=preview=None
+        if preview:
+            elapsed=max(0.,now-self.last_tick) if self.last_tick and not arrived else 0.
+            road.x,road.z,road.heading,road.speed=preview.advance(elapsed)
+            road.chase_heading=road.heading
+            owner.x,owner.z,owner.yaw,owner.pitch=road.x,road.z,road.heading,.045
+            if preview.elapsed>=preview.times[-1]:
+                road.replay=None
+                self.photo_hint='Arrived · '+preview.name
+                self.hint_until=self.age+4.
+        elif road and not self.notebook:
             old=(road.x,road.z)
             road.wetness={2:.55,5:1.,6:.85}.get(self.weather,0.)
             if road.patrol and road.pursuit=='responding' and math.dist(road.patrol,old)<48:
@@ -2660,7 +2680,7 @@ class RainierView:
             self.cue=4;self.cruise=False
         elif len(self.trail.picked)>before:self.cue=len(self.trail.picked)
         self.last_tick=now
-        if not (self.glider and self.outing in AIRCRAFT):
+        if not preview and not (self.glider and self.outing in AIRCRAFT):
             west,east,south,north=bounds(self.world[0])
             if self.world[0].nx==241 and self.world[0].nz==289:
                 from pnw.scenic_highways import connection,LIMITS

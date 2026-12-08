@@ -14,6 +14,18 @@ def index_path():
     return Path(os.environ.get('POCKET_PLACES_INDEX') or rainier_cache()/'places.sqlite')
 
 
+def routing_pack():
+    return (index_path().parent/'road-routing/current').resolve()
+
+
+def search_index():
+    standalone = index_path()
+    regional = routing_pack()/'places.sqlite'
+    if regional.is_file() and (not standalone.is_file() or not os.environ.get('POCKET_PLACES_INDEX')):
+        return regional
+    return standalone
+
+
 def words(text):
     folded = unicodedata.normalize('NFKD', text.casefold())
     return re.findall(r'[^\W_]+', ''.join(c for c in folded if not unicodedata.combining(c)))
@@ -29,23 +41,24 @@ def index_words(label):
     return ' '.join(STREET_WORDS.get(w, w) for w in words(label))
 
 
-def search(query, origin, nearby):
+def search(query, origin, nearby, *, pack_index=None):
     from pnw.seattle_places import places
     from pnw.street_map import localities
 
     tokens = index_words(query).split()
     if not tokens:
         return []
-    local = [(x,z,name) for name,(x,z) in places().items()]
-    local.extend((x,z,name) for name,kind,(x,z) in localities())
-    local.extend(nearby)
+    local = list(nearby)
+    if pack_index is None:
+        local.extend((x,z,name) for name,(x,z) in places().items())
+        local.extend((x,z,name) for name,kind,(x,z) in localities())
     hits = []
     for x,z,name in local:
         terms = index_words(name).split()
         if all(any(t == q if q.isdigit() else t.startswith(q) for t in terms) for q in tokens):
             hits.append((x,z,name))
 
-    path = index_path()
+    path = pack_index or search_index()
     if path.is_file():
         # MATCH syntax is built only from alphanumeric tokens. House numbers
         # must match exactly, so looking for 12 never lands on number 120.
@@ -71,3 +84,24 @@ def search(query, origin, nearby):
             if len(results) == 7:
                 break
     return results
+
+
+def router_available():
+    return (routing_pack()/'tiles').is_dir() and router_python().is_file()
+
+
+def router_python():
+    return Path(__file__).resolve().parents[2]/'build/road-router/bin/python'
+
+
+def route_choices(origin, destination, heading):
+    import json
+    import subprocess
+    from pnw.street_map import coordinates
+    script = Path(__file__).resolve().parents[2]/'tools/plan_road_trip.py'
+    coords = (*coordinates(*origin),*coordinates(*destination))
+    result = subprocess.run([router_python(),script,'choices','--coords',*map(str,coords),
+                             '--heading',str(math.degrees(heading))], capture_output=True,text=True)
+    if result.returncode:
+        raise ValueError(result.stderr.strip())
+    return json.loads(result.stdout)
