@@ -59,28 +59,37 @@ For a repeatable surface comparison across builds, run the following on the same
 make terrain-profile EXTRA="--mode survey --route market-replay"
 ```
 
-For a walk in a different region, prepare a local elevation pack and select it at
-launch. For example, these commands from the repository root cover part of
-downtown Birmingham, Alabama. The acquisition tool uses NumPy and Pillow.
+From the repository root, bake the Seattle–Tacoma ground mesh once and launch
+the northbound SR 99 drive with:
 
 ```sh
-python3 pocket/tools/elevation_pipeline.py --bbox -86.812 33.511 -86.797 33.524 --output "$HOME/maps/birmingham"
-make gui EXTRA="--terrain-pack $HOME/maps/birmingham"
+make terrain-bake
+make terrain-play
 ```
 
-The terrain walk reads the selected pack's bounds and elevation tiles offline.
-It currently displays relief only. Streets, buildings, traffic and missions
-in the Sound outings use separate regional scenery.
+Seattle is the default. The bake uses the installed Sound survey and Puget
+Sound scenery and requires a Python interpreter with GDAL, NumPy and SciPy.
+Set `PYTHON=/path/to/python` on the bake command to select that interpreter.
+The generated `lowland-mesh.zlib` and two overview grids go in
+`${XDG_DATA_HOME:-~/.local/share}/pocket/rainier-walk/`. You can copy them
+to the same data directory on another machine. Rebake when the inputs or
+grading code change. To launch a different Seattle outing, set `OUTING` on
+the play command.
 
-To prepare the Seattle–Tacoma adaptive ground mesh, use a Python environment
-with the GDAL Python bindings, NumPy and SciPy. With a Sound survey pack and
-regional scenery installed, run `python3 pocket/tools/bake_lowland_mesh.py`
-from the repo root. For explicit inputs, pass the medium DEM as the first
-argument and `--scenery /path/to/puget-sound-scenery.sqlite`. The output is
-`$XDG_DATA_HOME/pocket/rainier-walk/lowland-mesh.zlib` (under
-`~/.local/share` by default). You can copy this file to the same data location
-on another machine along with the two generated overview grids in that directory. Run the command again after changing the grading code
-or its inputs.
+For a terrain walk elsewhere, choose a region name and supply its bounds in
+west, south, east, north order. For example, this prepares downtown Birmingham,
+Alabama, using NumPy and Pillow:
+
+```sh
+make terrain-bake REGION=birmingham MAP_BBOX="-86.812 33.511 -86.797 33.524"
+make terrain-play REGION=birmingham
+```
+
+Both commands use `${XDG_DATA_HOME:-~/.local/share}/pocket/regions/birmingham/`.
+Set `REGION_DIR` to an absolute path on both commands to use another directory.
+An existing pack can be played offline. Custom elevation packs currently
+provide terrain relief. Seattle streets, buildings, traffic and missions
+come from separate scenery data.
 
 To bake a fixed road surface at the Chinatown entrance using installed Puget
 Sound scenery, fine elevation coverage and GDAL, run this from the repo root.

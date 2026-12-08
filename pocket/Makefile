@@ -40,7 +40,7 @@ $(MAC_GUI_BOOTSTRAP): requirements-graphics-macos.txt Makefile
 	"$$(brew --prefix python@3.12)/bin/python3.12" -m venv build/mac-gui
 	$(GUI_PYTHON) -m pip install Pillow -r requirements-graphics-macos.txt
 	touch $@
-gui explore jet uw-terrain terrain-stream terrain-on-demand terrain-live terrain-live-gui terrain-profile terrain-offline: export SDL_RENDER_DRIVER ?= opengl
+gui explore jet uw-terrain terrain-stream terrain-on-demand terrain-live terrain-live-gui terrain-profile terrain-play terrain-offline: export SDL_RENDER_DRIVER ?= opengl
 endif
 
 .PHONY: scenery regional-scenery scenic-highways regional-scenery-launch
@@ -50,7 +50,7 @@ scenery scenic-highways: $(MAC_GUI_BOOTSTRAP)
 regional-scenery:
 	$(PYTHON) tools/prepare_region.py
 
-SCENIC_OUTING = $(filter olympic-drive mountain-drive oyster-saloon,$(EXTRA))
+SCENIC_OUTING = $(filter olympic-drive mountain-drive oyster-saloon,$(GUI_OUTING) $(EXTRA))
 ifeq ($(filter --terrain-pack --terrain-pack=%,$(EXTRA)),)
 ifneq ($(REGIONAL_SCENERY),bundled)
 gui explore jet uw-terrain terrain-stream terrain-download terrain-base terrain-on-demand terrain-live mobile termux-gui: regional-scenery-launch
@@ -62,7 +62,7 @@ endif
 endif
 
 gui: $(MAC_GUI_BOOTSTRAP)
-	$(GUI_PYTHON) graphics/gui.py $(EXTRA)
+	$(GUI_PYTHON) graphics/gui.py $(if $(GUI_OUTING),--outing "$(GUI_OUTING)") $(EXTRA)
 
 .PHONY: explore
 explore: $(MAC_GUI_BOOTSTRAP)
@@ -113,6 +113,26 @@ endif
 
 # Area-selected map acquisition and local derived levels.
 include maps.mk
+
+REGION ?= seattle
+REGION_DIR ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/pocket/regions/$(REGION)
+
+.PHONY: terrain-bake terrain-play
+ifeq ($(REGION),seattle)
+terrain-bake:
+	$(PYTHON) tools/bake_lowland_mesh.py $(EXTRA)
+
+terrain-play: OUTING = sr99-northbound
+terrain-play:
+	$(MAKE) gui GUI_OUTING="$(OUTING)"
+else
+terrain-bake:
+	@test -n "$(strip $(MAP_BBOX))" || { echo 'Set MAP_BBOX="WEST SOUTH EAST NORTH" for the selected region.' >&2; exit 1; }
+	$(PYTHON) tools/elevation_pipeline.py --bbox $(MAP_BBOX) --output "$(REGION_DIR)" --spacing-m $(MAP_SPACING) --workers $(MAP_WORKERS) $(EXTRA)
+
+terrain-play: $(MAC_GUI_BOOTSTRAP)
+	$(GUI_PYTHON) graphics/gui.py --terrain-pack "$(REGION_DIR)" $(EXTRA)
+endif
 
 # Explicit optional game preparation; app opening never downloads data.
 .PHONY: doom
