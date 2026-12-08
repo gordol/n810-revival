@@ -72,15 +72,25 @@ def motorway_edges(path,tx,tz):
     return directions
 
 
+@lru_cache(maxsize=48)
+def road_bounds(path,tx,tz):
+    """Keep width-expanded bounds in source order for repeated proximity queries."""
+    bounds=[]
+    for segment in tile(path,tx,tz):
+        x,z,dx,dz,_,width=segment
+        bounds.append((min(x,x+dx)-width,max(x,x+dx)+width,
+                       min(z,z+dz)-width,max(z,z+dz)+width,segment))
+    return bounds
+
+
 def nearby(x,z,radius):
     from pnw.regional_scenery import database_path
     path=database_path().resolve()
-    for tx in range(math.floor((x-radius-32)/512),math.floor((x+radius+32)/512)+1):
-        for tz in range(math.floor((z-radius-32)/512),math.floor((z+radius+32)/512)+1):
-            for seg in tile(path,tx,tz):
-                ax,az,dx,dz,_,w=seg
-                if (min(ax,ax+dx)-w<=x+radius and max(ax,ax+dx)+w>=x-radius
-                        and min(az,az+dz)-w<=z+radius and max(az,az+dz)+w>=z-radius):
+    left,right,bottom,top=x-radius,x+radius,z-radius,z+radius
+    for tx in range(math.floor((left-32)/512),math.floor((right+32)/512)+1):
+        for tz in range(math.floor((bottom-32)/512),math.floor((top+32)/512)+1):
+            for xmin,xmax,zmin,zmax,seg in road_bounds(path,tx,tz):
+                if xmin<=right and xmax>=left and zmin<=top and zmax>=bottom:
                     yield seg
 
 

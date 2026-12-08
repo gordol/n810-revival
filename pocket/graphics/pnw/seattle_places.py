@@ -1631,9 +1631,11 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             start=section_point(0,edge,0)
             end=section_point(1,edge,0)
             def edge_point(f,lateral,rise):
-                a=section_point(0,lateral,rise)
-                b=section_point(1,lateral,rise)
-                return tuple(u+(v-u)*f for u,v in zip(a,b))
+                if f==0:return section_point(0,lateral,rise)
+                if f==1:return section_point(1,lateral,rise)
+                ax,ay,az=section_point(0,lateral,rise)
+                bx,by,bz=section_point(1,lateral,rise)
+                return ax+(bx-ax)*f,ay+(by-ay)*f,az+(bz-az)*f
             if passage:
                 curb=edge-side*.30
                 barrier=((edge,.16,edge,5.1,(.36,.37,.36)),
