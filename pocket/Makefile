@@ -265,8 +265,13 @@ terrain-profile terrain-live-gui: TERRAIN_GUI_ENV = $(TERMUX_GRAPHICS)
 endif
 
 .PHONY: terrain-profile terrain-bake-roads
+ifeq ($(REGION),seattle)
 terrain-bake-roads: $(SURVEY_BOOTSTRAP)
 	$(SURVEY_PYTHON) tools/bake_road_surface.py $(EXTRA)
+else
+terrain-bake-roads:
+	@echo 'The fixed road surface baker requires the Seattle lowland mesh.' >&2; exit 1
+endif
 
 terrain-profile: $(SURVEY_BOOTSTRAP)
 	$(SURVEY_PYTHON) graphics/build.py --runtime-only

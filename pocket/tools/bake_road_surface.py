@@ -83,12 +83,14 @@ def bake(source,area,target,base=None):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--center',action='append',nargs=2,type=float,required=True,metavar=('LAT','LON'))
+    parser.add_argument('--center',action='append',nargs=2,type=float,metavar=('LAT','LON'),
+                        help='center of the square (default: northbound SR 99 Chinatown entrance)')
     parser.add_argument('--width',type=int,default=256,help='width of the prepared square in metres')
     parser.add_argument('--dem',type=Path,default=os.environ.get('TERRAIN_FINE_DEM'))
     parser.add_argument('--output-dir',type=Path,help='write a road surface for each --center and leave the active world alone')
     args=parser.parse_args()
-    if len(args.center)>1 and not args.output_dir:parser.error('multiple centers require --output-dir')
+    centers = args.center or [(47.5934, -122.3352)]
+    if len(centers)>1 and not args.output_dir:parser.error('multiple centers require --output-dir')
     if args.dem is None:
         from pnw.terrain import use_installed_pack
         use_installed_pack()
@@ -96,7 +98,7 @@ if __name__=='__main__':
     if args.width%2 or not 32<=args.width<=1024:parser.error('--width must be even and between 32 and 1024 metres')
     try:
         base=lowland_base()
-        for center in args.center:
+        for center in centers:
             x,z=map(round,location('sound',*center))
             target=args.output_dir/f'sound-{x}-{z}-{args.width}.rbs' if args.output_dir else installed_path()
             bake(args.dem,(x,z,args.width),target,base)

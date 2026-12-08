@@ -136,11 +136,11 @@ An existing pack can be played offline. Custom elevation packs currently
 provide terrain relief. Seattle streets, buildings, traffic and missions
 come from separate scenery data.
 
-To bake a fixed road surface at the Chinatown entrance using installed Puget
+To bake the default 256 m square at the northbound SR 99 Chinatown entrance using installed Puget
 Sound scenery, fine elevation coverage and GDAL, run this from the repo root.
 
 ```sh
-make terrain-bake-roads EXTRA="--center 47.5934 -122.3352 --width 256"
+make terrain-bake-roads
 make gui EXTRA="--outing sr99-northbound"
 ```
 
@@ -149,7 +149,8 @@ the elevations and draw mesh. Where a steep bank meets the pavement, the bake
 adds vertices along the mapped shoulder so the slope ends at the road edge.
 Rerun the bake to update a previously prepared square. Driving, walking and flying use that surface from
 the first frame in the prepared square. Bridge and tunnel decks keep their
-separate elevations. Choose another latitude and longitude inside the
+separate elevations. Use `EXTRA="--center LAT LON --width METRES"` to choose
+another latitude and longitude inside the
 Seattle–Tacoma lowland mesh and an even width from 32 to 1024 metres to prepare
 another site. Each bake replaces the active square. To keep several files, set
 `POCKET_ROAD_SURFACE` to the desired file path for both baking and launching.
