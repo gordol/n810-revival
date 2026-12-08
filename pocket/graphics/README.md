@@ -47,7 +47,7 @@ In a car, press **M** for Places and select a nearby destination or the nearest 
 
 To profile the complete northbound SR 99 drive, including traffic updates,
 scenery preparation, full Python collections, native draws and presentation,
-run the following. Recording ends when the car stops at the far exit. Closing the window early saves a partial trace. The summary includes the time between driving frames, and the Perfetto trace records speed, position and time spent checking traffic ahead. Omit `--autopilot` for a one-minute manual sample.
+run the following. Recording ends when the car stops at the far exit. Closing the window early saves a partial trace. The summary reports intervals between driving frames for the whole outing and for uninterrupted driving with the game focused and its menus closed. The Perfetto trace records changes in focus and menus alongside vehicle speed, position and time spent checking traffic ahead. Omit `--autopilot` for a one-minute manual sample.
 
 ```sh
 make terrain-profile EXTRA="--mode survey --route sr99-northbound --autopilot --trace /tmp/sr99-drive.json"

@@ -99,11 +99,14 @@ def trace_drive(args,run,RainierView,Neighborhood):
     viewport=None
     previous_frame=None
     intervals=[]
+    active_intervals=[]
+    previous_active_frame=None
+    view_active=False
     worst_interval=(0,0)
     outcome=None
     exit_point=None
     def draw(view,ctx):
-        nonlocal viewport,previous_frame,worst_interval,outcome,exit_point
+        nonlocal viewport,previous_frame,previous_active_frame,worst_interval,outcome,exit_point
         start=time.perf_counter_ns()
         if not trace.native_installed:trace.instrument_renderer(ctx)
         rect=draw_scene(view,ctx)
@@ -120,16 +123,40 @@ def trace_drive(args,run,RainierView,Neighborhood):
                 delta=start-previous_frame
                 intervals.append(delta/1e9)
                 if delta>worst_interval[1]-worst_interval[0]:worst_interval=(previous_frame,start)
+            if view_active and not view.album and view.notebook is None:
+                if previous_active_frame is not None:
+                    active_intervals.append((start-previous_active_frame)/1e9)
+                previous_active_frame=start
+            else:previous_active_frame=None
             previous_frame=start
             trace.events.append(dict(name='Drive position',ph='i',s='t',pid=os.getpid(),tid=threading.get_ident(),
                                      ts=start/1000,args=dict(x=road.x,z=road.z,speed_mps=road.speed,
                                      deck=getattr(road.bridge_roads,'deck',None),autopilot=bool(road.autopilot),
                                      brake_pressure=road.brake_pressure,**(speed_request if road.autopilot else {}))))
-        else:previous_frame=None
+        else:previous_frame=previous_active_frame=None
         return rect
     RainierView.draw_rainier=draw
     present=trace.timed(run.shared.Platform.present,'Present desktop frame')
+    activity_changes=[]
     def present_drive(platform,*args,**kwargs):
+        # A paused or unfocused outing can go seconds between draws while
+        # the desktop still presents. Record transitions even on idle frames.
+        nonlocal previous_active_frame,view_active
+        app=next((v for v in platform.pixel_apps if v.name=='Rainier walk'),None)
+        if app is not None and app.road:
+            host=platform.host
+            window=host.window('Rainier walk')
+            menu=app.notebook
+            activity=dict(focused=host.focus==window.name,visible=host.shown(window) and not window.rolled,
+                          menu=type(menu).__name__ if menu is not None else None,album=bool(app.album))
+            view_active=activity['focused'] and activity['visible'] and menu is None and not app.album
+            if not activity_changes or activity!=activity_changes[-1]['args']:
+                event=dict(name='Driving view state',ph='i',s='t',pid=os.getpid(),tid=threading.get_ident(),
+                           ts=time.perf_counter_ns()/1000,args=activity)
+                activity_changes.append(event)
+                trace.events.append(event)
+        else:view_active=False
+        if not view_active:previous_active_frame=None
         result=present(platform,*args,**kwargs)
         if outcome is not None:platform.closed=True
         return result
@@ -156,9 +183,17 @@ def trace_drive(args,run,RainierView,Neighborhood):
                 overlap=min(end,event['ts']+event['dur'])-max(start,event['ts'])
                 if overlap>0:spans.append((overlap,event['name']))
             longest=sorted(spans,reverse=True)[:5]
+            before=[e for e in activity_changes if e['ts']<=start]
+            states=[*before[-1:],*(e for e in activity_changes if start<e['ts']<end)]
+            updates=sum(e['name']=='Update outing' and start<=e['ts']<end for e in events)
             drive=dict(route=args.route,outcome=status,drive_seconds=round(sum(intervals),1),
+                      active_drive_frame_interval_ms=distribution(active_intervals) if active_intervals else None,
+                      active_drive_frames_over_50_ms=sum(t>.050 for t in active_intervals),
                       peak_mph=round(max(samples,default=0.)/.44704,1),
-                      worst_frame_start_us=start,worst_frame_spans_ms=[(label,round(us/1000,1)) for us,label in longest],
+                      worst_frame_start_us=start,worst_frame_updates=updates,
+                      worst_frame_view_states=[dict(offset_ms=round(max(0.,e['ts']-start)/1000,1),
+                                                    **e['args']) for e in states],
+                      worst_frame_spans_ms=[(label,round(us/1000,1)) for us,label in longest],
                       distance_to_exit_m=round(remaining,1) if remaining is not None else None)
             args.trace.write_text(json.dumps({'traceEvents':events,'drive':drive}))
             native=[event['dur']/1e6 for event in events if event['name']=='Native scene draw']
