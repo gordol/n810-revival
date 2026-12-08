@@ -198,8 +198,8 @@ coordinates, distance ahead, and elevations before and after.
 Seattle–Tacoma flights use the shipped adaptive ground mesh for cruising.
 Local photographs within its coverage follow the baked triangles. Streets,
 buildings and bridge approaches keep their elevations as photographs change.
-During cruise the renderer skips the baked lane dashes and crosswalks.
-Pavement, solid edge lines, medians and bridge decks stay visible. For comparison with the regular overview, set
+Freeway lane dashes stay visible during cruise, including on elevated decks.
+Local street dashes and crosswalks appear on approach. For comparison with the regular overview, set
 `POCKET_ADAPTIVE_LOWLANDS=0`. The profiler counts cruise frames with a local
 photograph on the baked mesh as `baked_flight_photo_frames`.
 

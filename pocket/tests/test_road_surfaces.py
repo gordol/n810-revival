@@ -22,6 +22,21 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertIs(driving_lanes(),city)
         self.assertIs(driving_lanes(True),corridor)
 
+    def test_highway_crossing_uses_existing_cut_and_clears_lower_street(self):
+        from pnw.seattle_places import highway_abutment_profile
+        stations=range(0,121,10)
+        old=[20.+5.8*math.sin(math.pi*d/120) for d in stations]
+        spans=[(1,'motorway',6.,(d,0.),(d+10,0.),10.,a,(b-a)/10)
+               for d,a,b in zip(stations,old,old[1:])]
+        street=((30.,-20.),(30.,20.),3.)
+        cells={(0,0):[street],(1,0):[street]}
+        flat=list(highway_abutment_profile(spans,lambda x,z:12.,cells))
+        self.assertTrue(all(abs(s[6]-20.)<1e-6 and abs(s[7])<1e-6 for s in flat))
+        raised=list(highway_abutment_profile(spans,lambda x,z:16.5,cells))
+        self.assertGreaterEqual(raised[3][6],16.5+5.8)
+        self.assertAlmostEqual(raised[0][6],20.)
+        self.assertAlmostEqual(raised[-1][6]+raised[-1][5]*raised[-1][7],20.)
+
     def test_survey_street_removes_short_hump_and_preserves_grade_and_bank(self):
         from pnw.portal_terrain import fit_approaches
         size=65

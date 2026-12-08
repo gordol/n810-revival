@@ -454,7 +454,7 @@ def streets(height,quad,field=None):
                     if kind.startswith('motorway'):
                         for lane in range(1,round((half-.6)/1.8)):
                             stripe=-half+.6+lane*3.6
-                            band(stripe,stripe+.14,t,min(t+4,end),.039,(.84,.84,.8),ROAD_PAINT)
+                            band(stripe,stripe+.14,t,min(t+4,end),.039,(.84,.84,.8))
                     continue
                 if style:
                     lanes,oneway=style
@@ -667,6 +667,59 @@ def passage_profile(stations,heights):
     return [max(y,start-grade*d,end-grade*(length-d)) for y,d in zip(profile,stations)]
 
 
+def highway_abutment_profile(spans,height,streets):
+    """Carry the approach grade across a hollow, allowing for the deck and traffic below."""
+    stations=[0.]
+    for span in spans:stations.append(stations[-1]+span[5])
+    length=stations[-1]
+    first=spans[0][6]
+    last=spans[-1][6]+spans[-1][5]*spans[-1][7]
+    # The lower roadway can already be in a cut. Measure clearance above
+    # the surveyed bed instead of adding a storey to the higher abutment.
+    # Ease the clearance requirement to zero where the slab meets pavement.
+    crossing_floor=[-math.inf]*len(stations)
+    for i,(_,_,_,a,b,run,_,_) in enumerate(spans):
+        dx,dz=b[0]-a[0],b[1]-a[1]
+        mx,mz=(a[0]+b[0])*.5,(a[1]+b[1])*.5
+        for p,q,width in streets.get((math.floor(mx/32),math.floor(mz/32)),()):
+            ux,uz=q[0]-p[0],q[1]-p[1]
+            size=math.hypot(ux,uz)
+            if abs(dx*uz-dz*ux)<=.3*run*size:continue
+            t=max(0.,min(1.,((mx-p[0])*ux+(mz-p[1])*uz)/(size*size)))
+            x,z=p[0]+t*ux,p[1]+t*uz
+            if math.hypot(mx-x,mz-z)<=width+run*.5:
+                floor=height(x,z)+5.8
+                crossing_floor[i]=max(crossing_floor[i],floor)
+                crossing_floor[i+1]=max(crossing_floor[i+1],floor)
+    constraints=[(0.,first)]
+    for d,span,floor in zip(stations[1:-1],spans[1:],crossing_floor[1:]):
+        t=min(d,length-d)/min(75.,length*.5)
+        t=min(t,1.)
+        chord=first+(last-first)*d/length
+        clearance=5.8*t*t*(3.-2.*t)
+        required=min(span[6],max(floor,height(*span[3])+.055+clearance))
+        constraints.append((d,max(chord,required)))
+    constraints.append((length,last))
+    # The upper hull spans dips between constraints with a constant grade.
+    bearings=[]
+    for d,y in constraints:
+        while len(bearings)>=2:
+            (a,u),(b,v)=bearings[-2:]
+            if (v-u)*(d-b)>(y-v)*(b-a):break
+            bearings.pop()
+        bearings.append((d,y))
+    j=1
+    previous=first
+    for span,d in zip(spans,stations[1:]):
+        while bearings[j][0]<d:j+=1
+        (a,u),(b,v)=bearings[j-1:j+1]
+        top=u+(v-u)*(d-a)/(b-a)
+        # Preserve the existing eased transition and grade limit at each end.
+        top=min(top,span[6]+span[5]*span[7])
+        yield (*span[:6],previous,(top-previous)/span[5])
+        previous=top
+
+
 def bridge_spans(height,include_region=True):
     # OSM divides one physical deck into ways. Shared endpoints must meet at
     # exactly one height even when their sampled terrain and grades differ.
@@ -692,17 +745,18 @@ def bridge_spans(height,include_region=True):
             continue
         grade=max(-.045,min(.045,(height(*points[-1])-height(*points[0]))/total))
         a,b=sorted(tuple(round(v) for v in pt) for pt in (points[0],points[-1]))
-        base=max(height(*point)-grade*d for point,d in zip(points,distances))+5.8*layers.get((*a,*b),1)
+        layer=layers.get((*a,*b),1)
+        base=max(height(*point)-grade*d for point,d in zip(points,distances))+5.8*layer
         for point,y in ((points[0],base),(points[-1],base+grade*total)):
             endpoints.setdefault((point,kind=='footway'),[]).append(y)
-        records.append((bridge,kind,half,points,before,after,base,grade,total))
+        records.append((bridge,kind,half,points,before,after,layer,total))
     # Bound the rise from every abutment along the connected viaduct.
     # Short OSM ways at a fork share a grade budget with their approaches.
     from collections import defaultdict
     from heapq import heapify,heappop,heappush
     adjacency=defaultdict(list)
     levels={}
-    for _,kind,_,points,before,after,_,_,total in records:
+    for _,kind,_,points,before,after,_,total in records:
         for p,q,extension in ((points[0],points[-1],before),(points[-1],points[0],after)):
             node,other=(p,kind=='footway'),(q,kind=='footway')
             adjacency[node].append((other,total))
@@ -722,7 +776,7 @@ def bridge_spans(height,include_region=True):
     footbridges=[]
     covered_spans=[]
     bundled=len(overpasses(False))
-    for bridge,kind,half,points,before,after,base,grade,total in records:
+    for bridge,kind,half,points,before,after,layer,total in records:
         start,end=points[0],points[-1]
         joins=[endpoints[p,kind=='footway'] for p in (start,end)]
         lead,tail=before,after
@@ -768,6 +822,9 @@ def bridge_spans(height,include_region=True):
                 grade_limit=max(.08,abs(y1-y0)/total)
                 result=min(result,y0+grade_limit*d,y1+grade_limit*(total-d))
             return result
+        fit_abutments=(kind=='motorway' and not (lead or tail) and all(joins_ground)
+                       and layer==1)
+        abutment_spans=[]
         chain=-lead_len
         for a,b in zip(path,path[1:]):
             length=math.dist(a,b)
@@ -779,10 +836,15 @@ def bridge_spans(height,include_region=True):
                 point=b if i==steps else (a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]))
                 top=elevation(point,chain+length*f)
                 span=(bridge,kind,half,prev,point,length/steps,y,(top-y)/(length/steps))
-                if include_region and kind=='footway':footbridges.append(span)
+                if fit_abutments:abutment_spans.append(span)
+                elif include_region and kind=='footway':footbridges.append(span)
                 else:yield span
                 prev,y=point,top
             chain+=length
+
+        if abutment_spans:
+            streets=crossing_streets(abutment_spans,database_path().resolve())
+            yield from highway_abutment_profile(abutment_spans,height,streets)
 
     # Chain all covered and open-cut ways before fitting portal approaches.
     # A split in map tagging never sends a vehicle up to the street above.
@@ -837,24 +899,24 @@ def crossing_cells(a,b,margin=0.):
             yield i,j
 
 
-def footbridge_streets(spans,path):
+def crossing_streets(spans,path):
     from pnw.regional_roads import tile
     streets={cell:[] for _,_,_,a,b,*_ in spans for cell in crossing_cells(a,b)}
     # Regional roads are indexed by midpoint, at most 24 m from a crossing.
     tiles={(tx,tz) for i,j in streets for tx in {(i-1)//16,(i+1)//16}
            for tz in {(j-1)//16,(j+1)//16}}
     baked=survey_road_cells()
-    def index(a,b):
-        for cell in crossing_cells(a,b):
-            if cell in streets:streets[cell].append((a,b))
+    def index(a,b,width):
+        for cell in crossing_cells(a,b,width+6.):
+            if cell in streets:streets[cell].append((a,b,width))
     seen=set()
     for tx,tz in tiles:
-        for a,b,_,_ in baked.get((tx,tz),()):
+        for a,b,width,_ in baked.get((tx,tz),()):
             if (a,b) not in seen:
                 seen.add((a,b))
-                index(a,b)
-        for x,z,dx,dz,_,_ in tile(path,tx,tz):
-            index((x,z),(x+dx,z+dz))
+                index(a,b,width)
+        for x,z,dx,dz,_,width in tile(path,tx,tz):
+            index((x,z),(x+dx,z+dz),width)
     return streets
 
 
@@ -866,7 +928,7 @@ def clear_footbridges(spans, tunnels, ground, path):
     for _,_,width,a,b,length,y,grade in tunnels:
         for cell in crossing_cells(a,b,width):
             cells[cell].append((a,b,length,width,y,grade))
-    streets=footbridge_streets(spans,path)
+    streets=crossing_streets(spans,path)
     links=defaultdict(list)
     lifts={}
     for _,_,width,a,b,length,y,grade in spans:
@@ -874,7 +936,7 @@ def clear_footbridges(spans, tunnels, ground, path):
         links[b].append((a,length))
         ux,uz=b[0]-a[0],b[1]-a[1]
         for cell in crossing_cells(a,b):
-            for p,q in streets[cell]:
+            for p,q,_ in streets[cell]:
                 vx,vz=q[0]-p[0],q[1]-p[1]
                 det=ux*vz-uz*vx
                 if abs(det)<=.3*length*math.hypot(vx,vz):continue
@@ -1526,6 +1588,12 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 lateral+=side*extensions[side][end]
             u,v=px+nx*lateral,pz+nz*lateral
             return u,py+rise+banks[end]*lateral,v
+        def edge_point(f,lateral,rise):
+            if f==0:return section_point(0,lateral,rise)
+            if f==1:return section_point(1,lateral,rise)
+            ax,ay,az=section_point(0,lateral,rise)
+            bx,by,bz=section_point(1,lateral,rise)
+            return ax+(bx-ax)*f,ay+(by-ay)*f,az+(bz-az)*f
         def strip(left,h1,right,h2,color,material=0.):
             quad([section_point(0,left,h1),section_point(1,left,h1),
                   section_point(1,right,h2),section_point(0,right,h2)],color,material)
@@ -1553,9 +1621,27 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 a,b=rim(-half,0.),rim(half,0.)
                 quad([a,b,(b[0]-back*dx,b[1]-1.2,b[2]-back*dz),
                           (a[0]-back*dx,a[1]-1.2,a[2]-back*dz)],(.30,.31,.31),.249)
+        if not passage and kind!='footway' and (not coarse or kind in ('motorway','motorway_link')):
+            lanes,backward,reverse=bridge_stripes().get(bridge,(max(1,round((half-.55)/1.8)),
+                0 if kind.endswith('_link') or kind=='motorway' or half<3. else max(1,round((half-.55)/3.6)),False))
+            stripe_color=(.86,.74,.40)
+            strip(half-.55,.018,half-.42,.018,stripe_color if backward==0 and reverse else (.86,.86,.83))
+            strip(-half+.35,.018,-half+.48,.018,stripe_color if backward==0 and not reverse else (.86,.86,.83))
+            for lane in range(1,lanes):
+                stripe=-half+.55+(2*half-1.1)*lane/lanes
+                if lane==backward:
+                    strip(stripe-.075,.025,stripe+.075,.025,stripe_color)
+                else:
+                    at=-(chain%12.)
+                    while at<length:
+                        first,last=max(0.,at)/length,min(length,at+4.)/length
+                        if last>first:
+                            quad([edge_point(f,stripe+w,.025) for f,w in
+                                  ((first,-.075),(last,-.075),(last,.075),(first,.075))],(.85,.85,.82),0.)
+                        at+=12.
         if coarse and not passage:
             # Retain the full deck profile at flight distance. Fine railings,
-            # fixtures and lane stripes belong to the nearby geometry.
+            # fixtures and minor-road stripes belong to the nearby geometry.
             for edge in (-half,half):strip(edge,0,edge,-.8,(.48,.48,.45))
             chain+=length
             while next_pier<chain:next_pier+=32.
@@ -1630,12 +1716,6 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             # when neither the middle nor the ends of a span touch its lane.
             start=section_point(0,edge,0)
             end=section_point(1,edge,0)
-            def edge_point(f,lateral,rise):
-                if f==0:return section_point(0,lateral,rise)
-                if f==1:return section_point(1,lateral,rise)
-                ax,ay,az=section_point(0,lateral,rise)
-                bx,by,bz=section_point(1,lateral,rise)
-                return ax+(bx-ax)*f,ay+(by-ay)*f,az+(bz-az)*f
             if passage:
                 curb=edge-side*.30
                 barrier=((edge,.16,edge,5.1,(.36,.37,.36)),
@@ -1686,24 +1766,6 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
         if passage:
             chain+=length
             continue
-        if kind!='footway':
-            lanes,backward,reverse=bridge_stripes().get(bridge,(max(1,round((half-.55)/1.8)),
-                0 if kind.endswith('_link') or kind=='motorway' or half<3. else max(1,round((half-.55)/3.6)),False))
-            stripe_color=(.86,.74,.40)
-            strip(half-.55,.018,half-.42,.018,stripe_color if backward==0 and reverse else (.86,.86,.83))
-            strip(-half+.35,.018,-half+.48,.018,stripe_color if backward==0 and not reverse else (.86,.86,.83))
-            for lane in range(1,lanes):
-                stripe=-half+.55+(2*half-1.1)*lane/lanes
-                if lane==backward:
-                    strip(stripe-.075,.025,stripe+.075,.025,stripe_color)
-                else:
-                    at=-(chain%12.)
-                    while at<length:
-                        first,last=max(0.,at)/length,min(length,at+4.)/length
-                        if last>first:
-                            quad([edge_point(f,stripe+w,.025) for f,w in
-                                  ((first,-.075),(last,-.075),(last,.075),(first,.075))],(.85,.85,.82),0.)
-                        at+=12.
         if chain<=next_pier<chain+length:
             offset=next_pier-chain
             next_pier+=32.
