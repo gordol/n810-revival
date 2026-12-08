@@ -98,6 +98,25 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertLess(abs(across(7.8)-across(-7.8)),.9)
         self.assertGreater(abs(across(60)-across(-60)),8.)
 
+    def test_baked_freeway_grades_across_and_along_the_carriageway(self):
+        from geometry import HeightField,Vec
+        from pnw.lowland_mesh import LowlandMesh
+        from pnw.terrain import layout,location
+        step=layout('sound')[2]
+        parent=HeightField(241,289,Vec(-120*step,0.,-144*step),step,step,[0.]*(241*289))
+        ground=LowlandMesh(parent)
+        # Directed tangents and half-widths at the Tacoma Spur bank and the
+        # downtown I-5 approach where the ground road meets the covered deck.
+        sites=[(47.253065,-122.436198,.20051,-.97969,4.2),
+               (47.608602,-122.330757,-.28752,.95778,7.8)]
+        for lat,lon,dx,dz,width in sites:
+            with self.subTest(lat=lat,lon=lon):
+                x,z=location('sound',lat,lon)
+                def level(along,cross):
+                    return ground.sample(x+along*dx+cross*dz,z+along*dz-cross*dx)
+                self.assertLess(abs(level(0,width)-level(0,-width)),.08*2*width)
+                self.assertLess(abs(level(4,0)-level(-4,0)),.13*8)
+
     def test_planar_survey_road_simplifies_and_curved_faces_track_ground(self):
         from geometry import Vec
         from pnw.elevation import surface

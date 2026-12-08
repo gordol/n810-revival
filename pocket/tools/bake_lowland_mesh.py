@@ -80,7 +80,7 @@ def fit_hillside_roads(nodes,roads,survey,x0,z0,step):
     groups=groups[np.argsort(-severity[groups],kind='stable')]
     ends=starts[1:]+[len(centers)]
     selected=[]
-    remaining=6000
+    remaining=4800
     for group in groups:
         count=ends[group]-starts[group]
         if count>remaining:continue
@@ -131,13 +131,120 @@ def fit_hillside_roads(nodes,roads,survey,x0,z0,step):
     return result
 
 
+def refine_freeways(nodes,roads,survey,x0,z0,step):
+    """Fit excessive transverse and longitudinal grades on the finished freeway mesh."""
+    from scipy import sparse
+    from scipy.ndimage import map_coordinates
+    from scipy.spatial import cKDTree
+    from scipy.sparse.linalg import lsmr
+    from pnw.road_banks import MAX_CROSSFALL
+
+    # Use the same quantized horizontal coordinates that ship in the mesh.
+    # Grades below 10% along an 8 m wheel path need no longitudinal correction.
+    half_run=4.
+    rise_limit=2.*half_run*.10
+    scale=4./step
+    centers=[]
+    tangents=[]
+    widths=[]
+    for a,b,width in roads:
+        delta=np.subtract(b,a)
+        length=np.linalg.norm(delta)
+        if length<.1:continue
+        n=max(1,math.ceil(length/3.))
+        for i in range(n):
+            centers.append((np.asarray(a)+delta*((i+.5)/n)-(x0,z0))*scale)
+            tangents.append(delta/length)
+            widths.append(width)
+    if not centers:return nodes
+    centers=np.asarray(centers)
+    tangent=np.asarray(tangents)
+    width=np.asarray(widths)
+    normal=np.column_stack((tangent[:,1],-tangent[:,0]))
+    margin=((width+10)*scale)[:,None]
+    valid=np.all((centers>margin)&(centers<nodes[:,:2].max(axis=0)-margin),axis=1)
+    if not valid.any():return nodes
+    centers,tangent,normal,width=(v[valid] for v in (centers,tangent,normal,width))
+    edges=normal*(width*scale)[:,None]
+    forward=tangent*(half_run*scale)
+    def samples(mesh,points):
+        face=mesh.find_simplex(points)
+        transform=mesh.transform[face]
+        uv=np.einsum('ijk,ik->ij',transform[:,:2],points-transform[:,2])
+        weights=np.column_stack((uv,1.-uv.sum(axis=1)))
+        return sparse.csr_matrix((weights.ravel(),mesh.simplices[face].ravel(),
+                                  np.arange(0,3*len(points)+1,3)),shape=(len(points),len(mesh.points)))
+
+    mesh=Delaunay(nodes[:,:2])
+    heights=nodes[:,2]*.1
+    left=samples(mesh,centers-edges)@heights
+    right=samples(mesh,centers+edges)@heights
+    level=samples(mesh,centers)@heights
+    rise=(samples(mesh,centers+forward)-samples(mesh,centers-forward))@heights
+    excess=np.maximum(np.maximum(abs(left-level),abs(right-level))-width*MAX_CROSSFALL,abs(rise)-rise_limit)
+    bad=np.flatnonzero(excess>.5)
+    if not len(bad):return nodes
+    # Spend a bounded number of new vertices on the most distorted pavement.
+    ranked=bad[np.argsort(-excess[bad],kind='stable')]
+    # A long bank should not consume the budget at every three-metre sample.
+    # Retain its worst station per eight-metre square.
+    _,first=np.unique(np.floor(centers[ranked]/(8.*scale)),axis=0,return_index=True)
+    chosen=ranked[np.sort(first)[:384]]
+    shoulder=normal*((width+2.)*scale)[:,None]
+    tie=normal*((width+8.)*scale)[:,None]
+    extra=np.rint(np.vstack([p[chosen] for p in (centers,centers-shoulder,centers+shoulder,
+                                                  centers-tie,centers+tie)])).astype(int)
+    xy=np.unique(np.vstack((nodes[:,:2],extra)),axis=0)
+    initial=samples(mesh,xy)@heights
+    mesh=Delaunay(xy)
+    # At a bend a single edge-to-edge measurement can hide a ridge down the
+    # middle. Test both half-widths and travel along both lanes as well.
+    middle=samples(mesh,centers)
+    differences=[samples(mesh,centers+side*edges)-middle for side in (-1,1)]
+    bounds=[width*MAX_CROSSFALL]*2
+    for side in (-.65,0.,.65):
+        lane=centers+side*edges
+        differences.append(samples(mesh,lane+forward)-samples(mesh,lane-forward))
+        bounds.append(np.full(len(lane),rise_limit))
+    # Anchor the fitted grade to the surveyed road centers. Several returns
+    # along the roadway keep a single retaining wall from setting its height.
+    run=np.minimum(24.,width*3.)*scale
+    profile=np.mean([map_coordinates(survey,((centers+tangent*(f*run)[:,None])/4).T[::-1],
+                                     order=1,mode='nearest') for f in (-1.,-.5,0.,.5,1.)],axis=0)
+    differences.append(.35*middle)
+    bounds.append(np.full(len(centers),.35*.75))
+    matrix=sparse.vstack(differences,format='csr')
+    bounds=np.concatenate(bounds)
+    # Leave hills and the parent-mesh seam fixed. The freedom to adjust a
+    # vertex fades between the outer lane and the bank beyond its shoulder.
+    tree=cKDTree(centers)
+    gap,station=tree.query(xy)
+    freedom=np.clip((width[station]+6.-gap/scale)/4.,0.,1.)
+    movable=np.flatnonzero(freedom>0.)
+    base=matrix@initial
+    base[-len(centers):]-=.35*profile
+    adjust=matrix[:,movable].multiply(freedom[movable]).tocsr()
+    delta=np.zeros(len(movable))
+    anchor=.10*sparse.eye(len(movable),format='csr')
+    for _ in range(20):
+        error=base+adjust@delta
+        residual=error-np.clip(error,-bounds,bounds)
+        active=np.abs(residual)>.015
+        if not active.any():break
+        system=sparse.vstack((adjust[active],anchor),format='csr')
+        correction=lsmr(system,np.r_[-residual[active],-.10*delta],damp=.17,maxiter=65)[0]
+        delta+=.75*correction
+    initial[movable]+=freedom[movable]*delta
+    return np.column_stack((xy,np.rint(10*np.maximum(initial,0.)))).astype(int)
+
+
 def refine_sites(nodes,source,scenery,x0,z0,step,nx,nz):
     """Spend extra vertices at surveyed sites where a structure would change height."""
     import json
     import sqlite3
     from contextlib import closing
     from pnw.seattle_places import road_lines,elevated_street_segments
-    from pnw.regional_roads import SEGMENT
+    from pnw.regional_roads import SEGMENT,WIDTHS
     candidates={}
     def point(x,z,priority=1):
         i,j=round((x-x0)/step),round((z-z0)/step)
@@ -149,11 +256,14 @@ def refine_sites(nodes,source,scenery,x0,z0,step,nx,nz):
             point(a[0]+(b[0]-a[0])*k/count,a[1]+(b[1]-a[1])*k/count,priority)
         point(*b,priority)
     ground_roads=[]
+    freeways=[]
     elevated=elevated_street_segments(scenery.resolve())
     for _,kind,line,width,_ in road_lines():
         for a,b in zip(line,line[1:]):
             segment(a,b,3 if kind.startswith('motorway') else 2)
-            if frozenset((a,b)) not in elevated:ground_roads.append((a,b,width))
+            if frozenset((a,b)) not in elevated:
+                ground_roads.append((a,b,width))
+                if kind.startswith('motorway'):freeways.append((a,b,width))
     bounds=(math.floor(x0/512),math.floor((x0+(nx-1)*step)/512),
             math.floor(z0/512),math.floor((z0+(nz-1)*step)/512))
     cells=' WHERE tx BETWEEN ? AND ? AND tz BETWEEN ? AND ?'
@@ -166,6 +276,7 @@ def refine_sites(nodes,source,scenery,x0,z0,step,nx,nz):
                 a,b=(ax/10,az/10),(bx/10,bz/10)
                 segment(a,b)
                 ground_roads.append((a,b,width/10))
+                if width/10>=WIDTHS['motorway']:freeways.append((a,b,width/10))
         for blob, in db.execute('SELECT points FROM regional_bridges'):
             deck=json.loads(blob)
             point(*deck[0],3)
@@ -204,6 +315,7 @@ def refine_sites(nodes,source,scenery,x0,z0,step,nx,nz):
         if not add:break
         nodes=np.vstack((nodes,np.column_stack((xy[add],np.rint(10*heights[add]))).astype(int)))
     nodes=fit_hillside_roads(nodes,ground_roads,survey,x0,z0,step)
+    nodes=refine_freeways(nodes,freeways,survey,x0,z0,step)
     if len(nodes)>65536 or nodes.min()<0 or nodes.max()>65535:
         raise ValueError("Road terrain exceeds the indexed mesh format")
     return nodes.astype('<u2'),Delaunay(nodes[:,:2]).simplices
