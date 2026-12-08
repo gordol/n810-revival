@@ -43,7 +43,7 @@ On foot, face a barrier or the side of a
 stopped car and press Space or tap **Jump** to vault it. The same control climbs
 a marked fire-escape ladder from its base or descends from its roof landing.
 
-In a car, press **M** for Places. Choose **Find destination**, type a place,
+In a car, tap **Navigate** or press **M → Find destination**. Type a place,
 city, or street address, press **Enter**, then select a result. Nearby places,
 bundled landmarks, and locality names are available immediately. For mapped
 house numbers and region-wide places, run `make places-index` once from the
@@ -53,6 +53,11 @@ run `make places-index EXTRA="--source /absolute/path/region.osm.pbf"`.
 Search runs offline. The index is stored in the local Rainier Walk data
 directory, or at `POCKET_PLACES_INDEX` if set. Map coverage determines which
 addresses are available. The Places menu also offers the nearest repair shop. Press **P** to engage or disengage autopilot. The same action is available in **Pause → Driving controls**. Join the marked route facing the destination. Steering, accelerating, braking or pressing **Stop** returns control to you. The car follows the selected route to its last mapped road point.
+
+A low-speed nudge lets a pedestrian step aside. An injury calls medical responders
+and alerts a patrol when you are driving. Stay near the scene to see the response
+status, assessment and transport. For a fatal impact, the medical crew calls a
+coroner after assessing the pedestrian.
 
 For longer drives, build the offline driving graph from OpenStreetMap and replay
 a trip. The default extract is Washington. Supply another region with

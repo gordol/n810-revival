@@ -1646,6 +1646,7 @@ class RainierView:
             elif action in ('winch','unhook'):self.winch_action(release=action=='unhook')
             elif action in ('horn','siren','stop-car'):
                 self.vehicle_signal({'horn':'h','siren':'j','stop-car':'k'}[action])
+            elif action=='navigate':self.open_places(search=True)
             elif action in ('shop','repair','paint','tune','leave-shop'):
                 self.photo_hint=self.road.shop_action(action)
                 self.hint_until=self.age+2
@@ -1815,6 +1816,21 @@ class RainierView:
         self.cruise=False
         self.trail.guiding=True
         return True
+
+    def open_places(self,search=False):
+        self.pause_game()
+        menu = self.notebook
+        menu.selected = menu.rows().index('Places')
+        menu.activate()
+        if search:
+            menu.selected = menu.rows().index('Find destination')
+            menu.activate()
+
+    def pedestrian_hit(self,body,speed,heading):
+        if self.foot_contacts.hit(body,speed,heading):
+            self.road.alert_patrol(incident=True)
+            self.photo_hint = 'Pedestrian hit · medical assistance requested'
+            self.hint_until = self.age + 4.
 
     def pause_game(self):
         self.pause_previous=self.notebook
@@ -2125,6 +2141,7 @@ class RainierView:
             if self.road.kind in ('bicycle','scooter'):return sail_buttons
             options=(('repair','Repair'),('paint','Paint'),('tune','Factory tune' if self.road.tuned else 'Street tune'),
                      ('leave-shop','Done')) if self.road.at_shop() else (('leave-shop','Cancel shop'),) if self.road.shop_target else (('shop','Auto shop'),)
+            options = (('navigate','Navigate'), *options)
             buttons=[(action,label,(width-15,3*i,15,3)) for i,(action,label) in enumerate(options)]
             if self.road.has_car_camera:
                 buttons.append(('horn','Horn',(width-15,height-4,15,3)))
@@ -2576,7 +2593,7 @@ class RainierView:
                 if self.traffic.impact>.65:road.alert_patrol(incident=True)
                 owner.x,owner.z=road.x,road.z
             if self.foot_contacts.people:
-                road.strike_walkers(old,self.walk_height(*old),tuple(self.foot_contacts.people.values()),self.foot_contacts.hit)
+                road.strike_walkers(old,self.walk_height(*old),tuple(self.foot_contacts.people.values()),self.pedestrian_hit)
                 owner.x,owner.z=road.x,road.z
             if road.patrol:
                 from pnw.vehicle_impact import Body,collide
@@ -4061,6 +4078,8 @@ class RainierView:
                         for i in range(4):ink.fill((bx+.7+i*.3,by+bh/2-.6+i*.12,.32,1.2-i*.24),0xD3EDD5FF)
             if self.age<self.hint_until and self.photo_hint:
                 ink.label(1,5,self.photo_hint[:w-2],0xFFF6DA)
+            elif self.foot_contacts.status and (self.road or self.on_city_foot()):
+                ink.label(1,5,self.foot_contacts.status[:w-2],0xFFF6DA)
             elif self.food_order and (self.road or self.on_city_foot()):
                 name,u,v=self.food_order
                 ink.label(1,5,f'Deliver to {name} · {round(math.hypot(x-u,z-v))} m'[:w-3],0xFFF6DA)

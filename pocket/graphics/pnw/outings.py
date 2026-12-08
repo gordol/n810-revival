@@ -590,8 +590,13 @@ class StreetRide:
             start=self.patrol if local_unit else min(
                 ((u,v) for kind,_,u,v,_ in sites() if kind=='police' and math.dist((u,v),(self.x,self.z))>250),
                 key=lambda p:math.dist(p,self.report),default=self.patrol)
-            path=road_route(start,self.report) if math.dist(start,self.report)<4000 else ()
-            if not path or (not local_unit and math.dist(path[0],(self.x,self.z))<220):
+            path=()
+            if self.collision_report and not local_unit:
+                from pnw.street_rescue import road_approach
+                path=road_approach(start,self.report)
+            if not path and math.dist(start,self.report)<4000:
+                path=road_route(start,self.report)
+            if not path or (not self.collision_report and not local_unit and math.dist(path[0],(self.x,self.z))<220):
                 self.pursuit='Clear'
                 return
             if not local_unit:self.patrol=path[0]
@@ -1285,6 +1290,10 @@ class PauseMenu:
         try:self.choices=self.route_job.result()
         except (OSError,ValueError,RuntimeError):self.choices=[]
         self.route_job=None
+        if not self.choices:
+            destination=self.requested_destination
+            self.set_destination(destination,self.view.road.route_to(destination[:2]))
+            return
         self.page='Choose route'
         self.selected=0
         self.view.pixel_dirty=True
@@ -1296,9 +1305,11 @@ class PauseMenu:
         road.poi_target=name,(x,z)
         road.autopilot=road.replay=None
         road.shop_route=route
-        if not road.shop_route:
+        if len(route)<2:
             self.view.photo_hint='No mapped driving route to this destination'
-            self.view.hint_until=self.view.age+3.
+        else:
+            self.view.photo_hint='Route set · '+name+(' · P for autopilot' if road.has_car_camera and not road.assist else '')
+        self.view.hint_until=self.view.age+4.
         self.view.resume_game()
 
     def edit_query(self,key):

@@ -699,6 +699,40 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertIn(responders[0][0],(20,60))
         self.assertTrue(case.service(10000.,floor)[2])
 
+    def test_pedestrian_strike_reports_scene_and_completes_medical_response(self):
+        from types import SimpleNamespace
+        from pnw.foot_contacts import FootContacts
+        from pnw.outings import StreetRide
+        from pnw.scene import RainierView
+        from pnw.vehicle_impact import Body
+        floor=lambda x,z:0.
+        for speed,fatal in ((10.,False),(25.,True)):
+            feet=FootContacts()
+            road=StreetRide('sr99-northbound')
+            road.x,road.z,road.heading,road.speed=0.,1.,0.,speed
+            view=SimpleNamespace(foot_contacts=feet,road=road,age=0.)
+            person=Body(0.,2.,0.,0.,0.,0.,75.,.32,.32)
+            person.walker_key=(0,10)
+            road.strike_walkers((0.,0.),0.,[person],lambda *args:RainierView.pedestrian_hit(view,*args))
+            self.assertEqual(road.pursuit,'reported')
+            case=feet.incidents[person.walker_key]
+            case.advance(3.,floor)
+            end=case.position(case.joints[0][1])
+            path=((end[0],end[1]-200.),end)
+            sim=SimpleNamespace(bodies={},wrecks={},separate_walker=lambda x,z,y:(x,z))
+            phases=[]
+            with patch('pnw.street_map.road_route',return_value=path):
+                for age in range(1,121):
+                    road.advance_patrol(1.)
+                    poses=[]
+                    feet.update(poses,age,end,floor,[],sim,None)
+                    if feet.status:
+                        phases.append((feet.status,[(p[0],p[6]) for p in poses]))
+            self.assertEqual(road.pursuit,'At collision')
+            self.assertTrue(any(s=='Ambulance on scene' and (60,1) in actors for s,actors in phases))
+            self.assertEqual(any(s=='Coroner on scene' and (60,2) in actors for s,actors in phases),fatal)
+            self.assertFalse(feet.incidents)
+
     def test_first_hill_queue_clears_after_release(self):
         # A controlled signal creates repeatable demand on the actual game route.
         # Keep the same actor IDs through discharge so despawning cannot pass.

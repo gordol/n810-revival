@@ -376,9 +376,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
                 scene.pixel_dirty=True
                 return True
             if key=='m' and getattr(scene,'road',None):
-                scene.pause_game()
-                scene.notebook.selected=scene.notebook.rows().index('Places')
-                scene.notebook.activate()
+                scene.open_places()
                 return True
             if key in ('t','y') and hasattr(scene,'winch_action'):return scene.winch_action(release=key=='y')
             if key in ('h','j','k') and getattr(scene,'road',None):return scene.vehicle_signal(key)

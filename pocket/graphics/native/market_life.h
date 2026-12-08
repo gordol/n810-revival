@@ -1034,11 +1034,21 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glPopMatrix();
    }
   }else if(kind==60){
-   street_vehicle(1,2,2,travel);
-   market_panel(0,1.12f,-.78f,.95f,1.20f,1.4f,.92f,.94f,.91f);
-   for(int side=-1;side<=1;side+=2){
-    market_panel(side*.953f,1.42f,-.78f,.006f,.12f,1.4f,.08f,.3f,.54f);
-    market_panel(side*.58f,2.32f,.35f,.23f,.10f,.10f,pose<.5f?.95f:.25f,.04f,.05f);
+   if((int)p[6]==2){
+    /* Dark medical examiner transport with amber beacons. */
+    street_vehicle(1,3,2,travel);
+    market_panel(0,1.12f,-.78f,.95f,1.20f,1.4f,.20f,.23f,.28f);
+    for(int side=-1;side<=1;side+=2){
+     market_panel(side*.953f,1.42f,-.78f,.006f,.09f,1.4f,.76f,.72f,.58f);
+     market_panel(side*.58f,2.32f,.35f,.23f,.10f,.10f,pose<.5f?.94f:.30f,.48f,.08f);
+    }
+   }else{
+    street_vehicle(1,2,2,travel);
+    market_panel(0,1.12f,-.78f,.95f,1.20f,1.4f,.92f,.94f,.91f);
+    for(int side=-1;side<=1;side+=2){
+     market_panel(side*.953f,1.42f,-.78f,.006f,.12f,1.4f,.08f,.3f,.54f);
+     market_panel(side*.58f,2.32f,.35f,.23f,.10f,.10f,pose<.5f?.95f:.25f,.04f,.05f);
+    }
    }
   }else if(road_vehicle){
    glPushMatrix();

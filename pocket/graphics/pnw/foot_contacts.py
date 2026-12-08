@@ -35,6 +35,7 @@ class FootContacts:
         self.people={}
         self.phases={}
         self.incidents={}
+        self.status = ''
         self.dodges={}
         self.age=None
 
@@ -61,6 +62,7 @@ class FootContacts:
         if key not in self.incidents:
             self.incidents[key]=Casualty(body,speed,heading,self.age or 0.)
             self.people.pop(key,None)
+            return True
 
     def update(self,poses,age,observer,height,layers,traffic,player,wheel_owners=None):
         if self.age is not None and age<self.age:self.incidents.clear()
@@ -127,16 +129,21 @@ class FootContacts:
             nearby[key].walker_key=key
         self.ragdolls=[]
         emergency=[]
+        self.status = ''
+        nearest_report = 180.
         for key,incident in list(self.incidents.items()):
             incident.advance(age,height)
             responders,carried,loaded=incident.service(age,height)
+            distance = math.dist((incident.x,incident.z), observer)
+            if incident.status and distance < nearest_report:
+                self.status, nearest_report = incident.status, distance
             if loaded and not responders and key not in seen:
                 del self.incidents[key]
                 continue
             for p in responders:
                 if math.dist((p[1],p[3]),observer)>=420:continue
                 emergency.append(p)
-                if p[0]==60 and wheel_owners is not None:wheel_owners[60,p[1],p[3]]=('ambulance',key)
+                if p[0]==60 and wheel_owners is not None:wheel_owners[60,p[1],p[3]]=('medical',key,p[6])
             px,pz=incident.position(incident.joints[0][1])
             if loaded or math.dist((px,pz),observer)>180 or len(self.ragdolls)>=96:continue
             x,y,z=incident.x,incident.base,incident.z

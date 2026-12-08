@@ -33,14 +33,16 @@ class DestinationTests(unittest.TestCase):
 
     def test_search_selects_coordinates_and_keeps_manual_controls(self):
         from unittest.mock import Mock
-        road = SimpleNamespace(x=0.,z=0.,at_shop=lambda:False,route_to=Mock(return_value=((0.,0.),(5.,2.))))
-        view = SimpleNamespace(road=road,neighborhood=SimpleNamespace(places=[(5.,2.,'Test dock')]),
+        road = SimpleNamespace(x=0.,z=0.,has_car_camera=True,assist=False,at_shop=lambda:False,route_to=Mock(return_value=((0.,0.),(5.,2.))))
+        view = SimpleNamespace(age=1.,road=road,neighborhood=SimpleNamespace(places=[(5.,2.,'Test dock')]),
                                resume_game=Mock())
-        menu = PauseMenu(view)
-        menu.page='Places'
-        menu.destinations=view.neighborhood.places
-        menu.selected=menu.rows().index('Find destination')
-        menu.activate()
+        from pnw.scene import RainierView
+        view.outing='car'
+        view.vehicle_damage=True
+        view.pause_game=lambda:setattr(view,'notebook',PauseMenu(view))
+        RainierView.open_places(view,search=True)
+        menu=view.notebook
+        self.assertEqual(menu.page,'Find destination')
         for key in ('t','e','s','t','space','d','x','backspace','o','c','k'):
             self.assertTrue(menu.edit_query(key))
         with patch.dict(os.environ,POCKET_PLACES_INDEX='/missing-index'):
@@ -50,4 +52,20 @@ class DestinationTests(unittest.TestCase):
             menu.activate()
         road.route_to.assert_called_once_with((5.,2.))
         self.assertEqual(road.poi_target,('Test dock',(5.,2.)))
+        self.assertIn('P for autopilot',view.photo_hint)
+        view.resume_game.assert_called_once()
+
+    def test_empty_offline_route_choices_use_local_roads(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock
+        route = ((0.,0.),(4.,9.))
+        road = SimpleNamespace(route_to=Mock(return_value=route),has_car_camera=True,assist=False)
+        view = SimpleNamespace(road=road,age=0.,resume_game=Mock())
+        menu = PauseMenu(view)
+        menu.page='Planning route'
+        menu.requested_destination=(4.,9.,'Example park')
+        menu.route_job=Future()
+        menu.route_job.set_result([])
+        menu.poll_route()
+        self.assertEqual(road.shop_route,route)
         view.resume_game.assert_called_once()
