@@ -1,15 +1,18 @@
 """One baked triangle surface for lowland scenery, ground queries and photo tiles."""
 from array import array
 from dataclasses import dataclass
-from pathlib import Path
+import hashlib
 from struct import Struct,iter_unpack,unpack_from
 import zlib
 
+from data_paths import rainier_cache
 from geometry import Vec
 from pnw.elevation import BaseCrop,AlignedRelief,surface
 from pnw.lowland_ground import COVERED
 
-ASSET=Path(__file__).resolve().parents[1]/'assets/seattle/lowland-mesh.zlib'
+def installed_mesh():
+    return rainier_cache()/'lowland-mesh.zlib'
+
 VERTEX=Struct('=7f')
 
 
@@ -29,7 +32,9 @@ class LowlandMesh:
         self.origin=Vec(parent.origin.x+west*parent.dx,0,parent.origin.z+south*parent.dz)
         self.dx=self.dz=parent.dx/4
         self.nx,self.nz=4*(east-west)+1,4*(north-south)+1
-        data=zlib.decompress(ASSET.read_bytes())
+        packed=installed_mesh().read_bytes()
+        self.cache_key=hashlib.sha256(packed).digest()
+        data=zlib.decompress(packed)
         tag,n,f=unpack_from('<4sII',data)
         if tag not in (b'TIN1',b'TIN2',b'TIN3') or len(data)!=12+6*(n+f):raise ValueError('Invalid lowland mesh')
         divisions={b'TIN1':16,b'TIN2':64,b'TIN3':256}[tag]

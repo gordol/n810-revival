@@ -26,6 +26,9 @@ def lowland_base():
     raw=elevations('sound')
     nx,nz=GRIDS['sound'][-2:]
     parent=HeightField(nx,nz,Vec(-(nx//2)*step,0,-(nz//2)*step),step,step,tuple(max(0,v) for v in raw))
+    from pnw.lowland_mesh import installed_mesh
+    if not installed_mesh().is_file():
+        raise ValueError("Prepare the regional mesh first with tools/bake_lowland_mesh.py (see graphics/README.md)")
     return LowlandMesh(parent)
 
 

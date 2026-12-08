@@ -1,6 +1,7 @@
 """Offline acquisition reuse, conservative display LOD, and shared reader contracts."""
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -45,6 +46,25 @@ class PipelineTests(unittest.TestCase):
         target=self.data/'elevation-fine'/name
         prepare(folder/'raw.tif',folder/'export.json',target)
         return target/'index.json'
+
+    def test_walk_selected_pack_uses_its_own_extent_and_tiles(self):
+        with patch.object(sys,'path',[str(ROOT/'graphics'),*sys.path]):
+            from pnw.pack_outing import pack_world
+        for bbox in ((1,1,1.0064,1.0064),(-85,35,-84.9936,35.0064)):
+            with self.subTest(bbox=bbox):
+                index=self.pack(bbox,name=str(bbox[0])+'-guarded')
+                manifest=dict(version=1,bbox=bbox,spacing_m=15,
+                              packs=[str(index.relative_to(self.data))])
+                (self.data/'elevation.json').write_text(json.dumps(manifest))
+                with patch('urllib.request.urlopen',side_effect=AssertionError('unexpected download')):
+                    field,origin,mesh,count,*_=pack_world(self.data)
+                self.assertEqual(origin.y,0.)
+                self.assertAlmostEqual(min(field.values),100.)
+                self.assertGreater(max(field.values),100.)
+                self.assertEqual(len(mesh)//7,count)
+                self.assertEqual(count,6*(field.nx-1)*(field.nz-1))
+                self.assertAlmostEqual(field.dx*field.nx,111195*.0064*
+                    math.cos(math.radians(bbox[1]+.0032)),delta=.1)
 
     def test_cancelled_portable_terrain_does_not_read_tiles(self):
         import elevation_display

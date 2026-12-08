@@ -85,6 +85,9 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertEqual(data[32*size+25],grade(25,32)+3.)
 
     def test_interurban_bend_keeps_both_shoulders_on_the_road_bench(self):
+        from pnw.lowland_mesh import installed_mesh
+        if not installed_mesh().is_file():
+            self.skipTest("requires the locally baked Seattle–Tacoma mesh")
         from geometry import HeightField,Vec
         from pnw.lowland_mesh import LowlandMesh
         from pnw.terrain import layout,location
@@ -132,6 +135,9 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertAlmostEqual(height(0.,32.),survey[32,0],delta=.06)
 
     def test_baked_freeway_grades_across_and_along_the_carriageway(self):
+        from pnw.lowland_mesh import installed_mesh
+        if not installed_mesh().is_file():
+            self.skipTest("requires the locally baked Seattle–Tacoma mesh")
         from geometry import HeightField,Vec
         from pnw.lowland_mesh import LowlandMesh
         from pnw.terrain import layout,location

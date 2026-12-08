@@ -59,6 +59,29 @@ For a repeatable surface comparison across builds, run the following on the same
 make terrain-profile EXTRA="--mode survey --route market-replay"
 ```
 
+For a walk in a different region, prepare a local elevation pack and select it at
+launch. For example, these commands from the repository root cover part of
+downtown Birmingham, Alabama. The acquisition tool uses NumPy and Pillow.
+
+```sh
+python3 pocket/tools/elevation_pipeline.py --bbox -86.812 33.511 -86.797 33.524 --output "$HOME/maps/birmingham"
+make gui EXTRA="--terrain-pack $HOME/maps/birmingham"
+```
+
+The terrain walk reads the selected pack's bounds and elevation tiles offline.
+It currently displays relief only. Streets, buildings, traffic and missions
+in the Sound outings use separate regional scenery.
+
+To prepare the Seattle–Tacoma adaptive ground mesh, use a Python environment
+with the GDAL Python bindings, NumPy and SciPy. With a Sound survey pack and
+regional scenery installed, run `python3 pocket/tools/bake_lowland_mesh.py`
+from the repo root. For explicit inputs, pass the medium DEM as the first
+argument and `--scenery /path/to/puget-sound-scenery.sqlite`. The output is
+`$XDG_DATA_HOME/pocket/rainier-walk/lowland-mesh.zlib` (under
+`~/.local/share` by default). You can copy this file to the same data location
+on another machine along with the two generated overview grids in that directory. Run the command again after changing the grading code
+or its inputs.
+
 To bake a fixed road surface at the Chinatown entrance using installed Puget
 Sound scenery, fine elevation coverage and GDAL, run this from the repo root.
 
@@ -195,7 +218,7 @@ For the southbound I-5 flight from Seattle to Tacoma, run
 same points on the route up to 1.5 km ahead. It reports the largest change, its
 coordinates, distance ahead, and elevations before and after.
 
-Seattle–Tacoma flights use the shipped adaptive ground mesh for cruising.
+Seattle–Tacoma flights use the locally prepared adaptive ground mesh when installed. Without it they use the local regular overview or the base elevation grid.
 Local photographs within its coverage follow the baked triangles. Streets,
 buildings and bridge approaches keep their elevations as photographs change.
 Freeway lane dashes stay visible during cruise, including on elevated decks.

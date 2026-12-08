@@ -28,7 +28,7 @@ def configure(engine):
 
 
 def sample(view,cancel=None):
-    from local_elevation import display_sources,read_index,_sample_entry
+    from local_elevation import display_sources,read_index,sample_entry
     from concurrent.futures import CancelledError
     def check():
         if cancel is not None and cancel():raise CancelledError()
@@ -59,7 +59,7 @@ def sample(view,cancel=None):
             lon=view.center[1]+(x-(view.width-1)/2)*dx
             value=None
             for path,m in buckets.get((math.floor(lon*4),math.floor(lat*4)),()):
-                value=_sample_entry(path,m,lat,lon,clamp_edges=True)
+                value=sample_entry(path,m,lat,lon,clamp_edges=True)
                 if value is not None:break
             row.append(value)
         result.append(row)

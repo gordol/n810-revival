@@ -417,13 +417,33 @@ def bake(source,target,scenery=None):
         nodes,faces=refine_sites(nodes,source,scenery,x0,z0,step/4,(nx-1)*4+1,(nz-1)*4+1)
     centers=nodes[faces,:2].mean(axis=1)//divisions
     faces=faces[np.lexsort((centers[:,0],centers[:,1]))].astype('<u2')
-    target.write_bytes(zlib.compress(struct.pack('<4sII',tag,len(nodes),len(faces))+nodes.tobytes()+faces.tobytes(),9))
+    packed=zlib.compress(struct.pack('<4sII',tag,len(nodes),len(faces))+nodes.tobytes()+faces.tobytes(),9)
+    from bake_lake_overview import install_bytes
+    install_bytes(target,packed)
 
 
 if __name__=='__main__':
+    from pnw.lowland_mesh import installed_mesh
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('source',type=Path)
-    parser.add_argument('--output',type=Path,default=graphics/'assets/seattle/lowland-mesh.zlib')
+    parser.add_argument('source',type=Path,nargs='?',help='Sound medium DEM (defaults to the installed survey pack)')
+    parser.add_argument('--output',type=Path,default=installed_mesh())
     parser.add_argument('--scenery',type=Path,help='Refine elevations at features in this Puget Sound scenery database')
     args=parser.parse_args()
+    if args.source is None:
+        import os
+        from pnw.terrain import use_installed_pack
+        from pnw.regional_scenery import ASSETS,database_path
+        use_installed_pack()
+        if not os.environ.get('TERRAIN_MEDIUM_DEM'):
+            parser.error('Install the Sound survey pack or supply its medium DEM')
+        args.source=Path(os.environ['TERRAIN_MEDIUM_DEM'])
+        if args.scenery is None:
+            args.scenery=database_path()
+            if args.scenery==ASSETS/'neighborhoods.sqlite':
+                parser.error('Prepare regional scenery or supply --scenery for road grading')
     bake(args.source,args.output,args.scenery)
+    if args.output==installed_mesh():
+        from bake_lake_overview import bake as bake_overview
+        for name in ('lake','lowland'):
+            bake_overview(args.source,args.output.with_name(f'{name}-overview.i16.zlib'),lowlands=name=='lowland')
+    print(f'Prepared {args.output}')

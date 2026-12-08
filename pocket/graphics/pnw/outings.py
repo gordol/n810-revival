@@ -188,7 +188,9 @@ def build_world(outing,*,require_cache=False,prepare=False):
     from pnw.river_scene_cache import regional_mesh
     road=getattr(field,'road_surface',None)
     mesh=regional_mesh(region,raw,aerial is not None,lambda:build_mesh(region,field,raw,aerial),
-                       require_cache=require_cache,prepare=prepare,pilot=pilot,road_key=road.cache_key if road else b'')
+                       require_cache=require_cache,prepare=prepare,pilot=pilot,road_key=road.cache_key if road else b'',
+                       ground_key=getattr(getattr(field,'inset',None),'cache_key',b''),
+                       overview_key=getattr(field,'overview_key',b''))
     if prepare:return aerial is not None
     count=len(mesh)//7
     from pnw.park_wildlife import attach

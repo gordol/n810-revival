@@ -158,7 +158,7 @@ def summit_world(*,prepare=False):
     return field,Vec(0,surface(field,0,0),0),vertices,terrain,indices,spans,base,canopy
 
 
-def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=False,pilot=False,road_key=b''):
+def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=False,pilot=False,road_key=b'',ground_key=b'',overview_key=b''):
     """Keep one validated, atomically replaceable vertex buffer per region."""
     here=Path(__file__).resolve().parent
     graphics=here.parent
@@ -173,15 +173,15 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.csv')))
     variant='-pilot' if pilot else ''
     if region=='sound' and not pilot:
-        from pnw.lowland_ground import adaptive_enabled
         inputs.append(here/'lowland_ground.py')
-        if adaptive_enabled():
+        if ground_key:
             variant='-adaptive'
             # Key the cache to the exact roadbed used by the mesh builder, even
             # if a second process finishes a new bake during preparation.
             digest.update(road_key)
-            inputs.extend((here/'lowland_mesh.py',graphics/'assets/seattle/lowland-mesh.zlib'))
-        else:inputs.append(graphics/'assets/seattle/lowland-overview.i16.zlib')
+            digest.update(ground_key)
+            inputs.append(here/'lowland_mesh.py')
+        else:digest.update(overview_key)
     if pilot:inputs.extend((here/'survey_ground.py',graphics/'assets/seattle/uw-ground.cm.zlib'))
     for path in inputs:digest.update(hashlib.sha256(path.read_bytes()).digest())
     if region=='sound':

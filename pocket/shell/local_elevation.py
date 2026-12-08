@@ -11,14 +11,16 @@ def _relative(root,name):
  if path.is_absolute() or '..' in path.parts:raise ValueError('Elevation catalogue paths must be relative')
  return root/path
 
-def sources():
- root=data_root();manifest=root/'elevation.json'
+def sources(directory=None):
+ root=data_root() if directory is None else directory
+ manifest=root/'elevation.json'
  if manifest.is_file():
   document=json.loads(manifest.read_text())
   if document.get('version')!=1 or not isinstance(document.get('packs'),list):raise ValueError('Invalid elevation catalogue')
   paths=[_relative(root,name) for name in document['packs']]
   if any(not p.is_file() for p in paths):raise ValueError('An installed elevation pack is missing')
   return paths
+ if directory is not None:raise FileNotFoundError(manifest)
  legacy=Path(__file__).with_name('data')
  paths=[legacy/'elevation-western-wa/index.json',legacy/'elevation-lakewood/index.json',root/'elevation-western-wa/index.json',root/'elevation-lakewood/index.json']
  paths+=sorted((root/'elevation-fine').glob('*-guarded/index.json'))
@@ -78,7 +80,7 @@ def tile(path,stamp,tx,ty):
  values=array('h');values.frombytes(data)
  if sys.byteorder!='little':values.byteswap()
  return values,item['width']
-def _sample_entry(path,m,latitude,longitude,*,clamp_edges=False):
+def sample_entry(path,m,latitude,longitude,*,clamp_edges=False):
  x=(longitude-m['longitude_first'])/m['longitude_step'];y=(latitude-m['latitude_first'])/m['latitude_step']
  if clamp_edges and -.5<=x<=m['nx']-.5 and -.5<=y<=m['nz']-.5:
   x=min(m['nx']-1,max(0,x));y=min(m['nz']-1,max(0,y))
@@ -93,6 +95,6 @@ def _sample_entry(path,m,latitude,longitude,*,clamp_edges=False):
 def sample(latitude,longitude):
  catalogue()
  for path,m in _buckets.get((math.floor(longitude*4),math.floor(latitude*4)),()):
-  value=_sample_entry(path,m,latitude,longitude)
+  value=sample_entry(path,m,latitude,longitude)
   if value is not None:return value,m
  return None,None

@@ -1,23 +1,24 @@
 """Fixed, parent-aligned survey overview from Seattle to Tacoma."""
 from array import array
 from dataclasses import dataclass
-from pathlib import Path
+import hashlib
 import sys
 import zlib
 
+from data_paths import rainier_cache
 from geometry import HeightField,Vec
 from pnw.summit_detail import RegionalTerrain
 
 # Half-open Sound cell range, including the Seattle waterfront and I-5 to Tacoma.
 COVERED=(70,142,108,264)
 DIVISIONS=2
-ASSET=Path(__file__).resolve().parents[1]/'assets/seattle/lowland-overview.i16.zlib'
 
 
 @dataclass(frozen=True)
 class LowlandTerrain(RegionalTerrain):
     covered: tuple=COVERED
     road_surface: object=None
+    overview_key: bytes=b''
 
     def height(self,x,z):
         from pnw.elevation import surface
@@ -26,7 +27,8 @@ class LowlandTerrain(RegionalTerrain):
 
 def adaptive_enabled():
     import os
-    return os.environ.get('POCKET_ADAPTIVE_LOWLANDS','1')=='1'
+    from pnw.lowland_mesh import installed_mesh
+    return os.environ.get('POCKET_ADAPTIVE_LOWLANDS','1')=='1' and installed_mesh().is_file()
 
 
 def attach(field):
@@ -38,7 +40,9 @@ def attach(field):
     west,south,east,north=COVERED
     nx,nz=(east-west)*DIVISIONS+1,(north-south)*DIVISIONS+1
     samples=array('h')
-    samples.frombytes(zlib.decompress(ASSET.read_bytes()))
+    try:packed=(rainier_cache()/'lowland-overview.i16.zlib').read_bytes()
+    except FileNotFoundError:return field
+    samples.frombytes(zlib.decompress(packed))
     if sys.byteorder!='little':samples.byteswap()
     if len(samples)!=nx*nz:raise ValueError('Incomplete Seattle–Tacoma overview')
     dx,dz=field.dx/DIVISIONS,field.dz/DIVISIONS
@@ -52,4 +56,4 @@ def attach(field):
                 k=j*nx+i
                 heights[k]=old+(heights[k]-old)*edge/DIVISIONS
     child=HeightField(nx,nz,origin,dx,dz,tuple(heights),'meters')
-    return LowlandTerrain(field.nx,field.nz,field.origin,field.dx,field.dz,field.values,field.units,child)
+    return LowlandTerrain(field.nx,field.nz,field.origin,field.dx,field.dz,field.values,field.units,child,overview_key=hashlib.sha256(packed).digest())

@@ -24,6 +24,9 @@ node_modules/
 *.dSYM/
 
 # Download and build map data locally.
+lowland-mesh.zlib
+lake-overview.i16.zlib
+lowland-overview.i16.zlib
 /pocket/data/*
 !/pocket/data/README.md
 **/station-identity.json

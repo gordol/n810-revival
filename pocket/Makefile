@@ -51,12 +51,14 @@ regional-scenery:
 	$(PYTHON) tools/prepare_region.py
 
 SCENIC_OUTING = $(filter olympic-drive mountain-drive oyster-saloon,$(EXTRA))
+ifeq ($(filter --terrain-pack --terrain-pack=%,$(EXTRA)),)
 ifneq ($(REGIONAL_SCENERY),bundled)
 gui explore jet uw-terrain terrain-stream terrain-download terrain-base terrain-on-demand terrain-live mobile termux-gui: regional-scenery-launch
 regional-scenery-launch: $(if $(SCENIC_OUTING),$(MAC_GUI_BOOTSTRAP))
 	$(if $(SCENIC_OUTING),$(GUI_PYTHON),$(PYTHON)) tools/prepare_region.py --launch $(if $(SCENIC_OUTING),--scenic)
 else ifneq ($(SCENIC_OUTING),)
 gui mobile termux-gui: scenic-highways
+endif
 endif
 
 gui: $(MAC_GUI_BOOTSTRAP)

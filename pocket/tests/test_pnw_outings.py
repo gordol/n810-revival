@@ -268,6 +268,10 @@ class OutingTests(unittest.TestCase):
             samples[index]=292
             if sys.byteorder!='little':samples.byteswap()
             (Path(tmp)/'sound-terrarium-v1.i16.zlib').write_bytes(zlib.compress(samples.tobytes()))
+            self.assertEqual(pnw_terrain.elevations('sound')[index],292)
+            import struct
+            overlay=struct.pack('<4Hh',107,264,1,1,7)
+            (Path(tmp)/'lake-overview.i16.zlib').write_bytes(zlib.compress(overlay))
             loaded=pnw_terrain.elevations('sound')
             self.assertEqual(loaded[index],7)
             self.assertEqual(loaded[0],5)

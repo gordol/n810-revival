@@ -15,6 +15,14 @@ from pnw.terrain import layout
 
 
 class SurveyGroundTests(unittest.TestCase):
+    def test_no_local_bake_uses_the_parent_terrain(self):
+        import tempfile
+        from pnw.lowland_ground import attach
+        field=RegionalTerrain(2,2,Vec(0,0,0),10,10,(1,2,3,4))
+        with tempfile.TemporaryDirectory() as empty, patch.dict(
+                'os.environ',XDG_DATA_HOME=empty,POCKET_ADAPTIVE_LOWLANDS="1"):
+            self.assertIs(attach(field),field)
+
     def test_rendered_cells_meet_and_share_heights_with_walkers(self):
         step=layout('sound')[2]
         field=attach(RegionalTerrain(241,289,Vec(-120*step,0,-144*step),step,step,(20.,)*(241*289)))
@@ -47,6 +55,9 @@ class SurveyGroundTests(unittest.TestCase):
 
     @patch.dict("os.environ",POCKET_ADAPTIVE_LOWLANDS="0")
     def test_lowland_overview_is_seated_and_photos_keep_its_triangles(self):
+        from data_paths import rainier_cache
+        if not (rainier_cache()/'lowland-overview.i16.zlib').is_file():
+            self.skipTest("requires the locally baked Seattle–Tacoma overview")
         from pnw.lowland_ground import attach as attach_lowlands
         from pnw.terrain import location,relief_mesh,PATCH_STEP
         from pnw.elevation import BaseCrop
@@ -84,6 +95,9 @@ class SurveyGroundTests(unittest.TestCase):
             self.assertAlmostEqual(y,surface(field,x,z))
 
     def test_adaptive_ground_roads_and_photos_use_the_same_triangles(self):
+        from pnw.lowland_mesh import installed_mesh
+        if not installed_mesh().is_file():
+            self.skipTest("requires the locally baked Seattle–Tacoma mesh")
         from pnw.lowland_ground import attach as attach_lowlands
         from pnw.terrain import location,relief_mesh,PATCH_STEP
         from pnw.seattle_places import pavement_faces

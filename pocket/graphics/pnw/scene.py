@@ -38,7 +38,10 @@ from vegetation import ground_color, noise
 
 GROUND_ROLL=('boarding','taxi','parked','takeoff','rollout')
 
-def prepare_outing(outing,ground_source,autopilot=False):
+def prepare_outing(outing,ground_source,autopilot=False,pack=None):
+    if outing=="terrain-pack":
+        from pnw.pack_outing import pack_world
+        return pack_world(pack),None,None,None,None
     from pnw.outings import StreetRide,build_world,is_road_ride
     world=build_world(outing)
     if outing in ('hoh','scuba',*market_visit.FLOORS):return world,None,None,None,None
@@ -985,7 +988,7 @@ class RainierView:
 
     def on_city_foot(self):
         return (getattr(self,"regional",False) and self.outing and not (self.road or self.glider or self.ski or self.bike or self.climb)
-                and self.outing not in ('hoh','wheel',*ferries.SERVICES,'scuba',*rail.RIDES.values(),*market_visit.FLOORS))
+                and self.outing not in ('terrain-pack','hoh','wheel',*ferries.SERVICES,'scuba',*rail.RIDES.values(),*market_visit.FLOORS))
 
     def vehicle_signal(self,key):
         road=self.road
@@ -2214,7 +2217,7 @@ class RainierView:
             self.cruise=self.binoculars=self.lens=False
             self.zoom=1.
 
-    def start_outing(self,outing,landing=None,*,autopilot=False,tow_test=False):
+    def start_outing(self,outing,landing=None,*,autopilot=False,tow_test=False,pack=None):
         if self.winch:self.winch.release(self.age)
         self.winch=None
         self.roof_level=self.climb_trip=None
@@ -2234,13 +2237,13 @@ class RainierView:
         self.pending_outing=outing
         self.pending_tow_test=tow_test
         self.travel_error=''
-        if not autopilot and self.outing and self.outing not in ('hoh','scuba') and outing not in ('hoh','scuba') and self.world and not (
+        if not autopilot and self.outing and self.outing not in ('hoh','scuba','terrain-pack') and outing not in ('hoh','scuba','terrain-pack') and self.world and not (
                 self.outing in market_visit.FLOORS or outing in market_visit.FLOORS):
             self.travel_job=Future()
             self.travel_job.set_result((self.world,self.traffic_bridges,self.street_walls,None,None))
             return
         self.travel_pool=ThreadPoolExecutor(max_workers=1)
-        self.travel_job=self.travel_pool.submit(prepare_outing,outing,self.ground_source,autopilot)
+        self.travel_job=self.travel_pool.submit(prepare_outing,outing,self.ground_source,autopilot,pack)
 
     def start_region(self,lookout_arrival=False,meadow_arrival=False):
         self.pending_outing=self.pending_sport=None
@@ -2335,7 +2338,7 @@ class RainierView:
                         from pnw.timetables import scheduled_ride_time
                         self.ride_time=scheduled_ride_time(rail.routes()[self.outing][2],*self.train_trip)
                     self.boarding_time=0.
-                    if self.outing not in market_visit.FLOORS:
+                    if self.outing!='terrain-pack' and self.outing not in market_visit.FLOORS:
                         from pnw.market_life import Delivery,FishCounter
                         self.shop_target=None
                         self.delivery=Delivery()
@@ -3122,7 +3125,7 @@ class RainierView:
         if self.upload:self.present_city_tiles(ctx,())
         stand_ptr=None
         upload_shade=self.upload
-        sound_region=self.outing is not None and self.outing!='hoh'
+        sound_region=self.outing not in (None,'hoh','terrain-pack')
         if self.upload:
             from pnw.quad import ASSETS
             road=getattr(self.world[0],'road_surface',None)
@@ -4002,7 +4005,7 @@ class RainierView:
                 ink.fill((1,7,len(tip)+1,1.3),0x254137EE)
                 ink.label(1.5,7,tip,0xFFF6DA)
             if self.debug_overlay:
-                place='Summit' if self.regional else 'Ohanapecosh'
+                place='Terrain pack' if self.outing=='terrain-pack' else 'Summit' if self.regional else 'Ohanapecosh'
                 lines=(f'{place}  t={self.age:.1f}s',f'E {x:+.1f}  N {z:+.1f} m',
                        f'Elev {eye+origin.y-1.25:.1f} m',f'Heading {round(math.degrees(self.camera[2]))%360:03d}  Pitch {math.degrees(self.camera[3]):+.0f}')
                 top=max(1,h-11)

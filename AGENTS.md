@@ -103,7 +103,7 @@ review source diffs when reconciling an older snapshot.
 - Keep legal grants and disclaimers precise. Humor belongs in clearly identified
   asides. Changes to contributor commercial rights require express agreement.
 
-- Keep public GIS downloads, map tiles, terrain packs and map caches out of Git.
+- Keep public GIS downloads, map tiles, generated regional terrain meshes, terrain packs and map caches out of Git.
   Ship their acquisition/build tools and source attribution. Use small fictional
   fixtures for offline builder tests and identify regional integration tests.
   Map UI and terrain tests must also run from a source-only checkout. Use

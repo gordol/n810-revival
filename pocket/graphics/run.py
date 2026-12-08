@@ -219,7 +219,9 @@ def main():
     p=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     p.add_argument('--state',type=Path,default=Path.home()/'.local/state/current-world/graphics')
     from pnw.neighborhood_visits import VISITS
-    p.add_argument('--outing',choices=(*VISITS,'sr99-northbound','sr99-southbound','mountain-drive','olympic-drive','colman-car','pier50-bicycle','tahlequah-ferry','ferry','bremerton-ferry','vashon-ferry','southworth-vashon','bremerton-fast','vashon-water-taxi','atv','dirt-bike','dune-buggy','golf-cart','moped','pickup','electric','motorbike','kayak','agua-kayak','canoe','seaplane','helicopter','hospital-helicopter','boat','speedboat','yacht','sailboat','jet-ski','sounder','cascades','link','tline','jet','thun','hangar','scuba','market','bakery','gum','car','sports-car','scooter','motorcycle','bicycle','tacoma-car','tacoma-motorcycle','tacoma-bicycle'),help='Open directly at a regional destination or in a vehicle')
+    destination=p.add_mutually_exclusive_group()
+    destination.add_argument('--terrain-pack',type=Path,help='Walk a local elevation pack directory containing elevation.json')
+    destination.add_argument('--outing',choices=(*VISITS,'sr99-northbound','sr99-southbound','mountain-drive','olympic-drive','colman-car','pier50-bicycle','tahlequah-ferry','ferry','bremerton-ferry','vashon-ferry','southworth-vashon','bremerton-fast','vashon-water-taxi','atv','dirt-bike','dune-buggy','golf-cart','moped','pickup','electric','motorbike','kayak','agua-kayak','canoe','seaplane','helicopter','hospital-helicopter','boat','speedboat','yacht','sailboat','jet-ski','sounder','cascades','link','tline','jet','thun','hangar','scuba','market','bakery','gum','car','sports-car','scooter','motorcycle','bicycle','tacoma-car','tacoma-motorcycle','tacoma-bicycle'),help='Open directly at a regional destination or in a vehicle')
     p.add_argument('--autopilot',action='store_true',help='Drive the selected SR 99 outing to its exit')
     p.add_argument('--tow-test',action='store_true',help='Drive the tow truck, back up to hook a sedan, then follow SR 99')
     p.add_argument('--explore',action='store_true',help='Open Rainier Walk and Northwest outings at startup')
@@ -238,6 +240,9 @@ def main():
     p.add_argument('--headless',action='store_true',help='GPU verification without the presentation window')
     p.set_defaults(actions=None,output=None,report=None,resize_check=False)
     args,extra=p.parse_known_args()
+    if args.terrain_pack:
+        if not (args.terrain_pack/'elevation.json').is_file():p.error('Terrain pack needs elevation.json')
+        args.outing='terrain-pack'
     if args.tow_test:args.autopilot=True
     if args.autopilot and args.outing not in ('sr99-northbound','sr99-southbound'):
         p.error('--autopilot requires an SR 99 driving outing')
@@ -264,7 +269,7 @@ def main():
             if args.outing:
                 view=next((v for v in platform.pixel_apps if v.name=='Rainier walk'),None)
                 if view is None:raise SystemExit('Direct outings require the OpenGL renderer. Start with make gui or set SDL_RENDER_DRIVER=opengl.')
-                view.start_outing(args.outing,autopilot=args.autopilot,tow_test=args.tow_test)
+                view.start_outing(args.outing,autopilot=args.autopilot,tow_test=args.tow_test,pack=args.terrain_pack)
         if window:
             for room,control in list(getattr(window,'controls',{}).items()):
                 control.advance(time.monotonic(),room);room.set_eye_height(340.+control.height)

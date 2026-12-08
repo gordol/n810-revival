@@ -25,13 +25,14 @@ def installed_path():
 
 
 def source_key():
-    from pnw.lowland_mesh import ASSET
+    from pnw.lowland_mesh import installed_mesh
+    from pnw.regional_scenery import ASSETS
     from pnw.regional_scenery import database_path
     stat=database_path().stat()
-    digest=hashlib.sha256(ASSET.read_bytes())
+    digest=hashlib.sha256(installed_mesh().read_bytes())
     for name in ('freeway.json','eastside-highways.json','overpasses.json','seattle-tacoma.json',
                  'streets.json','street-lanes.json','tacoma-streets.json'):
-        digest.update(ASSET.with_name(name).read_bytes())
+        digest.update((ASSETS/name).read_bytes())
     digest.update(f'{stat.st_size}/{stat.st_mtime_ns}'.encode())
     return digest.digest()
 

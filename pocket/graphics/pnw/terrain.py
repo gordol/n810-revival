@@ -68,7 +68,9 @@ def elevations(region):
         if sys.byteorder!='little':data.byteswap()
         if region=='sound':
             from struct import unpack_from
-            overview=zlib.decompress((Path(__file__).resolve().parents[1]/'assets/seattle/lake-overview.i16.zlib').read_bytes())
+            try:packed=(rainier_cache()/'lake-overview.i16.zlib').read_bytes()
+            except FileNotFoundError:return data
+            overview=zlib.decompress(packed)
             left,bottom,width,height=unpack_from('<4H',overview)
             values=array('h')
             values.frombytes(overview[8:])

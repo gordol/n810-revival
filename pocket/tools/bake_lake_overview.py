@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import zlib
 
 from osgeo import gdal
@@ -12,6 +13,18 @@ from osgeo import gdal
 graphics=Path(__file__).resolve().parents[1]/'graphics'
 sys.path[:0]=[str(graphics),str(graphics.parent/'shell')]
 from pnw.terrain import GRIDS,layout,location,patch_corner
+
+
+def install_bytes(target, packed):
+    target.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as output:
+        staged=Path(output.name)
+        try:
+            output.write(packed)
+            output.close()
+            staged.replace(target)
+        finally:
+            staged.unlink(missing_ok=True)
 
 
 def bake(source,target,lowlands=False):
@@ -43,7 +56,7 @@ def bake(source,target,lowlands=False):
     heights=array('h',(round(float(v)) for v in samples.flat))
     if sys.byteorder!='little':heights.byteswap()
     header=b'' if lowlands else struct.pack('<4H',first,bottom,last-first+1,top-bottom+1)
-    target.write_bytes(zlib.compress(header+heights.tobytes(),9))
+    install_bytes(target,zlib.compress(header+heights.tobytes(),9))
 
 
 if __name__=='__main__':
@@ -52,5 +65,6 @@ if __name__=='__main__':
     parser.add_argument('--lowlands',action='store_true',help='bake the Seattle–Tacoma base mesh')
     parser.add_argument('--output',type=Path)
     args=parser.parse_args()
+    from data_paths import rainier_cache
     name='lowland-overview' if args.lowlands else 'lake-overview'
-    bake(args.source,args.output or graphics/f'assets/seattle/{name}.i16.zlib',args.lowlands)
+    bake(args.source,args.output or rainier_cache()/f'{name}.i16.zlib',args.lowlands)
