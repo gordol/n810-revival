@@ -150,12 +150,12 @@ def surface_parking(path,revision,tx,tz):
     slots=[]
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
         for blob, in db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='parking_slot'",(tx,tz)):
-            px,pz,heading,_=json.loads(zlib.decompress(blob))
+            px,pz,heading,source=json.loads(zlib.decompress(blob))
             x,z=px/10,pz/10
             dx,dz=2.65*math.sin(heading),2.65*math.cos(heading)
             car=rectangle(x-dx,z-dz,2*dx,2*dz,1.05)
             if any(overlaps(car,road) for road in footprints(car,path)):continue
-            slots.append((('surface',px,pz),(x,z,heading)))
+            slots.append((('surface',px,pz),(x,z,heading,source)))
     return tuple(slots)
 
 
@@ -984,7 +984,15 @@ class Neighborhood:
         for tx,tz in nearby:
             if obsolete and obsolete.is_set():return None
             load_places(tx,tz,True)
-            if flight_local is not False:self.parking.update(surface_parking(path,revision,tx,tz))
+            if flight_local is not False:
+                slots=surface_parking(path,revision,tx,tz)
+                self.parking.update(slots)
+                for _,(px,pz,heading,source) in slots:
+                    if source!='curb' or vertex_count()+6>detail_limit:continue
+                    dx,dz=3.2*math.sin(heading),3.2*math.cos(heading)
+                    bay=carriageways.rectangle(px-dx,pz-dz,2*dx,2*dz,1.32)
+                    a,b,c,d=[(u,ground(u,v)+.032,v) for u,v in bay]
+                    face((a,b,c,a,c,d),(.27,.28,.28),.249)
         woods=[point for key in nearby for point in woodland.get(key,())]
         trees=[];buildings={}
         def features():

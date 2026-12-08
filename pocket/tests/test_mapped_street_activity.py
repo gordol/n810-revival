@@ -39,6 +39,36 @@ class StreetActivityTests(unittest.TestCase):
         self.assertTrue(all(h==math.pi for x,z,h in both if x<0))
         self.assertFalse(list(curb_slots([(0,0),(0,1500)],{'highway':'residential'})))
 
+    def test_city_curb_capacity_respects_obstructions_and_osm_signs(self):
+        from curb_inventory import CurbInventory
+        inventory=[[side,5,[[x,0],[x,420]]] for x,side in ((48,'E'),(-48,'W'))]
+        with tempfile.TemporaryDirectory() as directory:
+            asset=Path(directory)/'curbs'
+            asset.write_bytes(pack(inventory))
+            with patch('curb_inventory.ASSET',asset):
+                curbs=CurbInventory(lambda x,z:(round(x*1e7),round(z*1e7)))
+        def parked(tags):
+            p=Parking(curbs)
+            p.observe(dict(highway='residential',**tags),'LineString',[(0,0),(0,420)],lambda x,z:(x,z))
+            p.protect_curb(square(30,120,36,45))
+            p.observe({'highway':'service'},'LineString',[(-200,210),(0,210)],lambda x,z:(x,z))
+            out=[]
+            p.finish(lambda x,z,k,data:out.append(data))
+            return out
+        out=parked({})
+        self.assertTrue(any(x>0 and h==0 for x,z,h,_ in out))
+        self.assertTrue(any(x<0 and abs(h-math.pi)<.001 for x,z,h,_ in out))
+        self.assertFalse(any(x>0 and z==126 or x<0 and z==210 for x,z,h,_ in out))
+        self.assertFalse(parked({'parking:both':'no_stopping'}))
+
+    def test_adjacent_stalls_fit_side_by_side_and_duplicate_is_removed(self):
+        survey=Parking()
+        for x in (0,32,32):
+            survey.observe({'amenity':'parking_space'},'Polygon',[square(x,0,30,56)],lambda x,z:(x,z))
+        out=[]
+        survey.finish(lambda x,z,k,data:out.append((x,z)))
+        self.assertEqual(out,[(15,28),(47,28)])
+
     def test_lot_holes_driveways_and_parent_access(self):
         outer=square(0,0,800,600)
         hole=square(250,120,280,280)

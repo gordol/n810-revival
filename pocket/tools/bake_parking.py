@@ -1,7 +1,9 @@
 """Place ordinary passenger cars in mapped ground-level parking, in decimetres."""
 from collections import defaultdict
+from itertools import chain
 import math
 from pnw.regional_roads import WIDTHS
+from pnw.carriageways import rectangle,overlaps
 
 
 def allowed(tags):
@@ -20,7 +22,7 @@ def curb_slots(points,tags):
     for side,sign in (('right',1),('left',-1)):
         keys=('parking:'+side,'parking:both','parking:lane:'+side,'parking:lane:both')
         parking=next((tags[k] for k in keys if k in tags),'')
-        if parking not in ('lane','street_side','parallel'):continue
+        if parking not in ('lane','street_side','parallel','yes'):continue
         if any(('condition' in k or 'restriction' in k or 'orientation' in k or 'access' in k)
                and v not in ('free','yes','parallel') for k,v in tags.items()
                if k.startswith('parking:') and ('both' in k or side in k or not any(s in k for s in ('left','right')))):continue
@@ -30,7 +32,7 @@ def curb_slots(points,tags):
         offset=10*(max(WIDTHS[kind],lanes*1.8+.55)+1.2)
         for a,b in zip(points,points[1:]):
             length=math.dist(a,b)
-            for at in range(115,int(length)-114,110):
+            for at in range(115,int(length)-114,72):
                 ux,uz=(b[0]-a[0])/length,(b[1]-a[1])/length
                 reverse=tags.get('oneway')=='-1' or sign<0 and tags.get('oneway')!='yes'
                 yield (round(a[0]+at*ux+sign*offset*uz),round(a[1]+at*uz-sign*offset*ux),
@@ -72,17 +74,53 @@ def lot_slots(rings,capacity=None):
 
 
 class Parking:
-    def __init__(self):
+    def __init__(self,inventory=None):
+        self.inventory=inventory
+        self.municipal={}
+        self.curb_obstacles=defaultdict(list)
         self.blocks=defaultdict(list)
         self.spaces=defaultdict(list)
         self.restricted=defaultdict(list)
         self.slots=[]
         self.lots=[]
 
+    def protect_curb(self,polygon):
+        # Only retain obstacles near surveyed curb candidates. Temporary geometry
+        # is discarded after the bake. The render loop reads finished slots.
+        if not self.inventory:return
+        if polygon[0]==polygon[-1]:polygon=polygon[:-1]
+        xs,zs=zip(*polygon)
+        for i in range((min(xs)-30)//640,(max(xs)+30)//640+1):
+            for j in range((min(zs)-30)//640,(max(zs)+30)//640+1):
+                if self.inventory.near_cell(i,j):self.curb_obstacles[i,j].append(polygon)
+
+    def municipal_curbs(self,points,tags):
+        kind=tags.get('highway')
+        if not self.inventory or kind not in ('residential','living_street','tertiary','secondary','unclassified'):return
+        if not allowed(tags) or tags.get('junction') or tags.get('area')=='yes':return
+        # Explicit OSM controls win, including conditional and one-sided bans.
+        if any(k=='parking' or k.startswith('parking:') for k in tags):return
+        try:lanes=int(tags.get('lanes',0))
+        except ValueError:return
+        offset=10*(max(WIDTHS[kind],lanes*1.8+.55)+1.3)
+        for a,b in zip(points,points[1:]):
+            for x,z,along,across,ux,uz in self.inventory.matches(a,b):
+                delta=abs(abs(across)-offset)
+                if delta>32:continue
+                sign=math.copysign(1,across)
+                px=round(a[0]+along*ux+sign*offset*uz)
+                pz=round(a[1]+along*uz-sign*offset*ux)
+                reverse=tags.get('oneway')=='-1' or sign<0 and tags.get('oneway') not in ('1','yes','true')
+                slot=(px,pz,math.atan2(ux,uz)+(math.pi if reverse else 0),'city_curb')
+                key=(x,z)
+                if key not in self.municipal or delta<self.municipal[key][0]:
+                    self.municipal[key]=(delta,slot)
+
     def observe(self,tags,kind,coordinates,project):
         amenity=tags.get('amenity')
         if kind=='LineString' and tags.get('highway'):
             points=[project(*p[:2]) for p in coordinates]
+            self.municipal_curbs(points,tags)
             self.slots.extend((*s,'curb') for s in curb_slots(points,tags))
             if tags.get('highway')=='service' or tags.get('footway')=='crossing':
                 for a,b in zip(points,points[1:]):self.block(a,b,45)
@@ -122,18 +160,22 @@ class Parking:
             for x,z,h in lot_slots(rings,capacity):
                 if any(math.hypot(x-u,z-v)<60 for u,v in self.around(self.spaces,x,z)):continue
                 self.slots.append((x,z,h,'lot'))
-        for x,z,heading,source in self.slots:
+        slots=(slot for _,slot in self.municipal.values())
+        for x,z,heading,source in chain(self.slots,slots):
             if any(sum((a[1]>z)!=(b[1]>z) and x<a[0]+(z-a[1])*(b[0]-a[0])/(b[1]-a[1])
                        for ring in rings for a,b in zip(ring,ring[1:]))%2
                    for rings in self.restricted.get((x//640,z//640),())):continue
-            if any(math.hypot(x-u,z-v)<54 for u,v in self.around(used,x,z)):continue
+            dx,dz=27*math.sin(heading),27*math.cos(heading)
+            car=rectangle(x-dx,z-dz,2*dx,2*dz,12)
+            if source=='city_curb' and any(overlaps(car,poly) for poly in self.curb_obstacles.get((x//640,z//640),())):continue
+            if any(overlaps(car,other) for other in self.around(used,x,z)):continue
             for a,b,width in self.blocks.get((x//640,z//640),()):
                 dx,dz=b[0]-a[0],b[1]-a[1]
                 f=max(0,min(1,((x-a[0])*dx+(z-a[1])*dz)/max(1,dx*dx+dz*dz)))
                 if math.hypot(x-a[0]-dx*f,z-a[1]-dz*f)<width:break
             else:
-                store(x,z,'parking_slot',[x,z,round(heading,4),source])
-                used[x//640,z//640].append((x,z))
+                store(x,z,'parking_slot',[x,z,round(heading,4),'curb' if source=='city_curb' else source])
+                used[x//640,z//640].append(car)
 
     @staticmethod
     def around(cells,x,z):

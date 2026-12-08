@@ -745,6 +745,9 @@ def load_person_mesh(slot):
     return zlib.decompress(path.read_bytes())
 
 
+PARKED_CAR_LIMIT=48
+
+
 class RainierView:
     outing=pending_outing=stair_goal=None
     ride_time=0.
@@ -1047,7 +1050,7 @@ class RainierView:
         surface=((slot,value) for slot,value in self.neighborhood.parking.items()
                  if slot[0]=='surface' and abs(value[0]-x)<350 and abs(value[1]-z)<350)
         import heapq
-        slots.update(heapq.nsmallest(24,surface,key=lambda pair:math.dist(pair[1][:2],(x,z))))
+        slots.update(heapq.nsmallest(PARKED_CAR_LIMIT,surface,key=lambda pair:math.dist(pair[1][:2],(x,z))))
         bx,bz,heading=fremont_troll.beetle_pose()
         if max(abs(x-bx),abs(z-bz))<800:
             slots[fremont_troll.BEETLE_SLOT]=bx,bz
@@ -3538,7 +3541,7 @@ class RainierView:
             if self.neighborhood and self.neighborhood.room:
                 reserved.append(self.neighborhood.room.walker(self.age,pedestrian_ground))
             parked_here=(car for car in self.parked_cars if not deep or getattr(car.bridge_roads,'deck',None)==viewer_deck)
-            for car in sorted(parked_here,key=lambda car:math.hypot(car.x-x,car.z-z))[:24]:
+            for car in sorted(parked_here,key=lambda car:math.hypot(car.x-x,car.z-z))[:PARKED_CAR_LIMIT]:
                 if math.hypot(car.x-x,car.z-z)<350:
                     # A parked car keeps its own deck while the observer walks
                     # above or below it. Garage floors are set by the garage.

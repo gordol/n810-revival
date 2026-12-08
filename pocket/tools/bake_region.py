@@ -37,7 +37,7 @@ def interior_point(polygons):
     return best[1:] if best else None
 
 
-def build(files,target,*,buildings=(),places=()):
+def build(files,target,*,buildings=(),places=(),municipal_curbs=False):
     cx,cy,spacing=layout('sound')
     def project(lon,lat):
         x,y=pixel(lat,lon,9)
@@ -45,7 +45,8 @@ def build(files,target,*,buildings=(),places=()):
     db=sqlite3.connect(target)
     db.execute('CREATE TABLE features (tx INTEGER,tz INTEGER,model TEXT,data BLOB)')
     housing=ResidentialAreas(db)
-    parking=Parking()
+    from curb_inventory import CurbInventory
+    parking=Parking(CurbInventory(project) if municipal_curbs else None)
     counts=Counter()
     def store(x,z,kind,data):
         counts[kind]+=1
@@ -82,6 +83,7 @@ def build(files,target,*,buildings=(),places=()):
                     for corners in sidewalk_quads(points,props):
                         x=sum(u for u,v in corners)//4;z=sum(v for u,v in corners)//4
                         sidewalks[x//5120,z//5120].append(corners)
+                        parking.protect_curb(tuple(reversed(corners)))
                         pending+=1
                         if pending==4096:
                             flush_walkways()
@@ -121,6 +123,10 @@ def build(files,target,*,buildings=(),places=()):
                         ring=[project(*p[:2]) for p in polygon[0][:-1]]
                         if len(ring)<3:continue
                         x=sum(p[0] for p in ring)//len(ring);z=sum(p[1] for p in ring)//len(ring)
+                        if parking.inventory:
+                            xs,zs=zip(*ring)
+                            l,r,b,t=min(xs),max(xs),min(zs),max(zs)
+                            parking.protect_curb(((l,b),(r,b),(r,t),(l,t)))
                         model='garage' if props.get('parking')=='multi-storey' else 'building'
                         row=[round(height,1),[[px-x,pz-z] for px,pz in ring],x,z,len(polygon)==1]
                         use=props.get('building:use') or props.get('building') or props.get('class') or ''
