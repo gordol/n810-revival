@@ -43,7 +43,16 @@ On foot, face a barrier or the side of a
 stopped car and press Space or tap **Jump** to vault it. The same control climbs
 a marked fire-escape ladder from its base or descends from its roof landing.
 
-In a car, press **M** for Places and select a nearby destination or the nearest repair shop. Press **P** to engage or disengage autopilot. The same action is available in **Pause → Driving controls**. Join the marked route facing the destination. Steering, accelerating, braking or pressing **Stop** returns control to you. The car follows the selected route to its last mapped road point.
+In a car, press **M** for Places. Choose **Find destination**, type a place,
+city, or street address, press **Enter**, then select a result. Nearby places,
+bundled landmarks, and locality names are available immediately. For mapped
+house numbers and region-wide places, run `make places-index` once from the
+repository root with osmium-tool installed. It reuses the Sound scenery
+extract or acquires it during preparation. To index an existing OSM region,
+run `make places-index EXTRA="--source /absolute/path/region.osm.pbf"`.
+Search runs offline. The index is stored in the local Rainier Walk data
+directory, or at `POCKET_PLACES_INDEX` if set. Map coverage determines which
+addresses are available. The Places menu also offers the nearest repair shop. Press **P** to engage or disengage autopilot. The same action is available in **Pause → Driving controls**. Join the marked route facing the destination. Steering, accelerating, braking or pressing **Stop** returns control to you. The car follows the selected route to its last mapped road point.
 
 To profile the complete northbound SR 99 drive, including traffic updates,
 scenery preparation, full Python collections, native draws and presentation,

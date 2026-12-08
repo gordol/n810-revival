@@ -1040,6 +1040,9 @@ class PauseMenu:
         self.page='Paused'
         self.selected=0
         self.guide_page=0
+        self.query=''
+        self.matches=[]
+        self.search_message=''
 
     def rows(self):
         if self.page=='Controller':
@@ -1057,10 +1060,12 @@ class PauseMenu:
             return (*rows,'Back')
         if self.page=='Coastal navigation':
             return ('Nearest helipad','Nearest hospital','Nearest police station','Nearest marina','Clear waypoint','Back')
+        if self.page=='Find destination':return ('Search','Back')
+        if self.page=='Search results':return (*(name for _,_,name in self.matches),'Edit search','Back')
         if self.page=='Places':
             road=self.view.road
-            if road.at_shop():return ('Repair vehicle','Change paint','Toggle street tune','Back')
-            return ('Nearest repair shop',*(name for _,_,name in self.destinations),'Clear destination','Back')
+            if road.at_shop():return ('Repair vehicle','Change paint','Toggle street tune','Find destination','Back')
+            return ('Nearest repair shop',*(name for _,_,name in self.destinations),'Find destination','Clear destination','Back')
         if self.page=='Driving controls':
             from pnw.traffic import BEAM_PATTERNS
             road=self.view.road
@@ -1084,10 +1089,13 @@ class PauseMenu:
         return ()
 
     def draw(self,ink,width,height):
-        panel=min(width,36)
+        searching=self.page in ('Find destination','Search results')
+        panel=min(width,64 if searching else 36)
         ink.fill((0,0,width,height),0x10192378)
         ink.fill((0,0,panel,height),0x122024EF)
         title=self.page if self.page!='Flight guide' else f'Flight guide  {self.guide_page+1}/3'
+        if searching:
+            title=self.query[-(panel-4):]+'_' if self.page=='Find destination' else self.search_message or 'Search results'
         ink.label(1,.4,title,0xF6EFCE)
         for i,label in enumerate(self.rows()):
             y=2+i*2
@@ -1103,6 +1111,7 @@ class PauseMenu:
                    ('RT / LT: climb / descend','Release triggers to hover','L3: cruise speed   R3: view'),
                    ('Top face: exit after landing','Top face near cabin: board','Start: pause / navigation'))
         footer=hints[self.guide_page] if self.page=='Flight guide' else ('A: select   B: back',)
+        if self.page=='Find destination':footer=('Type a place, city or street address','Enter to search')
         if self.page=='Controller':
             footer=('Hold RB + tap Back: UI pointer','Left stick: move   A: click/drag','D-pad up/down: scroll','Repeat RB + Back to resume')
         if self.page=='Driving controls':
@@ -1116,14 +1125,35 @@ class PauseMenu:
 
     def tap_xy(self,x,y):
         index=(int(y)-2)//2
-        if 0<=x<36 and 0<=index<len(self.rows()):
+        panel=64 if self.page in ('Find destination','Search results') else 36
+        if 0<=x<panel and 0<=index<len(self.rows()):
             self.selected=index
             self.activate()
         return self.view.notebook is self
 
     def activate(self,direction=1):
         label=self.rows()[self.selected]
-        if label=='Places':
+        if self.page=='Search results' and self.selected<len(self.matches):
+            self.choose_destination(self.matches[self.selected])
+        elif label in ('Find destination','Edit search'):
+            if label=='Find destination':self.query=''
+            self.page='Find destination'
+            self.selected=0
+        elif self.page=='Find destination' and label=='Search':
+            if not self.query.strip():return
+            from pnw.destination_search import search,index_path
+            import sqlite3
+            road=self.view.road
+            try:
+                self.matches=search(self.query,(road.x,road.z),self.destinations)
+                self.search_message='' if self.matches else ('No matches' if index_path().is_file()
+                                     else 'No matches · run make places-index for more')
+            except (OSError,sqlite3.Error):
+                self.matches=[]
+                self.search_message='Places index unavailable · run make places-index'
+            self.page='Search results'
+            self.selected=0
+        elif label=='Places' or (self.page in ('Find destination','Search results') and label=='Back'):
             road=self.view.road
             places=self.view.neighborhood.places if self.view.neighborhood else ()
             self.destinations=sorted(places,key=lambda p:math.hypot(p[0]-road.x,p[1]-road.z))[:6]
@@ -1137,10 +1167,8 @@ class PauseMenu:
                 road.shop_action('leave-shop')
             elif label in actions:road.shop_action(actions[label])
             else:
-                x,z,name=self.destinations[self.selected-1]
-                road.shop_target=None
-                road.poi_target=name,(x,z)
-                road.shop_route=road.route_to((x,z))
+                self.choose_destination(self.destinations[self.selected-1])
+                return
             if label not in ('Repair vehicle','Change paint','Toggle street tune'):
                 if (road.shop_target or road.poi_target) and not road.shop_route:
                     self.view.photo_hint='No mapped driving route to this destination'
@@ -1206,6 +1234,27 @@ class PauseMenu:
             self.page='Paused' if label=='Back' else label
             self.selected=0
 
+    def choose_destination(self,destination):
+        x,z,name=destination
+        road=self.view.road
+        road.shop_target=None
+        road.poi_target=name,(x,z)
+        road.shop_route=road.route_to((x,z))
+        if not road.shop_route:
+            self.view.photo_hint='No mapped driving route to this destination'
+            self.view.hint_until=self.view.age+3.
+        self.view.resume_game()
+
+    def edit_query(self,key):
+        if key in ('backspace','\b','\x7f'):
+            self.query=self.query[:-1]
+        elif key=='space' or (len(key)==1 and key.isprintable()):
+            self.query=(self.query+(' ' if key=='space' else key))[:120]
+        else:
+            return False
+        self.selected=0
+        return True
+
     def button(self,button):
         if button in (11,12):
             self.selected=(self.selected+(1 if button==12 else -1))%len(self.rows())
@@ -1215,7 +1264,9 @@ class PauseMenu:
         elif button==14:self.activate()
         elif button==13:self.button(1)
         elif button==6 or (button==1 and self.page=='Paused'):self.view.resume_game()
-        elif button==1:self.page='Paused';self.selected=0
+        elif button==1:
+            self.page='Places' if self.page in ('Find destination','Search results') else 'Paused'
+            self.selected=0
 
 
 class Scuba(HangGlider):

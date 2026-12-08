@@ -117,6 +117,10 @@ include maps.mk
 REGION ?= seattle
 REGION_DIR ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/pocket/regions/$(REGION)
 
+.PHONY: places-index
+places-index:
+	$(PYTHON) tools/build_places_index.py $(EXTRA)
+
 .PHONY: terrain-bake terrain-play
 ifeq ($(REGION),seattle)
 terrain-bake:

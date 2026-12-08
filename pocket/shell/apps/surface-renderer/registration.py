@@ -408,6 +408,9 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
         def pause_key(self,key,press=True):
             scene=self.pixel_scene
             menu=getattr(scene,'notebook',None)
+            if getattr(menu,'page',None)=='Find destination' and press and menu.edit_query(key):
+                scene.pixel_dirty=True
+                return True
             paused=hasattr(menu,'button')
             if paused or hasattr(menu,'menu_button'):
                 button={'up':11,'down':12,'left':13,'right':14,'enter':0,'\r':0,'space':0,' ':0,'escape':1,'\x1b':1,'pause':6}.get(key)
