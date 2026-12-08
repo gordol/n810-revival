@@ -30,12 +30,113 @@ def survey_grid(source,x0,z0,step,nx,nz):
     return np.maximum(grid,0)
 
 
+def fit_hillside_roads(nodes,roads,survey,x0,z0,step):
+    """Give sloping ground roads a surveyed bench in the shared terrain mesh."""
+    from scipy.ndimage import map_coordinates
+    from scipy.spatial import cKDTree
+    from pnw.road_banks import MAX_CROSSFALL
+
+    # Work in survey-grid coordinates. Keep the original seam with the parent DEM.
+    origins=[]
+    normals=[]
+    widths=[]
+    starts=[]
+    for a,b,width in roads:
+        ax,az=(a[0]-x0)/step,(a[1]-z0)/step
+        bx,bz=(b[0]-x0)/step,(b[1]-z0)/step
+        margin=(width+4.)/step+1.
+        if (min(ax,bx,az,bz)<margin or max(ax,bx)>survey.shape[1]-1-margin
+                or max(az,bz)>survey.shape[0]-1-margin):continue
+        length=math.hypot(bx-ax,bz-az)
+        if length<.01:continue
+        count=math.ceil(length*step/max(8.,2*width))
+        starts.append(len(origins))
+        for i in range(count+1):
+            t=i/count
+            origins.append((ax+t*(bx-ax),az+t*(bz-az)))
+            normals.append(((bz-az)/length,(ax-bx)/length))
+            widths.append(width)
+    nodes=nodes.astype(int)
+    nodes[:,:2]*=4
+    if not origins:return nodes
+    centers=np.asarray(origins)
+    normals=np.asarray(normals)
+    widths=np.asarray(widths)
+    edges=normals*(widths/step)[:,None]
+    mesh=Delaunay(nodes[:,:2]/4)
+    def estimated(points):
+        faces=mesh.find_simplex(points)
+        transform=mesh.transform[faces]
+        uv=np.einsum('ijk,ik->ij',transform[:,:2],points-transform[:,2])
+        levels=nodes[mesh.simplices[faces],2]*.1
+        return levels[:,2]+((levels[:,:2]-levels[:,2,None])*uv).sum(axis=1)
+    difference=np.abs(estimated(centers+edges)-estimated(centers-edges))
+    # Spend static mesh vertices on visible tilts. Rank by the excess height
+    # difference across the pavement so both wide and narrow streets compete.
+    excess=difference-2*widths*MAX_CROSSFALL
+    # Keep complete road segments together within the regional draw budget.
+    severity=np.maximum.reduceat(excess,starts)
+    groups=np.flatnonzero(severity>1.5)
+    groups=groups[np.argsort(-severity[groups],kind='stable')]
+    ends=starts[1:]+[len(centers)]
+    selected=[]
+    remaining=6000
+    for group in groups:
+        count=ends[group]-starts[group]
+        if count>remaining:continue
+        selected.extend(range(starts[group],ends[group]))
+        remaining-=count
+    if not selected:return nodes
+    indices=np.asarray(selected)
+    centers,normals,widths,edges=(v[indices] for v in (centers,normals,widths,edges))
+    def measured(points):
+        return map_coordinates(survey,points.T[::-1],order=1,mode='nearest')
+    bank=np.clip((measured(centers+edges)-measured(centers-edges))/(2*widths),
+                 -MAX_CROSSFALL,MAX_CROSSFALL)
+    # Keep the quantized vertices outside the asphalt. This leaves a small
+    # shoulder between the lane and the first triangle of the untreated slope.
+    shoulders=normals*((widths+2.)/step)[:,None]
+    xy=np.unique(np.rint(4*np.concatenate((centers-shoulders,centers+shoulders))).astype(int),axis=0)
+    # Refit old mesh vertices inside each bench too. A retained hill sample
+    # between the shoulders would otherwise leave a spike in the pavement.
+    tree=cKDTree(centers)
+    points=np.vstack((nodes[:,:2],xy))
+    # Candidate stations have different widths. A nearby narrow street must
+    # not pull a wider carriageway's outer shoulder back up the hill.
+    owners=np.full(len(points),-1)
+    lateral=np.zeros(len(points))
+    best=np.full(len(points),np.inf)
+    for i,candidates in enumerate(tree.query_ball_point(points/4,(widths.max()+12.)/step)):
+        for k in candidates:
+            delta=(points[i]/4-centers[k])*step
+            cross=delta@normals[k]
+            along=delta[1]*normals[k,0]-delta[0]*normals[k,1]
+            if abs(cross)>widths[k]+3.5 or abs(along)>max(5.,widths[k]+1.):continue
+            dist=delta@delta
+            if dist<best[i]:
+                owners[i]=k
+                lateral[i]=cross
+                best[i]=dist
+    original=len(nodes)
+    fixed=owners>=0
+    owner=owners[fixed]
+    cross=lateral[fixed]
+    projected=points[fixed]/4-normals[owner]*(cross/step)[:,None]
+    levels=np.zeros(len(points))
+    levels[fixed]=np.maximum(0.,measured(projected)+bank[owner]*cross)
+    nodes[fixed[:original],2]=np.rint(10*levels[:original][fixed[:original]])
+    new=fixed[original:]
+    extra=np.column_stack((xy[new],np.rint(10*levels[original:][new]))).astype(int)
+    result=np.unique(np.vstack((nodes,extra)),axis=0)
+    return result
+
+
 def refine_sites(nodes,source,scenery,x0,z0,step,nx,nz):
     """Spend extra vertices at surveyed sites where a structure would change height."""
     import json
     import sqlite3
     from contextlib import closing
-    from pnw.seattle_places import road_lines
+    from pnw.seattle_places import road_lines,elevated_street_segments
     from pnw.regional_roads import SEGMENT
     candidates={}
     def point(x,z,priority=1):
@@ -47,8 +148,12 @@ def refine_sites(nodes,source,scenery,x0,z0,step,nx,nz):
         for k in range(count):
             point(a[0]+(b[0]-a[0])*k/count,a[1]+(b[1]-a[1])*k/count,priority)
         point(*b,priority)
-    for _,kind,line,_,_ in road_lines():
-        for a,b in zip(line,line[1:]):segment(a,b,3 if kind.startswith('motorway') else 2)
+    ground_roads=[]
+    elevated=elevated_street_segments(scenery.resolve())
+    for _,kind,line,width,_ in road_lines():
+        for a,b in zip(line,line[1:]):
+            segment(a,b,3 if kind.startswith('motorway') else 2)
+            if frozenset((a,b)) not in elevated:ground_roads.append((a,b,width))
     bounds=(math.floor(x0/512),math.floor((x0+(nx-1)*step)/512),
             math.floor(z0/512),math.floor((z0+(nz-1)*step)/512))
     cells=' WHERE tx BETWEEN ? AND ? AND tz BETWEEN ? AND ?'
@@ -57,8 +162,10 @@ def refine_sites(nodes,source,scenery,x0,z0,step,nx,nz):
             _,_,cx,cz,*_=json.loads(zlib.decompress(blob))
             point(cx/10,cz/10)
         for blob, in db.execute('SELECT data FROM road_tiles'+cells,bounds):
-            for ax,az,bx,bz,_ in SEGMENT.iter_unpack(zlib.decompress(blob)):
-                segment((ax/10,az/10),(bx/10,bz/10))
+            for ax,az,bx,bz,width in SEGMENT.iter_unpack(zlib.decompress(blob)):
+                a,b=(ax/10,az/10),(bx/10,bz/10)
+                segment(a,b)
+                ground_roads.append((a,b,width/10))
         for blob, in db.execute('SELECT points FROM regional_bridges'):
             deck=json.loads(blob)
             point(*deck[0],3)
@@ -71,7 +178,8 @@ def refine_sites(nodes,source,scenery,x0,z0,step,nx,nz):
     priority=np.array([candidates[site] for site in sites])
     # Sample the same bare-earth product across the region once, at the
     # quantized site coordinates. No regional pack or GDAL is used in flight.
-    heights=survey_grid(source,x0,z0,step,nx,nz)[xy[:,1],xy[:,0]]
+    survey=survey_grid(source,x0,z0,step,nx,nz)
+    heights=survey[xy[:,1],xy[:,0]]
     nodes=nodes.astype(int)
     nodes[:,:2]*=4
     # At most 3,072 new survey vertices across the entire corridor. Refine
@@ -95,6 +203,9 @@ def refine_sites(nodes,source,scenery,x0,z0,step,nx,nz):
         add=[k for k in add if tuple(xy[k]) not in existing]
         if not add:break
         nodes=np.vstack((nodes,np.column_stack((xy[add],np.rint(10*heights[add]))).astype(int)))
+    nodes=fit_hillside_roads(nodes,ground_roads,survey,x0,z0,step)
+    if len(nodes)>65536 or nodes.min()<0 or nodes.max()>65535:
+        raise ValueError("Road terrain exceeds the indexed mesh format")
     return nodes.astype('<u2'),Delaunay(nodes[:,:2]).simplices
 
 
@@ -146,7 +257,7 @@ def bake(source,target,scenery=None):
     if scenery is None:
         tag,divisions,faces=b'TIN1',16,mesh.simplices
     else:
-        tag,divisions=b'TIN2',64
+        tag,divisions=b'TIN3',256
         nodes,faces=refine_sites(nodes,source,scenery,x0,z0,step/4,(nx-1)*4+1,(nz-1)*4+1)
     centers=nodes[faces,:2].mean(axis=1)//divisions
     faces=faces[np.lexsort((centers[:,0],centers[:,1]))].astype('<u2')

@@ -318,8 +318,9 @@ def grid_pavement(remaining,x,z,dx,dz):
     return remaining
 
 @lru_cache(maxsize=1)
-def elevated_street_segments():
-    return {frozenset((a,b)) for _,_,_,points,before,after in overpasses()
+def elevated_street_segments(source_path=None):
+    decks=overpasses(source_path=source_path) if source_path else overpasses()
+    return {frozenset((a,b)) for _,_,_,points,before,after in decks
               for path in (tuple(reversed(before))+tuple(points)+tuple(after),)
               for a,b in zip(path,path[1:])}
 
@@ -593,7 +594,7 @@ def clip_traffic_approaches(db,approaches,records):
 
 
 @lru_cache(maxsize=2)
-def overpasses(include_region=True):
+def overpasses(include_region=True,source_path=None):
     import json
     from pnw.terrain import location
     source=Path(__file__).resolve().parents[1]/'assets/seattle/overpasses.json'
@@ -611,7 +612,7 @@ def overpasses(include_region=True):
             spans.append((name,kind,width,list(points),[],[]))
     from pnw.regional_scenery import database_path
     import sqlite3
-    with sqlite3.connect(database_path().resolve().as_uri()+'?mode=ro',uri=True) as db:
+    with sqlite3.connect((source_path or database_path()).resolve().as_uri()+'?mode=ro',uri=True) as db:
         if include_region and db.execute("SELECT 1 FROM sqlite_master WHERE name='regional_bridges'").fetchone():
             approaches={}
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='bridge_approaches'").fetchone():

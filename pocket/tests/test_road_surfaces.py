@@ -53,6 +53,20 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertEqual(data[20*size+32],-999999.)
         self.assertEqual(data[32*size+25],grade(25,32)+3.)
 
+    def test_interurban_bend_keeps_both_shoulders_on_the_road_bench(self):
+        from geometry import HeightField,Vec
+        from pnw.lowland_mesh import LowlandMesh
+        from pnw.terrain import layout,location
+        step=layout('sound')[2]
+        parent=HeightField(241,289,Vec(-120*step,0.,-144*step),step,step,[0.]*(241*289))
+        ground=LowlandMesh(parent)
+        # Four lanes on Interurban Avenue S below the bluff along the Green River.
+        x,z=location('sound',47.466521,-122.250817)
+        def across(distance):
+            return ground.sample(x+.58*distance,z+.815*distance)
+        self.assertLess(abs(across(7.8)-across(-7.8)),.9)
+        self.assertGreater(abs(across(60)-across(-60)),8.)
+
     def test_planar_survey_road_simplifies_and_curved_faces_track_ground(self):
         from geometry import Vec
         from pnw.elevation import surface

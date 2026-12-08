@@ -31,8 +31,8 @@ class LowlandMesh:
         self.nx,self.nz=4*(east-west)+1,4*(north-south)+1
         data=zlib.decompress(ASSET.read_bytes())
         tag,n,f=unpack_from('<4sII',data)
-        if tag not in (b'TIN1',b'TIN2') or len(data)!=12+6*(n+f):raise ValueError('Invalid lowland mesh')
-        divisions=64 if tag==b'TIN2' else 16
+        if tag not in (b'TIN1',b'TIN2',b'TIN3') or len(data)!=12+6*(n+f):raise ValueError('Invalid lowland mesh')
+        divisions={b'TIN1':16,b'TIN2':64,b'TIN3':256}[tag]
         step=parent.dx/divisions
         vertices=[]
         self.photo_vertices=[]
