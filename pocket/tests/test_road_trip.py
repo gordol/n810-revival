@@ -42,10 +42,25 @@ class TripTests(unittest.TestCase):
     def test_blocked_address_starts_on_first_clear_lane_nearby(self):
         trip=PlannedTrip('Clear street',[(0,0,0),(1,0,4),(2,0,12),(10,0,100)],1.)
         road=StreetRide('car')
-        road.start_trip(trip,lambda x,z,sn,cs:z<7.)
+        road.start_trip(trip,lambda leg,x,z,sn,cs:z<7.)
         self.assertEqual((road.x,road.z,road.autopilot.leg),(1.4,7.,1))
         with self.assertRaisesRegex(ValueError,'No clear departure lane'):
-            StreetRide('car').start_trip(trip,lambda x,z,sn,cs:z<50.)
+            StreetRide('car').start_trip(trip,lambda leg,x,z,sn,cs:z<50.)
+
+    def test_departure_on_bridge_and_under_crossing_choose_their_own_level(self):
+        bridge=(8,'motorway',5.,(0.,0.),(0.,100.),100.,8.,0.)
+        flat=lambda x,z:0.
+        with patch('pnw.seattle_places.bridge_spans',return_value=[bridge]):
+            roads=BridgeRoads(flat)
+        self.assertEqual(roads.departure_deck((.04,50.),(0.,84.)),8)
+        self.assertEqual(roads.departure_deck((0.,80.),(0.,50.)),8)
+        self.assertIsNone(roads.departure_deck((0.,50.),(40.,50.)))
+        self.assertIsNone(roads.departure_deck((3.,50.),(3.,80.)))
+        split=[(8,'motorway',5.,(0.,z),(0.,z+4.),4.,8.,0.) for z in range(0,100,4)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=split):
+            self.assertEqual(BridgeRoads(flat).departure_deck((0.,50.),(0.,80.)),8)
+        with patch('pnw.seattle_places.bridge_spans',return_value=[bridge,(9,*bridge[1:-2],16.,0.)]):
+            self.assertIsNone(BridgeRoads(flat).departure_deck((0.,50.),(0.,80.)))
 
     def test_leader_and_bridge_follow_the_same_clock_at_both_rates(self):
         def drive(rate):

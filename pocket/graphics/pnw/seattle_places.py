@@ -1362,6 +1362,22 @@ class BridgeRoads:
                 if best is None or candidate<best:best=candidate
         return best[1] if best else ground
 
+    def departure_deck(self,a,b):
+        """Match a routed departure to a unique mapped road span at a crossing."""
+        from pnw.road_autopilot import projection
+        length=math.dist(a,b)
+        if length<1.:return None
+        # Planner legs may cover many short mesh spans. Match a short length of
+        # the departing centerline, before adding the vehicle's lane offset.
+        fraction=min(1.,5./length)
+        ahead=(a[0]+(b[0]-a[0])*fraction,a[1]+(b[1]-a[1])*fraction)
+        def decks_at(point):
+            cell=tuple(math.floor(axis/32) for axis in point)
+            return {deck for deck,kind,_,start,end,*_ in self.cells.get(cell,())
+                    if kind!='footway' and math.dist(point,projection(start,end,*point)[:2])<=.25}
+        matches=decks_at(a)&decks_at(ahead)
+        return next(iter(matches)) if len(matches)==1 else None
+
     def move_supported(self,x,z,ground,step_height):
         """Leave a deck only where it meets a reachable surface."""
         old_deck,old_height,old_pos=self.deck,self.last_height,self.last_position

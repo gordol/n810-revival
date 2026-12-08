@@ -95,8 +95,23 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate
         from pnw.vehicle_impact import vehicle_wall_contacts
         layers=[walls,neighborhood[1]] if neighborhood else [walls]
         walls.height_offset=survey.baked_offset
-        def blocked(u,v,sn,cs):
-            return any(vehicle_wall_contacts(vehicle.actor_kind,u,v,survey(u,v)+.75,sn,cs,layers))
+        from copy import copy
+        deck_tracker=copy(bridges)
+        deck_tracker.live_height=survey
+        @lru_cache(maxsize=1)
+        def route_deck(leg):
+            return bridges.departure_deck(*trip.route[leg:leg+2])
+        def blocked(leg,u,v,sn,cs):
+            deck=route_deck(leg)
+            height=survey(u,v)
+            if deck is not None:
+                height=deck_tracker.lane_height(u,v,math.atan2(sn,cs),height,deck)
+            if any(vehicle_wall_contacts(vehicle.actor_kind,u,v,height+.75,sn,cs,layers)):return True
+            deck_tracker.deck=deck
+            deck_tracker.last_position=(u,v)
+            deck_tracker.last_height=height
+            vehicle.bridge_roads=deck_tracker
+            return False
         try:vehicle.start_trip(trip,blocked)
         except ValueError:
             if horizon:horizon.close()
@@ -2616,6 +2631,7 @@ class RainierView:
                 if is_road_ride(kind):
                     if departure:self.road,self.flight_horizon=departure
                     else:self.road=StreetRide(kind)
+                    if self.road.bridge_roads:self.road.bridge_roads.live_height=self.terrain_height
                     if getattr(self,'pending_tow_test',False):
                         from pnw.road_recovery import stage_test_car
                         self.road.actor_kind=62

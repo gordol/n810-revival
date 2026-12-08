@@ -702,7 +702,7 @@ class StreetRide:
             while along<length and distance+along<=25.:
                 x=a[0]+sn*along+cs*RouteDriver.home_offset
                 z=a[1]+cs*along-sn*RouteDriver.home_offset
-                if blocked is None or not blocked(x,z,sn,cs):
+                if blocked is None or not blocked(leg,x,z,sn,cs):
                     self.x,self.z=x,z
                     self.heading=self.chase_heading=math.atan2(sn,cs)
                     self.toggle_autopilot()
