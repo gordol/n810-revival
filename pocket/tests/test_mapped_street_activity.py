@@ -2,6 +2,7 @@
 from io import BytesIO
 import json
 import math
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -39,14 +40,27 @@ class StreetActivityTests(unittest.TestCase):
         self.assertTrue(all(h==math.pi for x,z,h in both if x<0))
         self.assertFalse(list(curb_slots([(0,0),(0,1500)],{'highway':'residential'})))
 
+    def test_inventory_reused_offline_and_preserved_on_failed_refresh(self):
+        from seattle_curbs import cached_inventory
+        rows=pack([['E',5,[[0,0],[0,420]]]])
+        with tempfile.TemporaryDirectory() as cache, patch.dict(os.environ,XDG_CACHE_HOME=cache):
+            with patch('seattle_curbs.download',return_value=rows) as download:
+                target=cached_inventory()
+                self.assertTrue(target.is_relative_to(cache))
+                self.assertEqual(cached_inventory(),target)
+                download.assert_called_once_with()
+            with patch('seattle_curbs.download',side_effect=OSError('offline')):
+                with self.assertRaises(OSError):
+                    cached_inventory(refresh=True)
+                self.assertEqual(cached_inventory().read_bytes(),rows)
+
     def test_city_curb_capacity_respects_obstructions_and_osm_signs(self):
         from curb_inventory import CurbInventory
         inventory=[[side,5,[[x,0],[x,420]]] for x,side in ((48,'E'),(-48,'W'))]
         with tempfile.TemporaryDirectory() as directory:
             asset=Path(directory)/'curbs'
             asset.write_bytes(pack(inventory))
-            with patch('curb_inventory.ASSET',asset):
-                curbs=CurbInventory(lambda x,z:(round(x*1e7),round(z*1e7)))
+            curbs=CurbInventory(lambda x,z:(round(x*1e7),round(z*1e7)),asset)
         def parked(tags):
             p=Parking(curbs)
             p.observe(dict(highway='residential',**tags),'LineString',[(0,0),(0,420)],lambda x,z:(x,z))

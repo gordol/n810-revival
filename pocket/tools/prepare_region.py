@@ -20,6 +20,7 @@ from bake_footways import add_footways
 from bake_traffic import bake_traffic
 
 from washington_source import cached_state,SOURCE
+from seattle_curbs import cached_inventory
 BOUNDS = '-123.30,46.70,-121.50,48.15'
 
 
@@ -210,10 +211,11 @@ def install(target):
                         'w/highway=residential,living_street,secondary,tertiary,unclassified','w/parking:left','w/parking:right','w/parking:both','w/parking:lane:left','w/parking:lane:right',
                         'w/parking:lane:both','w/highway=service','w/footway=crossing','n/highway=bus_stop,crossing',
                         'n/emergency=fire_hydrant','nwr/public_transport=station,platform','-o',features], check=True)
+        curbs = cached_inventory()
         with subprocess.Popen(['osmium', 'export', features, '-f', 'geojsonseq'],
                               stdout=subprocess.PIPE) as export:
             try:
-                counts = build([export.stdout], database, municipal_curbs=True)
+                counts = build([export.stdout], database, municipal_curbs=curbs)
             finally:
                 export.stdout.close()
             if export.wait():

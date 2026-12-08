@@ -3,14 +3,13 @@ from collections import defaultdict
 import json
 import math
 import zlib
-from seattle_curbs import ASSET
 
 
 class CurbInventory:
-    def __init__(self,project):
+    def __init__(self,project,source):
         self.cells=defaultdict(list)
         # Keep just sampled positions and the direction of legal travel.
-        for side,capacity,coords in json.loads(zlib.decompress(ASSET.read_bytes())):
+        for side,capacity,coords in json.loads(zlib.decompress(source.read_bytes())):
             path=[project(lon/1e7,lat/1e7) for lon,lat in coords]
             segments=[(a,b,math.dist(a,b)) for a,b in zip(path,path[1:]) if a!=b]
             length=sum(d for _,_,d in segments)

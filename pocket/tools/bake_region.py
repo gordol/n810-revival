@@ -37,16 +37,20 @@ def interior_point(polygons):
     return best[1:] if best else None
 
 
-def build(files,target,*,buildings=(),places=(),municipal_curbs=False):
+def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
     cx,cy,spacing=layout('sound')
     def project(lon,lat):
         x,y=pixel(lat,lon,9)
         return round((x-cx)*spacing*5),round((cy-y)*spacing*5)
+    # Older programmatic callers explicitly request the Seattle supplement by flag.
+    if municipal_curbs is True:
+        from seattle_curbs import cached_inventory
+        municipal_curbs=cached_inventory()
     db=sqlite3.connect(target)
     db.execute('CREATE TABLE features (tx INTEGER,tz INTEGER,model TEXT,data BLOB)')
     housing=ResidentialAreas(db)
     from curb_inventory import CurbInventory
-    parking=Parking(CurbInventory(project) if municipal_curbs else None)
+    parking=Parking(CurbInventory(project,municipal_curbs) if municipal_curbs else None)
     counts=Counter()
     def store(x,z,kind,data):
         counts[kind]+=1
@@ -158,7 +162,9 @@ if __name__=='__main__':
                    help='GeoJSON sequence exported from the Overture building layer')
     p.add_argument('--overture-places', action='append', type=Path, default=[],
                    help='GeoJSON sequence exported from the Overture place layer')
+    p.add_argument('--municipal-curbs',type=Path,help='Prepared municipal curb inventory to supplement OSM parking')
     args=p.parse_args()
     if not (args.geojsonseq or args.overture_buildings or args.overture_places):
         p.error('supply at least one input sequence')
-    print(build(args.geojsonseq,args.output,buildings=args.overture_buildings,places=args.overture_places))
+    print(build(args.geojsonseq,args.output,buildings=args.overture_buildings,places=args.overture_places,
+                municipal_curbs=args.municipal_curbs))

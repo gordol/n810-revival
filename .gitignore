@@ -24,6 +24,7 @@ node_modules/
 *.dSYM/
 
 # Download and build map data locally.
+unrestricted-curbs.zlib
 lowland-mesh.zlib
 lake-overview.i16.zlib
 lowland-overview.i16.zlib
