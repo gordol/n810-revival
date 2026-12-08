@@ -883,7 +883,20 @@ int pocket_scene_drop_flight_photo(void *ptr,unsigned slot){
 }
 int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsigned char *rgb,float x,float z,float width,const float *mesh,unsigned count,unsigned columns,unsigned rows){
  struct gpu_scene *s=ptr;
- if(!s||slot>=111||((columns || rows) && (columns<2 || columns>FLIGHT_GRID_MAX || rows<2 || rows>(columns>129?FLIGHT_GRID_MAX:129) || count<columns*rows || (count-columns*rows)%3))||(pixels!=512 && pixels!=1024 && pixels!=2048)||!mesh||!count||count>(128*128+4*128)*6||!rgb||scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
+ /* An adaptive photo can contain the indexed lowland TIN expanded into
+  * triangles, plus parent-grid cells outside the lowland perimeter. A planar
+  * triangulation has fewer than two faces per source vertex (16-bit indices). */
+ unsigned grid_limit=(128*128+4*128)*6;
+ unsigned limit=columns?grid_limit:grid_limit+6u*(UINT16_MAX+1u);
+ if(!s||slot>=111||!mesh||!rgb||!count||count>limit||
+    (pixels!=512 && pixels!=1024 && pixels!=2048))
+  return SDL_SetError("Invalid flight photo tile %u (%u pixels, %u vertices)",slot,pixels,count);
+ if(columns || rows){
+  if(columns<2 || columns>FLIGHT_GRID_MAX || rows<2 || rows>(columns>129?FLIGHT_GRID_MAX:129) ||
+     count<columns*rows || (count-columns*rows)%3)
+   return SDL_SetError("Invalid flight terrain grid %u x %u (%u vertices)",columns,rows,count);
+ }else if(count%3)return SDL_SetError("Incomplete flight terrain triangle");
+ if(scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
  if(columns && !s->grid_indices[columns]){
   /* Keep the original cell diagonal and winding. Two connector indices
    * between adjacent rows produce only degenerate triangles. */
