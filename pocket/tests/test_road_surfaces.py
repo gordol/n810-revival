@@ -98,6 +98,39 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertLess(abs(across(7.8)-across(-7.8)),.9)
         self.assertGreater(abs(across(60)-across(-60)),8.)
 
+    def test_bake_fits_parallel_roads_of_different_widths_on_a_hill(self):
+        # Synthetic survey in local metres. Both streets climb the hillside.
+        try:
+            import numpy as np
+            from scipy.interpolate import LinearNDInterpolator
+            from osgeo import gdal
+        except ImportError:
+            self.skipTest("road baker needs GDAL, NumPy and SciPy")
+        with patch.object(sys,'path',[str(pocket/'tools'),*sys.path]):
+            from bake_lowland_mesh import refine_road_grades
+        # Interior road benches on different shelves, well clear of the
+        # perimeter where the terrain must meet the coarser parent mesh.
+        z,x=np.mgrid[:401,:401]
+        survey=20.+11./(1.+np.exp(-(x-192)/1.7))+.14*z
+        coarse=np.s_[::16,::16]
+        nodes=np.column_stack((4*x[coarse].ravel(),4*z[coarse].ravel(),
+                               np.rint(10*survey[coarse].ravel()))).astype(int)
+        roads=[((184.,178.),(184.,222.),3.),((204.,178.),(204.,222.),7.)]
+        reference=refine_road_grades(nodes,roads,survey,0.,0.,1.)
+        ox,oz=-1000.,2600.
+        shifted=[((x+ox,z+oz),(u+ox,v+oz),width) for (x,z),(u,v),width in roads]
+        duplicates=[(b,a,width) for a,b,width in shifted]
+        translated=refine_road_grades(nodes,shifted+duplicates,survey,ox,oz,1.)
+        np.testing.assert_array_equal(reference,translated)
+        field=LinearNDInterpolator(reference[:,:2],reference[:,2]*.1)
+        def height(x,z):return field(4*x,4*z)
+        for (cx,_),_,width in roads:
+            for cz in (188.,200.,213.):
+                self.assertLess(abs(height(cx+width,cz)-height(cx-width,cz)),2*width*.08)
+            self.assertAlmostEqual(height(cx,216.)-height(cx,184.),32*.14,delta=.4)
+            self.assertAlmostEqual(height(cx,200.),survey[200,int(cx)],delta=1.3)
+        self.assertAlmostEqual(height(0.,32.),survey[32,0],delta=.06)
+
     def test_baked_freeway_grades_across_and_along_the_carriageway(self):
         from geometry import HeightField,Vec
         from pnw.lowland_mesh import LowlandMesh

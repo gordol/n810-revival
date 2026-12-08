@@ -67,6 +67,7 @@ review source diffs when reconciling an older snapshot.
 - Performance reports identify hardware, clocks, workload, dimensions, method,
   sample duration and statistic. Separate startup and paging from steady samples,
   and rendering throughput from display transfers. Compare matched workloads.
+- Derive scenery corrections from mapped geometry and survey data. Use reported locations as regression cases and also exercise the rule on fictional geometry and neighboring roads.
 - Verify Help instructions through the desktop key dispatcher, including initial
   focus, Tab order, selection, and scrolling. Use the registered application
   factory and its wrappers; a base-class test can miss controls added by the
