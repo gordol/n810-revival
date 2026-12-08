@@ -139,8 +139,12 @@ def sidewalk_outline(path,revision,corners):
     return carriageways.sidewalk([(u/10,v/10) for u,v in corners],path)
 
 
+# Reserve up to this many extra vertices for ordinary roofs in nearby cells.
+NEAR_BUILDING_VERTICES=3840
+
+
 @lru_cache(maxsize=128)
-def flight_silhouettes(path,revision,tx,tz):
+def flight_silhouettes(path,revision,tx,tz,near=False):
     """Select a repeatable set of low-detail features for each 512 m cell."""
     from contextlib import closing
     buildings=[]
@@ -156,34 +160,53 @@ def flight_silhouettes(path,revision,tx,tz):
             if not 3<=len(ring)<=64 or authored_building(h,ring,cx,cz):continue
             area=abs(sum(a*d-b*c for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1])))
             buildings.append((-area*h,rowid,kind,row))
-    # A block of houses should survive beside a shopping center. Reserve
-    # residential silhouettes across 64 m squares before spending the rest
-    # on the largest buildings. Selection is independent of camera heading.
-    homes={}
+    # Packs often label a whole residential street simply "building". Keep
+    # its mapped footprints visible even when individual uses are unknown.
+    def shell_priority(item):
+        negative_volume,rowid,_,row=item
+        # The shoelace sum is twice the footprint area in square decimetres.
+        small=-negative_volume<8000*row[0]
+        return small,len(row[1]),negative_volume,rowid
+    blocks={}
     for item in buildings:
-        _,rowid,kind,row=item
-        if kind=='house':
-            square=(row[2]//640,row[3]//640)
-            if square not in homes or item<homes[square]:homes[square]=item
-    residential=[]
+        _,_,kind,row=item
+        square=row[2]//640,row[3]//640
+        # Prefer known homes and substantial footprints to outbuildings.
+        # Among those, simpler shells leave room for the neighboring blocks.
+        rank=(kind!='house',*shell_priority(item))
+        if square not in blocks or rank<blocks[square][0]:blocks[square]=(rank,item)
+    distributed=[]
     remaining=1920
-    # Interleave squares across the cell, even if complex footprints use up
-    # the allowance before reaching the last street.
-    for _,rowid,kind,row in sorted(homes.values(),key=lambda item:(item[1]*2654435761)%2**32):
+    for _,item in sorted(blocks.values(),key=lambda pair:(pair[1][1]*2654435761)%2**32):
+        _,rowid,kind,row=item
         cost=9*len(row[1])-6
         if cost<=remaining:
-            residential.append((rowid,kind,row))
+            distributed.append((rowid,kind,row))
             remaining-=cost
-    included={rowid for rowid,_,_ in residential}
-    selected=[]
+    included={rowid for rowid,_,_ in distributed}
+    landmarks=[]
     remaining=1320
     for _,rowid,kind,row in sorted(buildings):
         cost=9*len(row[1])-6
         if rowid not in included and cost<=remaining:
-            selected.append((rowid,kind,row))
+            landmarks.append((rowid,kind,row))
             remaining-=cost
             if remaining<21:break
-    selected.extend(residential)
+    # The street view has a smaller fallback allowance. Keep the most
+    # prominent footprint and spread the rest of its shells across blocks.
+    selected=landmarks[:1]+distributed+landmarks[1:]
+    if near:
+        included.update(rowid for rowid,_,_ in landmarks)
+        remaining=NEAR_BUILDING_VERTICES
+        # Fill the streets nearest the viewer with inexpensive real shells.
+        # Favor usable buildings over tiny structures such as garden sheds.
+        for _,rowid,kind,row in sorted(buildings,key=shell_priority):
+            if rowid in included:continue
+            cost=9*len(row[1])-6
+            if cost<=remaining:
+                selected.append((rowid,kind,row))
+                remaining-=cost
+                if remaining<21:break
     count=min(16,len(trees))
     for i in range(count):
         rowid,blob=trees[i*len(trees)//count]
@@ -1116,14 +1139,10 @@ class Neighborhood:
                 for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
-            if airborne:
-                rows=flight_silhouettes(path,revision,tx,tz)
-                budget=1320+1920+16*18
-            else:
-                # Dense roads and bridges can exhaust the detailed mesh before
-                # any homes are drawn. Give each block its own building allowance.
-                budget=1920
-                rows=flight_silhouettes(path,revision,tx,tz)
+            local=(tx,tz) in nearby
+            rows=flight_silhouettes(path,revision,tx,tz,near=local)
+            budget=1320+1920+16*18 if airborne else 1920
+            if local:budget+=NEAR_BUILDING_VERTICES
             for rowid,kind,row in rows:
                 if rowid in drawn:continue
                 if budget<12:break

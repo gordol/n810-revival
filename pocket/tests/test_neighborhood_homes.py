@@ -75,6 +75,33 @@ class HousingTests(unittest.TestCase):
             self.assertLess(len(selected),61)
             self.assertIs(selected,flight_silhouettes(path,1,0,0))
 
+    def test_unclassified_buildings_cover_blocks_in_flight_and_street_budgets(self):
+        import json
+        import tempfile
+        import zlib
+        from pnw.regional_scenery import flight_silhouettes,NEAR_BUILDING_VERTICES
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'generic.sqlite'
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE features(tx,tz,model,data)')
+                for i in range(8):
+                    for j in range(8):
+                        for k in range(4):
+                            # All footprints have generic tags. Taller buildings
+                            # cluster at one end of this fictional district.
+                            row=[5+3*i,[[0,0],[90,0],[90,90],[0,90]],i*640+k*100,j*640,1]
+                            db.execute("INSERT INTO features VALUES(0,0,'building',?)",
+                                       (zlib.compress(json.dumps(row).encode()),))
+            far=flight_silhouettes(path,1,0,0)
+            near=flight_silhouettes(path,1,0,0,near=True)
+            self.assertEqual(near[:len(far)],far)
+            self.assertGreater(len(near),len(far))
+            self.assertLessEqual(len(near)*30,3240+NEAR_BUILDING_VERTICES)
+            self.assertEqual(len({rowid for rowid,_,_ in near}),len(near))
+            squares=lambda rows:{(row[2]//640,row[3]//640) for _,_,row in rows}
+            self.assertEqual(len(squares(far)),64)
+            self.assertGreaterEqual(len(squares(far[:1920//30])),63)
+
     def test_flight_reuses_cells_and_tracks_samples_beyond_cell_edges(self):
         from unittest.mock import patch
         from pnw.regional_scenery import FlightTileCache,Neighborhood
