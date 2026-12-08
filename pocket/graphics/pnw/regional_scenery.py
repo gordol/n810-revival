@@ -1162,6 +1162,9 @@ class Neighborhood:
                 if occupies_arcade(ring,arcade_origin()):continue
                 building_shell(kind,h,cx,cz,ring,ground,face)
                 budget-=9*len(outline)-6
+        if airborne:
+            from pnw.street_furniture import flight_yard
+            for tx,tz in cells:flight_yard(tx,tz,ground,face)
         from pnw.park_wildlife import habitat_sites
         from pnw.seattle_places import nearby_driving_segments
         def blocked(px,pz,radius):

@@ -57,6 +57,57 @@ def yard_paving():
     return [tri for ring in inventory().get('yard_outlines',()) for tri in roof_faces(list(map(tuple,ring)))]
 
 
+def siding_sections(u,v,tail):
+    line=list(zip([u,*tail[::2]],[v,*tail[1::2]]))
+    # Stable storage tracks and car spacing across ground and flight views.
+    occupied=(round(u*10)^round(v*10))%4==0
+    for a,b in zip(line,line[1:]):
+        length=math.dist(a,b)
+        if length>=1:
+            yield a,b,length,range(4,int(length)-18,20) if occupied else ()
+
+
+CONTAINER_COLORS=((.52,.24,.16),(.18,.32,.38),(.41,.43,.33))
+
+
+@lru_cache(maxsize=1)
+def flight_yard_cells():
+    """Index short lengths of ballast and parked containers by owning flight tile."""
+    cells={}
+    for key,records in inventory().items():
+        if key=='yard_outlines':continue
+        for kind,u,v,*tail in records:
+            if kind!='siding':continue
+            for a,b,length,cars in siding_sections(u,v,tail):
+                dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+                def store(start,end,color):
+                    mid=(start+end)*.5
+                    tile=math.floor((a[0]+dx*mid)/512),math.floor((a[1]+dz*mid)/512)
+                    cells.setdefault(tile,[]).append((a[0]+dx*start,a[1]+dz*start,
+                                                      dx,dz,end-start,color))
+                for start in range(0,math.ceil(length),32):
+                    store(start,min(length,start+32),None)
+                for start in cars:
+                    store(start+2.904,start+15.096,CONTAINER_COLORS[(start//20)%3])
+    return cells
+
+
+def flight_yard(tx,tz,ground,face):
+    for x,z,dx,dz,length,color in flight_yard_cells().get((tx,tz),()):
+        width=1.22 if color else 1.7
+        corners=[(x+dx*at+dz*w,z+dz*at-dx*w)
+                 for at,w in ((0,-width),(length,-width),(length,width),(0,width))]
+        base=[(u,ground(u,v)+.09,v) for u,v in corners]
+        if color:
+            top=[(u,h+3.42,v) for u,h,v in base]
+            shade=tuple(c*.82 for c in color)
+            for i in range(4):
+                face((base[i-1],base[i],top[i],base[i-1],top[i],top[i-1]),shade,.283)
+        else:
+            top=base
+        face((top[0],top[1],top[2],top[0],top[2],top[3]),color or (.38,.36,.33),0.)
+
+
 def mesh(x,z,ground,face,field=None):
     from pnw.seattle_places import pavement_faces
     from pnw.terrain import location
@@ -82,13 +133,8 @@ def mesh(x,z,ground,face,field=None):
     steel=(.38,.44,.44)
     for kind,u,v,*tail in nearby(x,z,550):
         if kind=='siding':
-            line=list(zip([u,*tail[::2]],[v,*tail[1::2]]))
-            # Store cars only on straight yard sidings. Main lines stay clear.
-            fill=(round(u*10)^round(v*10))%4==0
-            for a,b in zip(line,line[1:]):
+            for a,b,length,cars in siding_sections(u,v,tail):
                 dx,dz=b[0]-a[0],b[1]-a[1]
-                length=math.hypot(dx,dz)
-                if length<1:continue
                 t=max(0.,min(1.,((x-a[0])*dx+(z-a[1])*dz)/(length*length)))
                 distance=math.hypot(a[0]+t*dx-x,a[1]+t*dz-z)
                 if distance>420:continue
@@ -104,26 +150,25 @@ def mesh(x,z,ground,face,field=None):
                     for at in range(1,int(length),1):
                         if math.hypot(a[0]+dx*at/length-x,a[1]+dz*at/length-z)>110:continue
                         panel([vertex(at+k,w,.13) for k,w in ((0,-1.18),(.21,-1.18),(.21,1.18),(0,1.18))],(.31,.27,.23))
-                if fill:
-                    for start in range(4,int(length)-18,20):
-                        tone=((.52,.24,.16),(.18,.32,.38),(.41,.43,.33))[(start//20)%3]
-                        for left,right,low,high,offset,end,color in ((-.92,.92,.17,.53,start+1.3,start+3.5,(.18,.18,.17)),
-                                (-.92,.92,.17,.53,start+14.5,start+16.7,(.18,.18,.17)),(-1.48,1.48,.45,.92,start,start+18,steel),
-                                (-1.22,1.22,.92,3.51,start+2.904,start+15.096,tone)):
-                            ring=[(offset,left),(end,left),(end,right),(offset,right)]
-                            top=[vertex(at,w,high) for at,w in ring]
-                            base=[vertex(at,w,low) for at,w in ring]
-                            panel(top,color)
-                            for i in range(4):
-                                panel((base[i-1],base[i],top[i],top[i-1]),tuple(c*.82 for c in color),
-                                      .283 if low==.92 else 0.)
-                        if math.hypot(a[0]+dx*(start+15)/length-x,a[1]+dz*(start+15)/length-z)<95:
-                            at=start+15.11
-                            # Four upright lock rods and a gasket between the paired doors.
-                            for side,w,tone in ((-.86,.024,steel),(-.25,.024,steel),(0,.018,(.14,.14,.13)),
-                                                (.25,.024,steel),(.86,.024,steel)):
-                                panel([vertex(at,side+offset,h) for offset,h in
-                                       ((-w,1.07),(w,1.07),(w,3.38),(-w,3.38))],tone)
+                for start in cars:
+                    tone=CONTAINER_COLORS[(start//20)%3]
+                    for left,right,low,high,offset,end,color in ((-.92,.92,.17,.53,start+1.3,start+3.5,(.18,.18,.17)),
+                            (-.92,.92,.17,.53,start+14.5,start+16.7,(.18,.18,.17)),(-1.48,1.48,.45,.92,start,start+18,steel),
+                            (-1.22,1.22,.92,3.51,start+2.904,start+15.096,tone)):
+                        ring=[(offset,left),(end,left),(end,right),(offset,right)]
+                        top=[vertex(at,w,high) for at,w in ring]
+                        base=[vertex(at,w,low) for at,w in ring]
+                        panel(top,color)
+                        for i in range(4):
+                            panel((base[i-1],base[i],top[i],top[i-1]),tuple(c*.82 for c in color),
+                                  .283 if low==.92 else 0.)
+                    if math.hypot(a[0]+dx*(start+15)/length-x,a[1]+dz*(start+15)/length-z)<95:
+                        at=start+15.11
+                        # Four upright lock rods and a gasket between the paired doors.
+                        for side,w,tone in ((-.86,.024,steel),(-.25,.024,steel),(0,.018,(.14,.14,.13)),
+                                            (.25,.024,steel),(.86,.024,steel)):
+                            panel([vertex(at,side+offset,h) for offset,h in
+                                   ((-w,1.07),(w,1.07),(w,3.38),(-w,3.38))],tone)
         elif kind in ('pole','street_lamp','switch','bollard'):
             if math.hypot(u-x,v-z)>380:continue
             if kind=='pole':

@@ -11,6 +11,27 @@ from pnw.terrain import location
 
 
 class PortActivityTests(unittest.TestCase):
+    def test_airborne_yard_shares_parked_containers_across_tile_boundary(self):
+        from unittest.mock import patch
+        from pnw import street_furniture as yard
+        inventory={'1,0':[['siding',480,0,560,0],['fence',480,0,560,0]]}
+        with patch.object(yard,'inventory',return_value=inventory), patch.object(yard,'yard_paving',return_value=()):
+            yard.flight_yard_cells.cache_clear()
+            self.addCleanup(yard.flight_yard_cells.cache_clear)
+            ground_faces=[]
+            yard.siding_cells.cache_clear()
+            self.addCleanup(yard.siding_cells.cache_clear)
+            yard.mesh(512,0,lambda *_:0.,lambda pts,*_:ground_faces.extend(pts))
+            flight_faces=[]
+            for tx in (0,1):
+                yard.flight_yard(tx,0,lambda *_:0.,lambda pts,*_:flight_faces.extend(pts))
+            ground_roofs={pt for pt in ground_faces if abs(pt[1]-3.51)<1e-6}
+            flight_roofs={pt for pt in flight_faces if abs(pt[1]-3.51)<1e-6}
+            self.assertEqual(len(ground_roofs),12)
+            self.assertEqual(ground_roofs,flight_roofs)
+            # Three ballast strips, plus five quads for each parked container.
+            self.assertEqual(len(flight_faces),(3+3*5)*6)
+
     def test_load_stays_with_spreader_then_trailer(self):
         x,z=location('sound',*port_work.BERTHS[0][:2])
         def actors(t):
