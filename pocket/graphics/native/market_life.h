@@ -1397,6 +1397,36 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     for(int side=-1;side<=1;side+=2)
      market_panel(side*.12f,2.46f,.112f,.077f,.053f,.01f,pose>.5f?1.f:.28f,pose>.5f?.58f:.19f,.025f);
    }
+  }else if(kind==68){
+   /* Free-roaming winter gear follows the sampled grade under the rider. */
+   glRotatef(-p[6],1,0,0);
+   if((int)pose==2){
+    for(int side=-1;side<=1;side+=2){
+     market_panel(.23f*side,0,0,.025f,.14f,.77f,.30f,.32f,.33f);
+     market_panel(.23f*side,.13f,0,.035f,.045f,.80f,.46f,.24f,.10f);
+    }
+    for(int j=-2;j<=2;j++)
+     market_panel(0,.17f,j*.25f,.30f,.045f,.105f,.75f,.43f,.18f);
+   }else{
+    for(int side=-1;side<=1;side+=2){
+     glPushMatrix();
+     glTranslatef(side*.14f,0,(int)pose==0?side*p[7]:0);
+     if((int)pose==0){
+      glBegin(GL_TRIANGLE_FAN);glColor3f(.17f,.29f,.32f);glVertex3f(0,.03f,0);
+      for(int j=0;j<=16;j++){
+       float angle=j*.3926991f;
+       glVertex3f(.12f*cosf(angle),.03f,.36f*sinf(angle));
+      }
+      glEnd();
+      market_panel(0,.035f,.035f,.092f,.028f,.045f,.84f,.34f,.09f);
+     }else{
+      market_panel(0,0,0,.055f,.026f,.79f,.12f,.50f,.62f);
+      glTranslatef(0,0,.79f);glRotatef(-18,1,0,0);
+      market_panel(0,0,.10f,.054f,.026f,.10f,.91f,.47f,.09f);
+     }
+     glPopMatrix();
+    }
+   }
   }else if(kind==67){
    const float vest[]={.80f,.90f,.12f};
    float hands[2][3]={{0}};

@@ -364,6 +364,10 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
         def ground_key(self,key):
             scene=self.pixel_scene
             if not scene or getattr(scene,'notebook',None) or getattr(scene,'album',None):return False
+            gear=getattr(scene,'winter_gear',None)
+            if gear and gear.kind!='Snowshoes' and key in ('space',' '):
+                scene.toggle_snow_brake()
+                return True
             if key in ('e','f') and ((key=='e' and getattr(scene,'outing',None)=='helicopter') or getattr(scene,'road',None) or getattr(scene,'outing',None) in ('market','tacoma') or (getattr(scene,'on_city_foot',lambda:False)() and (key=='f' or scene.outing!='hangar'))):
                 return scene.change_car()
             if key in ('p',']') and getattr(scene,'road',None) and scene.road.has_car_camera:
@@ -427,6 +431,10 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
         def key_event(self,key,kind,now):
             if self.pause_key(key,kind=='press'):return True
             scene=self.pixel_scene
+            gear=getattr(scene,'winter_gear',None)
+            if gear and gear.kind!='Snowshoes' and key in ('space',' '):
+                if kind=='press':scene.toggle_snow_brake()
+                return True
             if key in ('t','y') and scene and getattr(scene,'winch_truck',lambda:None)():
                 if kind=='press':self.ground_key(key)
                 return True

@@ -81,6 +81,15 @@ Traffic, weather and vehicle physics run on the normal game clock. Scenery
 coverage comes from the installed terrain and scenery packs. The routing graph
 can extend beyond their detailed roads and buildings.
 
+On foot outdoors, open **Pause → Winter gear** to equip **Snowshoes**, **Skis**
+or a **Sled** where you are standing. Select **Walk in boots** to pack the
+gear away. Snowshoes use walking controls and shorten your stride uphill.
+Face downhill and press **Space**, tap **Glide**, or press the controller's
+primary button to release the ski or sled brake. Use the same control to
+stop. Forward movement pushes off on level snow. Winter or Snow flurries
+reduces sliding friction. The Rainier slalom courses remain available in
+Mountain sports.
+
 To profile the complete northbound SR 99 drive, including traffic updates,
 scenery preparation, full Python collections, native draws and presentation,
 run the following. Recording ends when the car stops at the far exit. Closing the window early saves a partial trace. The summary reports intervals between driving frames for the whole outing and for uninterrupted driving with the game focused and its menus closed. The Perfetto trace records changes in focus and menus alongside vehicle speed, position and time spent checking traffic ahead. Omit `--autopilot` for a one-minute manual sample.

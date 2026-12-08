@@ -22,6 +22,7 @@ from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understo
 from pnw import fremont_troll, market_visit
 from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,MAX_DRIVE_STEP,traffic_step,vehicle_type,vehicle_paint
 from pnw.locomotion import FootGait
+from pnw.winter_gear import WinterGear
 from pnw import coastal_sites, ferries, rail
 from pnw.outings import AIRCRAFT,AIR_SPORTS,start_sport,HANGAR,BAYS,ExploreMenu,PauseMenu,regional_vehicle
 from pnw.hiking import HikeMenu, ReliefMap, bounds, region_field, summit_start
@@ -776,7 +777,15 @@ class RainierView:
         sprint=(1.1 if self.wind_down else 2.0) if self.run_toggle or self.shift_keys else 0.
         return max(self.paces[self.pace_index][1],sprint)
 
+    def toggle_snow_brake(self):
+        self.winter_gear.braked=not self.winter_gear.braked
+        self.pixel_dirty=True
+
     def jump(self):
+        gear=getattr(self,'winter_gear',None)
+        if gear and gear.kind!='Snowshoes':
+            self.toggle_snow_brake()
+            return
         if self.climb_trip or self.age-self.jump_at<.7:return
         if self.on_city_foot() and self.camera:
             target=self.climb_target(jumping=True)
@@ -792,6 +801,7 @@ class RainierView:
     def __init__(self,host):
         self.host=host
         self.ski=self.climb=None
+        self.winter_gear=None
         self.quality=RiverQuality()
         self.lighting_quality="Auto"
         self.stamina=1.
@@ -1643,6 +1653,7 @@ class RainierView:
             elif action=='dismount':self.dismount_bike()
             elif action=='remount':self.remount_bike()
             elif action=='jump':self.jump()
+            elif action=='snow-brake':self.toggle_snow_brake()
             elif action=='run':self.run_toggle=not self.run_toggle
             elif action=='ground-view':self.toggle_ground_view()
             elif self.ski:
@@ -1837,6 +1848,9 @@ class RainierView:
                 elif button in (13,14):self.notebook.turn_page(-1 if button==13 else 1)
                 self.pixel_dirty=True
             return
+        if button==0 and self.winter_gear and self.winter_gear.kind!='Snowshoes':
+            self.toggle_snow_brake()
+            return
         if button==0 and self.ferry_seat():return
         if self.road:
             if button in (7,2,10):self.vehicle_signal({7:'h',2:'j',10:'k'}[button])
@@ -1923,6 +1937,20 @@ class RainierView:
             scale=3.2*dt/max(1.,math.hypot(sideways,back))
             owner._translate(-back,sideways,scale)
 
+    def can_equip_winter_gear(self):
+        if not self.world or self.travel_job or self.road or self.bike or self.glider or self.climb or self.ski:
+            return False
+        if self.outing in ('scuba','wheel','hangar',*market_visit.FLOORS,*rail.RIDES.values(),*ferries.SERVICES):
+            return False
+        room=self.neighborhood.room if self.neighborhood else None
+        return not (room and self.camera and room.contains(*self.camera[:2]))
+
+    def equip_winter_gear(self,kind):
+        self.winter_gear=WinterGear(kind) if kind in WinterGear.choices else None
+        self.destination=None
+        self.trail.guiding=self.cruise=False
+        self.pixel_dirty=True
+
     def start_mountain_sport(self,label):
         if not getattr(self.world[0],'inset',None):
             self.travel_error='This activity needs the Rainier summit terrain.'
@@ -1992,6 +2020,7 @@ class RainierView:
         return self.asset_pool.submit(fn,*args)
 
     def release(self):
+        self.winter_gear=None
         if self.asset_pool:
             self.asset_pool.shutdown(wait=False,cancel_futures=True)
             self.asset_pool=None
@@ -2122,7 +2151,9 @@ class RainierView:
         if self.ski:return self.ski.controls(width,height)
         if self.climb:return self.climb.controls(width,height)
         buttons=sail_buttons+river_tools(width,height,self.lens,self.binoculars,self.zoom,self.regional)
-        if self.on_city_foot():buttons.append(('jump','Jump',(width-12,height-13,12,3)))
+        if self.winter_gear and self.winter_gear.kind!='Snowshoes':
+            buttons.append(('snow-brake','Glide' if self.winter_gear.braked else 'Brake',(0,height-5,10,3)))
+        elif self.on_city_foot():buttons.append(('jump','Jump',(width-12,height-13,12,3)))
         buttons.append(('run','Walk' if self.run_toggle else 'Run',(width-12,height-10,12,3)))
         buttons.append(('ground-view','View (0)',(width-12,height-7,12,3)))
         if self.on_city_foot() and not (self.lens or self.binoculars):
@@ -2302,6 +2333,7 @@ class RainierView:
                     if bridges:bridges.live_height=self.terrain_height
                     if walls:walls.height_offset=self.baked_offset
                 arrived=True
+                self.winter_gear=None
                 self.walk_bridges=None
                 self.regional=True
                 self.lens=self.binoculars=False
@@ -2680,6 +2712,16 @@ class RainierView:
             self.cue=4;self.cruise=False
         elif len(self.trail.picked)>before:self.cue=len(self.trail.picked)
         self.last_tick=now
+        gear=self.winter_gear
+        if gear and (arriving or not self.can_equip_winter_gear()):
+            self.winter_gear=None
+        elif gear and self.camera and not self.notebook:
+            x,z=self.camera[:2]
+            origin=self.world[1]
+            def gear_height(u,v):
+                return self.walk_height(u+origin.x,v+origin.z)
+            owner.x,owner.z=gear.advance((x,z),(owner.x-x,owner.z-z),owner.yaw,dt,
+                                         gear_height,self.season==2 or self.weather==6)
         if not preview and not (self.glider and self.outing in AIRCRAFT):
             west,east,south,north=bounds(self.world[0])
             if self.world[0].nx==241 and self.world[0].nz==289:
@@ -3673,6 +3715,14 @@ class RainierView:
             bx,bz,bh,_=self.parked_bike.advance(0.,ground)
             if math.hypot(x-bx,z-bz)<140:
                 poses=poses[:actor_limit-1]+[(13,bx,ground(bx,bz)-origin.y,bz,math.degrees(bh),0.,0.)]
+        gear=self.winter_gear
+        if gear:
+            gx,gz=x+origin.x,z+origin.z
+            sn,cs=math.sin(yaw),math.cos(yaw)
+            grade=(ground(gx+sn,gz+cs)-ground(gx-sn,gz-cs))*.5
+            poses=poses[:actor_limit-2]+[(68,x,ground(gx,gz)-origin.y+.04,z,math.degrees(yaw),
+                                         WinterGear.choices.index(gear.kind),math.degrees(math.atan(grade)))]
+            if gear.kind=='Sled':eye-=.55
         inside_shop=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z) and self.on_city_foot()
         if self.third_person and not (inside_shop or self.road or self.glider or self.lens or self.binoculars or self.shutter
                                       or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values())):
@@ -3682,7 +3732,14 @@ class RainierView:
                 poses=poses[:actor_limit-1]+[(13,x,foot,z,math.degrees(yaw),160.,0.)]
                 vehicle_motion=((13,x,z),self.bike.fork,self.bike.bank+self.bike.pedal_sway,0.)
             else:
-                poses=poses[:actor_limit-1]+[(0,x,foot,z,math.degrees(self.gait.heading),self.gait.phase,65538)]
+                body_heading=yaw if gear else self.gait.heading
+                phase=40. if gear and gear.kind=='Sled' else 12. if gear and gear.kind=='Skis' else self.gait.phase
+                identity=65538
+                if gear:
+                    foot=ground(gx,gz)-origin.y+.06
+                    if gear.kind!='Snowshoes':identity=2  # Use the planted or seated pose.
+                    if gear.kind=='Sled':foot-=.32
+                poses=poses[:actor_limit-1]+[(0,x,foot,z,math.degrees(body_heading),phase,identity)]
             motion=ctx.lib.pocket_scene_avatar_motion
             motion.argtypes=[C.c_void_p]+[C.c_float]*7
             motion.restype=None
@@ -3839,6 +3896,8 @@ class RainierView:
                 elif pose[0] in (0,1) and sound_region and self.outing not in (*ferries.SERVICES,*market_visit.FLOORS):
                     px,pz=pose[1],pose[3]
                     slopes=(ground(px+.5,pz)-ground(px-.5,pz),ground(px,pz+.5)-ground(px,pz-.5))
+                if pose[0]==68:
+                    slopes=(.22*self.gait.weight*math.sin(self.gait.phase*math.tau/12),0.)
                 if pose[0]==8 and self.outing in ferries.SERVICES:
                     slopes=(ferries.SERVICES[self.outing].wake(self.ride_time),0.)
                 packed.extend((*pose,*slopes))
@@ -3987,6 +4046,7 @@ class RainierView:
             if getattr(self.glider,'coastal_target',None):
                 ink.label(1,8,coastal_sites.navigation(self.glider.coastal_target,x,z)[:w-4],0xFFEDBF)
             if self.climb:self.climb.draw(ink,w-2,h-3)
+            if self.winter_gear:ink.label(1,2,self.winter_gear.kind,0xFFEDBF)
             if self.ski:self.ski.draw(ink,w-2,h-3,*self.frame_camera,lambda px,pz:self.walk_height(px,pz)-origin.y)
             for action,label,box in self.walk_tools(w-2,h-3):
                 if self.glider and self.glider.menu:

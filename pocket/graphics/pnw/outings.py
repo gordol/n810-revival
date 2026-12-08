@@ -1054,6 +1054,9 @@ class PauseMenu:
         self.choices=[]
 
     def rows(self):
+        if self.page=='Winter gear':
+            from pnw.winter_gear import WinterGear
+            return (*WinterGear.choices,'Walk in boots','Back')
         if self.page=='Controller':
             prefs=self.view.app_context.preferences
             return ('Sticks: '+prefs['stick-layout'],'Look: '+prefs['look-speed'],'Back')
@@ -1095,6 +1098,7 @@ class PauseMenu:
         flight=self.view.outing in AIRCRAFT and self.view.glider
         rows=('Resume','Controller','Flight controls','Flight guide')
         if self.view.outing in (*AIRCRAFT,'helicopter','boat',*coastal_sites.CRAFT):rows+=('Coastal navigation',)
+        if getattr(self.view,'can_equip_winter_gear',lambda:False)():return ('Resume','Winter gear','Controller',*sky)
         return rows+(('Leave aircraft',) if flight else ())+sky
 
     def lines(self,width):
@@ -1147,7 +1151,10 @@ class PauseMenu:
 
     def activate(self,direction=1):
         label=self.rows()[self.selected]
-        if self.page=='Choose route' and self.selected<len(self.choices):
+        if self.page=='Winter gear' and label!='Back':
+            self.view.equip_winter_gear(label)
+            self.view.resume_game()
+        elif self.page=='Choose route' and self.selected<len(self.choices):
             choice=self.choices[self.selected]
             route=tuple((x,z) for _,x,z in choice['points'])
             self.set_destination(self.requested_destination,route)
