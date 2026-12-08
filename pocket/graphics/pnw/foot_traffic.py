@@ -42,6 +42,60 @@ def journey(path,way,points):
     return route,distances
 
 
+@lru_cache(maxsize=48)
+def destination_paths(path,tx,tz):
+    """Short public walking routes near mapped entrances, owned by one tile."""
+    from collections import defaultdict
+    from contextlib import closing
+    sites=defaultdict(list)
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+        places=db.execute("SELECT data FROM features WHERE tx BETWEEN ? AND ? AND tz BETWEEN ? AND ? AND model='place'",
+                          (tx-1,tx+1,tz-1,tz+1))
+        for blob, in places:
+            x,z,_,category,*_=json.loads(zlib.decompress(blob))
+            terminal=category in ('amenity=ferry_terminal','amenity=bus_station','public_transport=station')
+            if not terminal and not (category.startswith('shop=') or category in (
+                    'public_transport=platform','amenity=cafe','amenity=restaurant','amenity=marketplace',
+                    'amenity=school','amenity=university','amenity=theatre','tourism=museum','leisure=stadium')):continue
+            x,z=x/10,z/10
+            radius=110 if terminal else 45
+            for i in range(math.floor((x-radius)/96),math.floor((x+radius)/96)+1):
+                for j in range(math.floor((z-radius)/96),math.floor((z+radius)/96)+1):
+                    sites[i,j].append((x,z,radius,terminal))
+    if not sites:return ()
+    blocks={}
+    for way,kind,line in tile(path,tx,tz):
+        if kind not in ('sidewalk','footway','pedestrian','path','steps'):continue
+        for k,(a,b) in enumerate(zip(line,line[1:])):
+            length=math.dist(a,b)
+            if length<15:continue
+            x,z=(a[0]+b[0])/2,(a[1]+b[1])/2
+            if (math.floor(x/512),math.floor(z/512))!=(tx,tz):continue
+            close=[(terminal,math.dist((u,v),(x,z)),u,v) for u,v,r,terminal in
+                   sites.get((math.floor(x/96),math.floor(z/96)),()) if math.dist((u,v),(x,z))<=r]
+            if not close:continue
+            terminal,distance,u,v=min(close,key=lambda item:(not item[0],item[1]))
+            if math.dist(a,(u,v))>math.dist(b,(u,v)):a,b=b,a
+            block=math.floor(x/64),math.floor(z/64)
+            rank=(not terminal,-min(5,len(close)),distance,-length,way,k)
+            if block not in blocks or rank<blocks[block][0]:
+                blocks[block]=(rank,way,k,a,b,length,terminal,3 if terminal else min(3,len(close)))
+    routes=[]
+    for _,way,k,a,b,length,terminal,count in blocks.values():
+        wave=()
+        if terminal:
+            from pnw.ferries import SERVICES
+            services=tuple((key,end) for key,service in SERVICES.items() for end in (0,1)
+                           if math.dist(a,service.landside(end)[:2])<190)
+            wave=(services,)
+        for i in range(count):
+            # Pair the way and segment without colliding with ordinary positive way IDs.
+            pair=way+k
+            identity=-1-4*(pair*(pair+1)//2+k)-i
+            routes.append((identity,(a,b),(0.,length),*wave))
+    return tuple(routes)
+
+
 @lru_cache(maxsize=12)
 def neighborhood_routes(path,cx,cz):
     candidates={}
@@ -50,14 +104,18 @@ def neighborhood_routes(path,cx,cz):
             for way,kind,points in tile(path,i,j):
                 if way%7 or kind in ('crossing','rail','cycleway') or way in candidates:continue
                 candidates[way]=points
-    return tuple((way,*journey(path,way,points)) for way,points in candidates.items())
+    trips=tuple((way,*journey(path,way,points)) for way,points in candidates.items())
+    return trips+tuple(route for i in range(cx-1,cx+2) for j in range(cz-1,cz+2)
+                      for route in destination_paths(path,i,j))
 
 
-def actors(x,z,age,ground,path=None,routes=None):
+def actors(x,z,age,ground,path=None,routes=None,sailing=None):
     from pnw.market_life import shopper
     if routes is None:routes=neighborhood_routes(path,math.floor(x/512),math.floor(z/512))
     walkers=[]
-    for way,line,ends in routes:
+    for way,line,ends,*wave in routes:
+        if way<0 and (max(line[0][0],line[-1][0])<x-136 or min(line[0][0],line[-1][0])>x+136
+                      or max(line[0][1],line[-1][1])<z-136 or min(line[0][1],line[-1][1])>z+136):continue
         length=ends[-1]
         if length<14:continue
         speed=1.15+(way%19)*.025
@@ -65,9 +123,26 @@ def actors(x,z,age,ground,path=None,routes=None):
         dwell=6+way%13
         half=walking+dwell
         clock=(age+(way*2654435761)%65521)%(2*half)
+        if wave:
+            # Travellers wait at the terminal end, then walk out in small groups.
+            # An active sailing uses its arrival clock at the matching port.
+            member=(-1-way)%4
+            group=(-1-way)//4
+            clock=(age+group%31-member*1.5)%(2*half)
+            if sailing:
+                from pnw.ferries import SERVICES,DOCK_TIME
+                for key,end in wave[0]:
+                    if key==sailing[0]:
+                        leg=SERVICES[key].crossing+DOCK_TIME
+                        elapsed=(sailing[1]-end*leg)%(2*leg)
+                        clock=min(2*half-1e-6,max(0.,elapsed-member*1.5))
+                        break
         direction=1 if clock<half else -1
         progress=min(length,(clock%half)*speed)
         at=progress if direction==1 else length-progress
+        if wave:
+            # Keep waiting passengers apart on a narrow approach at both ends.
+            at=max(member*1.35,min(length-member*1.35,at))
         k=min(len(line)-2,bisect_right(ends,at)-1)
         u,v=line[k];dx,dz=line[k+1][0]-u,line[k+1][1]-v
         span=math.hypot(dx,dz)
@@ -78,8 +153,10 @@ def actors(x,z,age,ground,path=None,routes=None):
         distance=math.hypot(u-x,v-z)
         if distance>135:continue
         pose=12.5 if progress>=length else progress*12/1.35%12
-        walkers.append((distance,(0,u,ground(u,v),v,math.degrees(math.atan2(direction*dx,direction*dz)),pose,shopper('footway',way))))
-    return [actor for _,actor in sorted(walkers)[:28]]
+        heading=math.degrees(math.atan2(direction*dx,direction*dz))
+        walkers.append((distance,way,u,v,heading,pose))
+    return [(0,u,ground(u,v),v,heading,pose,shopper('footway',way))
+            for _,way,u,v,heading,pose in sorted(walkers)[:28]]
 
 
 def draw_paths(path,cells,x,z,ground,face,limit):

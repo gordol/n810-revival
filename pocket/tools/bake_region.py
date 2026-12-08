@@ -10,11 +10,12 @@ import zlib
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
 from pnw.terrain import layout, pixel
+from bake_parking import Parking
 from bake_housing import ResidentialAreas
 from bake_walkways import sidewalk_quads,row_trees
 
 def place_type(props):
-    for key in ('shop','amenity','tourism','office','craft','leisure'):
+    for key in ('shop','amenity','tourism','office','craft','leisure','public_transport'):
         if props.get(key):
             return key+'='+str(props[key])
     primary=(props.get('categories') or {}).get('primary','')
@@ -44,6 +45,7 @@ def build(files,target,*,buildings=(),places=()):
     db=sqlite3.connect(target)
     db.execute('CREATE TABLE features (tx INTEGER,tz INTEGER,model TEXT,data BLOB)')
     housing=ResidentialAreas(db)
+    parking=Parking()
     counts=Counter()
     def store(x,z,kind,data):
         counts[kind]+=1
@@ -65,6 +67,7 @@ def build(files,target,*,buildings=(),places=()):
                 props=feature['properties'];geometry=feature['geometry']
                 if not geometry:continue
                 coords=geometry['coordinates'];kind=geometry['type']
+                parking.observe(props,kind,coords,project)
                 name=props.get('name') or (props.get('names') or {}).get('primary','')
                 if kind in ('Polygon','MultiPolygon'):
                     for polygon in coords if kind=='MultiPolygon' else [coords]:
@@ -91,6 +94,8 @@ def build(files,target,*,buildings=(),places=()):
                     label=name or props.get('brand') or ''
                     if not label and props.get('shop') not in (None,'yes','vacant'):
                         label=props['shop'].replace('_',' ').title()
+                    if not label and category in ('amenity=ferry_terminal','public_transport=station','public_transport=platform','amenity=bus_station'):
+                        label=category.split('=')[1].replace('_',' ').title()
                     if label:
                         anchor=None
                         if kind=='Point':anchor=coords[:2]
@@ -118,17 +123,23 @@ def build(files,target,*,buildings=(),places=()):
                         x=sum(p[0] for p in ring)//len(ring);z=sum(p[1] for p in ring)//len(ring)
                         model='garage' if props.get('parking')=='multi-storey' else 'building'
                         row=[round(height,1),[[px-x,pz-z] for px,pz in ring],x,z,len(polygon)==1]
-                        if props.get('building') in ('house','detached','bungalow','semidetached_house','terrace','cabin'):
-                            row.append({'home':props['building'],'roof':props.get('roof:shape',''),
-                                        'year':props.get('start_date','')})
+                        use=props.get('building:use') or props.get('building') or props.get('class') or ''
+                        tags={key:props[source] for key,source in (('wall_color','building:colour'),
+                              ('roof_color','roof:colour'),('roof','roof:shape')) if props.get(source)}
+                        if use in ('warehouse','industrial','manufacture','hangar'):
+                            tags['use']='industrial'
+                        if use in ('house','detached','bungalow','semidetached_house','terrace','cabin'):
+                            tags.update(home=use,year=props.get('start_date',''))
+                        if tags:row.append(tags)
                         record=store(x,z,model,row)
-                        if props.get('building')=='yes' and not category and height<=10 and len(polygon)==1:
+                        if use=='yes' and props.get('building')=='yes' and not category and height<=10 and len(polygon)==1:
                             # Exclude sheds, large buildings and long industrial footprints.
                             area=abs(sum(a*d-b*c for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1])))/200
                             xs,zs=zip(*ring)
                             if 55<=area<=240 and max(max(xs)-min(xs),max(zs)-min(zs))<=260:
                                 db.execute('INSERT INTO possible_homes VALUES(?,?,?)',(record.lastrowid,x,z))
     flush_walkways()
+    parking.finish(store)
     housing.finish(db)
     db.execute('CREATE INDEX tiles ON features(tx,tz)')
     db.commit();db.close()

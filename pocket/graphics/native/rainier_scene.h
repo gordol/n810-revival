@@ -250,6 +250,10 @@ static GLuint rainier_program(void){
   "col=mix(col,vec3(.72,.63,.40),corner*(.55+.23*noise(q*2.)));}"
   "if(richLight!=0 && regional==2 && abs(tint.a-.283)<.0001){float rib=(pos.x+pos.z)*23.;"
   "col*=.91+.12*cos(rib)*(1.-smoothstep(.4,3.,fwidth(rib)));}"
+  // Horizontal lap siding. The narrow shadow beneath a board fades with distance.
+  "if(regional==2 && abs(tint.a-.284)<.0001){float boards=pos.y*5.5;"
+  "float aa=fwidth(boards);float edge=1.-smoothstep(.03,.19+aa,fract(boards));"
+  "col*=1.+(.06-.30*edge)*(1.-smoothstep(.18,.9,aa));}"
   "if(regional==2 && abs(tint.a-.249)<.0001){vec2 p=pos.xz;"
   "float grit=(noise(p*15.)-.5)*(1.-smoothstep(.025,.11,length(fwidth(p))));"
   "float aggregate=texture2D(marketMaterials,p*.8).a;"

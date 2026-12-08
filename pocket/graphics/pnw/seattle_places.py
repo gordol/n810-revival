@@ -1820,6 +1820,19 @@ def waterfront_piers(height,quad):
             quad((a,b,(b[0],deck-1.2,b[2]),(a[0],deck-1.2,a[2])),(.31,.29,.24))
 
 
+def mapped_skyline_finishes(db,tx,tz):
+    """Read tagged exteriors for the static skyline from the same regional pack."""
+    import json,zlib
+    finishes={}
+    for kind,blob in db.execute("SELECT model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','house')",(tx,tz)):
+        row=json.loads(zlib.decompress(blob))
+        _,ring,cx,cz,solid,*metadata=row if len(row)>=5 else [*row,True]
+        if not (metadata or kind=='house'):continue
+        key=frozenset((cx+u,cz+v) for u,v in ring)
+        finishes[key]=(kind,metadata[0] if metadata else {},solid)
+    return finishes
+
+
 def sound_landmarks(height,quad,box):
     from pnw.terrain import location
     x,z=location('sound',47.2367,-122.4267)
@@ -1867,26 +1880,47 @@ def buildings(height,quad):
     import json
     source=Path(__file__).resolve().parents[1]/'assets/seattle/buildings.json'
     arcade=arcade_origin()
-    for way,(metric,value,outline,roof) in json.loads(source.read_text()).items():
-        if way=='12903132':continue  # Render the observation tower separately.
-        points=[location('sound',lat/1e7,lon/1e7) for lon,lat in outline]
-        cx=sum(x for x,_ in points)/len(points)
-        cz=sum(z for _,z in points)/len(points)
-        if math.dist((cx,cz),arcade)<65:continue
-        levels=value if metric=='building:levels' else None
-        rise=levels*3.15 if levels else value
-        base=height(cx,cz)
-        top=base+rise
-        facade=.229 if rise>=45 else .228
-        tone=((.47,.54,.56),(.62,.56,.48),(.53,.43,.36),(.63,.64,.61))[int(way)%4]
-        for (x,z),(ex,ez) in zip(points,points[1:]+points[:1]):
-            norm=math.hypot(ex-x,ez-z)
-            if norm==0:continue
-            light=.82+.13*(ex-x)/norm+.09*(ez-z)/norm
-            quad(((x,height(x,z)-1,z),(ex,height(ex,ez)-1,ez),(ex,top,ez),(x,top,z)),
-                 tuple(light*c for c in tone),facade if abs(ex-x)>=abs(ez-z) else facade-.002)
-        for a,b,c in zip(roof[::3],roof[1::3],roof[2::3]):
-            quad([(points[k][0],top,points[k][1]) for k in (a,b,c,c)],(.47,.48,.46))
+    from contextlib import closing
+    import sqlite3
+    from pnw.regional_scenery import database_path
+    def triangles(vertices,color,material):
+        for k in range(0,len(vertices),3):
+            a,b,c=vertices[k:k+3]
+            quad((a,b,c,c),color,material)
+    with closing(sqlite3.connect(database_path().resolve().as_uri()+'?mode=ro',uri=True)) as db:
+        @lru_cache(maxsize=128)
+        def finishes(tx,tz):return mapped_skyline_finishes(db,tx,tz)
+        for way,(metric,value,outline,roof) in json.loads(source.read_text()).items():
+            if way=='12903132':continue  # Render the observation tower separately.
+            points=[location('sound',lat/1e7,lon/1e7) for lon,lat in outline]
+            cx=sum(x for x,_ in points)/len(points)
+            cz=sum(z for _,z in points)/len(points)
+            if math.dist((cx,cz),arcade)<65:continue
+            key=frozenset((round(px*10),round(pz*10)) for px,pz in points)
+            # Use the same integer centroid as the feature baker at tile boundaries.
+            tile=(sum(round(px*10) for px,pz in points)//len(points)//5120,
+                  sum(round(pz*10) for px,pz in points)//len(points)//5120)
+            style=finishes(*tile).get(key)
+            levels=value if metric=='building:levels' else None
+            rise=levels*3.15 if levels else value
+            if style:
+                from pnw.regional_scenery import building_shell
+                kind,tags,solid=style
+                building_shell(kind,rise,round(cx*10),round(cz*10),points,height,triangles,tags,solid)
+                continue
+            base=height(cx,cz)
+            top=base+rise
+            facade=.229 if rise>=45 else .228
+            tone=((.47,.54,.56),(.62,.56,.48),(.53,.43,.36),(.63,.64,.61))[int(way)%4]
+            for (x,z),(ex,ez) in zip(points,points[1:]+points[:1]):
+                norm=math.hypot(ex-x,ez-z)
+                if norm==0:continue
+                light=.82+.13*(ex-x)/norm+.09*(ez-z)/norm
+                quad(((x,height(x,z)-1,z),(ex,height(ex,ez)-1,ez),(ex,top,ez),(x,top,z)),
+                     tuple(light*c for c in tone),facade if abs(ex-x)>=abs(ez-z) else facade-.002)
+            for a,b,c in zip(roof[::3],roof[1::3],roof[2::3]):
+                quad([(points[k][0],top,points[k][1]) for k in (a,b,c,c)],(.47,.48,.46))
+
 
 @lru_cache(maxsize=1)
 def market_shops():

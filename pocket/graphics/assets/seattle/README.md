@@ -125,10 +125,9 @@ From the checkout, run `make regional-scenery` to prepare the full regional
 pack. Desktop `make gui EXTRA="--outing sports-car"` and Termux
 `make mobile EXTRA="--outing sports-car"` install it automatically if missing.
 The first run downloads the Washington Geofabrik extract (about 350 MiB), clips
-it with osmium-tool, and installs the indexed database (about 271 MiB for the tested extract) in
+it with osmium-tool, and installs the indexed database (about 471 MiB for the tested version 22 extract) in
 the Pocket data directory. Allow 1 GiB of temporary free space. Later launches
-reuse the installed pack offline, including after a Git update. A default installation that predates the version 9 sidewalk and tree data upgrades once on launch. An explicitly selected POCKET_REGION_SCENERY file stays under user control. Run
-`make regional-scenery` explicitly to upgrade its format. New installations
+reuse the installed pack offline, including after a Git update. Default installations upgrade to the current format on launch. An explicitly selected `POCKET_REGION_SCENERY` file stays under user control. New installations
 retain the clipped source under `$XDG_CACHE_HOME/pocket/rainier-walk`
 (default `~/.cache/pocket/rainier-walk`) for offline rebuilds. Older installs
 need one download on their first explicit upgrade if that cache is missing. macOS uses Homebrew for osmium-tool and
@@ -146,6 +145,8 @@ Locality labels use nearby OpenStreetMap place nodes. The coordinates show the p
 Version 7 keeps business and amenity types on nearby Places destinations. The regional import reads named OSM shop, amenity, tourism, craft, leisure, and office nodes and areas, including multipolygons. Street-level scenery uses the tagged businesses inside a building footprint to select its storefronts. Cafés and markets have awnings, pharmacies have a cross, hotels have an entry canopy, and garages have a roll-up door. Signs use the mapped names.
 
 Version 8 keeps mapped house types, roof shapes, and construction dates when supplied. Small unclassified building footprints in mapped residential land use can receive generated house exteriors. Street-level windows and doors page with the neighborhood, while flight keeps the lower-detail shells. Small mapped gardens use their OSM outlines. County parcel boundaries and assessor records are outside this pack.
+
+Version 22 retains mapped building and roof colors and industrial use. Houses use mapped outlines, regional siding and sheltered entries. Warehouses use metal cladding and loading bays. Public paths near mapped destinations receive additional foot traffic. Surface lots and explicitly permitted parallel curbs supply parked cars, subject to mapped restrictions and the local actor budget.
 
 On foot, approach a regional storefront to open its entrance when the footprint has space for the room. Walk through the doorway to enter or leave. The windows look onto the same street, with its live vehicles and occasional pedestrians. One furnished room is resident at a time. Authored landmarks, buildings with courtyards, and frontages without sufficient depth retain their existing exteriors.
 

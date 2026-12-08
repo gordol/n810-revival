@@ -143,6 +143,30 @@ def sidewalk_outline(path,revision,corners):
 NEAR_BUILDING_VERTICES=3840
 
 
+@lru_cache(maxsize=64)
+def surface_parking(path,revision,tx,tz):
+    from contextlib import closing
+    from pnw.carriageways import rectangle,footprints,overlaps
+    slots=[]
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+        for blob, in db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='parking_slot'",(tx,tz)):
+            px,pz,heading,_=json.loads(zlib.decompress(blob))
+            x,z=px/10,pz/10
+            dx,dz=2.65*math.sin(heading),2.65*math.cos(heading)
+            car=rectangle(x-dx,z-dz,2*dx,2*dz,1.05)
+            if any(overlaps(car,road) for road in footprints(car,path)):continue
+            slots.append((('surface',px,pz),(x,z,heading)))
+    return tuple(slots)
+
+
+def shell_cost(kind,row):
+    n=len(row[1])
+    tags=row[5] if len(row)>5 else {}
+    if (len(row)<5 or row[4]) and (kind=='house' or tags.get('home')):
+        return n*(45 if tags.get('roof') in ('hipped','pyramidal') else 21)
+    return 9*n-6
+
+
 @lru_cache(maxsize=128)
 def flight_silhouettes(path,revision,tx,tz,near=False):
     """Select a repeatable set of low-detail features for each 512 m cell."""
@@ -179,7 +203,7 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
     remaining=1920
     for _,item in sorted(blocks.values(),key=lambda pair:(pair[1][1]*2654435761)%2**32):
         _,rowid,kind,row=item
-        cost=9*len(row[1])-6
+        cost=shell_cost(kind,row)
         if cost<=remaining:
             distributed.append((rowid,kind,row))
             remaining-=cost
@@ -187,7 +211,7 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
     landmarks=[]
     remaining=1320
     for _,rowid,kind,row in sorted(buildings):
-        cost=9*len(row[1])-6
+        cost=shell_cost(kind,row)
         if rowid not in included and cost<=remaining:
             landmarks.append((rowid,kind,row))
             remaining-=cost
@@ -202,7 +226,7 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
         # Favor usable buildings over tiny structures such as garden sheds.
         for _,rowid,kind,row in sorted(buildings,key=shell_priority):
             if rowid in included:continue
-            cost=9*len(row[1])-6
+            cost=shell_cost(kind,row)
             if cost<=remaining:
                 selected.append((rowid,kind,row))
                 remaining-=cost
@@ -214,20 +238,32 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
     return tuple(selected)
 
 
-def building_shell(kind,h,cx,cz,ring,ground,face):
+def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True):
+    from pnw.building_exteriors import mapped_color,warehouse
+    tags=tags or {}
+    if (kind=='house' or tags.get('home')) and solid_roof:
+        from pnw.homes import house
+        house(ring,roof_faces(ring),ground,face,h,cx*73+cz*19,tags,False)
+        return
+    triangles=roof_faces(ring) if solid_roof else ()
+    if tags.get('use')=='industrial':
+        warehouse(ring,triangles,ground,face,h,cx+cz,tags,False)
+        return
     top=ground(cx/10,cz/10)+h
     tone=((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60))[(cx+cz)%4]
     roof_color=(.42,.43,.42)
     if kind=='house':
         tone=((.44,.53,.49),(.63,.58,.48),(.43,.49,.54),(.69,.66,.56))[(cx*73+cz*19)%4]
         roof_color=(.30,.28,.26)
+    tone=mapped_color(tags.get('wall_color')) or tone
+    roof_color=mapped_color(tags.get('roof_color')) or roof_color
     for a,b in zip(ring,ring[1:]+ring[:1]):
         lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
         roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
         material=.229 if h>28 else .228
         if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
         face((lo,hi,roof_b,lo,roof_b,roof_a),tone,0. if kind=='house' else material)
-    for tri in roof_faces(ring):
+    for tri in triangles:
         face([(u,top,v) for u,v in tri],roof_color,0.)
 
 
@@ -257,7 +293,7 @@ def sightline_tile(path,revision,tx,tz,ground):
         h,outline,cx,cz=row[:4]
         ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
         if not occupies_arcade(ring,arcade_origin()):
-            building_shell(kind,h,cx,cz,ring,ground,face)
+            building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4])
     return FlightTile(memoryview(mesh))
 
 
@@ -948,6 +984,7 @@ class Neighborhood:
         for tx,tz in nearby:
             if obsolete and obsolete.is_set():return None
             load_places(tx,tz,True)
+            if flight_local is not False:self.parking.update(surface_parking(path,revision,tx,tz))
         woods=[point for key in nearby for point in woodland.get(key,())]
         trees=[];buildings={}
         def features():
@@ -1041,7 +1078,7 @@ class Neighborhood:
                         end=(px+.12*math.cos(b),y+h*.48,pz+.12*math.sin(b))
                         face((e,f,end,e,end,top),bark,0.)
                 continue
-            height,ring,cx,cz,roof,*metadata=row
+            height,ring,cx,cz,roof,*metadata=row if len(row)>=5 else [*row,True]
             px,pz=cx/10,cz/10
             if len(ring)>250:continue
             points=[(px+a/10,pz+b/10) for a,b in ring]
@@ -1074,6 +1111,12 @@ class Neighborhood:
                 house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0] if metadata else {},
                       not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and vertex_count()<240000)
                 continue
+            from pnw.building_exteriors import mapped_color,warehouse
+            tags=metadata[0] if metadata else {}
+            if tags.get('use')=='industrial' and not doors:
+                warehouse(points,roof_faces(points) if roof else (),ground,face,height,cx+cz,tags,
+                          not airborne and math.hypot(px-x,pz-z)<400)
+                continue
             top=ground(px,pz)+height
             if kind=='garage':
                 # Open ground floor with support columns around the perimeter.
@@ -1101,7 +1144,7 @@ class Neighborhood:
                         self.parking[cx,cz,j]=(u,v)
                 continue
             palette=((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60))
-            tone=palette[(cx+cz)%4]
+            tone=mapped_color(tags.get('wall_color')) or palette[(cx+cz)%4]
             for a,b in zip(points,points[1:]+points[:1]):
                 av=(a[0],ground(*a)-1,a[1]);bv=(b[0],ground(*b)-1,b[1])
                 at=(a[0],top,a[1]);bt=(b[0],top,b[1])
@@ -1112,6 +1155,7 @@ class Neighborhood:
                             for i in range(1,len(vs)-1):face((vs[0],vs[i],vs[i+1]),(.67,.65,.60),.260)
                 material=.229 if height>28 else .228
                 if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
+                if tags.get('use')=='industrial':material=.283
                 if self.room and doors and self.room in doors and self.room.edge==(a,b):
                     length=math.dist(a,b)
                     t=self.room.along
@@ -1136,7 +1180,7 @@ class Neighborhood:
                     from pnw.city_climbs import escape
                     ladder=escape(points,ground,top,face)
                     if ladder:self.escapes.append(ladder)
-                for tri in roof_faces(points):face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
+                for tri in roof_faces(points):face([(u,top,v) for u,v in tri],mapped_color(tags.get('roof_color')) or (.42,.43,.42),0.)
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
             local=(tx,tz) in nearby
@@ -1155,13 +1199,14 @@ class Neighborhood:
                     continue
                 h,outline,cx,cz,*_=row
                 if not 3<=len(outline)<=64:continue
-                if 9*len(outline)-6>budget:continue
+                cost=shell_cost(kind,row)
+                if cost>budget:continue
                 ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
                 from pnw.pike_market import occupies_arcade
                 from pnw.seattle_places import arcade_origin
                 if occupies_arcade(ring,arcade_origin()):continue
-                building_shell(kind,h,cx,cz,ring,ground,face)
-                budget-=9*len(outline)-6
+                building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4])
+                budget-=cost
         if airborne:
             from pnw.street_furniture import flight_yard
             for tx,tz in cells:flight_yard(tx,tz,ground,face)

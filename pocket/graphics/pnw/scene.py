@@ -830,6 +830,7 @@ class RainierView:
         self.wallet=20
         self.food_order=None
         self.parked_cars=[]
+        self.parking_cell=None
         self.winch=None
         self.hook_retry=0.
         self.parked_helicopter=None
@@ -1042,7 +1043,11 @@ class RainierView:
     def refresh_parked_cars(self,x,z):
         from pnw.outings import StreetRide
         from pnw.street_furniture import hire_points
-        slots=dict(self.neighborhood.parking)
+        slots={slot:value for slot,value in self.neighborhood.parking.items() if slot[0]!='surface'}
+        surface=((slot,value) for slot,value in self.neighborhood.parking.items()
+                 if slot[0]=='surface' and abs(value[0]-x)<350 and abs(value[1]-z)<350)
+        import heapq
+        slots.update(heapq.nsmallest(24,surface,key=lambda pair:math.dist(pair[1][:2],(x,z))))
         bx,bz,heading=fremont_troll.beetle_pose()
         if max(abs(x-bx),abs(z-bz))<800:
             slots[fremont_troll.BEETLE_SLOT]=bx,bz
@@ -1050,18 +1055,22 @@ class RainierView:
         self.parked_cars[:]=[car for car in self.parked_cars if getattr(car,'garage_slot',None) is None
                              or car.garage_slot in slots]
         occupied={getattr(car,'garage_slot',None) for car in self.parked_cars}
-        for slot,(u,v) in slots.items():
+        for slot,value in slots.items():
+            u,v=value[:2]
             if slot in occupied or slot in self.garage_taken:continue
             rental=slot[0] in ('bicycle','scooter')
             held_beetle=slot==fremont_troll.BEETLE_SLOT
             car=StreetRide('beetle' if held_beetle else slot[0] if rental else 'car')
-            car.x,car.z,car.heading,car.chase_heading=u,v,0.,0.
+            car.x,car.z=u,v
+            car.heading=car.chase_heading=value[2] if len(value)>2 else 0.
             if held_beetle:
                 car.heading=car.chase_heading=heading
                 car.paint=9
             elif not rental:
-                car.actor_kind=vehicle_type(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2],household=True)
-                car.paint=vehicle_paint(slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2])
+                identity=(slot[1]*73856093 ^ slot[2]*19349663 if slot[0]=='surface' else
+                          slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2])
+                car.actor_kind=vehicle_type(identity,household=True)
+                car.paint=vehicle_paint(identity)
             car.garage_slot=slot
             self.parked_cars.append(car)
 
@@ -1080,7 +1089,7 @@ class RainierView:
         ground=self.terrain_height(car.x,car.z)
         if car.bridge_roads:return car.bridge_roads.sample(car.x,car.z,ground)
         slot=getattr(car,'garage_slot',None)
-        if slot==fremont_troll.BEETLE_SLOT:return ground
+        if slot==fremont_troll.BEETLE_SLOT or slot and slot[0]=='surface':return ground
         return self.walk_height(car.x,car.z) if slot else ground
 
     def near_rental(self):
@@ -3211,8 +3220,11 @@ class RainierView:
             if stand is not None or magnified or self.optic_tiles_visible:
                 self.present_city_tiles(ctx,tiles)
             self.optic_tiles_visible=magnified
+            parking_cell=(math.floor(x/64),math.floor(z/64))
+            if not deep and (stand is not None or parking_cell!=self.parking_cell):
+                self.refresh_parked_cars(x,z)
+                self.parking_cell=parking_cell
             if stand is not None:
-                if not deep:self.refresh_parked_cars(x,z)
                 self.nearby_walls=prepared_walls or StreetObstacles(stand,len(stand)//7)
                 if not airborne and prepared_walls is None:
                     from pnw.street_furniture import fence_colliders
@@ -3496,7 +3508,8 @@ class RainierView:
                         gx,gz=self.golf.flag
                         reserved.extend(((49,gx,ground(gx,gz),gz,0,0,0),(50,bx,ground(bx,bz)+lift,bz,0,0,0)))
                     from pnw.foot_traffic import actors as foot_trips
-                    reserved.extend(foot_trips(x,z,self.age,pedestrian_ground,routes=self.neighborhood.foot_routes))
+                    sailing=(self.outing,self.ride_time) if self.outing in ferries.SERVICES else None
+                    reserved.extend(foot_trips(x,z,self.age,pedestrian_ground,routes=self.neighborhood.foot_routes,sailing=sailing))
                     reserved.extend(neighbors(x,z,self.age,self.season,pedestrian_ground,self.outing=='gameday'))
                 reserved.extend(coastal_sites.actors(x,z,self.age,terrain,(self.street_walls,self.nearby_walls)))
                 from pnw.airport_traffic import aircraft_near
@@ -3523,7 +3536,7 @@ class RainierView:
             if self.neighborhood and self.neighborhood.room:
                 reserved.append(self.neighborhood.room.walker(self.age,pedestrian_ground))
             parked_here=(car for car in self.parked_cars if not deep or getattr(car.bridge_roads,'deck',None)==viewer_deck)
-            for car in sorted(parked_here,key=lambda car:math.hypot(car.x-x,car.z-z))[:8]:
+            for car in sorted(parked_here,key=lambda car:math.hypot(car.x-x,car.z-z))[:24]:
                 if math.hypot(car.x-x,car.z-z)<350:
                     # A parked car keeps its own deck while the observer walks
                     # above or below it. Garage floors are set by the garage.

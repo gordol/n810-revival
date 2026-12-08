@@ -57,6 +57,14 @@ def side(a,b,p):
     return (b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])
 
 
+def overlaps(first,second):
+    """Two CCW convex road or vehicle footprints overlap unless an edge separates them."""
+    for polygon,other in ((first,second),(second,first)):
+        for a,b in zip(polygon,polygon[1:]+polygon[:1]):
+            if all(side(a,b,p)<=0 for p in other):return False
+    return True
+
+
 def contains(x,z,path):
     p=(x,z)
     return any(all(side(a,b,p)>=0 for a,b in zip(poly,poly[1:]+poly[:1]))

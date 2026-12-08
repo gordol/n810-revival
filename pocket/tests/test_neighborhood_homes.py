@@ -192,5 +192,8 @@ class HousingTests(unittest.TestCase):
                         tiles=region.sightline(0.,8.,1.8,ground)
                         if region.optic_job:region.optic_job.result(timeout=5.)
                     self.assertEqual(len(tiles),int(cx!=100))
-                    if tiles:self.assertEqual(len(tiles[0])//7,30)
+                    if tiles:
+                        heights=tiles[0][1::7]
+                        self.assertIn(17.,heights)
+                        self.assertTrue(any(10.<y<17. for y in heights))
                     self.assertFalse(region.sightline(3.14159,4.,1.8,ground))

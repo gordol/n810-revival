@@ -39,7 +39,7 @@ class RegionalWalkwayTests(unittest.TestCase):
         way=7
         line=((-400.,0.),(400.,0.))
         age=400/(1.15+(way%19)*.025)-(way*2654435761)%65521
-        with patch('pnw.foot_traffic.tile',return_value=((way,'path',line),)):
+        with patch('pnw.foot_traffic.tile',return_value=((way,'path',line),)), patch('pnw.foot_traffic.destination_paths',return_value=()):
             routes=neighborhood_routes('test-straight-path',0,0)
         with patch('pnw.foot_traffic.neighborhood_routes',side_effect=AssertionError('route lookup during draw')):
             walkers=actors(0,0,age,lambda *_:0.,routes=routes)
