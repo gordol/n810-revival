@@ -844,16 +844,15 @@ class Neighborhood:
             # In flight the same outer tile should show the same streets
             # regardless of how much geometry its neighbors contributed.
             distant_roads=not local and (len(segments)>64 if airborne else len(mesh)//7>=90000)
-            if distant_roads:
-                segments=tuple(row for row in segments if row[-1]>=4.5)
             if not segments and not road_quads and flight_local is None:continue
-            style_row=self.db.execute('SELECT data FROM road_styles WHERE tx=? AND tz=?',(tx,tz)).fetchone() if self.road_styles and local else None
+            style_row=self.db.execute('SELECT data FROM road_styles WHERE tx=? AND tz=?',(tx,tz)).fetchone() if self.road_styles and (local or flight_local is False) else None
             styles=zlib.decompress(style_row[0]) if style_row else ()
             from pnw.regional_roads import motorway_edges,road_joints
             edge_directions=motorway_edges(path,tx,tz) if styles else {}
             joints,mouths=road_joints(path,tx,tz)
             junctions={}
             for index,(ax,az,dx,dz,l2,w) in enumerate(segments):
+                if distant_roads and w<4.5:continue
                 length=math.sqrt(l2)
                 bx,bz=ax+dx,az+dz
                 a,b=(round(ax,1),round(az,1)),(round(bx,1),round(bz,1))
@@ -862,7 +861,7 @@ class Neighborhood:
                 enx,enz=-enx,-enz
                 if trim_a:junctions[a]=True
                 if trim_b:junctions[b]=True
-                if index<len(styles) and (len(mesh)-start_road)//7<9800:
+                if index<len(styles) and (local or w>=4.5) and (len(mesh)-start_road)//7<9800:
                     lanes=styles[index]&15
                     directed=styles[index]&16
                     direction=edge_directions.get(index) if directed else None
@@ -874,6 +873,7 @@ class Neighborhood:
                         center=not directed and divider==lanes//2
                         yellow=center or (edge and divider==(0 if direction==1 else lanes))
                         solid=center or edge
+                        if not local and not solid:continue
                         for start in range(0,math.ceil(length),64 if solid else 14):
                             end=min(length,start+(64 if solid else 4))
                             start=max(trim_a,start)

@@ -22,6 +22,37 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertIs(driving_lanes(),city)
         self.assertIs(driving_lanes(True),corridor)
 
+    def test_outer_flight_tile_keeps_divided_road_edges_after_filtering(self):
+        import sqlite3
+        import tempfile
+        import zlib
+        from pnw.regional_roads import SEGMENT
+        from pnw.regional_scenery import Neighborhood
+
+        # Narrow streets come first in the packed tile. Their omission must
+        # preserve the freeway's index in both style and direction tables.
+        segments=[SEGMENT.pack(100,k*10,300,k*10,24) for k in range(64)]
+        segments.append(SEGMENT.pack(500,1200,1800,1200,80))
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'scenery.sqlite'
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE features(tx,tz,model,data)')
+                for table,blob in [('road_tiles',b''.join(segments)),
+                                   ('road_styles',bytes([1]*64+[16+3]))]:
+                    db.execute(f'CREATE TABLE {table}(tx,tz,data)')
+                    db.execute(f'INSERT INTO {table} VALUES(0,0,?)',(zlib.compress(blob),))
+            with (patch('pnw.regional_scenery.database_path',return_value=path),
+                  patch('pnw.regional_roads.motorway_edges',return_value={64:1})):
+                neighborhood=Neighborhood()
+                try:
+                    mesh=neighborhood.update(256.,256.,lambda x,z:0.,airborne=True,flight_local=False)
+                    paint=[mesh[i:i+7] for i in range(0,len(mesh),7) if abs(mesh[i+1]-.064)<1e-5]
+                    self.assertTrue(any(abs(v[4]-.7)<1e-5 for v in paint))
+                    self.assertTrue(any(abs(v[4]-.85)<1e-5 for v in paint))
+                    self.assertTrue(all(7.5<abs(v[2]-120.)<8. for v in paint))
+                finally:
+                    neighborhood.close()
+
     def test_highway_crossing_uses_existing_cut_and_clears_lower_street(self):
         from pnw.seattle_places import highway_abutment_profile
         stations=range(0,121,10)
