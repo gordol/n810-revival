@@ -67,7 +67,6 @@ def start(key):
     return (a,b),(u,v)
 
 def mesh(x,z,field,ground,face):
-    if not connection():return
     west,south=field.origin.x,field.origin.z
     east,north=west+(field.nx-1)*field.dx,south+(field.nz-1)*field.dz
     def outside(u,v):return u<west or u>east or v<south or v>north
@@ -82,6 +81,7 @@ def mesh(x,z,field,ground,face):
             shade=min(.12,abs(pts[0][1]-pts[2][1])/900)
             color=(.17,.30+shade,.19) if max(p[1] for p in pts)>1 else (.13,.29,.32)
             face(tuple(pts[n] for n in (0,1,2,2,1,3)),color,.197)
+    if not connection():return
     road_segments=list(nearby(x,z))
     for a,b,u,v,ref in road_segments:
         if not outside((a+u)/2,(b+v)/2):continue

@@ -40,6 +40,12 @@ def prepare(source, root):
                                check=True,cwd=staging)
                 build(source,pack/'places.sqlite')
                 pack.rename(version)
+        receipt = version/'source.json'
+        if not receipt.is_file():
+            with tempfile.TemporaryDirectory(dir=root) as staging:
+                staged = Path(staging)/receipt.name
+                staged.write_text(json.dumps(dict(path=str(source),size=info.st_size,mtime_ns=info.st_mtime_ns)))
+                staged.replace(receipt)
         with tempfile.TemporaryDirectory(dir=root) as staging:
             link = Path(staging)/'current'
             link.symlink_to(key,target_is_directory=True)
@@ -112,7 +118,12 @@ def plan(args,root):
     if not 1<=args.route<=len(trips):
         raise ValueError('Choose one of the route numbers listed above')
     trip = trips[args.route-1]
-    args.output.write_text(json.dumps(dict(destination=name,points=itinerary(trip)),
+    geometry = itinerary(trip)
+    if getattr(args, 'scenery_output', None):
+        from trip_scenery import for_trip
+        scenery = for_trip([p[1:] for p in geometry], pack, args.source)
+        args.scenery_output.write_text(str(scenery))
+    args.output.write_text(json.dumps(dict(destination=name,points=geometry),
                                       separators=(',',':')))
 
 
@@ -126,6 +137,8 @@ if __name__=='__main__':
     drive.add_argument('--to',dest='end',required=True)
     drive.add_argument('--via',action='append',default=[])
     drive.add_argument('--route',type=int,default=1)
+    drive.add_argument('--scenery-output',type=Path,help='prepare and record the scenery pack for this drive')
+    drive.add_argument('--source',type=Path,help='OSM source for trip scenery')
     drive.add_argument('--depart',help='Local departure date and time, e.g. 2026-12-15T09:00')
     drive.add_argument('--output',type=Path,required=True)
     choices = sub.add_parser('choices')

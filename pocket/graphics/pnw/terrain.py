@@ -418,7 +418,6 @@ def installed_aerial(source,key,pixels,width,folder):
     if alpha.getextrema()==(255,255):
         return rgba.convert('RGB').tobytes()
     overview=sound_aerial()
-    if overview is None:raise ValueError('Aerial window extends beyond installed imagery')
     nx,nz=GRIDS['sound'][-2:]
     spacing=layout('sound')[2]
     x,z=(v*PATCH_STEP for v in key)
@@ -426,8 +425,14 @@ def installed_aerial(source,key,pixels,width,folder):
     box=tuple((.5+v/span)*size for v,span,size in (
         (x-width/2,(nx-1)*spacing,w),(z-width/2,(nz-1)*spacing,h),
         (x+width/2,(nx-1)*spacing,w),(z+width/2,(nz-1)*spacing,h)))
-    base=Image.frombytes('RGB',IMAGE_SIZE,bytes(overview))
-    base=base.transform((pixels,pixels),Image.Transform.EXTENT,box,Image.Resampling.BILINEAR)
+    # Keep the ground visible beyond both the local raster and the overview.
+    ground_color=(71,99,61)
+    if overview is None:
+        base=Image.new('RGB',(pixels,pixels),ground_color)
+    else:
+        base=Image.frombytes('RGB',IMAGE_SIZE,bytes(overview))
+        base=base.transform((pixels,pixels),Image.Transform.EXTENT,box,
+                            Image.Resampling.BILINEAR,fillcolor=ground_color)
     base.paste(rgba.convert('RGB'),mask=alpha)
     return base.tobytes()
 

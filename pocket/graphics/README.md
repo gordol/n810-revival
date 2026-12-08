@@ -83,9 +83,14 @@ to run the drive, nearby traffic and signals together at ½×, 1×, 2×, 4× or 
 The speedometer shows road speed. A slower leader, a red light or a tight turn
 can lengthen the trip. Heavy frames can also reduce the achieved simulation rate.
 Steering or braking returns control and the clock to normal speed. **P** re-engages
-autopilot when aligned with the route. Scenery
-coverage comes from the installed terrain and scenery packs. The routing graph
-can extend beyond their detailed roads and buildings.
+autopilot when aligned with the route.
+
+When a command-line trip leaves the default Sound scenery area, `make road-trip`
+bakes a local scenery pack along the itinerary using the routing graph’s OSM
+source. This includes mapped roads, bridge decks, traffic paths and buildings.
+Repeated drives through the same corridor reuse the pack. Keep the source PBF
+available for new trips. Elevation and photographic imagery depend on the
+installed terrain coverage.
 
 On foot outdoors, open **Pause → Winter gear** to equip **Snowshoes**, **Skis**
 or a **Sled** where you are standing. Select **Walk in boots** to pack the

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 pocket = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(pocket/'graphics'), str(pocket/'shell')]
+sys.path[:0] = [str(pocket/'graphics'), str(pocket/'shell'), str(pocket/'tools')]
 from pnw.outings import StreetRide
 from pnw.planned_trip import PlannedTrip
 from pnw.scene import RainierView
@@ -17,6 +17,38 @@ from pnw.vehicle_impact import Body
 
 
 class TripTests(unittest.TestCase):
+    def test_scenery_corridor_contains_the_whole_itinerary_in_either_direction(self):
+        from trip_scenery import corridor
+        from pnw.street_map import coordinates
+        route = [(84000., 10000.), (84000., 98000.), (146000., 112000.), (138000., 92000.)]
+        ring = corridor(route)['coordinates'][0]
+        self.assertEqual(ring, corridor(route[::-1])['coordinates'][0])
+        self.assertEqual(ring[0], ring[-1])
+        for a, b in zip(route, route[1:]):
+            for step in range(81):
+                lat, lon = coordinates(*(u+(v-u)*step/80 for u,v in zip(a,b)))
+                crossings = [x+(lat-y)*(u-x)/(v-y) for (x,y),(u,v) in zip(ring,ring[1:])
+                             if (y>lat)!=(v>lat)]
+                self.assertTrue(sum(x>lon for x in crossings)%2)
+
+    def test_cached_corridor_can_run_after_removing_the_source_extract(self):
+        from trip_scenery import for_trip
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            graph=root/'graph'
+            graph.mkdir()
+            source=root/'fictional.pbf'
+            source.touch()
+            info=source.stat()
+            (graph/'source.json').write_text(json.dumps(dict(path=str(source),size=info.st_size,mtime_ns=info.st_mtime_ns)))
+            points=[(100000.,0.),(104000.,4000.)]
+            with patch('trip_scenery.subprocess.run') as extract, patch('prepare_region.install',side_effect=lambda target,region:target.touch()) as bake:
+                first=for_trip(points,graph)
+                source.unlink()
+                self.assertEqual(for_trip(points,graph),first)
+            bake.assert_called_once()
+            extract.assert_called_once()
+
     def test_timed_file_sets_cruise_and_lane_without_moving_to_schedule(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/'trip.json'

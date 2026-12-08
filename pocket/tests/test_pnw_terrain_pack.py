@@ -64,6 +64,18 @@ class TerrainPackTests(unittest.TestCase):
                 self.assertGreater(rgb[2],240)
                 self.assertGreater(rgb[-3],240)
 
+    def test_missing_imagery_beyond_the_overview_keeps_ground_visible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            tile=Image.new('RGBA',(8,8),(0,0,0,0))
+            tile.putpixel((0,0),(160,170,180,255))
+            tile.save(folder/'aerial.tif')
+            for overview in (None, bytes([50])*(terrain.IMAGE_SIZE[0]*terrain.IMAGE_SIZE[1]*3)):
+                with patch.object(terrain.subprocess,'run'), patch.object(terrain,'sound_aerial',return_value=overview):
+                    rgb=terrain.installed_aerial('fictional-raster',(10000,10000),8,1280,folder)
+                self.assertEqual(rgb[:3],bytes((71,99,61)))
+                self.assertEqual(rgb[-24:-21],bytes((160,170,180)))
+
     def test_offline_misses_never_request_tiles(self):
         from pnw import stream_ground
         with tempfile.TemporaryDirectory() as tmp, patch('data_paths.rainier_cache',return_value=Path(tmp)), \

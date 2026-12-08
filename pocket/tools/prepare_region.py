@@ -192,7 +192,7 @@ def prepare(launch=False):
         install(target)
 
 
-def install(target):
+def install(target, region=None):
     with tempfile.TemporaryDirectory(dir=target.parent) as work:
         folder = Path(work)
         database = folder / 'region.sqlite'
@@ -203,7 +203,8 @@ def install(target):
             subprocess.run(['pkg', 'install', '-y', 'osmium-tool'], check=True)
         if not shutil.which('osmium'):
             raise SystemExit('Install osmium-tool and retry make regional-scenery.')
-        region = cached_region()
+        trip_region = region is not None
+        region = region or cached_region()
         features = folder / 'features.osm.pbf'
         subprocess.run(['osmium', 'tags-filter', region, 'wr/building', 'nwr/shop', 'nwr/amenity',
                         'nwr/tourism', 'nwr/office', 'nwr/craft', 'nwr/leisure', 'wr/landuse=residential', 'n/natural=tree', 'w/natural=tree_row',
@@ -211,7 +212,7 @@ def install(target):
                         'w/highway=residential,living_street,secondary,tertiary,unclassified','w/parking:left','w/parking:right','w/parking:both','w/parking:lane:left','w/parking:lane:right',
                         'w/parking:lane:both','w/highway=service','w/footway=crossing','n/highway=bus_stop,crossing',
                         'n/emergency=fire_hydrant','nwr/public_transport=station,platform','-o',features], check=True)
-        curbs = cached_inventory()
+        curbs = None if trip_region else cached_inventory()
         with subprocess.Popen(['osmium', 'export', features, '-f', 'geojsonseq'],
                               stdout=subprocess.PIPE) as export:
             try:
@@ -220,7 +221,7 @@ def install(target):
                 export.stdout.close()
             if export.wait():
                 raise SystemExit('Regional feature export failed.')
-        if not all(counts[k] for k in ('building', 'place', 'tree')):
+        if not trip_region and not all(counts[k] for k in ('building', 'place', 'tree')):
             raise SystemExit(f'Incomplete regional extract: {counts}')
         add_airport_roads(region, folder, database)
         add_regional_roads(region,folder,database)

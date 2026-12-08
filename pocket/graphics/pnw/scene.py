@@ -2631,7 +2631,10 @@ class RainierView:
                 if is_road_ride(kind):
                     if departure:self.road,self.flight_horizon=departure
                     else:self.road=StreetRide(kind)
-                    if self.road.bridge_roads:self.road.bridge_roads.live_height=self.terrain_height
+                    if self.road.bridge_roads:
+                        if self.road.trip and self.flight_horizon:
+                            self._elevation=self.flight_horizon.departure_surface(world[0])
+                        self.road.bridge_roads.live_height=self.terrain_height
                     if getattr(self,'pending_tow_test',False):
                         from pnw.road_recovery import stage_test_car
                         self.road.actor_kind=62
