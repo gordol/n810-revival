@@ -686,6 +686,14 @@ class StreetRide:
         if self.autopilot:self.autopilot=None
         else:self.cruise=not self.cruise
 
+    def maximum_speed(self):
+        maximum={'car':12.,'motorcycle':16.,'bicycle':6.,'scooter':5.5,'sports-car':62.}[self.kind]
+        maximum={61:32.,11:25.,12:29.,17:40.,62:32.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
+        if self.tunnel_drive and self.actor_kind==14:maximum=32.
+        if self.kind=='motorcycle':maximum=16.
+        if self.tuned:maximum*=1.12
+        return 0. if self.disabled else maximum*(1.-.60*self.damage**2)
+
     def advance(self,dt,sticks,traffic_speed=math.inf):
         steer=max(-1.,min(1.,sticks[0]+self.drag[0]+('right' in self.keys)-('left' in self.keys)))
         pedal=max(-1.,min(1.,-sticks[1]+self.drag[1]+('up' in self.keys)-('down' in self.keys)))
@@ -693,17 +701,13 @@ class StreetRide:
             self.autopilot=None
             self.cruise=False
             pedal=min(0.,pedal)
-        maximum={'car':12.,'motorcycle':16.,'bicycle':6.,'scooter':5.5,'sports-car':62.}[self.kind]
-        maximum={61:32.,11:25.,12:29.,17:40.,62:32.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
-        if self.tunnel_drive and self.actor_kind==14:maximum=32.
-        if self.kind=='motorcycle':maximum=16.
-        if self.tuned:maximum*=1.12
-        maximum=0. if self.disabled else maximum*(1.-.60*self.damage**2)
+        maximum=self.maximum_speed()
         target=(pedal if pedal else float(self.cruise))*maximum
         if self.autopilot:
             if abs(steer)>.12 or abs(pedal)>.12 or self.autopilot.route is not self.shop_route:
                 self.autopilot=None
             else:
+                self.autopilot.advance_lane(dt,self.speed)
                 command=self.autopilot.controls(self.x,self.z,self.heading,self.speed,traffic_speed)
                 if command is None:
                     self.autopilot=None

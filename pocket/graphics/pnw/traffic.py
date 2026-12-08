@@ -510,6 +510,17 @@ def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,cl
     return clearance
 
 
+def following_speed(speed,pace,gap):
+    closing=max(0.,speed-pace)
+    safe=math.sqrt(max(0.,pace**2+5.*(gap-.65*closing)))
+    if pace>0.:
+        following=pace+max(-1.,(gap-1.2*speed)*.35)
+        # Creating headway is a gradual speed adjustment. Only
+        # the stopping-distance bound may demand hard braking.
+        safe=min(safe,max(0.,speed-1.5,following))
+    return safe
+
+
 class Traffic:
     def __init__(self,submit=None):
         self.submit=submit
@@ -1172,10 +1183,133 @@ class Traffic:
         self.visible=sorted(visible)
         return self.visible
 
-    def driving_speed_limit(self,road,height,parked):
+    def passing_section(self,pilot,roads):
+        """Find the stretch of the itinerary that follows this directed motorway."""
+        a=pilot.route[pilot.leg]
+        cell=math.floor(a[0]/256),math.floor(a[1]/256)
+        for direction in self.by_cell.get(cell,()):
+            path=self.network[direction]
+            if not path.motorway:continue
+            spans,ends,cells=path
+            for first in cells.get(cell,()):
+                x,z,_,_,_,lanes,deck=spans[first]
+                if lanes<2 or math.dist(a,(x,z))>.15:continue
+                if roads and roads.outgoing_lane_taper(deck,lanes):continue
+                # End the passing zone before the itinerary branches, a lane
+                # drops, or the mapped way ends. Never include a pullout.
+                stop=first
+                for j in range(first,len(spans)):
+                    leg=pilot.leg+j-first
+                    if leg+1>=len(pilot.route):break
+                    u,v,sn,cs,at,count,level=spans[j]
+                    length=ends[j]-at
+                    if count!=lanes or level!=deck or math.dist(pilot.route[leg+1],(u+sn*length,v+cs*length))>.15:break
+                    stop=j+1
+                if stop>first:
+                    return path,range(pilot.leg,pilot.leg+stop-first),first,ends[stop-1]
+        return None
+
+    def passing_gaps(self,road,height,parked,length,path,station,deck,centers,horizon):
+        spans,ends,_=path
+        front=[math.inf,math.inf]
+        rear=[math.inf,math.inf]
+        pace=[0.,0.]
+        rear_pace=[0.,0.]
+        rear_reach=max(125.,45.*1.1+(45.-road.speed)*3.)
+        # Classify other vehicles against the curved road including its part
+        # behind the player. A vehicle astride a stripe occupies both lanes.
+        lo=bisect_left(ends,station-rear_reach)
+        hi=min(len(spans),bisect_left(ends,station+horizon+35.)+1)
+        for group in (self.bodies.values(),self.wrecks.values(),parked):
+            for body in group:
+                if math.hypot(body.x-road.x,body.z-road.z)>max(rear_reach,horizon+35.)+body.length:continue
+                if (deck is None or deck<0 or deck!=getattr(body,'deck',None)) and abs(body.elevation-height)>2.7:continue
+                best=math.inf
+                candidate=None
+                for j in range(lo,hi):
+                    u,v,sn,cs,at,_,_=spans[j]
+                    ux,uz=body.x-u,body.z-v
+                    along=ux*sn+uz*cs
+                    offset=ux*cs-uz*sn
+                    beyond=max(-along,along-(ends[j]-at),0.)
+                    distance=offset*offset+beyond*beyond
+                    if distance<best:
+                        best=distance
+                        candidate=at+along-station,offset,sn,cs
+                if candidate is None:continue
+                ahead,offset,sn,cs=candidate
+                alignment=body.heading-math.atan2(sn,cs)
+                aligned,sideways=abs(math.cos(alignment)),abs(math.sin(alignment))
+                lateral=aligned*body.radius+sideways*body.length
+                gap=abs(ahead)-length-aligned*body.length-sideways*body.radius
+                speed=body.vx*sn+body.vz*cs
+                for i,center in enumerate(centers):
+                    if abs(offset-center)>1.25+lateral:continue
+                    if ahead>=0 and gap<front[i]:front[i],pace[i]=gap,speed
+                    if ahead<0 and gap<rear[i]:rear[i],rear_pace[i]=gap,speed
+        return front,pace,rear,rear_pace
+
+    def choose_passing_lane(self,road,height,parked,length,load=None):
+        pilot=road.autopilot
+        section=pilot.pass_section
+        entering=section is None or pilot.leg not in section[1]
+        if entering:
+            section=pilot.pass_section=self.passing_section(pilot,road.bridge_roads)
+        pilot.merge_speed=math.inf
+        if section is None or pilot.pickup:
+            pilot.passing=False
+            pilot.lane_target=1.4
+            return
+        path,legs,first,end=section
+        segment=first+pilot.leg-legs.start
+        x,z,dx,dz,start,count,deck=path[0][segment]
+        station=start+(road.x-x)*dx+(road.z-z)*dz
+        remaining=end-station
+        right=(count-1)*1.8
+        centers=(right,right-3.6)
+        if entering:
+            lateral=(road.x-x)*dz-(road.z-z)*dx
+            pilot.passing=lateral<right-1.8
+            pilot.lane_offset=max(centers[1],min(right,lateral))
+        desired=road.maximum_speed()
+        if not pilot.vehicle_max:desired=min(desired,pilot.limits[pilot.leg])
+        horizon=max(40.,road.speed*2.5)
+        front,pace,rear,rear_pace=self.passing_gaps(road,height,parked,length,path,station,deck,centers,horizon)
+        if load:
+            tail=math.hypot(road.x-load.x,road.z-load.z)+BODY_SIZE.get(load.actor_kind,(2.2,1.45))[0]
+            rear=[gap-max(0.,tail-length) for gap in rear]
+        def clear(i):
+            return (front[i]>max(10.,road.speed*1.1+(road.speed-pace[i])*2.)
+                    and rear[i]>max(9.,rear_pace[i]*1.1+(rear_pace[i]-road.speed)*3.))
+        finishing=remaining<max(95.,road.speed*5.)
+        if pilot.passing:
+            if clear(0) and (finishing or front[0]>horizon or pace[0]>=desired):
+                pilot.passing=False
+            elif finishing:
+                pilot.merge_speed=math.sqrt(5.*max(0.,remaining-10.))
+        elif (not finishing and station>max(45.,road.speed*3.) and
+                front[0]<horizon and pace[0]+1.5<desired and clear(1) and
+                (front[1]>horizon or pace[1]>pace[0]+1.5)):
+            pilot.passing=True
+        target=int(pilot.passing)
+        pilot.lane_target=centers[target]
+        if legs.stop==len(pilot.route)-1 and remaining<25. and not pilot.passing:
+            pilot.lane_target=1.4+(right-1.4)*max(0.,remaining/25.)
+        # Until we have crossed the stripe, the ordinary forward scan still
+        # sees the old lane. Also brake for traffic in the receiving lane.
+        if abs(pilot.lane_offset-centers[target])>.3 and front[target]<math.inf:
+            safe=following_speed(road.speed,max(0.,pace[target]),front[target]-4.)
+            pilot.merge_speed=min(pilot.merge_speed,safe)
+
+    def driving_speed_limit(self,road,height,parked,load=None):
         length=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]
+        pilot=road.autopilot
+        if pilot.lane_check<=0:
+            parked=tuple(parked)
+            self.choose_passing_lane(road,height,parked,length,load)
+            pilot.lane_check=.25
         bar=signal_clearance(self.signals,road.x,road.z,height,road.heading,road.speed,length,0.,0.,math.inf)
-        limit=math.sqrt(5.*max(0.,bar-2.))
+        limit=min(pilot.merge_speed,math.sqrt(5.*max(0.,bar-2.)))
         reach=max(35.,road.speed**2/5.+15.)
         lane=road.autopilot.lane_ahead(road.x,road.z,reach)
         deck=getattr(road.bridge_roads,'deck',None)
@@ -1199,14 +1333,7 @@ class Traffic:
                     pace=max(0.,body.vx*dx+body.vz*dz)
                     # Match a moving leader. Open a short following gap gradually
                     # when speeds already match, and brake for actual closure.
-                    closing=max(0.,road.speed-pace)
-                    safe=math.sqrt(max(0.,pace**2+5.*(gap-.65*closing)))
-                    if pace>0.:
-                        following=pace+max(-1.,(gap-1.2*road.speed)*.35)
-                        # Creating headway is a gradual speed adjustment. Only
-                        # the stopping-distance bound may demand hard braking.
-                        safe=min(safe,max(0.,road.speed-1.5,following))
-                    limit=min(limit,safe)
+                    limit=min(limit,following_speed(road.speed,pace,gap))
                     break
         return limit
 

@@ -47,6 +47,12 @@ class RouteDriver:
         self.exit_speeds=[0.]*len(self.limits)
         self.corner_exits=[0.]*len(self.limits)
         self.pickup=None
+        self.lane_offset=1.4
+        self.lane_target=1.4
+        self.passing=False
+        self.lane_check=0.
+        self.pass_section=None
+        self.merge_speed=math.inf
         self.remaining=[0.]*len(route)
         for i in range(len(route)-2,-1,-1):
             length=math.dist(route[i],route[i+1])
@@ -68,6 +74,11 @@ class RouteDriver:
             if gap<=8 and math.cos(heading-angle)>.35:choices.append((gap,i))
         self.leg=min(choices)[1] if choices else None
 
+    def advance_lane(self,dt,speed):
+        self.lane_check-=dt
+        step=dt*min(1.3,.4+.05*abs(speed))
+        self.lane_offset+=max(-step,min(step,self.lane_target-self.lane_offset))
+
     def lane_ahead(self,x,z,reach):
         """Lane segments ahead, with distance measured from the center of the car."""
         lane=[]
@@ -78,8 +89,8 @@ class RouteDriver:
             dx,dz=b[0]-a[0],b[1]-a[1]
             length=math.hypot(dx,dz)
             if not length:continue
-            # The same right-hand lane offset used by the steering lookahead.
-            ex,ez=b[0]+1.4*dz/length,b[1]-1.4*dx/length
+            # Follow the lateral offset used by the steering lookahead.
+            ex,ez=b[0]+self.lane_offset*dz/length,b[1]-self.lane_offset*dx/length
             lx,lz=ex-u,ez-v
             span=math.hypot(lx,lz)
             if span<.1 or lx*dx+lz*dz<=0.:continue
@@ -121,9 +132,9 @@ class RouteDriver:
         length=math.dist(a,b)
         if length==0:return None
         dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
-        # Aim inside the right-hand travel lane, including at the final curb.
-        tx+=dx*min(left,ahead)+1.4*dz
-        tz+=dz*min(left,ahead)-1.4*dx
+        # The clearance scan and steering follow the same lateral target.
+        tx+=dx*min(left,ahead)+self.lane_offset*dz
+        tz+=dz*min(left,ahead)-self.lane_offset*dx
         angle=math.remainder(math.atan2(tx-x,tz-z)-heading,math.tau)
         if remaining<1.5 and abs(speed)<.35:return None
         # Pure pursuit curvature depends on both bearing and lookahead distance.

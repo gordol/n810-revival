@@ -66,6 +66,73 @@ class TrafficDriveTests(unittest.TestCase):
             self.assertGreater(lead.z-road.z,4.7)
         self.assertLess(road.speed,.1)
 
+    def test_autopilot_waits_for_fast_passer_then_overtakes_and_returns(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        ride=StreetRide('sr99-northbound')
+        ride.shop_route=ride.route=((0.,0.),(0.,350.),(0.,1200.))
+        ride.x,ride.z,ride.heading,ride.speed=1.8,170.,0.,22.
+        ride.toggle_autopilot()
+        sim=traffic.Traffic()
+        path=traffic.make_route(ride.route,lane_count=2,motorway=True)
+        sim.network={7:path}
+        sim.by_cell={cell:[7] for cell in path[2]}
+        leader=Body(1.8,210.,0.,0.,12.,0.,1500.,2.3,.95)
+        passer=Body(-1.8,147.,0.,0.,31.,0.,1500.,2.3,.95)
+        sim.bodies={0:leader,1:passer}
+        passed=False
+        returned=False
+        for _ in range(650):
+            ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,()))
+            for vehicle in (leader,passer):
+                vehicle.z+=vehicle.vz*.05
+                if abs(ride.z-vehicle.z)<4.6:self.assertGreater(abs(ride.x-vehicle.x),1.9)
+            if passer.z<ride.z+4.6:self.assertGreater(ride.x,.9)
+            if ride.z>leader.z and ride.x<-.9:passed=True
+            if passed and ride.x>1.4:returned=True
+        self.assertTrue(passed)
+        self.assertTrue(returned)
+        self.assertGreater(ride.speed,leader.vz+5.)
+
+    def test_engaging_in_passing_lane_waits_for_clearance_to_return(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        ride=StreetRide('sr99-northbound')
+        ride.shop_route=ride.route=((0.,0.),(0.,400.))
+        ride.x,ride.z,ride.heading,ride.speed=-1.8,240.,0.,20.
+        ride.toggle_autopilot()
+        path=traffic.make_route(ride.route,lane_count=2,motorway=True)
+        sim=traffic.Traffic()
+        sim.network={7:path}
+        sim.by_cell={cell:[7] for cell in path[2]}
+        alongside=Body(1.8,239.,0.,0.,20.,0.,1500.,2.3,.95)
+        sim.choose_passing_lane(ride,0.,(alongside,),2.3)
+        self.assertEqual(ride.autopilot.lane_target,-1.8)
+        alongside.z=170.
+        sim.choose_passing_lane(ride,0.,(alongside,),2.3)
+        self.assertEqual(ride.autopilot.lane_target,1.8)
+
+    def test_autopilot_requires_a_continuing_same_direction_through_lane(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        ride=StreetRide('sr99-northbound')
+        ride.shop_route=ride.route=((0.,0.),(0.,400.))
+        ride.x,ride.z,ride.heading,ride.speed=1.8,175.,0.,20.
+        ride.toggle_autopilot()
+        sim=traffic.Traffic()
+        leader=Body(1.8,205.,0.,0.,9.,0.,1500.,2.3,.95)
+        for count,motorway,reverse,station in ((0,True,False,175.),(1,True,False,175.),
+                (2,False,False,175.),(2,True,True,175.),(2,True,False,345.)):
+            with self.subTest(count=count,motorway=motorway,reverse=reverse,station=station):
+                ride.z=station
+                leader.z=station+30.
+                path=traffic.make_route(ride.route[::-1] if reverse else ride.route,
+                                        lane_count=count,motorway=motorway)
+                sim.network={7:path}
+                sim.by_cell={cell:[7] for cell in path[2]}
+                sim.choose_passing_lane(ride,0.,(leader,),2.3)
+                self.assertFalse(ride.autopilot.passing)
+
     def test_motorcycle_offset_in_the_merge_lane_is_detected_early(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

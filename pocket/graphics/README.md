@@ -34,7 +34,7 @@ to take over. You can also add `--autopilot` to the SR 99 profiling command belo
 
 To drive the recovery truck, run `make gui EXTRA="--outing sr99-northbound --tow-test"`.
 You start in the wrecker. Autopilot reverses to hook a disabled sedan, then heads
-for the tunnel exit. You can take the wheel during pickup or towing. Starting an outing with autopilot selects **Vehicle max** on clear pavement.
+for the tunnel exit. You can take the wheel during pickup or towing. Starting an outing with autopilot selects **Vehicle max** on clear pavement. On a mapped multilane freeway, autopilot checks for a gap to the left to pass slower traffic and returns right when clear.
 Press **]** or use **Pause → Driving controls → Autopilot speed** to switch between
 **Vehicle max** and **Route speed**. Route speed targets 55 mph on SR 99 and up to
 10 mph over the posted speed on other mapped freeways. Both modes slow for bends, traffic and stops.

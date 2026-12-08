@@ -2487,8 +2487,10 @@ class RainierView:
             patrol_before=road.patrol
             traffic_speed=math.inf
             if road.autopilot:
-                parked=(b for _,b in self.service_bodies(*old,max(65.,road.speed**2/5.+15.)))
-                traffic_speed=self.traffic.driving_speed_limit(road,self.walk_height(*old),parked)
+                load=self.winch.load if self.winch and self.winch.truck is road else None
+                parked=(b for car,b in self.service_bodies(*old,max(65.,road.speed**2/5.+15.))
+                        if load is None or car is not load)
+                traffic_speed=self.traffic.driving_speed_limit(road,self.walk_height(*old),parked,load)
             owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks,traffic_speed)
             if (road.actor_kind==62 and -2.<=road.speed<-.05 and self.age>=self.hook_retry
                     and not (self.winch and self.winch.load)):
