@@ -59,7 +59,7 @@ and alerts a patrol when you are driving. Stay near the scene to see the respons
 status, assessment and transport. For a fatal impact, the medical crew calls a
 coroner after assessing the pedestrian.
 
-For longer drives, build the offline driving graph from OpenStreetMap and replay
+For longer drives, build the offline driving graph from OpenStreetMap and drive
 a trip. The default extract is Washington. Supply another region with
 `make road-trip-index OSM_PBF=/absolute/path/region.osm.pbf`. Preparation
 needs osmium-tool, disk space for the extract and graph, and a Python supported
@@ -78,11 +78,12 @@ distance and estimated time. Use `ROUTE=2` to select a listed alternative or
 `VIA` to require a stop. In a car, Places offers the available route choices
 after a search. The tunnel planner retains the current road deck.
 
-Replay follows the route geometry at its offline estimated travel times. At
-12× a three-hour itinerary plays in 15 minutes. Use **Pause → Driving controls**
-to cycle ½×, 1×, 2×, 4× and 12×. Steering hands control back to the driver.
-**P** engages the traffic-aware driving autopilot when aligned with the route.
-Traffic, weather and vehicle physics run on the normal game clock. Scenery
+The van starts on autopilot. Use **Pause → Driving controls → Simulation speed**
+to run the drive, nearby traffic and signals together at ½×, 1×, 2×, 4× or 12×.
+The speedometer shows road speed. A slower leader, a red light or a tight turn
+can lengthen the trip. Heavy frames can also reduce the achieved simulation rate.
+Steering or braking returns control and the clock to normal speed. **P** re-engages
+autopilot when aligned with the route. Scenery
 coverage comes from the installed terrain and scenery packs. The routing graph
 can extend beyond their detailed roads and buildings.
 

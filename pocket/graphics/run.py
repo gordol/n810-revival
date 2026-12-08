@@ -222,10 +222,10 @@ def main():
     destination=p.add_mutually_exclusive_group()
     destination.add_argument('--terrain-pack',type=Path,help='Walk a local elevation pack directory containing elevation.json')
     destination.add_argument('--outing',choices=(*VISITS,'sr99-northbound','sr99-southbound','mountain-drive','olympic-drive','colman-car','pier50-bicycle','tahlequah-ferry','ferry','bremerton-ferry','vashon-ferry','southworth-vashon','bremerton-fast','vashon-water-taxi','atv','dirt-bike','dune-buggy','golf-cart','moped','pickup','electric','motorbike','kayak','agua-kayak','canoe','seaplane','helicopter','hospital-helicopter','boat','speedboat','yacht','sailboat','jet-ski','sounder','cascades','link','tline','jet','thun','hangar','scuba','market','bakery','gum','car','sports-car','scooter','motorcycle','bicycle','tacoma-car','tacoma-motorcycle','tacoma-bicycle'),help='Open directly at a regional destination or in a vehicle')
-    from pnw.trip_replay import TripReplay
+    from pnw.planned_trip import PlannedTrip,TRIP_RATES
     from pnw.weather import SEASONS,WEATHER
-    p.add_argument('--road-trip',type=Path,help='Replay an offline driving itinerary')
-    p.add_argument('--trip-rate',type=float,choices=TripReplay.rates,default=1.)
+    p.add_argument('--road-trip',type=Path,help='Drive an offline itinerary on autopilot')
+    p.add_argument('--trip-rate',type=float,choices=TRIP_RATES,default=1.)
     p.add_argument('--season',choices=SEASONS)
     p.add_argument('--weather',choices=WEATHER)
     p.add_argument('--autopilot',action='store_true',help='Drive the selected SR 99 outing to its exit')
@@ -249,12 +249,12 @@ def main():
     if args.terrain_pack:
         if not (args.terrain_pack/'elevation.json').is_file():p.error('Terrain pack needs elevation.json')
         args.outing='terrain-pack'
-    replay=None
+    trip=None
     if args.road_trip:
         if args.outing not in (None,'car') or args.autopilot or args.tow_test:
             p.error('--road-trip requires the car outing')
         args.outing='car'
-        try:replay=TripReplay(args.road_trip,args.trip_rate)
+        try:trip=PlannedTrip.read(args.road_trip,args.trip_rate)
         except (OSError,ValueError,KeyError,TypeError) as error:p.error(str(error))
     if args.tow_test:args.autopilot=True
     if args.autopilot and args.outing not in ('sr99-northbound','sr99-southbound'):
@@ -282,8 +282,7 @@ def main():
             if args.outing:
                 view=next((v for v in platform.pixel_apps if v.name=='Rainier walk'),None)
                 if view is None:raise SystemExit('Direct outings require the OpenGL renderer. Start with make gui or set SDL_RENDER_DRIVER=opengl.')
-                view.start_outing(args.outing,autopilot=args.autopilot,tow_test=args.tow_test,pack=args.terrain_pack)
-                view.pending_trip_replay=replay
+                view.start_outing(args.outing,autopilot=args.autopilot,tow_test=args.tow_test,pack=args.terrain_pack,trip=trip,rate=args.trip_rate)
                 if args.season:view.season=SEASONS.index(args.season)
                 if args.weather:view.weather=WEATHER.index(args.weather)
         if window:

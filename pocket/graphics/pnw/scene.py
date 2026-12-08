@@ -39,7 +39,7 @@ from vegetation import ground_color, noise
 
 GROUND_ROLL=('boarding','taxi','parked','takeoff','rollout')
 
-def prepare_outing(outing,ground_source,autopilot=False,pack=None):
+def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate=1.):
     if outing=="terrain-pack":
         from pnw.pack_outing import pack_world
         return pack_world(pack),None,None,None,None
@@ -60,11 +60,13 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None):
     if autopilot:
         from pnw.outings import sr99_autopilot_route
         vehicle.shop_route=vehicle.route=sr99_autopilot_route(outing)
+        vehicle.simulation_rate=rate
         vehicle.autopilot_max=True
         message=vehicle.toggle_autopilot()
         if not vehicle.autopilot:raise ValueError(message)
     if street:
         x,z=ferries.SERVICES[terminal[1]].road_exit(0)[:2] if terminal else (vehicle.x,vehicle.z)
+        if trip:x,z=trip.route[0]
     if ((outing in AIRCRAFT or street) and ground_source=='Aerial'
             and os.environ.get('POCKET_TERRAIN_STREAM')=='1' and os.environ.get('TERRAIN_MEDIUM_DEM')
             and not getattr(field,'survey',None)):
@@ -88,8 +90,19 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None):
         from pnw.regional_scenery import Neighborhood
         survey=horizon.departure_surface(field) if horizon else Elevation(field)
         neighborhood=Neighborhood.prepare_drive(x,z,survey,field,bridges)
+    walls=StreetObstacles(mesh,solid_vertices)
+    if trip:
+        from pnw.vehicle_impact import vehicle_wall_contacts
+        layers=[walls,neighborhood[1]] if neighborhood else [walls]
+        walls.height_offset=survey.baked_offset
+        def blocked(u,v,sn,cs):
+            return any(vehicle_wall_contacts(vehicle.actor_kind,u,v,survey(u,v)+.75,sn,cs,layers))
+        try:vehicle.start_trip(trip,blocked)
+        except ValueError:
+            if horizon:horizon.close()
+            raise
     departure=(vehicle,horizon) if vehicle else None
-    return world,bridges,StreetObstacles(mesh,solid_vertices),neighborhood,departure
+    return world,bridges,walls,neighborhood,departure
 
 @lru_cache(maxsize=1)
 def valley_floor():
@@ -903,6 +916,8 @@ class RainierView:
         self.pixel_jobs=self.pixel_frames=0
         self.pool=self.job=self.world=self.camera=None
         self.age=0.
+        self.world_time_offset=0.
+        self.trip_traffic=None
         self.wet_walk_time=0.
         self.next_call=0.
         self.stand_center=None
@@ -946,7 +961,7 @@ class RainierView:
         if self.outing=='scuba':labels=('Surface','Restart','Explore','Mute' if self.sound else 'Sound','Pause')
         if self.outing in rail.RIDES.values():labels=('Exit','Next stop','Explore','Mute' if self.sound else 'Sound','Pause')
         if self.glider and self.outing=='helicopter':labels=('Exit',*labels[1:])
-        if self.road:labels=('Exit','Stop' if self.road.cruise or self.road.autopilot or getattr(self.road,'replay',None) else 'Go','Explore','Pause','View (0)')
+        if self.road:labels=('Exit','Stop' if self.road.cruise or self.road.autopilot else 'Go','Explore','Pause','View (0)')
         if self.on_city_foot():
             label='Action'
             climb=self.climb_target()
@@ -1282,7 +1297,7 @@ class RainierView:
                     self.pixel_dirty=True
                     return True
                 road.cancel_input()
-                road.autopilot=road.replay=None
+                road.autopilot=None
                 road.cruise=road.siren=False
                 road.stop_target=None
                 road.speed=road.spin=road.slip=0.
@@ -2067,6 +2082,7 @@ class RainierView:
         self.frame_camera=self.destination=self.shutter=None
         self.fishing=Fishing()
         self.age=0.
+        self.trip_traffic=None
         self.wet_walk_time=0.
         self.next_call=0.
         self.stand_center=None
@@ -2265,7 +2281,7 @@ class RainierView:
             self.cruise=self.binoculars=self.lens=False
             self.zoom=1.
 
-    def start_outing(self,outing,landing=None,*,autopilot=False,tow_test=False,pack=None):
+    def start_outing(self,outing,landing=None,*,autopilot=False,tow_test=False,pack=None,trip=None,rate=1.):
         if self.winch:self.winch.release(self.age)
         self.winch=None
         self.roof_level=self.climb_trip=None
@@ -2283,16 +2299,15 @@ class RainierView:
         self.ferry_vehicle=self.arriving_vehicle=None
         self.boarding_time=0.
         self.pending_outing=outing
-        self.pending_trip_replay=None
         self.pending_tow_test=tow_test
         self.travel_error=''
-        if not autopilot and self.outing and self.outing not in ('hoh','scuba','terrain-pack') and outing not in ('hoh','scuba','terrain-pack') and self.world and not (
+        if not trip and not autopilot and self.outing and self.outing not in ('hoh','scuba','terrain-pack') and outing not in ('hoh','scuba','terrain-pack') and self.world and not (
                 self.outing in market_visit.FLOORS or outing in market_visit.FLOORS):
             self.travel_job=Future()
             self.travel_job.set_result((self.world,self.traffic_bridges,self.street_walls,None,None))
             return
         self.travel_pool=ThreadPoolExecutor(max_workers=1)
-        self.travel_job=self.travel_pool.submit(prepare_outing,outing,self.ground_source,autopilot,pack)
+        self.travel_job=self.travel_pool.submit(prepare_outing,outing,self.ground_source,autopilot,pack,trip,rate)
 
     def start_region(self,lookout_arrival=False,meadow_arrival=False):
         self.pending_outing=self.pending_sport=None
@@ -2323,6 +2338,242 @@ class RainierView:
         self.leave_party()
         self.release()
         self.closed=True
+
+    def advance_driver(self,owner,dt):
+        road=self.road
+        old=(road.x,road.z)
+        road.wetness={2:.55,5:1.,6:.85}.get(self.weather,0.)
+        if road.patrol and road.pursuit=='responding' and math.dist(road.patrol,old)<48:
+            # Sample the sightline only within recognition distance.
+            dx,dz=road.x-road.patrol[0],road.z-road.patrol[1]
+            steps=max(1,math.ceil(math.hypot(dx,dz)/2.))
+            road.can_see_driver=not any(w.contact(u,v,self.walk_height(u,v)+1.2,.1)
+                for i in range(1,steps) for u,v in [(road.patrol[0]+dx*i/steps,road.patrol[1]+dz*i/steps)]
+                for w in (self.street_walls,self.nearby_walls) if w)
+        previous_damage=road.damage
+        entering=self.door_transition and self.door_transition[3] and self.age-self.door_transition[0]<.85
+        patrol_before=road.patrol
+        traffic_speed=math.inf
+        if road.autopilot:
+            load=self.winch.load if self.winch and self.winch.truck is road else None
+            parked=(b for car,b in self.service_bodies(*old,max(65.,road.speed**2/5.+15.))
+                    if load is None or car is not load)
+            traffic_speed=self.traffic.driving_speed_limit(road,self.walk_height(*old),parked,load)
+        owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks,traffic_speed)
+        if (road.actor_kind==62 and -2.<=road.speed<-.05 and self.age>=self.hook_retry
+                and not (self.winch and self.winch.load)):
+            self.hook_retry=self.age+.25
+            if self.winch_action(automatic=True) and road.autopilot and self.winch.load is road.autopilot.pickup:
+                road.autopilot.pickup=None
+        if not road.assist:
+            stationary=[]
+            cycles=[]
+            for parked,body in self.service_bodies(*old,8.+abs(road.speed)*dt):
+                if (parked and parked.actor_kind in PARKED_CYCLE_MASS and not getattr(parked,'tow_job',None)
+                        and not (self.winch and self.winch.load is parked)):
+                    cycles.append((parked,body))
+                else:stationary.append(body)
+            self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage,stationary,cycles)
+            if self.traffic.impact>.65:road.alert_patrol(incident=True)
+            owner.x,owner.z=road.x,road.z
+        if self.foot_contacts.people:
+            road.strike_walkers(old,self.walk_height(*old),tuple(self.foot_contacts.people.values()),self.pedestrian_hit)
+            owner.x,owner.z=road.x,road.z
+        if road.patrol:
+            from pnw.vehicle_impact import Body,collide
+            px,pz=road.patrol
+            if math.hypot(px-road.x,pz-road.z)<12 and abs(self.terrain_height(px,pz)-self.walk_height(*old))<2.7:
+                sn,cs=math.sin(road.heading),math.cos(road.heading)
+                player=Body(road.x,road.z,road.heading,sn*road.speed+cs*road.slip,
+                            cs*road.speed-sn*road.slip,road.spin,1500.,2.2,.95,road.damage)
+                pvx,pvz=((px-patrol_before[0])/dt,(pz-patrol_before[1])/dt) if patrol_before and dt else (0.,0.)
+                unit=Body(px,pz,road.patrol_heading,pvx,pvz,0.,1800.,2.3,.98)
+                collide(player,unit)
+                road.patrol=(unit.x,unit.z)
+                road.x,road.z=owner.x,owner.z=player.x,player.z
+                road.speed,road.slip=sn*player.vx+cs*player.vz,cs*player.vx-sn*player.vz
+                road.spin,road.damage=player.spin,player.damage
+        from pnw.vehicle_impact import strike_scenery
+        walls=[wall for wall in (self.street_walls,self.nearby_walls) if wall]
+        # The terminal apron is a raised drivable surface. Its mapped
+        # quay walls lie below vehicles already on the loading bridge.
+        on_slip=self.vehicle_slip and self.vehicle_slip.floor(road.x,road.z) is not None
+        if walls and not road.assist and not on_slip:
+            strike_scenery(road,old,self.walk_height,walls)
+            owner.x,owner.z=road.x,road.z
+        if not self.vehicle_damage:road.damage=previous_damage
+        field=self.world[0]
+        if self.road.bridge_roads is None:
+            from pnw.seattle_places import BridgeRoads
+            from copy import copy
+            self.road.bridge_roads=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda x,z:surface(field,x,z),self.terrain_height)
+            self.road.bridge_roads.allow_paths=self.road.kind in ('bicycle','scooter')
+        from pnw.inland_water import shore_stop
+        def supported(u,v):
+            if self.vehicle_slip and self.vehicle_slip.floor(u,v) is not None:return True
+            bed=self.terrain_height(u,v)
+            if abs(road.bridge_roads.sample(u,v,bed)-bed)>.01:return True
+            # The 32 m shoreline mask can overlap mapped quay roads and bridge approaches.
+            from pnw.carriageways import contains
+            from pnw.regional_scenery import database_path
+            return contains(u,v,database_path().resolve())
+        shore=shore_stop(old,(owner.x,owner.z),supported)
+        if shore is not None:
+            road.x,road.z=owner.x,owner.z=shore
+            road.speed=road.slip=road.spin=0.
+            road.cruise=False
+        deck=road.bridge_roads
+        if not deck.move_supported(owner.x,owner.z,self.terrain_height(owner.x,owner.z),1.):
+            road.x,road.z=owner.x,owner.z=old
+            road.speed=road.slip=road.spin=0.
+            road.cruise=False
+        axle=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]*.71
+        sn,cs=math.sin(road.heading),math.cos(road.heading)
+        front=road.bridge_roads.joint_offset(road.x+axle*sn,road.z+axle*cs)
+        rear=road.bridge_roads.joint_offset(road.x-axle*sn,road.z-axle*cs)
+        target=(front-rear)/(2*axle)
+        # Exact critically damped spring, stable across long mobile frames.
+        decay=math.exp(-13*dt)
+        delta=road.suspension-target
+        rate=road.suspension_rate+13*delta
+        road.suspension=target+(delta+rate*dt)*decay
+        road.suspension_rate=(road.suspension_rate-13*rate*dt)*decay
+        owner.pitch-=road.suspension
+
+    def step_traffic(self,x,z,yaw,age,radius,terrain,altitude,deep,viewer_deck):
+        poses=[]
+        vehicle_decks={}
+        wheel_owners={}
+        crossing_walkers=[]
+        def lane_height(u,v,heading,deck=None):
+            return self.traffic_bridges.lane_height(u,v,heading,terrain(u,v),deck,survey=terrain)
+        from pnw.vehicle_impact import Body
+        # Traffic and pavement must use the same loaded survey snapshot.
+        stationary=list(self.foot_contacts.people.values())
+        from pnw.road_recovery import clear_lane,recover_parked
+        walls=[w for w in (self.street_walls,self.nearby_walls) if w]
+        elapsed=traffic_step(age,self.traffic.last,self.road)
+        pedestrian=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=self.walk_height(x,z)) if self.on_city_foot() else None
+        player=self.road
+        observer=(Body(x,z,player.heading,0,0,0,1500,BODY_SIZE.get(player.actor_kind,(2.2,1.45))[0],
+                       .95,elevation=self.walk_height(x,z)) if player else pedestrian)
+        patrol=self.road or self.patrol_owner
+        if patrol and patrol.patrol and math.dist(patrol.patrol,(x,z))<radius:
+            px,pz=patrol.patrol
+            stationary.append(Body(px,pz,patrol.patrol_heading,0,0,0,1800,2.3,.98,elevation=terrain(px,pz)))
+        local_parked=[]
+        for parked in self.parked_cars:
+            if math.hypot(parked.x-x,parked.z-z)>radius:continue
+            if deep and getattr(parked.bridge_roads,'deck',None)!=viewer_deck:continue
+            body=self.parked_body(parked)
+            local_parked.append((parked,body))
+            stationary.append(body)
+        for parked,body in local_parked:
+            if player and player.autopilot and parked is player.autopilot.pickup:continue
+            if self.winch and (parked is self.winch.load or parked is self.winch.truck and
+                               (self.winch.load or self.winch.carrying)):continue
+            if not hasattr(parked,'parked_at') or getattr(parked,'recovered',False):continue
+            job=getattr(parked,'recovery',None)
+            if parked.damage>.15 or getattr(parked,'needs_tow',False) or getattr(parked,'tow_job',None) or job and age-job[0]>20.:
+                truck=recover_parked(parked,body,self.traffic,age,elapsed,lane_height,
+                                     terrain,walls,stationary,observer)
+                if truck and (not deep or truck.deck==viewer_deck):
+                    vehicle_decks[truck.x,truck.z]=truck.deck
+                    stationary.append(truck)
+                    wheel_owners[62,truck.x,truck.z]=('recovery',id(parked))
+                    poses.append((62,truck.x,truck.elevation+.06,truck.z,math.degrees(truck.heading),0.,2))
+            else:
+                attendant=clear_lane(parked,body.length,age,elapsed,terrain,self.traffic.bodies.values(),walls,elevation=body.elevation)
+                if attendant:crossing_walkers.append(attendant)
+                body.x,body.z,body.heading=parked.x,parked.z,parked.heading
+        signals=[]
+        meters=[]
+        from pnw.road_signals import GREEN,RED,junction_phase,mount
+        if self.neighborhood and not deep:
+            from pnw.regional_scenery import database_path
+            if terrain is not getattr(self,'signal_surface',None):
+                self.signal_surface=terrain
+                self.signal_mount=lru_cache(maxsize=512)(
+                    lambda lx,lz,meter,ground=terrain:mount(database_path().resolve(),lx,lz,meter,ground))
+            for lx,lz,meter in sorted(self.neighborhood.signals,key=lambda p:math.hypot(x-p[0],z-p[1]))[:16]:
+                if math.hypot(lx-x,lz-z)>230:break
+                px,py,pz,bearing,reach,portal=self.signal_mount(lx,lz,meter)
+                clock=age+int(lx/90)+int(lz/90)
+                level=terrain(lx,lz)
+                if meter:
+                    lamp=GREEN if portal or clock%6<2 else RED
+                    if lamp==RED:meters.append((lx,lz,bearing,'meter',level))
+                else:
+                    phase=junction_phase(clock)
+                    signals.append((lx,lz,bearing,phase,level))
+                    lamp=phase[0]+3*phase[1]
+                poses.append((64 if portal else 63 if meter else 16,px,py,pz,
+                              math.degrees(bearing),float(lamp),reach))
+        if altitude<80 and not deep:
+            from pnw.crosswalks import nearby_crossings,pedestrian_trip
+            stops=[]
+            for crossing in nearby_crossings(x,z):
+                u,v=crossing[:2]
+                if self.traffic_bridges.on_passage_roadway(u,terrain(u,v),v,terrain):continue
+                walker,stop=pedestrian_trip(crossing,age,signals,terrain,crossing_walkers,self.weather in (2,5))
+                if walker:crossing_walkers.append(walker)
+                if stop:
+                    stops.append(stop)
+                    # Cover outer lanes on a wide street while the walker
+                    # clears them, including after the car signal changes.
+                    if walker:stops.append((walker[1],walker[3],stop[2],None,stop[4]))
+            signals.extend(stops)
+        signals.extend(meters)
+        cars=self.traffic.update(x,z,age,radius,self.road,lane_height,stationary,pedestrian,signals,self.walk_height(x,z) if self.road else None,
+                                 (12.,17.5,2.,(12.+age/30.)%24.)[self.time_mode],self.traffic_bridges,walls)
+        return cars,lane_height,poses,vehicle_decks,wheel_owners,crossing_walkers
+
+    def advance_parked(self,dt):
+        for car in self.parked_cars:
+            motion=car.parked_motion
+            if motion is None:continue
+            if (self.winch and self.winch.load is car) or getattr(car,'tow_job',None):
+                car.parked_motion=None
+                continue
+            from pnw.vehicle_impact import walk_past_obstacles
+            motion.coast(dt)
+            walls=[wall for wall in (self.street_walls,self.nearby_walls) if wall]
+            x,z=walk_past_obstacles((car.x,car.z),(motion.x,motion.z),lambda u,v:motion.elevation,walls)
+            car.x,car.z,car.heading=x,z,motion.heading
+            if math.hypot(motion.vx,motion.vz)<.1 or math.hypot(x-motion.x,z-motion.z)>.001:
+                car.parked_motion=None
+        if self.winch:self.winch.advance(self,dt)
+
+    def advance_trip(self,owner,elapsed,start_age):
+        # Advance the whole driving simulation before presenting one frame.
+        # Bound work after a hitch and keep every collision sweep short.
+        road=self.road
+        duration=min(.4,elapsed*road.simulation_rate)
+        steps=max(1,math.ceil(duration/.05))
+        dt=duration/steps
+        previous_age=self.age
+        driven=0.
+        for _ in range(steps):
+            driven+=dt
+            self.age=start_age+driven
+            x,z=road.x,road.z
+            deck=getattr(road.bridge_roads,'deck',None)
+            bridges=self.traffic_bridges
+            if bridges:
+                from pnw.regional_scenery import BORE_PORTAL_RANGE
+                deep=bridges.is_tunnel(deck) and bridges.end_distance(deck,x,z)>=BORE_PORTAL_RANGE/2
+                frame=self.step_traffic(x,z,road.heading,self.age,400.,self.elevation,0.,deep,deck)
+                self.trip_traffic=frame
+            self.advance_driver(owner,dt)
+            self.advance_parked(dt)
+            if road.autopilot is None:
+                if road.trip and math.dist((road.x,road.z),road.trip.route[-1])<4. and abs(road.speed)<.35:
+                    self.photo_hint='Arrived · '+road.trip.name
+                else:self.photo_hint='Autopilot disengaged'
+                self.hint_until=self.age+4.
+                break
+        self.age=previous_age
+        return driven
 
     def poll(self,owner):
         arrived=False
@@ -2365,13 +2616,6 @@ class RainierView:
                 if is_road_ride(kind):
                     if departure:self.road,self.flight_horizon=departure
                     else:self.road=StreetRide(kind)
-                    if getattr(self,'pending_trip_replay',None):
-                        replay=self.pending_trip_replay
-                        self.road.replay=replay
-                        self.pending_trip_replay=None
-                        self.road.assist=False
-                        self.road.shop_route=replay.route
-                        self.road.poi_target=replay.name,replay.route[-1]
                     if getattr(self,'pending_tow_test',False):
                         from pnw.road_recovery import stage_test_car
                         self.road.actor_kind=62
@@ -2519,7 +2763,8 @@ class RainierView:
             owner.x,owner.z,owner.yaw,owner.pitch=self.valley_pose
             self.valley_pose=None
         now=owner.clock()
-        dt=min(MAX_DRIVE_STEP,max(0.,now-(self.last_tick or now)))
+        real_dt=max(0.,now-self.last_tick) if self.last_tick is not None else 0.
+        dt=min(MAX_DRIVE_STEP,real_dt)
         if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()) and not self.notebook:
             from pnw.outings import ride_pose
             previous=ride_pose(self.outing,self.ride_time)
@@ -2544,133 +2789,19 @@ class RainierView:
             self.patrol_owner.can_see_driver=False
             self.patrol_owner.advance_patrol(dt)
         road=self.road
-        preview=getattr(road,'replay',None) if not self.notebook else None
-        if preview and (road.keys or any(abs(v)>.12 for v in (*road.drag,*self.pad_sticks[:2]))):
-            road.replay=preview=None
-        if preview:
-            elapsed=max(0.,now-self.last_tick) if self.last_tick and not arrived else 0.
-            road.x,road.z,road.heading,road.speed=preview.advance(elapsed)
-            road.chase_heading=road.heading
-            owner.x,owner.z,owner.yaw,owner.pitch=road.x,road.z,road.heading,.045
-            if preview.elapsed>=preview.times[-1]:
-                road.replay=None
-                self.photo_hint='Arrived · '+preview.name
-                self.hint_until=self.age+4.
-        elif road and not self.notebook:
-            old=(road.x,road.z)
-            road.wetness={2:.55,5:1.,6:.85}.get(self.weather,0.)
-            if road.patrol and road.pursuit=='responding' and math.dist(road.patrol,old)<48:
-                # Sample the sightline only within recognition distance.
-                dx,dz=road.x-road.patrol[0],road.z-road.patrol[1]
-                steps=max(1,math.ceil(math.hypot(dx,dz)/2.))
-                road.can_see_driver=not any(w.contact(u,v,self.walk_height(u,v)+1.2,.1)
-                    for i in range(1,steps) for u,v in [(road.patrol[0]+dx*i/steps,road.patrol[1]+dz*i/steps)]
-                    for w in (self.street_walls,self.nearby_walls) if w)
-            previous_damage=road.damage
-            entering=self.door_transition and self.door_transition[3] and self.age-self.door_transition[0]<.85
-            patrol_before=road.patrol
-            traffic_speed=math.inf
-            if road.autopilot:
-                load=self.winch.load if self.winch and self.winch.truck is road else None
-                parked=(b for car,b in self.service_bodies(*old,max(65.,road.speed**2/5.+15.))
-                        if load is None or car is not load)
-                traffic_speed=self.traffic.driving_speed_limit(road,self.walk_height(*old),parked,load)
-            owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks,traffic_speed)
-            if (road.actor_kind==62 and -2.<=road.speed<-.05 and self.age>=self.hook_retry
-                    and not (self.winch and self.winch.load)):
-                self.hook_retry=self.age+.25
-                if self.winch_action(automatic=True) and road.autopilot and self.winch.load is road.autopilot.pickup:
-                    road.autopilot.pickup=None
-            if not road.assist:
-                stationary=[]
-                cycles=[]
-                for parked,body in self.service_bodies(*old,8.+abs(road.speed)*dt):
-                    if (parked and parked.actor_kind in PARKED_CYCLE_MASS and not getattr(parked,'tow_job',None)
-                            and not (self.winch and self.winch.load is parked)):
-                        cycles.append((parked,body))
-                    else:stationary.append(body)
-                self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage,stationary,cycles)
-                if self.traffic.impact>.65:road.alert_patrol(incident=True)
-                owner.x,owner.z=road.x,road.z
-            if self.foot_contacts.people:
-                road.strike_walkers(old,self.walk_height(*old),tuple(self.foot_contacts.people.values()),self.pedestrian_hit)
-                owner.x,owner.z=road.x,road.z
-            if road.patrol:
-                from pnw.vehicle_impact import Body,collide
-                px,pz=road.patrol
-                if math.hypot(px-road.x,pz-road.z)<12 and abs(self.terrain_height(px,pz)-self.walk_height(*old))<2.7:
-                    sn,cs=math.sin(road.heading),math.cos(road.heading)
-                    player=Body(road.x,road.z,road.heading,sn*road.speed+cs*road.slip,
-                                cs*road.speed-sn*road.slip,road.spin,1500.,2.2,.95,road.damage)
-                    pvx,pvz=((px-patrol_before[0])/dt,(pz-patrol_before[1])/dt) if patrol_before and dt else (0.,0.)
-                    unit=Body(px,pz,road.patrol_heading,pvx,pvz,0.,1800.,2.3,.98)
-                    collide(player,unit)
-                    road.patrol=(unit.x,unit.z)
-                    road.x,road.z=owner.x,owner.z=player.x,player.z
-                    road.speed,road.slip=sn*player.vx+cs*player.vz,cs*player.vx-sn*player.vz
-                    road.spin,road.damage=player.spin,player.damage
-            from pnw.vehicle_impact import strike_scenery
-            walls=[wall for wall in (self.street_walls,self.nearby_walls) if wall]
-            # The terminal apron is a raised drivable surface. Its mapped
-            # quay walls lie below vehicles already on the loading bridge.
-            on_slip=self.vehicle_slip and self.vehicle_slip.floor(road.x,road.z) is not None
-            if walls and not road.assist and not on_slip:
-                strike_scenery(road,old,self.walk_height,walls)
-                owner.x,owner.z=road.x,road.z
-            if not self.vehicle_damage:road.damage=previous_damage
-            field=self.world[0]
-            if self.road.bridge_roads is None:
-                from pnw.seattle_places import BridgeRoads
-                from copy import copy
-                self.road.bridge_roads=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda x,z:surface(field,x,z),self.terrain_height)
-                self.road.bridge_roads.allow_paths=self.road.kind in ('bicycle','scooter')
-            from pnw.inland_water import shore_stop
-            def supported(u,v):
-                if self.vehicle_slip and self.vehicle_slip.floor(u,v) is not None:return True
-                bed=self.terrain_height(u,v)
-                if abs(road.bridge_roads.sample(u,v,bed)-bed)>.01:return True
-                # The 32 m shoreline mask can overlap mapped quay roads and bridge approaches.
-                from pnw.carriageways import contains
-                from pnw.regional_scenery import database_path
-                return contains(u,v,database_path().resolve())
-            shore=shore_stop(old,(owner.x,owner.z),supported)
-            if shore is not None:
-                road.x,road.z=owner.x,owner.z=shore
-                road.speed=road.slip=road.spin=0.
-                road.cruise=False
-            deck=road.bridge_roads
-            if not deck.move_supported(owner.x,owner.z,self.terrain_height(owner.x,owner.z),1.):
-                road.x,road.z=owner.x,owner.z=old
-                road.speed=road.slip=road.spin=0.
-                road.cruise=False
-            axle=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]*.71
-            sn,cs=math.sin(road.heading),math.cos(road.heading)
-            front=road.bridge_roads.joint_offset(road.x+axle*sn,road.z+axle*cs)
-            rear=road.bridge_roads.joint_offset(road.x-axle*sn,road.z-axle*cs)
-            target=(front-rear)/(2*axle)
-            # Exact critically damped spring, stable across long mobile frames.
-            decay=math.exp(-13*dt)
-            delta=road.suspension-target
-            rate=road.suspension_rate+13*delta
-            road.suspension=target+(delta+rate*dt)*decay
-            road.suspension_rate=(road.suspension_rate-13*rate*dt)*decay
-            owner.pitch-=road.suspension
-        if not self.notebook:
-            for car in self.parked_cars:
-                motion=car.parked_motion
-                if motion is None:continue
-                if (self.winch and self.winch.load is car) or getattr(car,'tow_job',None):
-                    car.parked_motion=None
-                    continue
-                from pnw.vehicle_impact import walk_past_obstacles
-                motion.coast(dt)
-                walls=[wall for wall in (self.street_walls,self.nearby_walls) if wall]
-                x,z=walk_past_obstacles((car.x,car.z),(motion.x,motion.z),lambda u,v:motion.elevation,walls)
-                car.x,car.z,car.heading=x,z,motion.heading
-                if math.hypot(motion.vx,motion.vz)<.1 or math.hypot(x-motion.x,z-motion.z)>.001:
-                    car.parked_motion=None
-        if self.winch and not self.notebook:
-            self.winch.advance(self,dt)
+        stepped_trip=False
+        self.trip_traffic=None
+        if road and not self.notebook:
+            manual=road.keys or any(abs(v)>.12 for v in (*road.drag,*self.pad_sticks[:2]))
+            if manual:road.autopilot=None
+            if road.autopilot and (road.trip or road.simulation_rate!=1.):
+                stepped_trip=True
+                if arrived:real_dt=0.
+                start_age=now-owner.started-owner.paused_total+self.world_time_offset-real_dt
+                dt=self.advance_trip(owner,min(MAX_DRIVE_STEP,real_dt),start_age)
+                self.world_time_offset+=dt-real_dt
+            else:self.advance_driver(owner,dt)
+        if not self.notebook and not stepped_trip:self.advance_parked(dt)
         if self.vehicle_slip and self.road and not self.travel_job:
             slip=self.vehicle_slip
             along,across=slip.offsets(self.road.x,self.road.z)
@@ -2739,7 +2870,7 @@ class RainierView:
                 return self.walk_height(u+origin.x,v+origin.z)
             owner.x,owner.z=gear.advance((x,z),(owner.x-x,owner.z-z),owner.yaw,dt,
                                          gear_height,self.season==2 or self.weather==6)
-        if not preview and not (self.glider and self.outing in AIRCRAFT):
+        if not (road and road.trip) and not (self.glider and self.outing in AIRCRAFT):
             west,east,south,north=bounds(self.world[0])
             if self.world[0].nx==241 and self.world[0].nz==289:
                 from pnw.scenic_highways import connection,LIMITS
@@ -2826,12 +2957,12 @@ class RainierView:
                 owner.x,owner.z=sailing.deck_position((0.,0.,0.),hull,local)
             else:owner.x,owner.z=sailing.deck_position(hull,hull,(owner.x,owner.z))
         camera=(owner.x,owner.z,owner.yaw,owner.pitch)
-        age=owner.clock()-owner.started-owner.paused_total
+        age=now-owner.started-owner.paused_total+self.world_time_offset
         if self.fishing.state!='idle':
             if self.regional or math.dist(camera[:2],TROUT_POOL)>12:self.fishing.state='idle'
             else:
                 self.update_fishing(age)
-        if self.camera!=camera or age-self.age>=1/20:
+        if stepped_trip or self.camera!=camera or age-self.age>=1/20:
             step=math.dist(camera[:2],self.camera[:2]) if self.camera else 0.
             elapsed=age-self.age
             sprinting=self.on_city_foot() and (self.run_toggle or self.shift_keys) and .01<step<4 and not arriving
@@ -3447,87 +3578,15 @@ class RainierView:
             altitude=max(0.,eye+origin.y-ground(x,z))
             radius=400. if self.outing not in AIRCRAFT else min(2400.,650.+altitude)
             if altitude<4000.:
-                from pnw.vehicle_impact import Body
-                # Traffic and pavement must use the same loaded survey snapshot.
-                def lane_height(u,v,heading,deck=None):
-                    return self.traffic_bridges.lane_height(u,v,heading,terrain(u,v),deck,survey=terrain)
-                stationary=list(self.foot_contacts.people.values())
-                from pnw.road_recovery import clear_lane,recover_parked
-                walls=[w for w in (self.street_walls,self.nearby_walls) if w]
-                elapsed=traffic_step(self.age,self.traffic.last,self.road)
-                pedestrian=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
-                player=self.road
-                observer=(Body(x,z,player.heading,0,0,0,1500,BODY_SIZE.get(player.actor_kind,(2.2,1.45))[0],
-                               .95,elevation=ground(x,z)) if player else pedestrian)
-                patrol=self.road or self.patrol_owner
-                if patrol and patrol.patrol and math.dist(patrol.patrol,(x,z))<radius:
-                    px,pz=patrol.patrol
-                    stationary.append(Body(px,pz,patrol.patrol_heading,0,0,0,1800,2.3,.98,elevation=terrain(px,pz)))
-                local_parked=[]
-                for parked in self.parked_cars:
-                    if math.hypot(parked.x-x,parked.z-z)>radius:continue
-                    if deep and getattr(parked.bridge_roads,'deck',None)!=viewer_deck:continue
-                    body=self.parked_body(parked)
-                    local_parked.append((parked,body))
-                    stationary.append(body)
-                for parked,body in local_parked:
-                    if player and player.autopilot and parked is player.autopilot.pickup:continue
-                    if self.winch and (parked is self.winch.load or parked is self.winch.truck and
-                                       (self.winch.load or self.winch.carrying)):continue
-                    if not hasattr(parked,'parked_at') or getattr(parked,'recovered',False):continue
-                    job=getattr(parked,'recovery',None)
-                    if parked.damage>.15 or getattr(parked,'needs_tow',False) or getattr(parked,'tow_job',None) or job and self.age-job[0]>20.:
-                        truck=recover_parked(parked,body,self.traffic,self.age,elapsed,lane_height,
-                                             terrain,walls,stationary,observer)
-                        if truck and (not deep or truck.deck==viewer_deck):
-                            vehicle_decks[truck.x,truck.z]=truck.deck
-                            stationary.append(truck)
-                            wheel_owners[62,truck.x,truck.z]=('recovery',id(parked))
-                            poses.append((62,truck.x,truck.elevation+.06,truck.z,math.degrees(truck.heading),0.,2))
-                    else:
-                        attendant=clear_lane(parked,body.length,self.age,elapsed,terrain,self.traffic.bodies.values(),walls,elevation=body.elevation)
-                        if attendant:crossing_walkers.append(attendant)
-                        body.x,body.z,body.heading=parked.x,parked.z,parked.heading
-                signals=[]
-                meters=[]
-                from pnw.road_signals import GREEN,RED,junction_phase,mount
-                if self.neighborhood and not deep:
-                    from pnw.regional_scenery import database_path
-                    if terrain is not getattr(self,'signal_surface',None):
-                        self.signal_surface=terrain
-                        self.signal_mount=lru_cache(maxsize=512)(
-                            lambda lx,lz,meter,ground=terrain:mount(database_path().resolve(),lx,lz,meter,ground))
-                    for lx,lz,meter in sorted(self.neighborhood.signals,key=lambda p:math.hypot(x-p[0],z-p[1]))[:16]:
-                        if math.hypot(lx-x,lz-z)>230:break
-                        px,py,pz,bearing,reach,portal=self.signal_mount(lx,lz,meter)
-                        clock=self.age+int(lx/90)+int(lz/90)
-                        level=terrain(lx,lz)
-                        if meter:
-                            lamp=GREEN if portal or clock%6<2 else RED
-                            if lamp==RED:meters.append((lx,lz,bearing,'meter',level))
-                        else:
-                            phase=junction_phase(clock)
-                            signals.append((lx,lz,bearing,phase,level))
-                            lamp=phase[0]+3*phase[1]
-                        poses.append((64 if portal else 63 if meter else 16,px,py,pz,
-                                      math.degrees(bearing),float(lamp),reach))
-                if altitude<80 and not deep:
-                    from pnw.crosswalks import nearby_crossings,pedestrian_trip
-                    stops=[]
-                    for crossing in nearby_crossings(x,z):
-                        u,v=crossing[:2]
-                        if self.traffic_bridges.on_passage_roadway(u,terrain(u,v),v,terrain):continue
-                        walker,stop=pedestrian_trip(crossing,self.age,signals,terrain,crossing_walkers,self.weather in (2,5))
-                        if walker:crossing_walkers.append(walker)
-                        if stop:
-                            stops.append(stop)
-                            # Cover outer lanes on a wide street while the walker
-                            # clears them, including after the car signal changes.
-                            if walker:stops.append((walker[1],walker[3],stop[2],None,stop[4]))
-                    signals.extend(stops)
-                signals.extend(meters)
-                cars=self.traffic.update(x,z,self.age,radius,self.road,lane_height,stationary,pedestrian,signals,ground(x,z) if self.road else None,
-                                         (12.,17.5,2.,(12.+self.age/30.)%24.)[self.time_mode],self.traffic_bridges,walls)
+                if self.trip_traffic:
+                    frame=self.trip_traffic
+                else:
+                    frame=self.step_traffic(x,z,yaw,self.age,radius,terrain,altitude,deep,viewer_deck)
+                cars,lane_height,signals_and_tows,recovery_decks,recovery_wheels,crossing_walkers=frame
+                vehicle_decks.update(recovery_decks)
+                poses.extend(signals_and_tows)
+                wheel_owners.update(recovery_wheels)
+                crossing_walkers=list(crossing_walkers)
                 for bodies in (self.traffic.bodies,self.traffic.wrecks):
                     for traffic_key,body in bodies.items():
                         identity=traffic_key[0]+traffic_key[2]

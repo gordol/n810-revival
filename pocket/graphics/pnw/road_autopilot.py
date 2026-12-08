@@ -33,11 +33,15 @@ def projection(a,b,x,z):
 
 
 class RouteDriver:
-    def __init__(self,route,x,z,heading,limit=None):
+    home_offset=1.4
+
+    def __init__(self,route,x,z,heading,limit=None,*,limits=None):
         self.route=route
         self.vehicle_max=False
         self.steering_geometry=None
-        if limit is not None:
+        if limits is not None:
+            self.limits=limits
+        elif limit is not None:
             self.limits=[limit]*(len(route)-1)
         else:
             nodes=[(round(x,1),round(z,1)) for x,z in route]
@@ -47,8 +51,8 @@ class RouteDriver:
         self.exit_speeds=[0.]*len(self.limits)
         self.corner_exits=[0.]*len(self.limits)
         self.pickup=None
-        self.lane_offset=1.4
-        self.lane_target=1.4
+        self.lane_offset=self.home_offset
+        self.lane_target=self.home_offset
         self.passing=False
         self.lane_check=0.
         self.pass_section=None

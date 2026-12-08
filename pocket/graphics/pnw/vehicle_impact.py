@@ -259,27 +259,31 @@ def walk_past_obstacles(previous,goal,height,layers):
     return x,z
 
 
+def vehicle_wall_contacts(kind,x,z,y,sn,cs,layers):
+    length={11:5.8,12:7.8}.get(kind,2.2)
+    radius=1.2 if kind in (11,12) else .95
+    probes=math.ceil(length*2)
+    for j in range(probes+1):
+        u=(length-radius)*(2*j/probes-1)
+        for layer in layers:
+            normal=layer.contact(x+sn*u,z+cs*u,y,radius)
+            if normal:yield normal
+
+
 def strike_scenery(ride, previous, height, layers):
     dx,dz=ride.x-previous[0],ride.z-previous[1]
     steps=max(1,math.ceil(math.hypot(dx,dz)/.45))
     sn,cs=math.sin(ride.heading),math.cos(ride.heading)
-    length={11:5.8,12:7.8}.get(ride.actor_kind,2.2)
-    radius=1.2 if ride.actor_kind in (11,12) else .95
     for i in range(1,steps+1):
         x,z=previous[0]+dx*i/steps,previous[1]+dz*i/steps
         y=height(x,z)+.75
-        for j in range(math.ceil(length*2)+1):
-            u=(length-radius)*(2*j/math.ceil(length*2)-1)
-            for layer in layers:
-                normal=layer.contact(x+sn*u,z+cs*u,y,radius)
-                if not normal:continue
-                nx,nz=normal
-                vx,vz=sn*ride.speed+cs*ride.slip,cs*ride.speed-sn*ride.slip
-                inward=vx*nx+vz*nz
-                if inward>=0:continue
-                ride.x,ride.z=x-dx/steps,z-dz/steps
-                vx-=nx*inward
-                vz-=nz*inward
-                ride.speed,ride.slip=vx*sn+vz*cs,vx*cs-vz*sn
-                ride.damage=min(1.,ride.damage+max(0.,-inward-3.)/60)
-                return
+        for nx,nz in vehicle_wall_contacts(ride.actor_kind,x,z,y,sn,cs,layers):
+            vx,vz=sn*ride.speed+cs*ride.slip,cs*ride.speed-sn*ride.slip
+            inward=vx*nx+vz*nz
+            if inward>=0:continue
+            ride.x,ride.z=x-dx/steps,z-dz/steps
+            vx-=nx*inward
+            vz-=nz*inward
+            ride.speed,ride.slip=vx*sn+vz*cs,vx*cs-vz*sn
+            ride.damage=min(1.,ride.damage+max(0.,-inward-3.)/60)
+            return

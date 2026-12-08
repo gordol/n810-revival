@@ -1,23 +1,89 @@
-"""Replay speed and stopping at the end of a multi-segment route."""
+"""Planned trips drive in traffic on the same clock as the rest of the scene."""
 import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
-from pnw.trip_replay import TripReplay
+pocket = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(pocket/'graphics'), str(pocket/'shell')]
+from pnw.outings import StreetRide
+from pnw.planned_trip import PlannedTrip
+from pnw.scene import RainierView
+from pnw.seattle_places import BridgeRoads
+from pnw.vehicle_impact import Body
 
 
 class TripTests(unittest.TestCase):
-    def test_speed_change_and_arrival(self):
+    def test_timed_file_sets_cruise_and_lane_without_moving_to_schedule(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/'trip.json'
             path.write_text(json.dumps(dict(destination='Test park',points=[
-                [0,0,0],[12,0,120],[12,0,120],[36,240,120]])))
-            replay = TripReplay(path,.5)
-            self.assertEqual(replay.advance(12)[:2],(0,60))
-            replay.rate = 12
-            self.assertEqual(replay.advance(1)[:2],(60,120))
-            x,z,_,speed = replay.advance(100)
-            self.assertEqual((x,z,speed),(240,120,0))
+                [0,0,0],[12,0,120],[12,0,120],[14,0,120],[38,240,120]])))
+            trip = PlannedTrip.read(path,12)
+        road = StreetRide('car')
+        road.start_trip(trip)
+        self.assertEqual(road.shop_route,((0,0),(0,120),(240,120)))
+        for limit in road.autopilot.limits:self.assertAlmostEqual(limit,10.8)
+        self.assertEqual((road.x,road.z,road.speed),(1.4,0.,0.))
+        road.advance(.05,(0.,0.),0.)
+        self.assertEqual(road.speed,0.)
+        road.keys.add('left')
+        road.advance(.05,(0.,0.))
+        self.assertIsNone(road.autopilot)
+        road.keys.clear()
+        road.toggle_autopilot()
+        self.assertEqual(road.autopilot.limits,trip.limits)
+        road.toggle_accelerator()
+        self.assertIsNone(road.autopilot)
+
+    def test_blocked_address_starts_on_first_clear_lane_nearby(self):
+        trip=PlannedTrip('Clear street',[(0,0,0),(1,0,4),(2,0,12),(10,0,100)],1.)
+        road=StreetRide('car')
+        road.start_trip(trip,lambda x,z,sn,cs:z<7.)
+        self.assertEqual((road.x,road.z,road.autopilot.leg),(1.4,7.,1))
+        with self.assertRaisesRegex(ValueError,'No clear departure lane'):
+            StreetRide('car').start_trip(trip,lambda x,z,sn,cs:z<50.)
+
+    def test_leader_and_bridge_follow_the_same_clock_at_both_rates(self):
+        def drive(rate):
+            view=RainierView(None)
+            view.outing='market'
+            view.world=(None,)
+            view.road=road=StreetRide('car')
+            trip=PlannedTrip('Test bridge',[(0,0,-8),(10,0,142)],rate)
+            road.start_trip(trip)
+            flat=lambda x,z:0.
+            spans=[(1,'motorway',4.,(0,0),(0,30),30.,.055,.2),
+                   (1,'motorway',4.,(0,30),(0,60),30.,6.055,-.2)]
+            with patch('pnw.seattle_places.bridge_spans',return_value=spans):
+                view.traffic_bridges=BridgeRoads(flat)
+            view.terrain_height=flat
+            view.walk_height=lambda x,z:road.bridge_roads.sample(x,z,0.) if road.bridge_roads else 0.
+            # A leader travels up the bridge then stops on it. The normal
+            # traffic queries, collision sweep and deck tracker all run.
+            lead=Body(1.4,22.,0.,0.,2.,0.,1500.,2.3,.95)
+            def traffic_tick(x,z,yaw,age,radius,terrain,altitude,deep,deck):
+                lead.z=22.+min(10.,age)*2.
+                lead.vz=2. if age<10. else 0.
+                lead.elevation=view.traffic_bridges.lane_height(lead.x,lead.z,0.,0.,1)
+                view.traffic.bodies={0:lead}
+            view.step_traffic=traffic_tick
+            owner=SimpleNamespace()
+            peak=0.
+            start=0.
+            with patch.object(RainierView,'elevation',flat),patch('pnw.inland_water.wet',return_value=False):
+                for _ in range(round(24./(.025*rate))):
+                    start+=view.advance_trip(owner,.025,start)
+                    peak=max(peak,view.walk_height(road.x,road.z))
+                    self.assertGreater(lead.z-road.z,4.5)
+            self.assertEqual(road.bridge_roads.deck,1)
+            self.assertGreater(peak,5.)
+            self.assertLess(road.speed,.1)
+            self.assertGreater(road.z,25.)
+            return road.z,lead.z
+        normal,fast=drive(1.),drive(12.)
+        self.assertAlmostEqual(normal[0],fast[0],delta=.2)
+        self.assertEqual(normal[1],fast[1])

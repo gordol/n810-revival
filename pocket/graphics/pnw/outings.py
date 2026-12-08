@@ -540,7 +540,8 @@ class StreetRide:
         self.shop_target=None
         self.shop_route=()
         self.autopilot=None
-        self.replay=None
+        self.trip=None
+        self.simulation_rate=1.
         self.autopilot_max=False
         self.poi_target=None
         self.cruise=self.delivered=False
@@ -683,16 +684,45 @@ class StreetRide:
         if self.autopilot:self.autopilot.vehicle_max=self.autopilot_max
         return 'Autopilot speed · '+('Vehicle max' if self.autopilot_max else 'Route speed')
 
+    def start_trip(self,trip,blocked=None):
+        from pnw.road_autopilot import RouteDriver
+        self.trip=trip
+        self.simulation_rate=trip.rate
+        self.shop_route=trip.route
+        self.poi_target=trip.name,trip.route[-1]
+        self.delivery_goal=None
+        self.assist=False
+        # An address can snap to a driveway beside or inside a mapped building.
+        # Only the initial spawn may move to clear pavement near that address.
+        distance=0.
+        for leg,(a,b) in enumerate(zip(trip.route,trip.route[1:])):
+            length=math.dist(a,b)
+            sn,cs=(b[0]-a[0])/length,(b[1]-a[1])/length
+            along=0.
+            while along<length and distance+along<=25.:
+                x=a[0]+sn*along+cs*RouteDriver.home_offset
+                z=a[1]+cs*along-sn*RouteDriver.home_offset
+                if blocked is None or not blocked(x,z,sn,cs):
+                    self.x,self.z=x,z
+                    self.heading=self.chase_heading=math.atan2(sn,cs)
+                    self.toggle_autopilot()
+                    self.autopilot.leg=leg
+                    return
+                along+=1.
+            distance+=length
+            if distance>25.:break
+        raise ValueError('No clear departure lane near this address. Choose a nearby street.')
+
     def toggle_autopilot(self):
         from pnw.road_autopilot import RouteDriver,highway_cruise
         if self.disabled:return 'Vehicle disabled · E to exit for a tow'
-        self.replay=None
         if self.autopilot:
             self.autopilot=None
             return 'Autopilot off'
         if self.assist or len(self.shop_route)<2:return 'Choose a mapped destination in Places'
         tunnel_route=self.tunnel_drive and self.shop_route is self.route
-        pilot=RouteDriver(self.shop_route,self.x,self.z,self.heading,limit=highway_cruise(45.) if tunnel_route else None)
+        pilot=RouteDriver(self.shop_route,self.x,self.z,self.heading,limit=highway_cruise(45.) if tunnel_route else None,
+                          limits=self.trip.limits if self.trip and self.shop_route is self.trip.route else None)
         if pilot.leg is None:return 'Join the marked route facing the destination'
         self.cruise=False
         pilot.steering_geometry=self.steering_geometry
@@ -701,15 +731,12 @@ class StreetRide:
         return 'Autopilot on'
 
     def toggle_accelerator(self):
-        if self.replay:
-            self.replay=None
-            return
         if self.autopilot:self.autopilot=None
         else:self.cruise=not self.cruise
 
     def maximum_speed(self):
         maximum={'car':12.,'motorcycle':16.,'bicycle':6.,'scooter':5.5,'sports-car':62.}[self.kind]
-        maximum={61:32.,11:25.,12:29.,17:40.,62:32.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
+        maximum={5:33.,61:32.,11:25.,12:29.,17:40.,62:32.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
         if self.tunnel_drive and self.actor_kind==14:maximum=32.
         if self.kind=='motorcycle':maximum=16.
         if self.tuned:maximum*=1.12
@@ -745,7 +772,7 @@ class StreetRide:
         if self.assist:target=max(0.,min(5.,target))
         else:target=max(-2.5,target)
         change=(target-self.speed)*(-math.expm1(-dt*(3 if target==0 else 1.4)))
-        if self.kind=='sports-car' or self.tunnel_drive:
+        if self.kind=='sports-car' or self.tunnel_drive or self.actor_kind==5:
             acceleration={61:2.4,11:2.,12:1.5,17:4.,62:3.,18:9.}.get(self.actor_kind,3.5 if self.kind=='car' else 7.)
             change=max(-11*dt,min(acceleration*(1.3 if self.tuned else 1.)*dt,change))
         pressure=max(0.,-pedal)
@@ -829,7 +856,7 @@ class StreetRide:
     def shop_action(self,action):
         from pnw.seattle_places import repair_shops
         here=self.x,self.z
-        if action in ('shop','leave-shop'):self.replay=None
+        if action in ('shop','leave-shop'):self.trip=None
         if action=='shop':
             from pnw.seattle_places import service_frontage
             name,point=min(repair_shops(),key=lambda shop:math.dist(here,shop[1]))
@@ -912,7 +939,7 @@ class StreetRide:
 
     def hint(self):
         if self.disabled:return 'Vehicle disabled · E to exit for a tow'
-        if self.replay:return f'Trip replay · {self.replay.rate:g}× · {mph(self.speed)}'
+        if self.autopilot and self.simulation_rate!=1.:return f'Autopilot · {self.simulation_rate:g}× · {mph(self.speed)}'
         if self.autopilot and self.autopilot.pickup:return 'Tow autopilot · backing to hook'
         if self.autopilot:return f'Autopilot · {mph(self.speed)}'
         if self.tunnel_drive:return f'SR 99 · {mph(self.speed)}'
@@ -1090,7 +1117,7 @@ class PauseMenu:
             road=self.view.road
             if road.has_car_camera:
                 pilot=(('Disengage autopilot' if road.autopilot else 'Engage autopilot'),) if road.shop_route and not road.assist else ()
-                rate=(f'Trip replay speed · {road.replay.rate:g}×',) if getattr(road,'replay',None) else ()
+                rate=(f'Simulation speed · {road.simulation_rate:g}×',) if pilot else ()
                 return (*rate,*pilot,'Autopilot speed · '+('Vehicle max' if road.autopilot_max else 'Route speed'),'Beam spread: '+BEAM_PATTERNS[road.beam_setting],'Resume','Back')
             return ('Resume','Back')
         if self.page=='Flight guide':
@@ -1161,8 +1188,9 @@ class PauseMenu:
             self.view.resume_game()
         elif self.page=='Choose route' and self.selected<len(self.choices):
             choice=self.choices[self.selected]
-            route=tuple((x,z) for _,x,z in choice['points'])
-            self.set_destination(self.requested_destination,route)
+            from pnw.planned_trip import PlannedTrip
+            trip=PlannedTrip(self.requested_destination[2],choice['points'],self.view.road.simulation_rate)
+            self.set_destination(self.requested_destination,trip.route,trip)
         elif self.page=='Planning route':
             self.route_job.cancel()
             self.route_job=None
@@ -1243,9 +1271,10 @@ class PauseMenu:
             self.view.photo_hint=self.view.road.toggle_autopilot()
             self.view.hint_until=self.view.age+3.
             self.view.resume_game()
-        elif label.startswith('Trip replay speed ·'):
-            replay=self.view.road.replay
-            replay.rate=replay.rates[(replay.rates.index(replay.rate)+1)%len(replay.rates)]
+        elif label.startswith('Simulation speed ·'):
+            from pnw.planned_trip import TRIP_RATES
+            road=self.view.road
+            road.simulation_rate=TRIP_RATES[(TRIP_RATES.index(road.simulation_rate)+direction)%len(TRIP_RATES)]
         elif label.startswith('Autopilot speed ·'):
             self.view.road.toggle_autopilot_speed()
         elif label.startswith('Beam spread:'):
@@ -1298,12 +1327,13 @@ class PauseMenu:
         self.selected=0
         self.view.pixel_dirty=True
 
-    def set_destination(self,destination,route):
+    def set_destination(self,destination,route,trip=None):
         x,z,name=destination
         road=self.view.road
         road.shop_target=None
         road.poi_target=name,(x,z)
-        road.autopilot=road.replay=None
+        road.autopilot=None
+        road.trip=trip
         road.shop_route=route
         if len(route)<2:
             self.view.photo_hint='No mapped driving route to this destination'
