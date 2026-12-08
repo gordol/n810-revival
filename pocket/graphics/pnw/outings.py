@@ -201,7 +201,16 @@ def build_world(outing,*,require_cache=False,prepare=False):
     return field,Vec(0,0,0),mesh,count,indices,spans,base_count,aerial
 
 def build_mesh(region,field,raw,aerial):
-    mesh = terrain_grid_mesh(field, raw, aerial, region)
+    from pnw.river_scene_cache import RegionalMesh
+    mesh = terrain_grid_mesh(field, raw, aerial, region,buffer_type=RegionalMesh)
+    mesh.anchors=array('f')
+    anchor=None
+    start=0
+    def set_anchor(point=None):
+        nonlocal anchor,start
+        end=len(mesh)//7
+        if anchor is not None and end>start:mesh.anchors.extend((start,end,*anchor))
+        anchor,start=point,end
     if region=='sound':
         from pnw.elevation import surface
         from pnw.seattle_places import ROAD_PAINT
@@ -327,7 +336,7 @@ def build_mesh(region,field,raw,aerial):
         from pnw import pike_market
         from pnw.seattle_places import arcade_origin,buildings,roadside_trees,space_needle,streets
         def ground(x,z):return surface(field,x,z)
-        pike_market.build(arcade_origin(),ground,quad)
+        pike_market.build(arcade_origin(),ground,quad,set_anchor)
         streets(ground,quad,field)
         from pnw.seattle_places import corridor_path
         last_lamp=-100.
@@ -343,7 +352,7 @@ def build_mesh(region,field,raw,aerial):
                 box(px-dz*1.35,pz+dx*1.35,py+7.04,.54,.42,.12,(.98,.84,.59),.247)
                 last_lamp=at;at+=spacing
         roadside_trees(ground,quad)
-        buildings(ground,quad)
+        buildings(ground,quad,set_anchor)
         space_needle(ground,quad)
         market_visit.outdoor(ground,quad,box)
         mesh.extend(paint)
@@ -391,14 +400,14 @@ def survey_photo_vertices(field, raw, np):
     return mesh
 
 
-def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False):
+def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False,buffer_type=array):
     nx,nz=field.nx,field.nz
     if indexed and photo:
         try:import numpy as np
         except ImportError:pass
         else:return survey_photo_vertices(field,raw,np)
     d=field.dx
-    mesh=array('f')
+    mesh=buffer_type('f')
     child=getattr(field,'survey',None) or (getattr(field,'inset',None) if hasattr(field,'covered') else None)
     if child:left,bottom,right,top=field.covered
     rows=[]

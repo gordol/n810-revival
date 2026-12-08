@@ -34,12 +34,13 @@ def warehouse(ring,triangles,ground,face,height,seed,tags,detail):
             points=[]
             for t,h in ((l,h1),(r,h1),(r,h2),(l,h2)):
                 x,z=ax+ux*t,az+uz*t
-                points.append((x+winding*uz*depth,min(top-.1,ground(x,z)+h),z-winding*ux*depth))
+                points.append((x+winding*uz*depth,min(top-.1,threshold+h),z-winding*ux*depth))
             p,q,s,t=points
             face((p,q,s,p,s,t),tone,0.)
         count=min(6,max(1,int(span/11)))
         for i in range(count):
             center=span*(i+.5)/count
+            threshold=ground(ax+ux*center,az+uz*center)
             panel(center-1.9,center+1.9,.15,3.7,.05,(.20,.23,.23))
             panel(center-1.6,center+1.6,.35,3.5,.08,(.47,.50,.49))
             panel(center-1.6,center+1.6,2.5,2.83,.10,(.25,.31,.32))

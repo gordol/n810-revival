@@ -1875,7 +1875,7 @@ def sound_landmarks(height,quad,box):
                 dock(u,v,6 if u<0 else .1,7,12,5,(.43+.08*(v%3),.28+.09*(v%4),.21+.11*(v%2)))
 
 
-def buildings(height,quad):
+def buildings(height,quad,set_anchor=None):
     from pnw.terrain import location
     import json
     source=Path(__file__).resolve().parents[1]/'assets/seattle/buildings.json'
@@ -1900,6 +1900,7 @@ def buildings(height,quad):
             # Use the same integer centroid as the feature baker at tile boundaries.
             tile=(sum(round(px*10) for px,pz in points)//len(points)//5120,
                   sum(round(pz*10) for px,pz in points)//len(points)//5120)
+            if set_anchor:set_anchor((cx,cz))
             style=finishes(*tile).get(key)
             levels=value if metric=='building:levels' else None
             rise=levels*3.15 if levels else value
@@ -1920,6 +1921,8 @@ def buildings(height,quad):
                      tuple(light*c for c in tone),facade if abs(ex-x)>=abs(ez-z) else facade-.002)
             for a,b,c in zip(roof[::3],roof[1::3],roof[2::3]):
                 quad([(points[k][0],top,points[k][1]) for k in (a,b,c,c)],(.47,.48,.46))
+
+    if set_anchor:set_anchor()
 
 
 @lru_cache(maxsize=1)

@@ -80,9 +80,7 @@ class Frontages:
                     pts=[]
                     for offset,h,depth in vertices:
                         u,v=x+ux*offset,z+uz*offset
-                        level=ground(u,v)
-                        mix=max(0.,min(1.,h/2.35))
-                        pts.append((u+nx*depth,level+(door_level-level)*mix+h,v+nz*depth))
+                        pts.append((u+nx*depth,door_level+h,v+nz*depth))
                     face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),color,0.)
                 if doors is not None and width>=1.65 and kind!='worship':
                     from pnw.shop_rooms import Room

@@ -29,7 +29,8 @@ static GLuint rainier_program(void){
   "uniform vec3 waterEye;uniform float poseBlend;uniform int skyPass;"
   "void main(){if(skyPass!=0){pos=gl_Vertex.xyz;relativePos=pos;distanceToEye=0.;tint=vec4(1.);gl_Position=gl_Vertex;return;}pos=mix(gl_Vertex.xyz,gl_MultiTexCoord0.xyz,poseBlend);tint=gl_Color;"
   "if(roadbedPass==1)tint.a=.216;"
-  "if(fitBaked!=0 && !(roadbedArea.z>0. && all(lessThanEqual(abs(pos.xz-roadbedArea.xy),vec2(roadbedArea.z)))) && abs(tint.a-.193)>.0001 && (tint.a<.1969 || tint.a>.2191)){vec2 f=pos.xz-fineWindow.xy,m=pos.xz-mediumWindow.xy;"
+  "vec2 site=gl_MultiTexCoord1.x<=-32768.?pos.xz:floor(pos.xz/512.)*512.+gl_MultiTexCoord1.xy*.125;"
+  "if(fitBaked!=0 && !(roadbedArea.z>0. && all(lessThanEqual(abs(site-roadbedArea.xy),vec2(roadbedArea.z)))) && abs(tint.a-.193)>.0001 && (tint.a<.1969 || tint.a>.2191)){vec2 f=site-fineWindow.xy,m=site-mediumWindow.xy;"
   "if(fineWindow.z>0. && max(abs(f.x),abs(f.y))<=fineWindow.z)pos.y+=surveyOffset(.5+f/(2.*fineWindow.z),fineDelta,fineSamples);"
   "else if(mediumWindow.z>0. && max(abs(m.x),abs(m.y))<=mediumWindow.z)pos.y+=surveyOffset(.5+m/(2.*mediumWindow.z),mediumDelta,mediumSamples);}"
   "relativePos=pos-waterEye;"
@@ -75,6 +76,10 @@ static GLuint rainier_program(void){
   "light+=fade*side*cutoff*lower*smoothstep(0.,2.,along)*(1.-smoothstep(36.,68.,along))/(1.+.00065*along*along);}"
   "return (light/(1.+light))*vec3(1.,.95,.83)*(.08+surfaceColor*1.10);}"
   "uniform sampler2D groundDetail,quadGround;uniform sampler2D marketMaterials;uniform vec3 marketLamps[4];uniform int marketNear;"
+  "vec2 marketSurfaceUV(){vec2 across=vec2(-.5299,.8480),along=vec2(-.8480,-.5299);"
+  "vec2 local=vec2(dot(pos.xz,across),dot(pos.xz,along));"
+  "vec3 normal=normalize(cross(dFdx(relativePos),dFdy(relativePos)));"
+  "return abs(normal.y)>.65?local:vec2(abs(dot(normal.xz,across))>.7?local.y:local.x,pos.y);}"
   "vec3 lampGlow(vec3 ray,float depth){vec3 glow=vec3(0.);"
   "for(int i=0;i<4;i++){vec3 d=marketLamps[i]-waterEye;float t=dot(d,ray);"
   "if(t>.2 && t<min(depth+.32,45.)){vec3 miss=d-ray*t;float r=length(miss);"
@@ -188,7 +193,7 @@ static GLuint rainier_program(void){
   "if(regional==2 && abs(tint.a-.253)<.0001){vec2 q=vec2(pos.x+pos.z,pos.y);"
   "float warm=exp(-.20*pow(mod(pos.z+12.,4.)-2.,2.));"
   "col*=vec3(.77,.73,.70)+.20*warm*vec3(1.,.87,.69)+.11*noise(q*10.);}"
-  "if(regional==2 && abs(tint.a-.241)<.0001){vec2 uv=vec2(pos.x+.65*pos.z,pos.y);"
+  "if(regional==2 && abs(tint.a-.241)<.0001){vec2 uv=marketSurfaceUV();"
   "float patina=noise(uv*vec2(.45,.18));float grain=(noise(uv*19.)-.5)*(1.-smoothstep(.02,.10,length(fwidth(uv))));"
   "col*=.86+.24*patina+.14*grain;}"
   "if(regional==2 && abs(tint.a-.244)<.0001){vec3 ray=normalize(pos-waterEye);"
@@ -201,8 +206,7 @@ static GLuint rainier_program(void){
   "col=mix(col*(.80+.32*hash(floor(uv))),vec3(.32,.29,.26),joint*.65);}"
   // Repeat photo detail in metres. The GPU mipmaps each surface independently.
   "if(regional==2 && ((tint.a>=.256-.0001 && tint.a<=.258+.0001)||abs(tint.a-.237)<.0001)){"
-  "vec2 axis=vec2(-.5299,.8480),along=vec2(-.8480,-.5299);vec2 floorUV=vec2(dot(pos.xz,axis),dot(pos.xz,along));"
-  "vec3 normal=normalize(cross(dFdx(relativePos),dFdy(relativePos)));vec2 uv=abs(normal.y)>.65?floorUV:vec2(abs(dot(normal.xz,axis))>.7?floorUV.y:floorUV.x,pos.y);"
+  "vec2 uv=marketSurfaceUV();"
   "vec4 scan=texture2D(marketMaterials,uv*(abs(tint.a-.237)<.0001?.42:.65));"
   "float detail=abs(tint.a-.237)<.0001?scan.b:(tint.a<.2565?scan.g:(tint.a<.2575?scan.r:scan.a));"
   "col*=.47+1.02*detail;}"
@@ -250,8 +254,8 @@ static GLuint rainier_program(void){
   "col=mix(col,vec3(.72,.63,.40),corner*(.55+.23*noise(q*2.)));}"
   "if(richLight!=0 && regional==2 && abs(tint.a-.283)<.0001){float rib=(pos.x+pos.z)*23.;"
   "col*=.91+.12*cos(rib)*(1.-smoothstep(.4,3.,fwidth(rib)));}"
-  // Horizontal lap siding. The narrow shadow beneath a board fades with distance.
-  "if(regional==2 && abs(tint.a-.284)<.0001){float boards=pos.y*5.5;"
+  // Horizontal lap siding or vertical board-and-batten on the dominant wall axis.
+  "if(regional==2 && tint.a>.2839 && tint.a<.2861){float boards=tint.a<.2845?pos.y*5.5:(tint.a<.2855?pos.x:pos.z)*3.8;"
   "float aa=fwidth(boards);float edge=1.-smoothstep(.03,.19+aa,fract(boards));"
   "col*=1.+(.06-.30*edge)*(1.-smoothstep(.18,.9,aa));}"
   "if(regional==2 && abs(tint.a-.249)<.0001){vec2 p=pos.xz;"
@@ -544,7 +548,23 @@ static int river_outside_view(const struct river_frustum *view,const struct rive
 
 /* The static surface precedes the contiguous wildlife poses. Keep triangle
  * offsets for culling and reuse exact vertices within nearby faces. */
-static void river_upload_vertices(struct gpu_scene *s,const float *vertices,unsigned count,unsigned land){
+static void river_upload_vertices(struct gpu_scene *s,const float *vertices,unsigned count,unsigned land,unsigned terrain,
+                                  const float *anchors,unsigned ranges){
+ /* Texcoord 1 holds a rigid survey sample in eighths of a metre, relative
+  * to the vertex's 512 m tile. A sentinel keeps terrain conforming locally. */
+ int16_t (*sites)[2]=ranges?malloc(terrain*sizeof(*sites)):NULL;
+ if(sites){
+  unsigned range=0;
+  for(unsigned i=0;i<terrain;i++){
+   while(range<ranges && i>=anchors[range*4+1])range++;
+   sites[i][0]=INT16_MIN;sites[i][1]=0;
+   if(range<ranges && i>=anchors[range*4]){
+    const float *anchor=anchors+4*range+2;
+    sites[i][0]=(int16_t)lrintf((anchor[0]-512.f*floorf(vertices[i*7]/512.f))*8.f);
+    sites[i][1]=(int16_t)lrintf((anchor[1]-512.f*floorf(vertices[i*7+2]/512.f))*8.f);
+   }
+  }
+ }
  const size_t stride=7*sizeof(float);
  unsigned *indices=land?malloc(land*sizeof(*indices)):NULL;
  unsigned unique=0;
@@ -553,7 +573,7 @@ static void river_upload_vertices(struct gpu_scene *s,const float *vertices,unsi
   for(unsigned i=0;i<land;i++){
    unsigned index=unique;
    for(unsigned back=1;back<=8 && back<=i;back++){
-    if(!memcmp(vertices+7*i,vertices+7*(i-back),stride)){
+    if((!sites || !memcmp(sites[i],sites[i-back],sizeof(*sites))) && !memcmp(vertices+7*i,vertices+7*(i-back),stride)){
      index=indices[i-back];break;
     }
    }
@@ -572,6 +592,7 @@ static void river_upload_vertices(struct gpu_scene *s,const float *vertices,unsi
     unsigned written=0;
     for(unsigned i=0;i<land;i++){
      if(indices[i]!=written)continue;
+     if(sites && written!=i)memcpy(sites[written],sites[i],sizeof(*sites));
      memcpy(chunk+7*(written%1024),vertices+7*i,stride);
      if(++written%1024==0)glBufferSubData(GL_ARRAY_BUFFER,(written-1024)*stride,1024*stride,chunk);
     }
@@ -585,6 +606,18 @@ static void river_upload_vertices(struct gpu_scene *s,const float *vertices,unsi
  if(!s->land_saved){
   glDeleteBuffers(1,&s->land_indices);s->land_indices=0;
   glBufferData(GL_ARRAY_BUFFER,count*stride,vertices,GL_STATIC_DRAW);
+ }
+ if(sites){
+  if(!s->survey_anchors)glGenBuffers(1,&s->survey_anchors);
+  glBindBuffer(GL_ARRAY_BUFFER,s->survey_anchors);
+  GLint size=(GLint)((terrain-s->land_saved)*sizeof(*sites)),allocated=0;
+  glBufferData(GL_ARRAY_BUFFER,size,sites,GL_STATIC_DRAW);
+  glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&allocated);
+  if(allocated!=size){glDeleteBuffers(1,&s->survey_anchors);s->survey_anchors=0;}
+  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
+  free(sites);
+ }else{
+  glDeleteBuffers(1,&s->survey_anchors);s->survey_anchors=0;
  }
 }
 
@@ -1499,7 +1532,7 @@ static void flight_equipment(struct gpu_scene *s,const float *flight,int w,int h
 int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices,unsigned count,
                          unsigned terrain_count,const unsigned *indices,unsigned ni,
                          const struct rainier_animal *animals,unsigned na,
-                         float east,float eye,float north,float yaw,float pitch,float age,int picked,float direction,int fed,int high,const unsigned char *shadows,const float *hikers,unsigned nh,const float *marker,const float *ripple,int lens,unsigned char *photo,int photo_animal,float focal,int camp,int season,int weather,float originY,float daylight,float sun_angle,float center_x,float center_z,const float *grove,unsigned grove_count,unsigned water_count,unsigned omit_first,unsigned omit_end,const float *aircraft,const float *market,unsigned market_count){
+                         float east,float eye,float north,float yaw,float pitch,float age,int picked,float direction,int fed,int high,const unsigned char *shadows,const float *hikers,unsigned nh,const float *marker,const float *ripple,int lens,unsigned char *photo,int photo_animal,float focal,int camp,int season,int weather,float originY,float daylight,float sun_angle,float center_x,float center_z,const float *grove,unsigned grove_count,unsigned water_count,unsigned omit_first,unsigned omit_end,const float *aircraft,const float *market,unsigned market_count,const float *anchors,unsigned ranges){
  struct gpu_scene *s=ptr;
  int rich_light=(high & 2)!=0;high &= 1;
  /* Cached terrain and appended wildlife poses have separate budgets. */
@@ -1513,6 +1546,12 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(nh>7||(nh&&!hikers)||na>64||(!animals&&na))return SDL_SetError("Invalid Rainier wildlife or hiker count (%u animals, %u hikers)",na,nh);
  if(ni>2000000||(!!vertices!=!!indices)||(!indices&&!s->rainier_indices))
   return SDL_SetError("Invalid Rainier index buffer (%u indices, supplied %d, cached %u)",ni,indices!=NULL,s->rainier_indices);
+ if(ranges && (!anchors||!vertices||ranges>terrain_count/3))return SDL_SetError("Invalid survey anchors");
+ for(unsigned i=0;i<ranges;i++){
+  const float *a=anchors+i*4;
+  if(!(a[0]>=0 && a[0]<a[1] && a[1]<=terrain_count && (!i||a[0]>=a[-3])) ||
+     !isfinite(a[2]) || !isfinite(a[3]))return SDL_SetError("Invalid survey anchor range");
+ }
  unsigned indexable_land=lens==-2 && !water_count?terrain_count:0;
  for(unsigned i=0;i<na;i++){
   const struct rainier_animal *a=animals+i;
@@ -1534,7 +1573,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glPushAttrib(GL_ALL_ATTRIB_BITS);glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
  if(!s->rainier_buffer)glGenBuffers(1,&s->rainier_buffer);
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
- if(vertices){river_upload_vertices(s,vertices,count,indexable_land);river_bounds_build(&s->river_blocks,vertices,terrain_count);
+ if(vertices){river_upload_vertices(s,vertices,count,indexable_land,terrain_count,anchors,ranges);river_bounds_build(&s->river_blocks,vertices,terrain_count);
   mark_regional_ground(s,vertices,lens==-2?terrain_count:0);}
  if(!s->rainier_indices)glGenBuffers(1,&s->rainier_indices);
  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
@@ -1722,10 +1761,20 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  /* An enclosed bore supplies its own complete road and lining mesh. */
  int exterior=lens!=-2 || omit_first || omit_end!=terrain_count;
  if(exterior && lens==-2 && s->coverage_changed)refresh_ground_coverage(s);
+ glClientActiveTexture(GL_TEXTURE1);
+ if(s->survey_anchors && lens==-2){
+  glBindBuffer(GL_ARRAY_BUFFER,s->survey_anchors);
+  glTexCoordPointer(2,GL_SHORT,0,0);glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
+ }else{
+  glDisableClientState(GL_TEXTURE_COORD_ARRAY);glMultiTexCoord2f(GL_TEXTURE1,-32768.f,0.f);
+ }
+ glClientActiveTexture(GL_TEXTURE0);
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->land_indices);
  if(omit_end)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,omit_first,0,&frustum,s->land_saved);
  if(omit_end<terrain_count)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,terrain_count,omit_end?omit_end:water_count,&frustum,s->land_saved);
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
+ glClientActiveTexture(GL_TEXTURE1);glDisableClientState(GL_TEXTURE_COORD_ARRAY);glClientActiveTexture(GL_TEXTURE0);
  glUniform1i(fit_baked,0);
  int roadbed_visible=exterior && lens==-2 && s->roadbed_count && !river_outside_view(&frustum,&s->roadbed_bounds,0);
  /* A photo enclosing the entire bake also owns its base-pass pixels. Draw

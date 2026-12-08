@@ -151,6 +151,43 @@ class HousingTests(unittest.TestCase):
             self.assertIn((256,256),built)
             self.assertNotIn((-768,256),built)
 
+    def test_sloped_lot_has_level_openings_over_an_exposed_foundation(self):
+        points=[(0,0),(16,0),(16,8),(0,8)]
+        ground=lambda x,z:10.+.2*x-.30*z
+        faces=[]
+        house(points,roof_faces(points),ground,lambda *face:faces.append(face),
+              7.,14,{'home':'bungalow','wall_color':'#ff0000'},True)
+        def panels(color):return [vs for vs,tone,_ in faces if tone==color]
+        foundation=panels((.50,.49,.45))
+        floors={vs[2][1] for vs in foundation}
+        self.assertEqual(len(floors),1)
+        floor=floors.pop()
+        self.assertGreater(floor-ground(0,8),2.)
+        self.assertTrue(panels((1.,0.,0.)))
+        for color in ((.26,.37,.41),(.24,.31,.33),(.25,.27,.25)):
+            openings=panels(color)
+            self.assertTrue(openings,color)
+            for vs in openings:
+                self.assertEqual(vs[0][1],vs[1][1])
+                self.assertEqual(vs[2][1],vs[5][1])
+
+    def test_rigid_wall_and_roof_share_their_survey_anchor(self):
+        from pnw.river_scene_cache import RegionalMesh
+        mesh=RegionalMesh('f')
+        triangles=[((0,7,0),(10,7,0),(0,7,10)),
+                   ((0,0,0),(10,0,0),(10,7,0)),
+                   ((20,2,0),(30,2,0),(20,2,10))]
+        for tri in triangles:
+            for v in tri:mesh.extend((*v,1,1,1,0))
+        mesh.anchors=array('f',[0,6,4,2])
+        layer=StreetObstacles(mesh,9)
+        layer.height_offset=lambda x,z:x*.5
+        for x in (1.,8.):
+            self.assertEqual(layer.roof_height(x,1.),9.)
+            self.assertIsNotNone(layer.contact(x,.1,8.9,.4))
+            self.assertIsNone(layer.contact(x,.1,9.3,.4))
+        self.assertEqual(layer.roof_height(22,1),13.)
+
     def test_roof_surface_survives_lod_change(self):
         points=[(0,0),(12,0),(12,8),(0,8)]
         counts=[]

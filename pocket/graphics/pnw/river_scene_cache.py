@@ -27,9 +27,13 @@ def source_key():
     return digest.hexdigest()
 
 
-def read_array(archive,name,kind,max_bytes):
+class RegionalMesh(array):
+    """World vertices with the survey anchors for contiguous rigid structures."""
+
+
+def read_array(archive,name,kind,max_bytes,factory=array):
     size=archive.getinfo(name).file_size
-    values=array(kind)
+    values=factory(kind)
     if not 0<size<=max_bytes or size%values.itemsize:raise ValueError('invalid buffer size')
     with archive.open(name) as stream:
         while chunk:=stream.read(1024*1024):values.frombytes(chunk)
@@ -191,10 +195,14 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
         with zipfile.ZipFile(target) as archive:
             if archive.comment==key:
                 size=archive.getinfo('vertices').file_size
+                anchor_bytes=archive.getinfo('anchors').file_size if region=='sound' else 0
+                if anchor_bytes%16 or anchor_bytes>size//84*16:raise ValueError('invalid survey anchors')
                 if prepare and 0<size<=4_200_000*28 and size%84==0:
                     print(f'{target.name} already prepared',flush=True)
                     return None
-                mesh=read_array(archive,'vertices','f',4_200_000*28)
+                mesh=read_array(archive,'vertices','f',4_200_000*28,RegionalMesh)
+                mesh.anchors=array('f')
+                if anchor_bytes:mesh.anchors.frombytes(archive.read('anchors'))
                 if len(mesh)%21==0:return mesh
     except (OSError,ValueError,KeyError,EOFError,zipfile.BadZipFile,zlib.error):pass
     mesh=build()
@@ -206,6 +214,7 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
             with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED,compresslevel=1) as archive:
                 archive.comment=key
                 archive.writestr('vertices',memoryview(mesh).cast('B'))
+                if region=='sound':archive.writestr('anchors',memoryview(mesh.anchors).cast('B'))
         tmp.replace(target)
     except OSError:
         if require_cache or prepare:raise

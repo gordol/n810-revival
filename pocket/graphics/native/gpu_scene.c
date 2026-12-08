@@ -68,7 +68,7 @@ struct gpu_scene {
  GLuint snack_mesh[2]; GLsizei snack_count[2];
  GLuint cockpit_panel;float cockpit_speed,cockpit_altitude,cockpit_look_yaw,cockpit_look_pitch;
  GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed;
- GLuint land_indices;unsigned land_saved;
+ GLuint land_indices,survey_anchors;unsigned land_saved;
  struct city_tile {GLuint buffer;unsigned count;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
  unsigned short city_draw_slots[CITY_TILE_CAPACITY];unsigned city_draw_count;
  GLuint rainier_grove,rainier_buffer,rainier_indices,rainier_depth,rainier_program;unsigned rainier_w,rainier_h,rainier_grove_count;
@@ -626,6 +626,7 @@ void pocket_scene_rainier_release(void *ptr){
  glDeleteTextures(1,&s->cockpit_panel);s->cockpit_panel=0;
  if(!s->rainier_program)return;
  SDL_RenderFlush(s->device);
+ glDeleteBuffers(1,&s->survey_anchors);s->survey_anchors=0;
  glDeleteBuffers(1,&s->land_indices);s->land_indices=0;s->land_saved=0;
  free(s->river_blocks);s->river_blocks=NULL;s->ground_blocks=0;s->skipped_ground_triangles=0;
  s->city_draw_count=0;

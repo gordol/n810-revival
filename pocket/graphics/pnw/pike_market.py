@@ -64,12 +64,12 @@ def arrival(center):
 def rental_site(center):
     return offset(center,4,-36)
 
-def build(center,height,quad):
+def build(center,height,quad,set_anchor=None):
     level=height(*center)
-    frontage_edge=None
+    base=level
+    if set_anchor:set_anchor(center)
     def point(u,y,v):
         x,z=offset(center,u,v)
-        base=level if frontage_edge is None else floor_height(center,height,*offset(center,frontage_edge,v))
         return x,base+y,z
     def panel(points,color,material=0.):
         quad([point(*p) for p in points],color,material)
@@ -402,17 +402,23 @@ def build(center,height,quad):
     # outlines near Pike Street. Storefronts face into the approach.
     for edge,outer,color,top in ((-15.,-28.,(.57,.38,.28),9.6),
                                  (8.5,27.,(.72,.63,.50),11.8)):
-        frontage_edge=edge
+        footing=offset(center,edge,-13.)
+        if set_anchor:set_anchor(footing)
+        upper=floor_height(center,height,*footing)
+        base=upper
         side=1 if edge>0 else -1
         block(min(edge,outer),max(edge,outer),3.47,top,-27,1.,color,.241)
         # A shallow, open shop bay lets the stock move against the back wall
         # as the viewer walks past. Sample the sloping street at each bay.
         for v in range(-27,1,3):
             end=min(1,v+3)
+            footing_bay=offset(center,edge,(v+end)*.5)
+            if set_anchor:set_anchor(footing_bay)
+            base=floor_height(center,height,*footing_bay)
             def fixture(a,b,low,high,near,far,tone,material=0.):
                 x1,x2=edge+side*a,edge+side*b
                 block(min(x1,x2),max(x1,x2),low,high,near,far,tone,material)
-            bay_height=3.5
+            bay_height=max(2.4,upper+3.5-base)
             fixture(.98,1.08,-.30,bay_height,v,end,(.30,.235,.18),.257)
             fixture(0,1.0,-.28,.23,v,end,trim)
             fixture(0,1.0,bay_height-.11,bay_height,v,end,(.29,.26,.22))
@@ -426,6 +432,8 @@ def build(center,height,quad):
                     fixture(.36,.61,shelf,shelf+h,z,z+.15,tone)
                     fixture(.35,.36,shelf+h*.22,shelf+h*.60,z+.015,z+.14,(.81,.73,.55))
             fixture(.33,.40,bay_height-.17,bay_height-.14,v+.21,end-.10,(.99,.82,.57),.247)
+        base=upper
+        if set_anchor:set_anchor(footing)
         for v in range(-25,1,3):
             def shopfront(y0,y1,near,far,inset,tone,material=0.):
                 u=edge-side*inset
@@ -482,7 +490,8 @@ def build(center,height,quad):
                 if j%4==0:awning(a,b,2.94,3.30,1.42,cloth)
     wall(8.5,27.,6.32,7.05,-27.22,stone)
     lettering('CORNER MARKET',12.25,6.40,-27.24,.52,sash)
-    frontage_edge=None
+    base=level
+    if set_anchor:set_anchor(center)
     # The clock and lettering rise from the roof behind the entrance fascia.
     for x in (-6.,-2.,2.,6.):
         stroke(x,4.05,x,13.9,2.5,.058,iron)
@@ -528,6 +537,7 @@ def build(center,height,quad):
     lettering('FARMERS MARKET',-5.26,3.73,-1.45,1.,(.49,.055,.055))
     neon('FARMERS MARKET',-5.26,3.73,-1.48,1.)
     for y in (3.67,4.82):stroke(-6.55,y,7.05,y,-1.46,.021,(1.,.27,.12),.247)
+    if set_anchor:set_anchor()
     # The cross street stays open along the arcade, including its north end.
     for left,right,front,back in FLOORS:
         for v in range(front,back,2):

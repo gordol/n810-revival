@@ -163,7 +163,7 @@ def shell_cost(kind,row):
     n=len(row[1])
     tags=row[5] if len(row)>5 else {}
     if (len(row)<5 or row[4]) and (kind=='house' or tags.get('home')):
-        return n*(45 if tags.get('roof') in ('hipped','pyramidal') else 21)
+        return n*(51 if tags.get('roof') in ('hipped','pyramidal') else 27)
     return 9*n-6
 
 

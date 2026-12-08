@@ -66,8 +66,11 @@ def obstacle_vault(x,z,yaw,ground,layers,vehicles):
         if abs(bottom-bed)>.65:return None
         top=bottom
         for layer in layers:
-            offset=layer.height_offset(u,v) if layer.height_offset else 0.
-            for ax,az,dx,dz,low,high in layer.cells.get((math.floor(u/16),math.floor(v/16)),()):
+            local_offset=layer.height_offset(u,v) if layer.height_offset else 0.
+            for edge in layer.cells.get((math.floor(u/16),math.floor(v/16)),()):
+                ax,az,dx,dz,low,high=edge
+                site=layer.survey_sites.get(edge) if layer.height_offset else None
+                offset=layer.height_offset(*site) if site else local_offset
                 if low+offset>bed+1.95 or high+offset<bed+.35:continue
                 t=max(0.,min(1.,((u-ax)*dx+(v-az)*dz)/max(.0001,dx*dx+dz*dz)))
                 if math.hypot(u-ax-t*dx,v-az-t*dz)<.33:

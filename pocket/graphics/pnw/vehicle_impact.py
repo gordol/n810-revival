@@ -117,8 +117,15 @@ class StreetObstacles:
         self.roofs = {}
         self.pavement = {}
         self.height_offset = None
+        self.survey_sites = {}
+        ranges=iter(getattr(mesh,'anchors',()))
+        anchors=((first,end,(x,z)) for first,end,x,z in zip(ranges,ranges,ranges,ranges))
+        interval=next(anchors,None)
         previous_wall=None
-        for ax,ay,az,material,bx,by,bz,cx,cy,cz in collision_triangles(mesh,vertices):
+        for i,face in enumerate(collision_triangles(mesh,vertices)):
+            ax,ay,az,material,bx,by,bz,cx,cy,cz=face
+            if interval and 3*i>=interval[1]:interval=next(anchors,None)
+            site=interval[2] if interval and 3*i>=interval[0] else None
             low, high = min(ay, by, cy), max(ay, by, cy)
             # Flat hard surfaces include roof decks on both authored and paged meshes.
             paved=paved_material(material)
@@ -128,6 +135,7 @@ class StreetObstacles:
                 det=dx*ez-dz*ex
                 if abs(det)>.01 and max(abs(dx),abs(dz),abs(ex),abs(ez))<1000:
                     triangle=(ax,az,dx,dz,ex,ez,det,ay,by-ay,cy-ay)
+                    if site:self.survey_sites[triangle]=site
                     z_cells=range(math.floor(min(az,bz,cz)/32),math.floor(max(az,bz,cz)/32)+1)
                     index=self.pavement if paved else self.roofs
                     for u in range(math.floor(min(ax,bx,cx)/32),math.floor(max(ax,bx,cx)/32)+1):
@@ -145,11 +153,13 @@ class StreetObstacles:
             # Both triangles of a vertical quad often index the same wall.
             wall=(ax,az,bx,bz,low,high)
             if wall!=previous_wall:
-                self.add_wall(*wall)
+                edge=self.add_wall(*wall)
+                if site:self.survey_sites[edge]=site
                 previous_wall=wall
 
     def include(self,other):
         """Combine finished tile indices, sharing their immutable cell contents."""
+        self.survey_sites.update(other.survey_sites)
         for key,edges in other.cells.items():
             bucket=self.cells.get(key)
             if bucket is None:
@@ -179,17 +189,19 @@ class StreetObstacles:
                 else:
                     if isinstance(bucket,tuple):bucket=self.cells[key]=set(bucket)
                     bucket.add(edge)
+        return edge
 
     def roof_height(self,x,z,ceiling=math.inf):
         return self.top_surface(self.roofs,x,z,ceiling=ceiling)
 
     def top_surface(self,index,x,z,bed=-math.inf,ceiling=math.inf):
         top=bed
-        for ax,az,dx,dz,ex,ez,det,h,du,dv in index.get((math.floor(x/32),math.floor(z/32)),()):
+        for triangle in index.get((math.floor(x/32),math.floor(z/32)),()):
+            ax,az,dx,dz,ex,ez,det,h,du,dv=triangle
             u=((x-ax)*ez-(z-az)*ex)/det
             v=(dx*(z-az)-dz*(x-ax))/det
             if min(u,v)>=-1e-7 and u+v<=1.0000001:
-                height=h+du*u+dv*v+(self.height_offset(x,z) if self.height_offset else 0.)
+                height=h+du*u+dv*v+(self.height_offset(*self.survey_sites.get(triangle,(x,z))) if self.height_offset else 0.)
                 if height<=ceiling:top=max(top,height)
         return top
 
@@ -197,13 +209,17 @@ class StreetObstacles:
         cell=math.floor(x/16),math.floor(z/16)
         walls=self.cells.get(cell)
         if not walls:return None
-        if self.height_offset:y-=self.height_offset(x,z)
+        local_y=y-self.height_offset(x,z) if self.height_offset else y
         top=self.wall_tops.get(cell)
         if top is None:
             top=self.wall_tops[cell]=max(edge[5] for edge in walls)
-        if y>top+.1:return None
-        for ax,az,dx,dz,low,high in walls:
-            if not low-.1 <= y <= high+.1:
+        rigid=self.height_offset and self.survey_sites
+        if not rigid and local_y>top+.1:return None
+        for edge in walls:
+            ax,az,dx,dz,low,high=edge
+            site=self.survey_sites.get(edge) if rigid else None
+            wall_y=y-self.height_offset(*site) if site else local_y
+            if not low-.1 <= wall_y <= high+.1:
                 continue
             t=max(0.,min(1.,((x-ax)*dx+(z-az)*dz)/max(.0001,dx*dx+dz*dz)))
             nx,nz=x-ax-t*dx,z-az-t*dz
