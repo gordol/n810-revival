@@ -709,6 +709,29 @@ class Traffic:
                     clearance=min(clearance,ahead-margin)
         return clearance
 
+    @staticmethod
+    def merge_room(space,key,body,offset,lane_count):
+        """Make room inside the occupied lane for a slow vehicle nosing in ahead."""
+        lane=round((lane_offset(0)-offset)/3.6)
+        if not 0<=lane<lane_count:return None
+        center=lane_offset(lane)
+        margin=min(.65,1.8-body.radius-.15)
+        if margin<=0 or abs(offset-center)>margin+.1:return None
+        sn,cs=math.sin(body.heading),math.cos(body.heading)
+        cx,cz=math.floor(body.x/20),math.floor(body.z/20)
+        for ix in range(cx-1,cx+2):
+            for iz in range(cz-1,cz+2):
+                for peer,other in space.get((ix,iz),{}).items():
+                    if not isinstance(peer,tuple) or not isinstance(peer[0],int) or peer[0]==key[0]:continue
+                    if abs(other.elevation-body.elevation)>2.7 or math.hypot(other.vx,other.vz)>3.:continue
+                    delta=other.heading-body.heading
+                    if math.cos(delta)<.85:continue
+                    dx,dz=other.x-body.x,other.z-body.z
+                    ahead,side=dx*sn+dz*cs,dx*cs-dz*sn
+                    if not (.2<ahead<body.length+other.length+1.5 and 1.<abs(side)<3.3):continue
+                    return lane,center-math.copysign(margin,side)
+        return None
+
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,recovery_roads=None,recovery_walls=()):
         parked=tuple(parked)
         self.signals=signals
@@ -870,9 +893,9 @@ class Traffic:
         self.bodies={}
         self.taken={key:pos for key,pos in self.taken.items() if math.dist((x,z),pos)<radius+100}
         player=None
-        if driver and driver_height is not None and self.wrecks:
+        if driver and driver_height is not None:
             player=Body(driver.x,driver.z,driver.heading,0,0,0,1500,
-                        BODY_SIZE.get(driver.actor_kind,(2.2,1.45))[0],.95,elevation=driver_height)
+                        BODY_SIZE.get(getattr(driver,'actor_kind',None),(2.2,1.45))[0],.95,elevation=driver_height)
         # Dispatch sees the entire incident, including a second wreck or truck
         # that has not taken its turn yet in this update.
         for key,body in self.wrecks.items():reserve(key,body)
@@ -1215,7 +1238,17 @@ class Traffic:
                                 and abs(across)<10 and
                                 (-80<along<12 or (along>=0 and math.cos(driver.heading-angle)<-.7)))
                     horizon=max(35.,speed*2.5)
-                    if pulling_over or siren_near:
+                    merge_space=None
+                    if (speed<2. and blocked and lane_count>=2 and key in previous and
+                            detour is None and not (pulling_over or siren_near or key in self.yielding)):
+                        merge_space=self.merge_room(space,key,previous[key],lateral,lane_count)
+                    if merge_space:
+                        current_lane,home=merge_space
+                        occupied.reserve(key,current_lane,at,speed)
+                        lateral+=max(-dt,min(dt,home-lateral))
+                        front,front_speed,_,_=occupied.gaps(key,current_lane,at,length)
+                        if lateral!=initial_offset:clearance=0.
+                    elif pulling_over or siren_near:
                         yielding.add(key)
                         lateral+=max(0.,min(2.8-lateral,dt*1.4))
                     elif key in self.yielding:
@@ -1354,6 +1387,8 @@ class Traffic:
                     obstruction=next(((k,other,hit) for u in range(cx-1,cx+2) for v in range(cz-1,cz+2)
                         for k,other in space.get((u,v),{}).items() if k!=key and abs(body.elevation-other.elevation)<2.7
                         and (hit:=contact(body,other))),None)
+                    if merge_space and player and blocks_pull(previous[key],body,player):
+                        obstruction=('player',player,contact(body,player))
                     if obstruction:
                         if key not in previous:
                             del active[key]
