@@ -1027,6 +1027,18 @@ class RainierView:
         self.cruise=False
         return True
 
+    def movement_bounds(self):
+        route_car=self.road or self.navigation_car
+        if (route_car and route_car.trip) or (self.glider and self.outing in AIRCRAFT):
+            return -math.inf,math.inf,-math.inf,math.inf
+        west,east,south,north=bounds(self.world[0])
+        if self.world[0].nx==241 and self.world[0].nz==289:
+            from pnw.scenic_highways import connection,LIMITS
+            if connection():
+                west,east=min(west,LIMITS[0]),max(east,LIMITS[1])
+                south,north=min(south,LIMITS[2]),max(north,LIMITS[3])
+        return west,east,south,north
+
     def on_city_foot(self):
         return (getattr(self,"regional",False) and self.outing and not (self.road or self.glider or self.ski or self.bike or self.climb)
                 and self.outing not in ('terrain-pack','hoh','wheel',*ferries.SERVICES,'scuba',*rail.RIDES.values(),*market_visit.FLOORS))
@@ -2391,12 +2403,13 @@ class RainierView:
         previous_damage=road.damage
         entering=self.door_transition and self.door_transition[3] and self.age-self.door_transition[0]<.85
         patrol_before=road.patrol
+        walls=[wall for wall in (self.street_walls,self.nearby_walls) if wall]
         traffic_speed=math.inf
         if road.autopilot:
             load=self.winch.load if self.winch and self.winch.truck is road else None
             parked=(b for car,b in self.service_bodies(*old,max(65.,road.speed**2/5.+15.))
                     if load is None or car is not load)
-            traffic_speed=self.traffic.driving_speed_limit(road,self.walk_height(*old),parked,load)
+            traffic_speed=self.traffic.driving_speed_limit(road,self.walk_height(*old),parked,load,walls,self.walk_height)
         owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks,traffic_speed)
         if (road.actor_kind==62 and -2.<=road.speed<-.05 and self.age>=self.hook_retry
                 and not (self.winch and self.winch.load)):
@@ -2432,7 +2445,6 @@ class RainierView:
                 road.speed,road.slip=sn*player.vx+cs*player.vz,cs*player.vx-sn*player.vz
                 road.spin,road.damage=player.spin,player.damage
         from pnw.vehicle_impact import strike_scenery
-        walls=[wall for wall in (self.street_walls,self.nearby_walls) if wall]
         # The terminal apron is a raised drivable surface. Its mapped
         # quay walls lie below vehicles already on the loading bridge.
         on_slip=self.vehicle_slip and self.vehicle_slip.floor(road.x,road.z) is not None
@@ -2919,15 +2931,8 @@ class RainierView:
                 return self.walk_height(u+origin.x,v+origin.z)
             owner.x,owner.z=gear.advance((x,z),(owner.x-x,owner.z-z),owner.yaw,dt,
                                          gear_height,self.season==2 or self.weather==6)
-        route_car=road or self.navigation_car
-        if not (route_car and route_car.trip) and not (self.glider and self.outing in AIRCRAFT):
-            west,east,south,north=bounds(self.world[0])
-            if self.world[0].nx==241 and self.world[0].nz==289:
-                from pnw.scenic_highways import connection,LIMITS
-                if connection():
-                    west,east=min(west,LIMITS[0]),max(east,LIMITS[1])
-                    south,north=min(south,LIMITS[2]),max(north,LIMITS[3])
-            owner.x=max(west,min(east,owner.x));owner.z=max(south,min(north,owner.z))
+        west,east,south,north=self.movement_bounds()
+        owner.x=max(west,min(east,owner.x));owner.z=max(south,min(north,owner.z))
         if self.outing=='needle' and self.needle_deck:
             from pnw.seattle_places import places
             nx,nz=places()['Space Needle']

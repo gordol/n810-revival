@@ -593,6 +593,81 @@ def clip_traffic_approaches(db,approaches,records):
                     break
 
 
+def ramp_approach(path,tip,extension,half):
+    """End a generated ramp before its side rail runs into parallel surface lanes."""
+    from pnw.regional_roads import nearby
+    a=tip
+    for j,b in enumerate(extension):
+        run=math.dist(a,b)
+        if run<.1:continue
+        dx,dz=(b[0]-a[0])/run,(b[1]-a[1])/run
+        samples=max(1,math.ceil(run/5.))
+        for k in range(samples):
+            x,z=a[0]+(k+.5)*(b[0]-a[0])/samples,a[1]+(k+.5)*(b[1]-a[1])/samples
+            for u,v,sx,sz,l2,width in nearby(x,z,half,path):
+                if width<half or abs(dx*sx+dz*sz)<.85*math.sqrt(l2):continue
+                t=((x-u)*sx+(z-v)*sz)/l2
+                if not 0<=t<=1:continue
+                lateral=math.hypot(x-u-t*sx,z-v-t*sz)
+                # Ignore the coincident pavement of the ramp itself.
+                if .3<lateral<width+half:return extension[:j]
+        a=b
+    return extension
+
+
+def underpass_approaches(path,spans):
+    """Begin the descent on the connecting street before a short covered crossing."""
+    from collections import Counter
+    from pnw.regional_roads import nearby,available
+    if not available(path):return []
+    node=lambda p:tuple(round(v,1) for v in p)
+    endpoints=[p for _,_,_,points,_,_ in spans for p in (points[0],points[-1])]
+    ends=Counter(map(node,endpoints))
+    exact={node(p):p for p in endpoints}
+    approach_length=PASSAGE_DEPTH/PASSAGE_GRADE
+    def surface_crosses(a,b):
+        dx,dz=b[0]-a[0],b[1]-a[1]
+        run=math.hypot(dx,dz)
+        for u,v,sx,sz,l2,_ in nearby((a[0]+b[0])/2,(a[1]+b[1])/2,run/2,path):
+            det=dx*sz-dz*sx
+            if abs(det)<=.3*run*math.sqrt(l2):continue
+            t=((u-a[0])*sz-(v-a[1])*sx)/det
+            f=((u-a[0])*dz-(v-a[1])*dx)/det
+            if 0.<=t<=1. and 0.<=f<=1.:return True
+        return False
+    cuts=[]
+    claimed=set()
+    for name,kind,half,points,_,_ in spans:
+        if kind!='tunnel' or sum(map(math.dist,points,points[1:]))>2*approach_length:continue
+        if not any(surface_crosses(a,b) for a,b in zip(points,points[1:])):continue
+        # Surface segments in the pack are subdivided at most every 48 m.
+        # Follow their actual bends and stop at the first branch or other deck.
+        for tip,inside in ((points[0],points[1]),(points[-1],points[-2])):
+            if ends[node(tip)]!=1:continue
+            chain=[tip]
+            seen={node(tip),node(inside)}
+            length=0.
+            while length<approach_length:
+                a=node(chain[-1])
+                options=set()
+                for x,z,dx,dz,_,_ in nearby(*a,.1,path):
+                    u,v=node((x,z)),node((x+dx,z+dz))
+                    if a==u and v not in seen:options.add(v)
+                    if a==v and u not in seen:options.add(u)
+                if len(options)!=1:break
+                b=options.pop()
+                edge=frozenset((a,b))
+                if edge in claimed:break
+                claimed.add(edge)
+                length+=math.dist(a,b)
+                chain.append(exact.get(b,b))
+                if b in ends:break
+                seen.add(b)
+            if length>1.:
+                cuts.append((name,'cut',half,chain,[],[]))
+    return cuts
+
+
 @lru_cache(maxsize=2)
 def overpasses(include_region=True,source_path=None):
     import json
@@ -629,7 +704,12 @@ def overpasses(include_region=True,source_path=None):
                 if kind.endswith('_link'):
                     width=max(width,1.8*styles.get(way,0)+.55)
                 points=[tuple(p) for p in json.loads(data)]
-                spans.append((name,kind,width,points,*approaches.get(way,([],[]))))
+                lead,tail=approaches.get(way,([],[]))
+                if kind.endswith('_link'):
+                    path=source_path or database_path().resolve()
+                    lead=ramp_approach(path,points[0],lead,width)
+                    tail=ramp_approach(path,points[-1],tail,width)
+                spans.append((name,kind,width,points,lead,tail))
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone():
                 for kind,lanes,blob in db.execute('SELECT kind,lanes,points FROM passages ORDER BY way'):
                     spans.append(('',kind,lanes*PASSAGE_HALF_LANE+PASSAGE_SHOULDER,list(map(tuple,json.loads(blob))),[],[]))
@@ -641,10 +721,20 @@ def overpasses(include_region=True,source_path=None):
         for p in (points[0],points[-1]):
             key=(p,kind=='footway')
             counts[key]=counts.get(key,0)+1
-    return [(name,kind,width,points,
+    result=[(name,kind,width,points,
              before if points[0] not in ground and counts[points[0],kind=='footway']==1 else [],
              after if points[-1] not in ground and counts[points[-1],kind=='footway']==1 else [])
             for name,kind,width,points,before,after in spans]
+    if include_region:
+        result.extend(underpass_approaches(source_path or database_path().resolve(),result))
+    return result
+
+
+@lru_cache(maxsize=2)
+def cut_edges(path):
+    return {frozenset(tuple(round(v,1) for v in p) for p in (a,b))
+            for _,kind,_,points,_,_ in overpasses(source_path=path) if kind=='cut'
+            for a,b in zip(points,points[1:])}
 
 
 @lru_cache(maxsize=1)
@@ -802,7 +892,7 @@ def bridge_spans(height,include_region=True):
         total=distances[-1]
         if not total:continue
         if kind in ('tunnel','cut'):
-            passages.append((bridge,kind,half,points,total,depths[len(passages)]))
+            passages.append((bridge,kind,half,points,total,depths[len(passages)] if len(passages)<len(depths) else 1))
             continue
         grade=max(-.045,min(.045,(height(*points[-1])-height(*points[0]))/total))
         a,b=sorted(tuple(round(v) for v in pt) for pt in (points[0],points[-1]))
@@ -938,9 +1028,9 @@ def bridge_spans(height,include_region=True):
     for bridge,kind,half,points,total,depth in passages:
         start,end=points[0],points[-1]
         def floor(p,d):
-            depth_m=6.*((1-d/total)*depth_at[start]+d/total*depth_at[end])
-            return height(*p)+.055-min(depth_m,.065*(portal.get(start,math.inf)+d),
-                                       .065*(portal.get(end,math.inf)+total-d))
+            depth_m=PASSAGE_DEPTH*((1-d/total)*depth_at[start]+d/total*depth_at[end])
+            return height(*p)+.055-min(depth_m,PASSAGE_GRADE*(portal.get(start,math.inf)+d),
+                                       PASSAGE_GRADE*(portal.get(end,math.inf)+total-d))
         stations=[0.]
         samples=[start]
         for a,b in zip(points,points[1:]):
@@ -1045,6 +1135,8 @@ def clear_footbridges(spans, tunnels, ground, path):
         yield bridge,kind,width,a,b,length,y+start,grade+(end-start)/length
 
 
+PASSAGE_DEPTH=6.
+PASSAGE_GRADE=.065
 DEFAULT_TUNNEL_ROOF=5.1
 PASSAGE_HALF_LANE=1.85
 PASSAGE_SHOULDER=1.05

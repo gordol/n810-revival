@@ -71,6 +71,23 @@ def contains(x,z,path):
                for poly in footprints([p],path))
 
 
+def canopy_over_road(x,z,radius,height,path,ground,bridges):
+    """Reserve the crown footprint over pavement, including elevated road decks."""
+    square=((x-radius,z-radius),(x+radius,z-radius),(x+radius,z+radius),(x-radius,z+radius))
+    if any(overlaps(square,poly) for poly in footprints(square,path)):return True
+    if bridges:
+        for cell in cells(square):
+            for span in bridges.cells.get(cell,()):
+                deck,kind,half,a,b,run,_,_=span
+                if kind=='tunnel':continue
+                dx,dz=(b[0]-a[0])/run,(b[1]-a[1])/run
+                along=(x-a[0])*dx+(z-a[1])*dz
+                if not -radius<=along<=run+radius or abs((x-a[0])*dz-(z-a[1])*dx)>half+radius:continue
+                y,slope=bridges.fitted_span(span,ground)[-2:]
+                if y+slope*max(0.,min(run,along))<=ground(x,z)+height:return True
+    return False
+
+
 def subtract(points,road):
     """Partition a convex face into the pieces outside a CCW carriageway."""
     remainder=points

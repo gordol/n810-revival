@@ -14,6 +14,40 @@ from pnw.vehicle_impact import Body,StreetObstacles,walk_past_obstacles
 
 
 class RoadSurfaceTests(unittest.TestCase):
+    def test_generated_ramp_rail_ends_before_parallel_pavement(self):
+        from pnw.seattle_places import ramp_approach
+        extension=[(0.,8.),(0.,20.)]
+        # The ramp's own centerline, a perpendicular crossing, and then a merge.
+        roads=[(0.,0.,0.,30.,900.,3.),(-20.,4.,40.,0.,1600.,6.)]
+        with patch('pnw.regional_roads.nearby',return_value=roads):
+            self.assertEqual(ramp_approach(None,(0.,0.),extension,3.),extension)
+            roads.append((7.,10.,0.,40.,1600.,5.))
+            self.assertEqual(ramp_approach(None,(0.,0.),extension,3.),extension[:1])
+
+    def test_short_road_tunnel_uses_approach_up_to_first_fork(self):
+        from pnw.seattle_places import underpass_approaches
+        spans=[('', 'tunnel', 3., [(0.,0.),(40.,0.)], [], [])]
+        edges=[(-20.,0.,20.,0.),(-40.,0.,20.,0.),(-20.,-20.,0.,20.),(40.,0.,30.,0.)]
+        rows=[(*s,s[2]**2+s[3]**2,3.) for s in edges]
+        with (patch('pnw.regional_roads.available',return_value=True),
+              patch('pnw.regional_roads.nearby',return_value=rows)):
+            self.assertFalse(underpass_approaches(None,spans))
+            rows.append((20.,-20.,0.,40.,1600.,6.))
+            cuts=underpass_approaches(None,spans)
+            self.assertEqual([cut[3] for cut in cuts],[[(0.,0.),(-20.,0.)],[(40.,0.),(70.,0.)]])
+
+    def test_woodland_crowns_clear_the_road_and_reachable_bridge_decks(self):
+        from pnw.carriageways import canopy_over_road,rectangle
+        ground=lambda x,z:0.
+        with patch('pnw.carriageways.footprints',return_value=[rectangle(0.,0.,0.,30.,4.)]):
+            self.assertTrue(canopy_over_road(6.,15.,3.,12.,None,ground,None))
+            self.assertFalse(canopy_over_road(8.,15.,3.,12.,None,ground,None))
+        span=(1,'motorway',4.,(0.,0.),(0.,30.),30.,10.,0.)
+        bridge=SimpleNamespace(cells={(0,0):[span]},fitted_span=lambda s,g:s)
+        with patch('pnw.carriageways.footprints',return_value=[]):
+            self.assertTrue(canopy_over_road(6.,15.,3.,12.,None,ground,bridge))
+            self.assertFalse(canopy_over_road(6.,15.,3.,7.,None,ground,bridge))
+
     def test_minimap_and_surface_checks_share_the_city_lane_index(self):
         from pnw.seattle_places import driving_lanes
         city=driving_lanes()

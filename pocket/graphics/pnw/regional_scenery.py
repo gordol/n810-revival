@@ -422,7 +422,7 @@ def mesh_writer(mesh):
 def regional_landmarks(x,z,cell,field,ground,face,mesh,bridges):
     if field is not None:
         from pnw import scenic_highways
-        scenic_highways.mesh(x,z,field,ground,face)
+        scenic_highways.mesh(x,z,field,ground,face,bridges)
     if abs(cell[0]-math.floor(-9702/512))<=1 and abs(cell[1]-math.floor(47670/512))<=1:
         from pnw.quad import lawn_mesh
         lawn_mesh(ground,face)
@@ -850,12 +850,15 @@ class Neighborhood:
             from pnw.regional_roads import motorway_edges,road_joints
             edge_directions=motorway_edges(path,tx,tz) if styles else {}
             joints,mouths=road_joints(path,tx,tz)
+            from pnw.seattle_places import cut_edges
+            recessed=cut_edges(path)
             junctions={}
             for index,(ax,az,dx,dz,l2,w) in enumerate(segments):
                 if distant_roads and w<4.5:continue
                 length=math.sqrt(l2)
                 bx,bz=ax+dx,az+dz
                 a,b=(round(ax,1),round(az,1)),(round(bx,1),round(bz,1))
+                if frozenset((a,b)) in recessed:continue
                 sx,sz,snx,snz,trim_a=joints[a,b]
                 ex,ez,enx,enz,trim_b=joints[b,a]
                 enx,enz=-enx,-enz
@@ -951,11 +954,11 @@ class Neighborhood:
             count=min(len(points),budget//(24 if key in nearby else 12))
             for n,(px,pz) in enumerate(woodland_samples(points,count)):
                 distance=math.hypot(px-x,pz-z)
-                if distance<450 and carriageways.contains(px,pz,path):continue
-                y=ground(px,pz)
                 seed=(px*73 ^ pz*19)&255
                 h=12.+seed/12.
                 r=2.+h*.14
+                if carriageways.canopy_over_road(px,pz,r,h,path,ground,bridges):continue
+                y=ground(px,pz)
                 detailed_tree=distance<240 and budget>=12*(count-n)+48
                 layers=((.13,1.,.66),(.39,.80,.83),(.62,.54,1.)) if detailed_tree else ((.13,1.,1.),)
                 for base,width,tip in layers:

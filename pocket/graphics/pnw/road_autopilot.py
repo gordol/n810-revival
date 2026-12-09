@@ -75,13 +75,29 @@ class RouteDriver:
         # Join a nearby segment in the direction the car is facing. Once
         # engaged, advance in order so a crossing cannot skip a route leg.
         choices=[]
+        pavement=None
         for i,(a,b) in enumerate(zip(route,route[1:])):
             if a==b:continue
             u,v,_=projection(a,b,x,z)
             gap=math.hypot(x-u,z-v)
             angle=math.atan2(b[0]-a[0],b[1]-a[1])
-            if gap<=8 and math.cos(heading-angle)>.35:choices.append((gap,i))
+            if gap>32. or math.cos(heading-angle)<=.35:continue
+            if gap>8.:
+                # Only extend the capture range on the same mapped carriageway.
+                from pnw.regional_roads import nearby
+                if pavement is None:pavement=list(nearby(x,z,0.))
+                sn,cs=math.sin(angle),math.cos(angle)
+                for px,pz,dx,dz,l2,width in pavement:
+                    if gap>width or abs(sn*dx+cs*dz)<.98*math.sqrt(l2):continue
+                    cx,cz,_=projection((px,pz),(px+dx,pz+dz),u,v)
+                    if math.hypot(cx-u,cz-v)<.6:break
+                else:continue
+            choices.append((gap,i))
         self.leg=min(choices)[1] if choices else None
+        if choices and min(choices)[0]>8.:
+            a,b=route[self.leg:self.leg+2]
+            run=math.dist(a,b)
+            self.lane_offset=self.lane_target=((x-a[0])*(b[1]-a[1])-(z-a[1])*(b[0]-a[0]))/run
 
     def mapped_deck(self,roads):
         key=(roads,self.leg)
@@ -90,9 +106,12 @@ class RouteDriver:
             self.deck_key=key
         return self.deck_hint
 
+    @staticmethod
+    def lateral_speed(speed):return min(1.3,.4+.05*abs(speed))
+
     def advance_lane(self,dt,speed):
         self.lane_check-=dt
-        step=dt*min(1.3,.4+.05*abs(speed))
+        step=dt*self.lateral_speed(speed)
         self.lane_offset+=max(-step,min(step,self.lane_target-self.lane_offset))
 
     def lane_ahead(self,x,z,reach,speed=0.):
@@ -143,7 +162,12 @@ class RouteDriver:
         while True:
             a,b=route[self.leg:self.leg+2]
             u,v,left=projection(a,b,x,z)
-            if math.hypot(x-u,z-v)>10:return None
+            # Measure departure from the lane being steered. The outer lane
+            # of a wide motorway can itself be over 10 m from the map line.
+            run=math.dist(a,b)
+            if run:
+                nx,nz=(b[1]-a[1])/run,(a[0]-b[0])/run
+                if math.hypot(x-u-self.lane_offset*nx,z-v-self.lane_offset*nz)>10:return None
             if left>1.6 or self.leg==len(route)-2:break
             self.leg+=1
         remaining=left+self.remaining[self.leg+1]

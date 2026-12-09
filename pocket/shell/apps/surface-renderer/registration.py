@@ -96,6 +96,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
 
         def movement_bounds(self):
             if self.pixel_scene and isinstance(getattr(self.pixel_scene,'world',None),tuple):
+                if hasattr(self.pixel_scene,'movement_bounds'):return self.pixel_scene.movement_bounds()
                 from pnw.hiking import bounds
                 return bounds(self.pixel_scene.world[0])
             return super().movement_bounds()

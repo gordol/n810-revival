@@ -22,8 +22,19 @@ def mapped_decks():
     for deck,(_,kind,_,points,before,after) in enumerate(overpasses()):
         if kind=='footway':continue
         path=[tuple(round(v,1) for v in point) for point in (*reversed(before),*points,*after)]
-        for a,b in zip(path,path[1:]):
+        for i,(a,b) in enumerate(zip(path,path[1:])):
             decks[a,b]=decks[b,a]=deck
+            if kind=='cut':
+                # Paving splits long edges into tiles. Traffic can retain the
+                # whole straight edge between two original map vertices.
+                for j in range(i+2,len(path)):
+                    end=path[j]
+                    run=math.dist(a,end)
+                    if run<.1 or run>192.:break
+                    dx,dz=(end[0]-a[0])/run,(end[1]-a[1])/run
+                    if any(not 0.<(u-a[0])*dx+(v-a[1])*dz<run or
+                           abs((u-a[0])*dz-(v-a[1])*dx)>.16 for u,v in path[i+1:j]):break
+                    decks[a,end]=decks[end,a]=deck
     return decks
 
 
@@ -1304,7 +1315,32 @@ class Traffic:
                     if ahead<0 and gap<rear[i]:rear[i],rear_pace[i]=gap,speed
         return front,pace,rear,rear_pace
 
-    def choose_passing_lane(self,road,height,parked,length,load=None):
+    def merge_clear_of_walls(self,road,path,station,remaining,lane,target,length,walls,ground):
+        """Check the car's swept lane change against barriers at road height."""
+        if not walls:return True
+        speed=max(3.,road.speed)
+        lateral_speed=road.autopilot.lateral_speed(speed)
+        change_distance=speed*abs(target-lane)/lateral_speed
+        reach=min(remaining,change_distance+length)
+        if reach<=0.:return False
+        samples=max(1,math.ceil(reach))
+        # point() takes a lane relative to the rightmost traffic lane.
+        for i in range(samples+1):
+            distance=reach*i/samples
+            at=station+distance
+            span=path[0][min(bisect_left(path[1],at),len(path[0])-1)]
+            right=(span[5]-1)*1.8
+            offset=lane+(target-lane)*min(1.,distance/max(.1,change_distance))
+            x,z,yaw=point(path,at,offset-right+1.8)
+            cell=math.floor(x/16),math.floor(z/16)
+            if any(cell in wall.cells for wall in walls):
+                from pnw.vehicle_impact import vehicle_wall_contacts
+                if next(vehicle_wall_contacts(road.actor_kind,x,z,ground(x,z)+.75,
+                                              math.sin(yaw),math.cos(yaw),walls),None):
+                    return False
+        return True
+
+    def choose_passing_lane(self,road,height,parked,length,load=None,walls=(),ground=None):
         pilot=road.autopilot
         section=pilot.pass_section
         entering=section is None or pilot.leg not in section[1]
@@ -1346,9 +1382,11 @@ class Traffic:
             if pilot.vehicle_max:
                 ahead=max(10.,.8*road.speed)+max(0.,road.speed-pace[i])*3.
                 behind=max(9.,.85*rear_pace[i])+max(0.,rear_pace[i]-road.speed)*3.
-                return front[i]>ahead and rear[i]>behind
-            return (front[i]>max(10.,road.speed*1.1+(road.speed-pace[i])*2.)
-                    and rear[i]>max(9.,rear_pace[i]*1.1+(rear_pace[i]-road.speed)*3.))
+            else:
+                ahead=max(10.,road.speed*1.1+(road.speed-pace[i])*2.)
+                behind=max(9.,rear_pace[i]*1.1+(rear_pace[i]-road.speed)*3.)
+            return (front[i]>ahead and rear[i]>behind and
+                    self.merge_clear_of_walls(road,path,station,remaining,lateral,centers[i],length,walls,ground))
         target=min(range(count),key=lambda i:abs(centers[i]-pilot.lane_target))
         queued=road.speed<3. and pace[target]<1. and front[target]<horizon
         # A slow queue needs less pavement to change lanes than a highway pass.
@@ -1357,7 +1395,7 @@ class Traffic:
         # without sweeping its nose through the stopped leader.
         boxed_in=road.speed<1. and pace[target]<1. and front[target]<7.
         if not boxed_in and abs(pilot.lane_offset-centers[target])<.3 and abs(lateral-centers[target])<.9:
-            if target>0 and clear(target-1) and (finishing or front[target-1]>horizon or pace[target-1]>=desired):
+            if target>0 and (finishing or front[target-1]>horizon or pace[target-1]>=desired) and clear(target-1):
                 target-=1
             elif target>0 and finishing:
                 pilot.merge_speed=math.sqrt(5.*max(0.,remaining-10.))
@@ -1375,12 +1413,12 @@ class Traffic:
             safe=following_speed(road.speed,max(0.,pace[target]),front[target]-4.)
             pilot.merge_speed=min(pilot.merge_speed,safe)
 
-    def driving_speed_limit(self,road,height,parked,load=None):
+    def driving_speed_limit(self,road,height,parked,load=None,walls=(),ground=None):
         length=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]
         pilot=road.autopilot
         if pilot.lane_check<=0:
             parked=tuple(parked)
-            self.choose_passing_lane(road,height,parked,length,load)
+            self.choose_passing_lane(road,height,parked,length,load,walls,ground)
             pilot.lane_check=.25
         bar=signal_clearance(self.signals,road.x,road.z,height,road.heading,road.speed,length,0.,0.,math.inf)
         limit=min(pilot.merge_speed,math.sqrt(5.*max(0.,bar-2.)))

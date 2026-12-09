@@ -83,9 +83,9 @@ def road_bounds(path,tx,tz):
     return bounds
 
 
-def nearby(x,z,radius):
+def nearby(x,z,radius,path=None):
     from pnw.regional_scenery import database_path
-    path=database_path().resolve()
+    if path is None:path=database_path().resolve()
     left,right,bottom,top=x-radius,x+radius,z-radius,z+radius
     for tx in range(math.floor((left-32)/512),math.floor((right+32)/512)+1):
         for tz in range(math.floor((bottom-32)/512),math.floor((top+32)/512)+1):

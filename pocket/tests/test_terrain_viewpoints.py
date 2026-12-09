@@ -52,6 +52,29 @@ class ViewpointTests(unittest.TestCase):
      self.assertTrue(app.pointer(20,4,40,released=True))
      self.assertGreater(app.z,0)
     finally:app.close()
+ def test_first_step_after_exiting_a_trip_stays_at_the_roadside(self):
+  from types import SimpleNamespace
+  sys.path.insert(0,str(ROOT/"graphics"))
+  from pnw.scene import RainierView
+  path=ROOT/'shell/apps/surface-renderer/registration.py'
+  spec=importlib.util.spec_from_file_location('roadside_walk_test',path)
+  registration=importlib.util.module_from_spec(spec);spec.loader.exec_module(registration)
+  host=Host(50,20,[Window('Rainier walk',0,0,44,18)])
+  view=RainierView(None)
+  app=registration.create_outdoors(host,pixel_scene=view)
+  try:
+   field=SimpleNamespace(nx=5,nz=5,dx=1.,dz=1.,origin=SimpleNamespace(x=0.,z=0.))
+   view.world=(field,)
+   view.navigation_car=SimpleNamespace(trip=object())
+   app.x,app.z=22000.,18000.
+   app._translate(1.,0.,.8,heading=0.)
+   self.assertEqual(app.x,22000.)
+   self.assertAlmostEqual(app.z,18000.+.8*view.pace)
+   view.navigation_car=None
+   self.assertEqual(app.movement_bounds(),(0.,4.,0.,4.))
+  finally:
+   view.world=None
+   app.close()
  def test_drag_steers_continuously_and_releases_outside(self):
   from types import SimpleNamespace
   path=ROOT/'shell/apps/surface-renderer/registration.py'

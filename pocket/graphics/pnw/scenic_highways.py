@@ -66,7 +66,7 @@ def start(key):
     a,b,u,v,_=min(rows,key=lambda r:math.hypot(x-(r[0]+r[2])/2,z-(r[1]+r[3])/2))
     return (a,b),(u,v)
 
-def mesh(x,z,field,ground,face):
+def mesh(x,z,field,ground,face,bridges=None):
     west,south=field.origin.x,field.origin.z
     east,north=west+(field.nx-1)*field.dx,south+(field.nz-1)*field.dz
     def outside(u,v):return u<west or u>east or v<south or v>north
@@ -93,6 +93,9 @@ def mesh(x,z,field,ground,face):
     # Low roadside vegetation outside the detailed county inventory. Keep
     # sight lines and pavement clear, and avoid placing conifers on water.
     import random
+    from pnw.carriageways import canopy_over_road
+    from pnw.regional_scenery import database_path
+    road_pack=database_path().resolve()
     for i in range(math.floor(x/96)-5,math.floor(x/96)+6):
         for j in range(math.floor(z/96)-5,math.floor(z/96)+6):
             rng=random.Random(i*73856093 ^ j*19349663)
@@ -105,6 +108,7 @@ def mesh(x,z,field,ground,face):
                 if any(min(a,u)-10<=px<=max(a,u)+10 and min(b,v)-10<=pz<=max(b,v)+10
                        for a,b,u,v,_ in road_segments):continue
                 h=rng.uniform(9.,31.)
+                if canopy_over_road(px,pz,h*.21,h,road_pack,ground,bridges):continue
                 for layer in range(2):
                     radius=h*(.21-.06*layer)
                     base=y+1+layer*h*.34

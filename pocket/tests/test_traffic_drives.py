@@ -165,6 +165,41 @@ class TrafficDriveTests(unittest.TestCase):
         sim.choose_passing_lane(ride,0.,(leader,rear),2.3)
         self.assertEqual(ride.autopilot.lane_target,-1.8)
 
+    def test_return_from_passing_lane_waits_for_end_of_barrier(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import StreetObstacles
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=((0.,0.),(0.,400.))
+        ride.x,ride.z,ride.heading,ride.speed=-1.8,200.,0.,20.
+        ride.toggle_autopilot()
+        path=traffic.make_route(ride.shop_route,lane_count=2,motorway=True)
+        sim=traffic.Traffic()
+        sim.network={7:path}
+        sim.by_cell={cell:[7] for cell in path[2]}
+        wall=StreetObstacles([],0)
+        wall.add_wall(0.,195.,0.,235.,0.,1.1)
+        for position,elevation,expected in ((200.,0.,-1.8),(200.,6.,1.8),(240.,0.,1.8)):
+            ride.z=position
+            ride.autopilot.lane_target=-1.8
+            sim.choose_passing_lane(ride,elevation,(),2.3,walls=(wall,),ground=lambda x,z:elevation)
+            self.assertEqual(ride.autopilot.lane_target,expected)
+
+    def test_wide_freeway_measures_departure_from_the_selected_lane(self):
+        from pnw.outings import StreetRide
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=((0.,0.),(0.,400.))
+        ride.x,ride.z,ride.heading=10.8,100.,0.
+        with patch('pnw.regional_roads.nearby',return_value=[(0.,80.,0.,40.,1600.,12.6)]):
+            ride.toggle_autopilot()
+        pilot=ride.autopilot
+        self.assertAlmostEqual(pilot.lane_offset,10.8)
+        self.assertIsNotNone(pilot.controls(10.8,100.,0.,20.,math.inf))
+        self.assertIsNone(pilot.controls(25.,100.,0.,20.,math.inf))
+        ride.toggle_autopilot()
+        with patch('pnw.regional_roads.nearby',return_value=[(10.,80.,0.,40.,1600.,12.6)]):
+            ride.toggle_autopilot()
+        self.assertIsNone(ride.autopilot)
+
     def test_engaging_in_passing_lane_waits_for_clearance_to_return(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body
