@@ -272,6 +272,37 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertTrue(rails)
         for rail in rails:self.assertIn(rail,nearby(*rail[-2:],10))
 
+    def test_shoreline_can_preview_a_level_bridge_entry_without_moving(self):
+        span=(5,'motorway',4.,(0.,0.),(0.,50.),50.,.055,0.)
+        with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
+            roads=BridgeRoads(lambda x,z:0.)
+        roads.sample(0.,-1.,0.,update=True)
+        self.assertIsNone(roads.reachable_deck(0.,25.,0.))
+        support=roads.reachable_deck(0.,1.,0.,preferred=5)
+        self.assertEqual(support,(5,.055))
+        self.assertEqual((roads.deck,roads.last_position),(None,(0.,-1.)))
+        self.assertTrue(roads.move_supported(0.,1.,0.,1.,5))
+        self.assertEqual(roads.deck,5)
+
+    def test_bridge_fork_connects_to_ground_in_adjacent_tile_only_at_endpoints(self):
+        from pnw.seattle_places import regional_ground_joins
+        segments=[(512.,16.,12.,0.,144.,4.)]
+        with patch('pnw.regional_roads.tile',side_effect=lambda _,i,j: segments if (i,j)==(1,0) else []):
+            self.assertEqual(regional_ground_joins([(512.,16.),(524.,16.),(517.,16.)],Path('.')),
+                             {(512.,16.),(524.,16.)})
+
+    def test_bridge_keeps_clearance_over_all_lower_lanes_and_meets_its_ends(self):
+        from pnw.seattle_places import clear_crossing_lanes
+        spans=[(7,'secondary',4.,(x,0.),(x+10,0.),10.,.1,0.) for x in range(0,101,10)]
+        freeway=((54.,-32.),(54.,32.),11.)
+        clearance=list(clear_crossing_lanes(spans,{(1,0):[freeway]},lambda *_:0.,0.,110.))
+        for x in (43.,54.,65.):
+            *_,y,slope=clearance[int(x//10)]
+            self.assertGreaterEqual(y+(x%10)*slope,5.8)
+        self.assertEqual(clearance[0][6],.1)
+        self.assertAlmostEqual(clearance[-1][6]+10*clearance[-1][7],.1)
+        self.assertEqual(list(clear_crossing_lanes(spans,{(1,0):[freeway]},lambda *_:0.,60.,110.)),spans)
+
     def test_low_midspan_does_not_capture_walker_below_it(self):
         spans=[(1,'motorway',4.,(0,0),(0,10),10.,0.,.07),
                (1,'motorway',4.,(0,10),(0,30),20.,.7,0.),

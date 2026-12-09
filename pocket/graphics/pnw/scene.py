@@ -2443,10 +2443,13 @@ class RainierView:
             self.road.bridge_roads=copy(self.traffic_bridges) if self.traffic_bridges else BridgeRoads(lambda x,z:surface(field,x,z),self.terrain_height)
             self.road.bridge_roads.allow_paths=self.road.kind in ('bicycle','scooter')
         from pnw.inland_water import shore_stop
+        deck=road.bridge_roads
+        pilot=road.autopilot
+        preferred=pilot.mapped_deck(deck) if pilot else None
         def supported(u,v):
             if self.vehicle_slip and self.vehicle_slip.floor(u,v) is not None:return True
             bed=self.terrain_height(u,v)
-            if abs(road.bridge_roads.sample(u,v,bed)-bed)>.01:return True
+            if deck.reachable_deck(u,v,bed,preferred) is not None:return True
             # The 32 m shoreline mask can overlap mapped quay roads and bridge approaches.
             from pnw.carriageways import contains
             from pnw.regional_scenery import database_path
@@ -2456,9 +2459,6 @@ class RainierView:
             road.x,road.z=owner.x,owner.z=shore
             road.speed=road.slip=road.spin=0.
             road.cruise=False
-        deck=road.bridge_roads
-        pilot=road.autopilot
-        preferred=pilot.mapped_deck(deck) if pilot else None
         if not deck.move_supported(owner.x,owner.z,self.terrain_height(owner.x,owner.z),1.,preferred):
             road.x,road.z=owner.x,owner.z=old
             road.speed=road.slip=road.spin=0.

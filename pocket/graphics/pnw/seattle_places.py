@@ -653,6 +653,26 @@ def ground_freeway_nodes():
             if road[2].get('bridge','no')=='no' for point in line[2]}
 
 
+def regional_ground_joins(points,path):
+    """Find bridge forks where the regional ground pavement continues at the shared node."""
+    from collections import defaultdict
+    from pnw.regional_roads import tile
+    by_tile=defaultdict(dict)
+    for x,z in points:
+        node=(round(x*10),round(z*10))
+        # Packed ground segments are indexed by midpoint, up to 24 m from the end.
+        for i in range(math.floor((x-25)/512),math.floor((x+25)/512)+1):
+            for j in range(math.floor((z-25)/512),math.floor((z+25)/512)+1):
+                by_tile[i,j][node]=(x,z)
+    joins=set()
+    for (i,j),nodes in by_tile.items():
+        for x,z,dx,dz,_,_ in tile(path,i,j):
+            for u,v in ((x,z),(x+dx,z+dz)):
+                point=nodes.get((round(u*10),round(v*10)))
+                if point is not None:joins.add(point)
+    return joins
+
+
 def passage_profile(stations,heights):
     """Fit an underground road to its endpoints, limiting intermediate grades."""
     length=stations[-1]
@@ -721,6 +741,47 @@ def highway_abutment_profile(spans,height,streets):
         previous=top
 
 
+def clear_crossing_lanes(spans,streets,ground,deck_start,deck_end):
+    """Keep a mapped deck above transverse surface lanes between its fixed abutments."""
+    stations=[0.]
+    levels=[spans[0][6]]
+    crossings=[]
+    for _,_,half,a,b,length,y,grade in spans:
+        dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+        for cell in crossing_cells(a,b):
+            for p,q,width in streets.get(cell,()):
+                ux,uz=q[0]-p[0],q[1]-p[1]
+                det=dx*uz-dz*ux
+                if abs(det)<=.3*math.hypot(ux,uz):continue
+                x,z=p[0]-a[0],p[1]-a[1]
+                at=(x*uz-z*ux)/det
+                t=(x*dz-z*dx)/det
+                if not (0<=at<=length and 0<=t<=1):continue
+                side_run=(width*math.hypot(ux,uz)+half*abs(dx*ux+dz*uz))/abs(det)
+                crossings.append((stations[-1]+at,side_run,ground(a[0]+at*dx,a[1]+at*dz)+5.8))
+        stations.append(stations[-1]+length)
+        levels.append(y+length*grade)
+    required={}
+    for at,run,floor in crossings:
+        if not deck_start+.25<at<deck_end-.25:continue
+        for i in range(1,len(levels)-1):
+            if stations[i-1]<at+run and stations[i+1]>at-run and levels[i]<floor:
+                required[i]=max(required.get(i,floor),floor)
+    if not required:
+        yield from spans
+        return
+    # Tie the clearance envelope back into the existing road at both ends.
+    pins=[0,*sorted(required),len(spans)]
+    for first,last in zip(pins,pins[1:]):
+        y0=required.get(first,levels[first])
+        y1=required.get(last,levels[last])
+        grade=(y1-y0)/(stations[last]-stations[first])
+        for i in range(first,last):
+            a=max(levels[i],y0+grade*(stations[i]-stations[first]))
+            b=max(levels[i+1],y0+grade*(stations[i+1]-stations[first]))
+            yield (*spans[i][:6],a,(b-a)/spans[i][5])
+
+
 def bridge_spans(height,include_region=True):
     # OSM divides one physical deck into ways. Shared endpoints must meet at
     # exactly one height even when their sampled terrain and grades differ.
@@ -731,7 +792,6 @@ def bridge_spans(height,include_region=True):
         layers={(ax,az,bx,bz):level for ax,az,bx,bz,level in db.execute('SELECT * FROM bridge_layers')} if layered else {}
         covered=db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone()
         depths=[r[0] for r in db.execute('SELECT depth FROM passages ORDER BY way')] if covered and include_region else []
-    ground_joins=ground_freeway_nodes()
     endpoints={}
     records=[]
     passages=[]
@@ -751,6 +811,10 @@ def bridge_spans(height,include_region=True):
         for point,y in ((points[0],base),(points[-1],base+grade*total)):
             endpoints.setdefault((point,kind=='footway'),[]).append(y)
         records.append((bridge,kind,half,points,before,after,layer,total))
+    ground_joins=ground_freeway_nodes()
+    if include_region:
+        shared=[p for (p,foot),heights in endpoints.items() if not foot and len(heights)>1]
+        ground_joins=ground_joins | regional_ground_joins(shared,database_path().resolve())
     # Bound the rise from every abutment along the connected viaduct.
     # Short OSM ways at a fork share a grade budget with their approaches.
     from collections import defaultdict
@@ -837,7 +901,7 @@ def bridge_spans(height,include_region=True):
                 point=b if i==steps else (a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]))
                 top=elevation(point,chain+length*f)
                 span=(bridge,kind,half,prev,point,length/steps,y,(top-y)/(length/steps))
-                if fit_abutments:abutment_spans.append(span)
+                if fit_abutments or (regional and kind!='footway'):abutment_spans.append(span)
                 elif include_region and kind=='footway':footbridges.append(span)
                 else:yield span
                 prev,y=point,top
@@ -845,7 +909,11 @@ def bridge_spans(height,include_region=True):
 
         if abutment_spans:
             streets=crossing_streets(abutment_spans,database_path().resolve())
-            yield from highway_abutment_profile(abutment_spans,height,streets)
+            if fit_abutments:
+                abutment_spans=list(highway_abutment_profile(abutment_spans,height,streets))
+            if regional:
+                yield from clear_crossing_lanes(abutment_spans,streets,height,lead_len,lead_len+total)
+            else:yield from abutment_spans
 
     # Chain all covered and open-cut ways before fitting portal approaches.
     # A split in map tagging never sends a vehicle up to the street above.
@@ -1395,6 +1463,14 @@ class BridgeRoads:
 
     def sample(self,x,z,ground,update=False,preferred=None):
         if self.deck is None and not update:return ground
+        support=self.reachable_deck(x,z,ground,preferred)
+        if update:
+            self.last_position=(x,z)
+            self.deck,self.last_height=support if support else (None,None)
+        return support[1] if support else ground
+
+    def reachable_deck(self,x,z,ground,preferred=None):
+        """Preview deck support at a movement sample without committing the move."""
         best=None
         for span in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
             bridge,kind,width,(ax,az),(bx,bz),length,_,_=span
@@ -1429,11 +1505,7 @@ class BridgeRoads:
             if self.deck is not None and bridge!=self.deck and abs(top-self.last_height)>=.85:continue
             candidate=(abs(projected-along)>.001,bridge!=preferred,bridge!=self.deck,gap,bridge,top)
             if best is None or candidate<best:best=candidate
-        if update:
-            self.last_position=(x,z)
-            self.deck=best[-2] if best else None
-            self.last_height=best[-1] if best else None
-        return best[-1] if best else ground
+        return best[-2:] if best else None
 
 
 def bridge_mesh(height,quad,box,spans=None,detail_cells=None,roads=None):
