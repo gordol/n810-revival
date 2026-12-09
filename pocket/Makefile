@@ -137,8 +137,8 @@ road-trip-index: $(TRIP_ENV)/.installed
 
 road-trip: $(TRIP_ENV)/.installed $(MAC_GUI_BOOTSTRAP)
 	@set -e; trip=$$(mktemp -d); trap 'rm -rf "$$trip"' EXIT; \
-	$(TRIP_ENV)/bin/python tools/plan_road_trip.py plan --from "$(FROM)" --to "$(TO)" --route "$(ROUTE)" $(if $(VIA),--via "$(VIA)") $(if $(DEPART),--depart "$(DEPART)") --output "$$trip/route.json" --scenery-output "$$trip/scenery" $(if $(OSM_PBF),--source "$(OSM_PBF)"); \
-	POCKET_REGION_SCENERY="$$(cat "$$trip/scenery")" $(GUI_PYTHON) graphics/gui.py --outing "$(VEHICLE)" --road-trip "$$trip/route.json" --trip-rate "$(RATE)" --season "$(SEASON)" --weather "$(WEATHER)" $(EXTRA)
+	$(TRIP_ENV)/bin/python tools/plan_road_trip.py plan --from "$(FROM)" --to "$(TO)" --route "$(ROUTE)" $(if $(VIA),--via "$(VIA)") $(if $(DEPART),--depart "$(DEPART)") --output "$$trip/route.json" --scenery-output "$$trip/scenery" --routing-output "$$trip/graph" $(if $(OSM_PBF),--source "$(OSM_PBF)"); \
+	POCKET_ROUTING_PACK="$$(cat "$$trip/graph")" POCKET_REGION_SCENERY="$$(cat "$$trip/scenery")" $(GUI_PYTHON) graphics/gui.py --outing "$(VEHICLE)" --road-trip "$$trip/route.json" --trip-rate "$(RATE)" --season "$(SEASON)" --weather "$(WEATHER)" $(EXTRA)
 
 .PHONY: places-index
 places-index:

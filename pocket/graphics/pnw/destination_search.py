@@ -15,13 +15,14 @@ def index_path():
 
 
 def routing_pack():
-    return (index_path().parent/'road-routing/current').resolve()
+    return Path(os.environ.get('POCKET_ROUTING_PACK') or index_path().parent/'road-routing/current').resolve()
 
 
 def search_index():
     standalone = index_path()
     regional = routing_pack()/'places.sqlite'
-    if regional.is_file() and (not standalone.is_file() or not os.environ.get('POCKET_PLACES_INDEX')):
+    if regional.is_file() and (os.environ.get('POCKET_ROUTING_PACK') or not standalone.is_file()
+                               or not os.environ.get('POCKET_PLACES_INDEX')):
         return regional
     return standalone
 

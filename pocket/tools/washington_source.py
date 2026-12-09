@@ -28,18 +28,22 @@ def saved_map_source(url):
     return None
 
 
-def cached_state(source=None, existing=None):
+def cached_state(source=None, existing=None, *, region='washington'):
     """Retain the statewide source independently of derived pack versions."""
-    supplied=os.environ.get('WASHINGTON_PBF')
+    supplied=os.environ.get('WASHINGTON_PBF') if region == 'washington' else None
     if supplied:
         path=Path(supplied).expanduser().resolve()
         if not path.is_file():raise SystemExit(f'Washington extract does not exist: {path}')
         return path
-    source=source or os.environ.get('POCKET_WASHINGTON_PBF_URL') or SOURCE
+    if source is None:
+        if region == 'washington':
+            source = os.environ.get('POCKET_WASHINGTON_PBF_URL') or SOURCE
+        else:
+            source = f'https://download.geofabrik.de/north-america/us/{region}-latest.osm.pbf'
     cache=Path(os.environ.get('XDG_CACHE_HOME') or Path.home()/'.cache')/'pocket/rainier-walk'
     cache.mkdir(parents=True,exist_ok=True)
     key=hashlib.sha256(source.encode()).hexdigest()[:16]
-    target=cache/f'washington-{key}.osm.pbf'
+    target=cache/f'{region}-{key}.osm.pbf'
     partial=target.with_suffix('.part')
     with target.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
@@ -66,6 +70,6 @@ def cached_state(source=None, existing=None):
         result=subprocess.run(['osmium','fileinfo','-e',partial,'-F','pbf'],stdout=subprocess.DEVNULL)
         if result.returncode:
             partial.unlink(missing_ok=True)
-            raise SystemExit('Incomplete Washington source; retry to download a fresh copy.')
+            raise SystemExit(f'Incomplete {region} source; retry to download a fresh copy.')
         partial.replace(target)
     return target

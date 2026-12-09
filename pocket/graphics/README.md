@@ -59,21 +59,25 @@ and alerts a patrol when you are driving. Stay near the scene to see the respons
 status, assessment and transport. For a fatal impact, the medical crew calls a
 coroner after assessing the pedestrian.
 
-For longer drives, build the offline driving graph from OpenStreetMap and drive
-a trip. The default extract is Washington. Supply another region with
-`make road-trip-index OSM_PBF=/absolute/path/region.osm.pbf`. Preparation
+For longer drives, `make road-trip` downloads and indexes the OpenStreetMap
+extract for a US state named in `FROM`, `TO` or `VIA`. Use a comma followed
+by the state name or its two-letter abbreviation. Unqualified trips use the
+installed default graph, or Washington on a fresh install. Preparation
 needs osmium-tool, disk space for the extract and graph, and a Python supported
 by the pinned pyvalhalla wheel (Python 3.12 on Apple Silicon with macOS 15 or
 newer works with the published wheel). The generated graph and address index
 live in the local Rainier Walk data directory.
 
 ```sh
-make road-trip-index
+make road-trip FROM="Birmingham, AL" TO="Huntsville, AL" VEHICLE=sports-car RATE=12
 make road-trip FROM="400 Broad Street, Seattle" VIA="Snoqualmie Pass" TO="Easton" RATE=12 SEASON=Winter WEATHER="Snow flurries" DEPART=2026-12-15T09:00
 ```
 
-Preparation needs network access for missing tools and the default extract.
-Subsequent trips use the local graph. Available routes are printed with
+The first trip needs network access for missing tools and extracts. Subsequent
+trips reuse the local graph. For international or multi-state routes, pass
+`OSM_PBF=/absolute/path/region.osm.pbf` covering the entire drive. To make a
+custom extract the default for unqualified trips, use `make road-trip-index
+OSM_PBF=/absolute/path/region.osm.pbf`. Available routes are printed with
 distance and estimated time. Use `ROUTE=2` to select a listed alternative or
 `VIA` to require a stop. In a car, Places offers the available route choices
 after a search. The tunnel planner retains the current road deck.

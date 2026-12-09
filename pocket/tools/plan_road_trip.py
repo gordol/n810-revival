@@ -11,18 +11,22 @@ import sys
 import tempfile
 
 from build_places_index import build, index_path
-from pnw.destination_search import search
+from pnw.destination_search import routing_pack, search
+from trip_regions import split_stop
 from pnw.street_map import coordinates
 from pnw.terrain import location
-from valhalla import Actor, PYVALHALLA_DIR, get_config
-from valhalla._valhalla import decode_polyline
+
+
+def version_key(source, info):
+    return hashlib.sha256(f'{source}:{info.st_size}:{info.st_mtime_ns}'.encode()).hexdigest()[:24]
 
 
 def prepare(source, root):
+    from valhalla import PYVALHALLA_DIR, get_config
     from washington_source import cached_state
     source = (source or cached_state()).resolve()
     info = source.stat()
-    key = hashlib.sha256(f'{source}:{info.st_size}:{info.st_mtime_ns}'.encode()).hexdigest()[:24]
+    key = version_key(source, info)
     root.mkdir(parents=True,exist_ok=True)
     with (root/'build.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
@@ -51,6 +55,7 @@ def prepare(source, root):
             link.symlink_to(key,target_is_directory=True)
             link.replace(root/'current')
     print(f'Prepared offline driving data in {version}')
+    return version
 
 
 def point(query, origin, pack):
@@ -63,6 +68,7 @@ def point(query, origin, pack):
 
 
 def itinerary(trip):
+    from valhalla._valhalla import decode_polyline
     points = []
     elapsed = 0.
     for leg in trip['legs']:
@@ -87,6 +93,7 @@ def itinerary(trip):
 
 
 def routes(pack,request):
+    from valhalla import Actor, get_config
     result = Actor(get_config(tile_dir=pack/'tiles',tile_extract='')).route(request)
     return [result['trip'],*(alternative['trip'] for alternative in result.get('alternates',[]))]
 
@@ -99,14 +106,40 @@ def route_label(trip):
     return f'{info["length"]:.1f} km · {info["time"]/60:.0f} min · {via}'.rstrip(' ·')
 
 
+def trip_pack(root, states, source):
+    from washington_source import cached_state
+
+    if len(states) > 1 and source is None:
+        raise ValueError('For a trip across states, set OSM_PBF to an extract covering the whole route.')
+    if source is None:
+        region = next(iter(states), 'Washington').lower().replace(' ', '-')
+        directory = root/'regions'/region if states else root
+        candidates = [directory] if states else [root, root/'regions'/region]
+        for candidate in candidates:
+            current = (candidate/'current').resolve()
+            if (current/'tiles').is_dir() and (current/'places.sqlite').is_file():
+                return current
+        print(f'Preparing offline driving data for {region}.', flush=True)
+        source = cached_state(region=region)
+    else:
+        directory = root/'imports'
+
+    # road-trip-index may already have built this exact extract as the default.
+    source = source.resolve()
+    installed = root/version_key(source, source.stat())
+    if (installed/'tiles').is_dir() and (installed/'places.sqlite').is_file():
+        return installed
+    return prepare(source, directory)
+
+
 def plan(args,root):
-    pack = (root/'current').resolve()
-    if not (pack/'tiles').is_dir():
-        raise ValueError('Prepare the offline routing graph with make road-trip-index')
+    queries = [args.start, *args.via, args.end]
+    parsed = [split_stop(query) for query in queries]
+    pack = trip_pack(root, {state for _, state in parsed if state}, args.source)
     here = (0.,0.)
     stops = []
-    for query in [args.start,*args.via,args.end]:
-        stop,here,name = point(query,here,pack)
+    for query, (place, _) in zip(queries, parsed):
+        stop,here,name = point(place,here,pack)
         stops.append(stop)
         print(f'{query} → {name}',flush=True)
     request = dict(locations=stops,costing='auto',alternates=2)
@@ -123,6 +156,8 @@ def plan(args,root):
         from trip_scenery import for_trip
         scenery = for_trip([p[1:] for p in geometry], pack, args.source)
         args.scenery_output.write_text(str(scenery))
+    if args.routing_output:
+        args.routing_output.write_text(str(pack))
     args.output.write_text(json.dumps(dict(destination=name,points=geometry),
                                       separators=(',',':')))
 
@@ -138,7 +173,8 @@ if __name__=='__main__':
     drive.add_argument('--via',action='append',default=[])
     drive.add_argument('--route',type=int,default=1)
     drive.add_argument('--scenery-output',type=Path,help='prepare and record the scenery pack for this drive')
-    drive.add_argument('--source',type=Path,help='OSM source for trip scenery')
+    drive.add_argument('--routing-output',type=Path,help='record the selected routing pack')
+    drive.add_argument('--source',type=Path,help='OSM extract for routing and scenery')
     drive.add_argument('--depart',help='Local departure date and time, e.g. 2026-12-15T09:00')
     drive.add_argument('--output',type=Path,required=True)
     choices = sub.add_parser('choices')
@@ -152,7 +188,7 @@ if __name__=='__main__':
         elif args.command=='choices':
             a,b,c,d = args.coords
             stops = [dict(lat=a,lon=b,heading=round(args.heading)%360),dict(lat=c,lon=d)]
-            trips = routes((root/'current').resolve(),dict(locations=stops,costing='auto',alternates=2))
+            trips = routes(routing_pack(),dict(locations=stops,costing='auto',alternates=2))
             print(json.dumps([dict(label=route_label(t),points=itinerary(t)) for t in trips]))
         else:
             plan(args,root)
