@@ -4,6 +4,7 @@ import math
 import sqlite3
 import subprocess
 import zlib
+from geojson_sequence import geojson_features
 from pnw.terrain import location
 
 
@@ -17,8 +18,7 @@ def add_footways(region,folder,database):
         db.execute('CREATE TABLE footways(way INTEGER PRIMARY KEY,kind TEXT,points BLOB)')
         db.execute('CREATE TABLE IF NOT EXISTS foot_cells(tx INTEGER,tz INTEGER,way INTEGER,PRIMARY KEY(tx,tz,way)) WITHOUT ROWID')
         with subprocess.Popen(['osmium','export',source,'-f','geojsonseq','--add-unique-id=type_id'],stdout=subprocess.PIPE) as proc:
-            for line in proc.stdout:
-                row=json.loads(line.lstrip(b'\x1e'))
+            for row in geojson_features(proc.stdout):
                 g=row['geometry'];p=row['properties']
                 if g['type']!='LineString':continue
                 rail=p.get('railway')=='rail'

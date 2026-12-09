@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import zlib
 
+from geojson_sequence import geojson_features
 from pnw.terrain import location
 
 
@@ -41,8 +42,7 @@ def add_woodland(region,folder,database):
     subprocess.run(['osmium','tags-filter',region,'wr/natural=wood','wr/landuse=forest','-o',woods],check=True)
     tiles=defaultdict(set)
     with subprocess.Popen(['osmium','export',woods,'-f','geojsonseq'],stdout=subprocess.PIPE) as source:
-        for line in source.stdout:
-            feature=json.loads(line.lstrip(b'\x1e'))
+        for feature in geojson_features(source.stdout):
             shape=feature['geometry']
             if shape['type'] not in ('Polygon','MultiPolygon'):continue
             polygons=[shape['coordinates']] if shape['type']=='Polygon' else shape['coordinates']
@@ -64,8 +64,8 @@ def add_berry_fields(region,folder,database):
                     'wr/crop=blueberry,blueberries','-o',extract],check=True)
     tiles=defaultdict(set)
     with subprocess.Popen(['osmium','export',extract,'-f','geojsonseq'],stdout=subprocess.PIPE) as source:
-        for line in source.stdout:
-            shape=json.loads(line.lstrip(b'\x1e'))['geometry']
+        for feature in geojson_features(source.stdout):
+            shape=feature['geometry']
             polygons=[shape['coordinates']] if shape['type']=='Polygon' else shape['coordinates'] if shape['type']=='MultiPolygon' else []
             for polygon in polygons:
                 rows=defaultdict(list)
@@ -96,8 +96,7 @@ def add_ground_cover(region,folder,database):
                     'wr/crop=blueberry,blueberries','-o',extract],check=True)
     tiles=defaultdict(list)
     with subprocess.Popen(['osmium','export',extract,'-f','geojsonseq'],stdout=subprocess.PIPE) as source:
-        for line in source.stdout:
-            feature=json.loads(line.lstrip(b'\x1e'))
+        for feature in geojson_features(source.stdout):
             shape=feature['geometry']
             crop=int(bool(feature['properties'].get('produce') or feature['properties'].get('crop')))
             polygons=[shape['coordinates']] if shape['type']=='Polygon' else shape['coordinates'] if shape['type']=='MultiPolygon' else []

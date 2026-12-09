@@ -13,6 +13,7 @@ import sys
 import tempfile
 import zlib
 
+from geojson_sequence import geojson_features
 from bake_region import build
 from bake_utilities import bake_utilities
 from bake_woodland import add_woodland,add_berry_fields,add_ground_cover
@@ -42,10 +43,7 @@ def add_airport_roads(state, folder, database):
                             '-o', streets], check=True)
             with subprocess.Popen(['osmium', 'export', streets, '-f', 'geojsonseq',
                                    '--add-unique-id=type_id'], stdout=subprocess.PIPE) as export:
-                for line in export.stdout:
-                    if not line.strip():
-                        continue
-                    row=json.loads(line.lstrip(b'\x1e'))
+                for row in geojson_features(export.stdout):
                     tags=row['properties']
                     if row['geometry']['type']!='LineString' or tags.get('bridge') or tags.get('tunnel'):
                         continue
@@ -83,8 +81,8 @@ def add_regional_roads(region,folder,database):
         tiles=defaultdict(bytearray)
         ways=0
         with subprocess.Popen(['osmium','export',streets,'-f','geojsonseq','--add-unique-id=type_id'],stdout=subprocess.PIPE) as export:
-            for line in export.stdout:
-                row=json.loads(line.lstrip(b'\x1e'));props=row['properties']
+            for row in geojson_features(export.stdout):
+                props=row['properties']
                 if row['geometry']['type']!='LineString' or not row['id'].startswith('w'):continue
                 if props.get('bridge','no')!='no':
                     try:layer=int(props.get('layer',1))

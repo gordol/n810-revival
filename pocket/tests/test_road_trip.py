@@ -17,6 +17,13 @@ from pnw.vehicle_impact import Body
 
 
 class TripTests(unittest.TestCase):
+    def test_empty_osmium_export_is_an_empty_layer(self):
+        from geojson_sequence import geojson_features
+        self.assertEqual(list(geojson_features([b'\n'])),[])
+        self.assertEqual(list(geojson_features([b'\x1e{"id":1}\n',b'\n'])),[{'id':1}])
+        with self.assertRaises(json.JSONDecodeError):
+            list(geojson_features([b'{"id":\n']))
+
     def test_scenery_corridor_contains_the_whole_itinerary_in_either_direction(self):
         from trip_scenery import corridor
         from pnw.street_map import coordinates

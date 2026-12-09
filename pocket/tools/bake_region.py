@@ -9,6 +9,7 @@ import sys
 import zlib
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
+from geojson_sequence import geojson_features
 from pnw.terrain import layout, pixel
 from bake_parking import Parking
 from bake_housing import ResidentialAreas
@@ -67,8 +68,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
     inputs.extend((file, 'place') for file in places)
     for file, layer in inputs:
         with (nullcontext(file) if hasattr(file, 'read') else file.open('rb')) as source:
-            for line in source:
-                feature=json.loads(line.lstrip(b'\x1e'))
+            for feature in geojson_features(source):
                 props=feature['properties'];geometry=feature['geometry']
                 if not geometry:continue
                 coords=geometry['coordinates'];kind=geometry['type']

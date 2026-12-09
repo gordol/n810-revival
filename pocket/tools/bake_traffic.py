@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import zlib
 
+from geojson_sequence import geojson_features
 from pnw.terrain import location
 from pnw.road_access import motor_direction,passage_kind
 
@@ -41,8 +42,7 @@ def bake_traffic(region,folder,database):
     bridge_styles=[]
     passages=[]
     with subprocess.Popen(['osmium','export',source,'-f','geojsonseq','--add-unique-id=type_id'],stdout=subprocess.PIPE) as proc:
-        for line in proc.stdout:
-            row=json.loads(line.lstrip(b'\x1e'))
+        for row in geojson_features(proc.stdout):
             p=row['properties']
             if row['geometry']['type']!='LineString' or p.get('area')=='yes':continue
             if p.get('motor_vehicle',p.get('vehicle',p.get('access'))) in ('private','no','delivery','destination'):continue

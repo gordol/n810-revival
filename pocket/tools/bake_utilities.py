@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import zlib
 
+from geojson_sequence import geojson_features
 from pnw.terrain import location
 
 
@@ -22,8 +23,7 @@ def bake_utilities(region,folder,database):
         tiles[math.floor(x/512),math.floor(z/512)].append(row)
     for lines in (False,True):
         with subprocess.Popen(['osmium','export',source,'-f','geojsonseq'],stdout=subprocess.PIPE) as proc:
-            for raw in proc.stdout:
-                r=json.loads(raw.lstrip(b'\x1e'))
+            for r in geojson_features(proc.stdout):
                 tags=r['properties'];shape=r['geometry'];kind=shape['type'];points=shape['coordinates']
                 power=tags.get('power')
                 if power in ('line','minor_line') and kind=='LineString':
