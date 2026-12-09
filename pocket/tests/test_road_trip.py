@@ -78,6 +78,37 @@ class TripTests(unittest.TestCase):
         road.toggle_accelerator()
         self.assertIsNone(road.autopilot)
 
+    def test_switch_from_disabled_car_keeps_itinerary_at_pickup(self):
+        view=RainierView(None)
+        view.regional=True
+        view.outing='market'
+        view.road=original=StreetRide('car')
+        trip=PlannedTrip('Pass',[(0,0,0),(20,0,120),(40,0,250)],30)
+        original.start_trip(trip)
+        original.toggle_autopilot_speed()
+        original.x,original.z,original.damage=1.4,180.,.95
+        other=Body(1.4,190.,0.,0.,0.,0.,1500.,2.3,.95)
+        view.traffic.bodies[(50,0,9)]=other
+        with (patch.object(view,'walk_height',return_value=0.),
+              patch.object(view,'terrain_height',return_value=0.),
+              patch.object(StreetRide,'alert_patrol')):
+            self.assertTrue(view.change_car())
+            self.assertIsNone(view.road)
+            view.age+=2.
+            view.camera=(1.4,190.,0.,0.)
+            self.assertTrue(view.change_car())
+        road=view.road
+        self.assertIsNot(road,original)
+        self.assertEqual((road.x,road.z,road.damage),(1.4,190.,0.))
+        self.assertIs(road.shop_route,trip.route)
+        self.assertEqual(road.poi_target,('Pass',(0,250)))
+        self.assertEqual(road.simulation_rate,30)
+        self.assertIsNone(road.autopilot)
+        road.toggle_autopilot()
+        self.assertTrue(road.autopilot.vehicle_max)
+        self.assertEqual(road.autopilot.leg,1)
+        self.assertEqual(road.autopilot.limits,trip.limits)
+
     def test_blocked_address_starts_on_first_clear_lane_nearby(self):
         trip=PlannedTrip('Clear street',[(0,0,0),(1,0,4),(2,0,12),(10,0,100)],1.)
         road=StreetRide('car')

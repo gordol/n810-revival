@@ -873,6 +873,7 @@ class RainierView:
         self.city_tools_open=False
         self.wallet=20
         self.food_order=None
+        self.navigation_car=None
         self.parked_cars=[]
         self.parking_cell=None
         self.winch=None
@@ -1311,6 +1312,7 @@ class RainierView:
                     self.hint_until=self.age+2.
                     self.pixel_dirty=True
                     return True
+                self.navigation_car=road if road.poi_target or road.shop_target else None
                 road.cancel_input()
                 road.autopilot=None
                 road.cruise=road.siren=False
@@ -1386,6 +1388,22 @@ class RainierView:
                 self.road=road
                 road.alert_patrol(self.traffic.bodies.values())
             if self.road:
+                previous=self.navigation_car
+                if previous and previous is not self.road:
+                    # Keep the itinerary and its timed legs. Starting the trip
+                    # again would move the replacement car back to departure.
+                    road=self.road
+                    road.trip,road.shop_route=previous.trip,previous.shop_route
+                    road.poi_target,road.shop_target=previous.poi_target,previous.shop_target
+                    road.simulation_rate,road.autopilot_max=previous.simulation_rate,previous.autopilot_max
+                    if road.trip:
+                        road.assist=False
+                        road.delivery_goal=None
+                    previous.poi_target=previous.shop_target=previous.trip=None
+                    previous.shop_route=()
+                    self.photo_hint='Route kept · '+(road.poi_target or road.shop_target)[0]+' · P for autopilot'
+                    self.hint_until=self.age+4.
+                self.navigation_car=None
                 self.road.overhead=self.third_person
                 if self.road.bridge_roads is None and self.walk_bridges:
                     from copy import copy
@@ -2083,6 +2101,7 @@ class RainierView:
         if self.flight_imagery:self.flight_imagery.close();self.flight_imagery=None
         if self.flight_horizon:self.flight_horizon.close();self.flight_horizon=None
         self.road=self.bike=self.glider=self.climb=None
+        self.navigation_car=None
         self.stop_ski()
         if self.context and self.context.handle:
             release=self.context.lib.pocket_scene_rainier_release
@@ -2631,7 +2650,7 @@ class RainierView:
                 from pnw.outings import StreetRide,is_road_ride
                 terminal=ferries.STARTS.get(self.pending_outing)
                 kind=terminal[0] if terminal else self.pending_outing
-                self.road=None
+                self.road=self.navigation_car=None
                 if is_road_ride(kind):
                     if departure:self.road,self.flight_horizon=departure
                     else:self.road=StreetRide(kind)
@@ -2894,7 +2913,8 @@ class RainierView:
                 return self.walk_height(u+origin.x,v+origin.z)
             owner.x,owner.z=gear.advance((x,z),(owner.x-x,owner.z-z),owner.yaw,dt,
                                          gear_height,self.season==2 or self.weather==6)
-        if not (road and road.trip) and not (self.glider and self.outing in AIRCRAFT):
+        route_car=road or self.navigation_car
+        if not (route_car and route_car.trip) and not (self.glider and self.outing in AIRCRAFT):
             west,east,south,north=bounds(self.world[0])
             if self.world[0].nx==241 and self.world[0].nz==289:
                 from pnw.scenic_highways import connection,LIMITS
