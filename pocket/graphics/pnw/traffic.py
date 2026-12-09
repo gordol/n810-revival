@@ -240,10 +240,10 @@ class LaneTraffic:
         entry=(station,key,speed,half_length(key[0]+key[2]))
         insort(self.lanes.setdefault((key[0],lane),[]),entry)
 
-    def gaps(self,key,lane,station,length):
-        entries=self.lanes.get((key[0],lane),())
+    def gaps(self,key,lane,station,length,direction=None,entry=None):
+        entries=self.lanes.get((key[0] if direction is None else direction,lane),())
         i=bisect_left(entries,(station,))
-        ahead=i
+        ahead=bisect_left(entries,(entry,),i) if entry is not None and station<entry else i
         while ahead<len(entries) and entries[ahead][1]==key:ahead+=1
         rear=i-1
         while rear>=0 and entries[rear][1]==key:rear-=1
@@ -1098,6 +1098,23 @@ class Traffic:
                             old_gap,old_speed,_,_=occupied.gaps(key,other_lane,at,length)
                             if old_gap<front:front,front_speed=old_gap,old_speed
                     offsets[key]=lateral
+                    # The connector covers pavement on both sides of the
+                    # junction while its station runs over the approach half.
+                    turn_start=turn_end=math.inf
+                    if ends[-1]-at<200:
+                        station,turn,receiving_lane=departure(direction,route,current_lane)
+                        if turn and at<=station:
+                            outgoing,entry=turn
+                            receiving=network[outgoing]
+                            reach=turn_length(route,station,receiving,entry)
+                            if reach>.1:
+                                turn_start,turn_end=station-reach,station
+                                # Follow the queue across the way boundary,
+                                # including while our nose is still upstream.
+                                projected=entry+at-station+max(0.,at-turn_start)
+                                receiving_lane=exit_lane(receiving,entry+reach,receiving_lane)
+                                gap,pace_ahead,_,_=occupied.gaps(key,receiving_lane,projected,length,outgoing,entry)
+                                if gap<front:front,front_speed=gap,pace_ahead
                     target=min(cruise,math.sqrt(2*6.*max(0.,clearance-2)))
                     if front<math.inf:
                         # Allow for the leader's stopping distance and our reaction time.
@@ -1123,7 +1140,9 @@ class Traffic:
                         if not in_junction:target=0.
                         else:target=min(target,4.)
                     speed+=max(-8.*dt,min(3.*dt,target-speed))
-                    at+=max(0.,min(clearance,dt*speed))
+                    travel=max(0.,min(clearance,dt*speed))
+                    approach=max(0.,turn_start-at)
+                    at=min(turn_end,at+travel-.5*max(0.,travel-approach))
                     stopped=clearance<5
                     if obstacle and stopped and not blocked and distance<14:self.horn=True
                     active[key]=(at,speed,stopped)

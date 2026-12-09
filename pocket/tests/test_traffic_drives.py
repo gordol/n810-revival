@@ -362,6 +362,33 @@ class TrafficDriveTests(unittest.TestCase):
                 roads={101:approach,102:through,103:ramp}
                 self.assertEqual(traffic.road_connections(101,approach,roads),((102,0.),()))
 
+    def test_following_across_a_way_join_keeps_speed_and_bumper_clearance(self):
+        from pnw.vehicle_impact import Body
+        approach,outgoing=10000010,10000012
+        routes={approach:traffic.make_route([(0.,-100.),(0.,0.)],lane_count=1),
+                outgoing:traffic.make_route([(0.,0.),(0.,180.)],lane_count=1)}
+        sim=traffic.Traffic()
+        key=(approach,0,17)
+        length=traffic.half_length(approach+17)
+        sim.cars[key]=(60.,12.,False)
+        sim.bodies[key]=Body(0.,-40.,0.,0.,12.,0.,1500.,length,.95)
+        stopped=Body(0.,9.,0.,0.,0.,0.,1500.,2.4,.95)
+        z=-40.
+        with (patch.object(traffic,'traffic_tile',return_value=routes.items()),
+              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
+            for tick in range(361):
+                queue=(stopped,) if tick<200 else ()
+                sim.update(0.,0.,tick*.05,160.,parked=queue)
+                key,body=next(iter(sim.bodies.items()))
+                self.assertLessEqual(body.z-z,body.vz*.05+.001)
+                z=body.z
+                if queue:self.assertLess(z+length,stopped.z-stopped.length)
+                if tick==199:
+                    self.assertLess(body.vz,.1)
+                    self.assertGreater(z,-8.)
+        self.assertEqual(key[0],outgoing)
+        self.assertGreater(z,45.)
+
     def test_second_lane_survives_the_junction_on_a_multilane_arterial(self):
         from pnw.vehicle_impact import Body
         first=traffic.make_route([(0.,-100.),(0.,0.)],lane_count=3)
