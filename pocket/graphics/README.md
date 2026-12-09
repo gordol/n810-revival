@@ -79,7 +79,9 @@ distance and estimated time. Use `ROUTE=2` to select a listed alternative or
 after a search. The tunnel planner retains the current road deck.
 
 The van starts on autopilot. Use **Pause → Driving controls → Simulation speed**
-to run the drive, nearby traffic and signals together at ½×, 1×, 2×, 4× or 12×.
+to run the drive, nearby traffic and signals together at ½×, 1×, 2×, 4×, 12× or 30×.
+For a custom multiplier, pass a positive finite number such as `RATE=7.5` or
+`RATE=45` to `make road-trip`.
 The speedometer shows road speed. A slower leader, a red light or a tight turn
 can lengthen the trip. Heavy frames can also reduce the achieved simulation rate.
 Steering or braking returns control and the clock to normal speed. **P** re-engages

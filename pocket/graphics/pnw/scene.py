@@ -2563,12 +2563,16 @@ class RainierView:
         # Advance the whole driving simulation before presenting one frame.
         # Bound work after a hitch and keep every collision sweep short.
         road=self.road
-        duration=min(.4,elapsed*road.simulation_rate)
+        # Allow 30x even at ten frames per second. Extra fast-forward work
+        # yields to input and rendering when the simulation is expensive.
+        duration=min(3.,elapsed*road.simulation_rate)
+        deadline=time.monotonic()+.03
         steps=max(1,math.ceil(duration/.05))
         dt=duration/steps
         previous_age=self.age
         driven=0.
-        for _ in range(steps):
+        for step in range(steps):
+            if step>=8 and time.monotonic()>=deadline:break
             driven+=dt
             self.age=start_age+driven
             x,z=road.x,road.z

@@ -222,10 +222,10 @@ def main():
     destination=p.add_mutually_exclusive_group()
     destination.add_argument('--terrain-pack',type=Path,help='Walk a local elevation pack directory containing elevation.json')
     destination.add_argument('--outing',choices=(*VISITS,'sr99-northbound','sr99-southbound','mountain-drive','olympic-drive','colman-car','pier50-bicycle','tahlequah-ferry','ferry','bremerton-ferry','vashon-ferry','southworth-vashon','bremerton-fast','vashon-water-taxi','atv','dirt-bike','dune-buggy','golf-cart','moped','pickup','electric','motorbike','kayak','agua-kayak','canoe','seaplane','helicopter','hospital-helicopter','boat','speedboat','yacht','sailboat','jet-ski','sounder','cascades','link','tline','jet','thun','hangar','scuba','market','bakery','gum','car','sports-car','scooter','motorcycle','bicycle','tacoma-car','tacoma-motorcycle','tacoma-bicycle'),help='Open directly at a regional destination or in a vehicle')
-    from pnw.planned_trip import PlannedTrip,TRIP_RATES
+    from pnw.planned_trip import PlannedTrip,trip_rate
     from pnw.weather import SEASONS,WEATHER
     p.add_argument('--road-trip',type=Path,help='Drive an offline itinerary on autopilot')
-    p.add_argument('--trip-rate',type=float,choices=TRIP_RATES,default=1.)
+    p.add_argument('--trip-rate',type=trip_rate,default=1.,metavar='MULTIPLIER',help='Target simulation speed, e.g. 7.5 or 30')
     p.add_argument('--season',choices=SEASONS)
     p.add_argument('--weather',choices=WEATHER)
     p.add_argument('--autopilot',action='store_true',help='Drive the selected SR 99 outing to its exit')

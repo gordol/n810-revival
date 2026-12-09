@@ -3,7 +3,14 @@ import json
 import math
 
 
-TRIP_RATES = (.5, 1., 2., 4., 12.)
+TRIP_RATES = (.5, 1., 2., 4., 12., 30.)
+
+
+def trip_rate(value):
+    rate = float(value)
+    if not math.isfinite(rate) or rate <= 0:
+        raise ValueError('Trip rate must be a positive finite number')
+    return rate
 
 
 class PlannedTrip:
@@ -14,7 +21,7 @@ class PlannedTrip:
 
     def __init__(self, name, geometry, rate):
         self.name = name
-        self.rate = rate
+        self.rate = trip_rate(rate)
         samples = []
         for t, x, z in geometry:
             if not all(math.isfinite(v) for v in (t, x, z)) or (samples and t < samples[-1][0]):

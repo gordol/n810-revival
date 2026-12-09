@@ -94,7 +94,12 @@ class TripTests(unittest.TestCase):
         with patch('pnw.seattle_places.bridge_spans',return_value=[bridge,(9,*bridge[1:-2],16.,0.)]):
             self.assertIsNone(BridgeRoads(flat).departure_deck((0.,50.),(0.,80.)))
 
-    def test_leader_and_bridge_follow_the_same_clock_at_both_rates(self):
+    def test_trip_rate_rejects_invalid_clocks(self):
+        for rate in (0, -1, 'inf', 'nan'):
+            with self.subTest(rate=rate), self.assertRaises(ValueError):
+                PlannedTrip('Trip',[(0,0,0),(10,0,100)],rate)
+
+    def test_leader_and_bridge_follow_the_same_clock_at_custom_and_preset_rates(self):
         def drive(rate):
             view=RainierView(None)
             view.outing='market'
@@ -121,16 +126,21 @@ class TripTests(unittest.TestCase):
             owner=SimpleNamespace()
             peak=0.
             start=0.
-            with patch.object(RainierView,'elevation',flat),patch('pnw.inland_water.wet',return_value=False):
+            with (patch.object(RainierView,'elevation',flat),patch('pnw.inland_water.wet',return_value=False),
+                  patch('pnw.scene.time.monotonic',return_value=1.)):
                 for _ in range(round(24./(.025*rate))):
                     start+=view.advance_trip(owner,.025,start)
                     peak=max(peak,view.walk_height(road.x,road.z))
                     self.assertGreater(lead.z-road.z,4.5)
+            self.assertAlmostEqual(start,24.)
             self.assertEqual(road.bridge_roads.deck,1)
             self.assertGreater(peak,5.)
             self.assertLess(road.speed,.1)
             self.assertGreater(road.z,25.)
             return road.z,lead.z
-        normal,fast=drive(1.),drive(12.)
-        self.assertAlmostEqual(normal[0],fast[0],delta=.2)
-        self.assertEqual(normal[1],fast[1])
+        normal=drive(1.)
+        for rate in (7.5,12.,30.,48.):
+            with self.subTest(rate=rate):
+                fast=drive(rate)
+                self.assertAlmostEqual(normal[0],fast[0],delta=.2)
+                self.assertEqual(normal[1],fast[1])

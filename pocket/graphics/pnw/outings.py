@@ -1274,7 +1274,8 @@ class PauseMenu:
         elif label.startswith('Simulation speed ·'):
             from pnw.planned_trip import TRIP_RATES
             road=self.view.road
-            road.simulation_rate=TRIP_RATES[(TRIP_RATES.index(road.simulation_rate)+direction)%len(TRIP_RATES)]
+            rates=sorted({*TRIP_RATES,road.simulation_rate})
+            road.simulation_rate=rates[(rates.index(road.simulation_rate)+direction)%len(rates)]
         elif label.startswith('Autopilot speed ·'):
             self.view.road.toggle_autopilot_speed()
         elif label.startswith('Beam spread:'):
