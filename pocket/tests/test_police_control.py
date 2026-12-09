@@ -107,6 +107,73 @@ class IncidentTests(unittest.TestCase):
                 network={self.north:north,self.south:reverse}
                 self.assertIsNone(opposite_lane(network,{(0,1):network},self.north,440.))
 
+    def test_open_shoulder_carries_outer_lane_past_wreck_and_back(self):
+        from types import SimpleNamespace
+        from pnw.incident_control import shoulder_path
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import StreetObstacles
+        line=[(0.,0.),(0.,900.)]
+        route=traffic.make_route(line,lane_count=1,decks={})
+        roads=SimpleNamespace(live_height=lambda *_:0.,outgoing_lane_taper=lambda *_:None)
+        wall=StreetObstacles([],0)
+        seg=(0.,0.,0.,900.,900.**2,2.8)
+        wreck=Body(0.,445.,0.,0.,0.,0.,1500.,2.2,.95)
+        wreck.deck=-1
+        self.sim.wrecks[self.north,0,99]=wreck
+        queued=self.car(self.north,5,409.)
+        self.sim.bodies[queued].x=0.
+        ride=StreetRide('sports-car',planned=True)
+        ride.x,ride.z,ride.heading=0.,428.,0.
+        ride.shop_route=tuple(line)
+        ride.toggle_autopilot()
+        rerouted=False
+        with (patch.object(traffic,'traffic_tile',return_value=[(self.north,route)]),
+              patch('pnw.regional_roads.nearby',return_value=[seg]),
+              patch('pnw.inland_water.wet',return_value=False)):
+            self.assertTrue(shoulder_path(route,445.,roads.live_height,[wall]))
+            for tick in range(550):
+                self.sim.update(0.,445.,tick*.1,550.,recovery_roads=roads,recovery_walls=[wall])
+                if self.sim.control.shoulder:
+                    self.sim.driving_speed_limit(ride,0.,())
+                    rerouted|=ride.autopilot.lane_target>3.
+                body=self.sim.bodies[queued]
+                if abs(body.z-445.)<2.:self.assertGreater(body.x,3.)
+                if body.z>492.:break
+            self.assertTrue(rerouted)
+            self.assertGreater(body.z,492.)
+            self.assertAlmostEqual(body.x,0.,delta=.2)
+            wall.contact=lambda x,z,h,r: z>455. and x+r>2.6
+            self.assertFalse(shoulder_path(route,445.,roads.live_height,[wall]))
+            route[0][0]=(*route[0][0][:6],7)
+            self.assertFalse(shoulder_path(route,445.,roads.live_height,[StreetObstacles([],0)]))
+
+    def test_queue_gaps_vary_between_drivers_and_settle(self):
+        obstacle=Body(1.8,480.,0,0,0,0,1500.,2.2,.95)
+        self.parked=[obstacle]
+        keys=[self.car(self.north,n,460.-24.*i) for i,n in enumerate(range(12,20))]
+        for _ in range(180):self.step()
+        cars=[self.sim.bodies[key] for key in keys]
+        gaps=[a.z-b.z-a.length-b.length for a,b in zip(cars,cars[1:])]
+        self.assertTrue(all(4.5<gap<9. for gap in gaps),gaps)
+        self.assertGreater(max(gaps)-min(gaps),.5)
+        for _ in range(35):self.step()
+        for key,b in zip(keys,cars):
+            self.assertAlmostEqual(self.sim.bodies[key].z,b.z,delta=.10)
+
+    def test_horn_takes_up_only_the_spare_gap_and_never_moves_the_wreck(self):
+        obstacle=Body(1.8,440.,0,0,0,0,1500.,2.2,.95)
+        self.parked=[obstacle]
+        driver=self.car(self.north,7,410.)
+        for _ in range(250):self.step()
+        before=self.sim.bodies[driver].z
+        self.sim.horn_target=driver
+        self.sim.horn_until=self.tick*.1+3.
+        for _ in range(40):self.step()
+        body=self.sim.bodies[driver]
+        self.assertGreater(body.z,before+.25)
+        self.assertGreater(obstacle.z-body.z-obstacle.length-body.length,2.8)
+        self.assertEqual(obstacle.z,440.)
+
     def test_oncoming_vehicle_inside_section_clears_before_first_wave(self):
         key=self.car(self.south,5,340.)
         self.step()

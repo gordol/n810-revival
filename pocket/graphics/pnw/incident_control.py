@@ -37,6 +37,42 @@ def opposite_lane(network,by_cell,direction,at):
     return None
 
 
+def shoulder_path(route,at,ground,walls):
+    """Inspect the outer lane, verge and reentry on a continuous ground-level road."""
+    from pnw.road_recovery import verge_clear
+    from pnw.regional_roads import nearby
+    from pnw.vehicle_impact import Body
+    if not walls or at<60. or at+52.>route[1][-1]:return False
+    _,_,heading,lanes,_=sample(route,at)
+    if lanes<1:return False
+    first=bisect_left(route[1],at-52.)
+    last=bisect_left(route[1],at+46.)
+    if any(span[5]!=lanes or span[6] not in (None,-1) for span in route[0][first:last+1]):return False
+    for delta in range(-52,47,2):
+        x,z,h,_,_=sample(route,at+delta)
+        if math.cos(h-heading)<.97:return False
+        across=(lanes-1)*1.8+shoulder_offset(delta)
+        nx,nz=math.cos(h),-math.sin(h)
+        px,pz=x+across*nx,z+across*nz
+        seen=False
+        for ax,az,dx,dz,l2,width in nearby(px,pz,2.):
+            if not l2:continue
+            t=max(0.,min(1.,((px-ax)*dx+(pz-az)*dz)/l2))
+            if math.hypot(px-ax-t*dx,pz-az-t*dz)>width+1.5:continue
+            if abs(dx*nx+dz*nz)>.15*math.sqrt(l2):return False
+            if abs((ax-x)*nx+(az-z)*nz)>1.:return False
+            seen=True
+        # A shoulder must remain directly alongside mapped pavement.
+        if not seen:return False
+        probe=Body(px,pz,h,0,0,0,1500.,3.,1.25,elevation=ground(px,pz))
+        if abs(ground(x,z)-probe.elevation)>.6 or not verge_clear(probe,ground,walls):return False
+    return True
+
+
+def shoulder_offset(dist):
+    return 3.6*max(0.,min(1.,(dist+48.)/18.,(40.-dist)/18.))
+
+
 class PoliceControl:
     """One responding unit in the active traffic window."""
     def __init__(self):
@@ -45,6 +81,9 @@ class PoliceControl:
         self.waiting=None
         self.borrowers=set()
         self.reverse=None
+        self.shoulder=False
+        self.shoulder_walls=()
+        self.shoulder_check=0.
         self.arrived=False
         self.cruiser=None
         self.junction=None
@@ -58,7 +97,7 @@ class PoliceControl:
         self.level=lane_height(x,z,h,deck) if lane_height else 0.
         self.reverse=opposite_lane(traffic.network,traffic.by_cell,direction,at)
         self.car_at=max(0.,at-125.)
-        self.parking=max(0.,at-17.)
+        self.parking=max(0.,at-(65. if lane==0 and not self.reverse and deck in (None,-1) else 17.))
         self.last_demand=age
         for i,end in enumerate(route[1]):
             if at-4<=end<=at+32 and road_connections(direction,route,traffic.network,i,traffic.by_cell)[0]:
@@ -149,6 +188,22 @@ class PoliceControl:
         elif self.phase=='drain bypass' and not self.borrowers:self.phase,self.since='opposing',age
         elif self.phase=='opposing' and age-self.since>=12.:self.phase='drain opposing'
 
+    def check_shoulder(self,traffic,age,closures,crashes,roads,walls):
+        if self.shoulder and self.shoulder_walls!=tuple(walls):
+            self.shoulder=False
+            self.shoulder_check=age
+        if (not self.arrived or self.reverse or self.junction or self.lane!=0 or not roads
+                or self.shoulder or age<max(self.since+8.,self.shoulder_check)):return
+        self.shoulder_check=age+3.
+        if not any(abs(p-self.at)<35 for p,_,_ in crashes.get((self.route,0),())):return
+        route=traffic.network[self.route]
+        _,_,_,count,_=sample(route,self.at)
+        if count>1 and not any(abs(p-self.at)<45 for p in closures.get((self.route,1),())):
+            if not any(k[0]==self.route and traffic.lanes.get(k,k[1])==1 and speed<1. and
+                       self.at-45.<station<self.at+15. for k,(station,speed,_) in traffic.cars.items()):return
+        self.shoulder=shoulder_path(route,self.at,roads.live_height,walls)
+        if self.shoulder:self.shoulder_walls=tuple(walls)
+
     def position_cruiser(self,traffic,height):
         if self.route is None:return
         from pnw.vehicle_impact import Body
@@ -172,9 +227,12 @@ class PoliceControl:
             choices.append((min(front,150.),pace,-other,other))
         return max(choices)[-1] if choices else None
 
-    def movement(self,key,at,length):
+    def movement(self,key,at,length,lane=0):
         """Return a virtual stop bar and a lateral target for a borrowing driver."""
         bar=math.inf
+        if self.arrived and self.shoulder and key[0]==self.route and lane==0:
+            offset=shoulder_offset(at-self.at)
+            if offset:return bar,1.8+offset
         if not self.arrived or not self.reverse:return bar,None
         other,mid=self.reverse
         if key[0]==other and self.phase!='opposing' and at<=mid-53.:

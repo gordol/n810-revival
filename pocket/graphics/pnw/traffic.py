@@ -647,6 +647,8 @@ class Traffic:
         self.last=None
         self.center=None
         self.horn=False
+        self.horn_target=None
+        self.horn_until=0.
         self.visible=[]
         self.bodies={}
         self.wrecks={}
@@ -770,6 +772,8 @@ class Traffic:
             i=min(bisect_left(route[1],at),len(route[0])-1)
             u,v,yaw=point(route,at,offset,taper(route[0][i]))
             shift,turn=self.carriageway_shift(direction,at,route[1][-1]-at)
+            if self.control.shoulder and self.control.route==direction and offset>1.8:
+                shift+=offset-1.8
             return u+shift*math.cos(yaw),v-shift*math.sin(yaw),yaw+turn,u,v
 
         def lane_point(direction,route,at,offset,lane):
@@ -848,6 +852,7 @@ class Traffic:
             self.offsets.pop(key,None)
             self.lanes.pop(key,None)
             self.lanes[new]=receiving_lane
+            if self.horn_target==key:self.horn_target=new
             if driver and getattr(driver,'stop_target',None)==key:driver.stop_target=new
         space={}
         def cell(body):return math.floor(body.x/20),math.floor(body.z/20)
@@ -866,10 +871,16 @@ class Traffic:
         for key,body in self.wrecks.items():reserve(key,body)
         for key,tow in self.tows.items():
             if tow.truck:reserve(('tow',key),tow.truck)
+            if tow.winch_anchor:
+                reserve(('winch',key),tow.winch_anchor)
+                for i,b in tow.pickup_space:reserve(('cable',key,i),b)
         for key,body in list(self.wrecks.items()):
             space[cell(body)].pop(key,None)
             tow=self.tows.get(key)
             if tow and tow.truck:space[cell(tow.truck)].pop(('tow',key),None)
+            if tow and tow.winch_anchor:
+                space[cell(tow.winch_anchor)].pop(('winch',key),None)
+                for i,b in tow.pickup_space:space[cell(b)].pop(('cable',key,i),None)
             if math.hypot(x-body.x,z-body.z)>radius+100:
                 self.take(key,body)
                 continue
@@ -905,19 +916,29 @@ class Traffic:
                 occupied_pickup=staging and any(other.truck and not other.driver and not other.hauling and abs(other.truck.elevation-body.elevation)<2.7
                     and math.hypot(other.truck.x-body.x,other.truck.z-body.z)<tow.hitch+30.
                     for other in self.tows.values())
-                finished=not occupied_pickup and tow.step(body,dt,lane_height,blocked)
+                finished=False
+                if recovery_roads and not tow.driver and (tow.winch_anchor or tow.blocked_time>=8. or
+                        (staging and age-getattr(body,'parked_at',age)>=30.)):
+                    from pnw.road_recovery import roadside_winch
+                    finished=roadside_winch(tow,body,age,dt,recovery_roads.live_height,recovery_walls,blocked)
+                if not tow.winch_anchor and not occupied_pickup:
+                    finished=tow.step(body,dt,lane_height,blocked)
                 if staging and tow.truck and recovery_roads:
                     from pnw.road_recovery import drop_at_shoulder
                     drop_at_shoulder(tow,body,recovery_roads.live_height,recovery_roads,recovery_walls)
                 if finished:
-                    if tow.drop:
+                    if tow.drop or tow.winch_anchor:
                         body.recovered=True
                         body.vx=body.vz=body.spin=0.
                         self.tows.pop(key)
                     else:
                         self.take(key,body)
                         continue
-                elif tow.truck:reserve(('tow',key),tow.truck)
+                else:
+                    if tow.truck:reserve(('tow',key),tow.truck)
+                    if tow.winch_anchor:
+                        reserve(('winch',key),tow.winch_anchor)
+                        for i,b in tow.pickup_space:reserve(('cable',key,i),b)
             else:
                 old=getattr(body,"support_position",(body.x,body.z))
                 body.coast(dt)
@@ -939,7 +960,7 @@ class Traffic:
         self.pickup_space=tuple(probe for tow in self.tows.values() if not tow.driver
                                 for _,probe in tow.pickup_space)
         for index,probe in enumerate(self.pickup_space):reserve(('pickup',index),probe)
-        parked+=self.pickup_space+tuple(tow.truck for tow in self.tows.values() if tow.truck)
+        parked+=self.pickup_space+tuple(b for tow in self.tows.values() for b in (tow.truck,tow.winch_anchor) if b)
         # A turning vehicle occupies the crossing until its tail clears the
         # receiving lane, including after its route key changes at handoff.
         live={(k[0]+k[2],k[1]):b for k,b in previous.items()}
@@ -1049,15 +1070,17 @@ class Traffic:
                         crashes.setdefault((direction,lane),[]).append((at,index,body))
         control=self.control
         control.update(self,age,dt,closures,crashes,driver,driver_height,lane_height)
+        control.check_shoulder(self,age,closures,crashes,recovery_roads,recovery_walls)
         if control.route is not None:
             control.position_cruiser(self,lane_height)
             reserve(('incident',0),control.cruiser)
         # Moving leaders still constrain a diversion, even when the closed
         # lane's stationary obstruction is temporarily outside the tire tracks.
         diverted=LaneTraffic()
-        if control.arrived and control.reverse:
+        if control.arrived and (control.reverse or control.shoulder):
             for key,(pos,speed,_) in self.cars.items():
-                if key[0]==control.route:diverted.reserve(key,0,pos,speed)
+                if key[0]==control.route and (control.reverse or self.lanes.get(key,key[1])==0):
+                    diverted.reserve(key,0,pos,speed)
         incident_signals=signals
         if control.arrived and control.junction:
             u,v,h=control.junction
@@ -1129,7 +1152,7 @@ class Traffic:
                             prior=lane_point(direction,route,max(0.,at-dt*pace),lateral,current_lane)
                             if math.dist(prior[:2],old_center)<=radius+30:continue
                     front,front_speed,_,_=occupied.gaps(key,current_lane,at,length)
-                    stop,detour=control.movement(key,at,length)
+                    stop,detour=control.movement(key,at,length,current_lane)
                     clearance=max(0.,stop)
                     if detour is not None:
                         home=detour
@@ -1197,7 +1220,7 @@ class Traffic:
                         diversion=control.open_lane(direction,current_lane,at,lane_count,closures,occupied,key,length,speed)
                         directed=diversion is not None
                         passing=directed or player_ahead or (front<horizon and front_speed+1.<cruise)
-                        if (key in previous and lane_count>=2 and lateral==home
+                        if (detour is None and key in previous and lane_count>=2 and lateral==home
                                 and (passing or current_lane>0)):
                             merge_horizon=max(150.,speed*7.)
                             ahead_span=min(len(spans)-1,bisect_left(ends,at+merge_horizon))
@@ -1276,7 +1299,16 @@ class Traffic:
                     target=min(cruise,math.sqrt(2*6.*max(0.,clearance-2)))
                     if front<math.inf:
                         # Allow for the leader's stopping distance and our reaction time.
-                        target=min(target,math.sqrt(max(0.,front_speed**2+12.*(front-3.-speed*.9))))
+                        standstill=3.
+                        if front_speed<2.:
+                            # Keep a repeatable pull-out gap in stopped queues, especially for long rigs.
+                            variation=((direction+n)*2654435761%256)/128.
+                            extra=1.5+min(2.,length*.27)+variation
+                            standstill+=extra*(1.-front_speed/2.)
+                            if key==self.horn_target and age<self.horn_until and speed<1.5:
+                                standstill=4.
+                                target=min(target,1.)
+                        target=min(target,math.sqrt(max(0.,front_speed**2+12.*(front-standstill-speed*.9))))
                         clearance=min(clearance,front-1.)
                     # Pace moving through traffic to our left. A stopped
                     # vehicle or a separate branch at a fork may be passed.
@@ -1647,6 +1679,24 @@ class Traffic:
             parked=tuple(parked)
             self.choose_passing_lane(road,height,parked,length,load,walls,ground)
             pilot.lane_check=.25
+        control=self.control
+        if control.shoulder and control.arrived and control.route in self.network:
+            from pnw.incident_control import shoulder_offset
+            route=self.network[control.route]
+            a,b=pilot.route[pilot.leg:pilot.leg+2]
+            tile=math.floor(a[0]/256),math.floor(a[1]/256)
+            for i in route[2].get(tile,()):
+                x,z,dx,dz,start,count,deck=route[0][i]
+                end=route[1][i]-start
+                if math.dist(a,(x,z))>.25 or math.dist(b,(x+end*dx,z+end*dz))>.25:continue
+                at=start+(road.x-x)*dx+(road.z-z)*dz
+                offset=shoulder_offset(at-control.at)
+                outer=(count-1)*1.8
+                lateral=(road.x-x)*dz-(road.z-z)*dx
+                if offset and lateral>=outer-1.2 and deck in (None,-1):
+                    pilot.lane_target=outer+offset
+                    pilot.merge_speed=min(pilot.merge_speed,5.)
+                break
         bar=signal_clearance(self.signals,road.x,road.z,height,road.heading,road.speed,length,0.,0.,math.inf)
         limit=min(pilot.merge_speed,math.sqrt(5.*max(0.,bar-2.)))
         reach=max(35.,road.speed**2/5.+15.)

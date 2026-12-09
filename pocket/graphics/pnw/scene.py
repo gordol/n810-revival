@@ -1048,7 +1048,10 @@ class RainierView:
         if not road or not road.has_car_camera:return False
         if key=='h':
             self.traffic.horn=True
-            self.foot_contacts.horn(road.x,road.z,road.heading,self.walk_height(road.x,road.z),self.age)
+            elevation=self.walk_height(road.x,road.z)
+            self.traffic.horn_target=self.traffic.car_ahead(road,elevation)
+            self.traffic.horn_until=self.age+3.
+            self.foot_contacts.horn(road.x,road.z,road.heading,elevation,self.age)
         elif road.actor_kind!=9:return False
         elif key=='j':
             road.siren=not road.siren
@@ -1138,7 +1141,7 @@ class RainierView:
         y=self.terrain_height(x,z)
         probe=Body(x,z,heading,0,0,0,1800,2.8,1.,elevation=y)
         others=(*self.traffic.bodies.values(),*self.traffic.wrecks.values(),
-                *(tow.truck for tow in self.traffic.tows.values() if tow.truck))
+                *(b for tow in self.traffic.tows.values() for b in (tow.truck,tow.winch_anchor) if b))
         if any(abs(y-b.elevation)<2.7 and contact(probe,b) for b in others):return True
         if self.road and math.hypot(x-self.road.x,z-self.road.z)<6.:
             return abs(y-self.walk_height(self.road.x,self.road.z))<2.7
@@ -1220,8 +1223,8 @@ class RainierView:
         if cruiser and math.hypot(x-cruiser.x,z-cruiser.z)<=reach+cruiser.length:
             yield None,cruiser
         for tow,_,_ in self.recovery_trucks():
-            b=tow.truck
-            if b and math.hypot(x-b.x,z-b.z)<=reach+b.length:yield None,b
+            for b in (tow.truck,tow.winch_anchor):
+                if b and math.hypot(x-b.x,z-b.z)<=reach+b.length:yield None,b
 
     def winch_truck(self):
         if self.road:return self.road if self.road.actor_kind==62 else None
@@ -1362,6 +1365,7 @@ class RainierView:
                 road.x,road.z=truck.x,truck.z
                 road.heading=road.chase_heading=truck.heading
                 if tow.hauling:
+                    tow.winch_anchor=tow.winch_goal=None
                     tow.driver=road
                     tow.last_lift=(truck.x-2.75*math.sin(truck.heading),truck.z-2.75*math.cos(truck.heading))
                     tow.truck=None
@@ -3655,11 +3659,11 @@ class RainierView:
                         vehicle_decks[body.x,body.z]=getattr(body,'deck',None)
                         wheel_owners[vehicle_type(identity),body.x,body.z]=traffic_key
                 for tow in self.traffic.tows.values():
-                    truck=tow.truck
-                    if truck and (not deep or truck.deck==viewer_deck):
-                        vehicle_decks[truck.x,truck.z]=truck.deck
-                        wheel_owners[62,truck.x,truck.z]=('tow',id(tow))
-                        poses.append((62,truck.x,truck.elevation+.06,truck.z,math.degrees(truck.heading),0.,2))
+                    for truck in (tow.truck,tow.winch_anchor):
+                        if truck and (not deep or truck.deck==viewer_deck):
+                            vehicle_decks[truck.x,truck.z]=truck.deck
+                            wheel_owners[62,truck.x,truck.z]=('tow',id(truck) if truck is tow.winch_anchor else id(tow))
+                            poses.append((62,truck.x,truck.elevation+.06,truck.z,math.degrees(truck.heading),0.,2))
                 incident=self.traffic.control
                 if incident.route is not None:
                     from pnw.incident_control import sample
@@ -3943,6 +3947,16 @@ class RainierView:
                 hy=ground(x,z)+.95
             line=(C.c_float*6)(wx-origin.x,self.parked_level(self.winch.truck)+.75-origin.y,wz-origin.z,
                                hx-origin.x,hy-origin.y,hz-origin.z)
+        elif self.traffic.tows:
+            nearby=[(math.hypot(tow.winch_anchor.x-x,tow.winch_anchor.z-z),tow.winch_anchor,self.traffic.wrecks[k])
+                    for k,tow in self.traffic.tows.items() if tow.winch_anchor]
+            if nearby:
+                distance,truck,wreck=min(nearby,key=lambda job:job[0])
+                if distance<100.:
+                    wx=truck.x-truck.length*math.sin(truck.heading)
+                    wz=truck.z-truck.length*math.cos(truck.heading)
+                    line=(C.c_float*6)(wx-origin.x,truck.elevation+.75-origin.y,wz-origin.z,
+                                       wreck.x-origin.x,wreck.elevation+.55-origin.y,wreck.z-origin.z)
         cable=ctx.lib.pocket_scene_winch
         cable.argtypes=[C.c_void_p,C.POINTER(C.c_float)]
         cable.restype=None

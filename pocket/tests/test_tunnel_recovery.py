@@ -560,6 +560,73 @@ class TunnelTests(unittest.TestCase):
             self.assertFalse(sim.pickup_space)
             self.assertLess(waiting,sim.driving_speed_limit(ride,0.,()))
 
+    def test_boxed_in_tow_winches_to_a_verified_shoulder(self):
+        from pnw.road_recovery import roadside_winch
+        from pnw.vehicle_impact import StreetObstacles
+        route=make_route([(0.,0.),(0.,200.)],lane_count=1,decks={})
+        wreck=Body(0.,65.,0.,0.,0.,0.,1500.,2.,.95)
+        wreck.deck=-1
+        tow=Tow(route,65.,0,50,{50:route},{(0,0):[50]},wreck)
+        tow.truck=Body(0.,71.,0.,0.,0.,0.,3100.,2.6,1.05)
+        tow.hauling=True
+        wall=StreetObstacles([],0)
+        ground=lambda *_:0.
+        with (patch('pnw.regional_roads.nearby',return_value=[(0.,0.,0.,200.,40000.,3.)]),
+              patch('pnw.inland_water.wet',return_value=False)):
+            self.assertFalse(roadside_winch(tow,wreck,8.,.1,ground,[wall],lambda _:True))
+            self.assertIsNone(tow.winch_anchor)
+            wreck.deck=1
+            self.assertFalse(roadside_winch(tow,wreck,15.,.1,ground,[wall],lambda _:False))
+            self.assertIsNone(tow.winch_anchor)
+            wreck.deck=-1
+            for tick in range(200):
+                before=wreck.x,wreck.z
+                # A late pedestrian can interrupt an active pull.
+                held=50<tick<75
+                done=roadside_winch(tow,wreck,20.+tick*.1,.1,ground,[wall],lambda _:held)
+                self.assertLessEqual(math.dist(before,(wreck.x,wreck.z)),.086)
+                if held:self.assertEqual(before,(wreck.x,wreck.z))
+                if done:break
+            self.assertTrue(done)
+            self.assertGreater(abs(wreck.x)-wreck.radius,3.)
+            self.assertEqual((tow.truck.x,tow.truck.z),(0.,71.))
+
+    def test_blocked_tow_dispatches_helper_and_releases_the_lane(self):
+        from pnw.traffic import Traffic
+        from pnw.vehicle_impact import StreetObstacles
+        route=make_route([(0.,0.),(0.,200.)],lane_count=1,decks={})
+        sim=Traffic()
+        key=(50,0,9)
+        wreck=Body(0.,65.,0.,0.,0.,0.,1500.,2.,.95)
+        wreck.deck,wreck.parked_at,wreck.crash_station=-1,0.,(65.,0)
+        sim.wrecks[key]=wreck
+        tow=Tow(route,65.,0,50,{50:route},{(0,0):[50]},wreck)
+        tow.station=tow.hitch+1.
+        tow.truck=Body(0.,65.+tow.station,0.,0.,0.,0.,3100.,2.6,1.05)
+        tow.hauling,tow.hook_angle=True,0.
+        sim.tows[key]=tow
+        # The tractor cannot pull forward or back its load out.
+        barriers=[Body(0.,z,0.,0.,0.,0.,1500.,2.,.95) for z in (60.7,75.6)]
+        roads=SimpleNamespace(live_height=lambda *_:0.,outgoing_lane_taper=lambda *_:None)
+        walls=[StreetObstacles([],0)]
+        staged=False
+        with (patch('pnw.traffic.prepare_window',return_value=({50:route},{(0,0):[50]},[],frozenset({50}))),
+              patch('pnw.traffic.demand',return_value=0.),
+              patch('pnw.regional_roads.nearby',return_value=[(0.,0.,0.,200.,40000.,3.)]),
+              patch('pnw.inland_water.wet',return_value=False)):
+            for tick in range(400):
+                sim.update(0.,65.,tick*.1,160,parked=barriers,lane_height=roads.live_height,
+                           recovery_roads=roads,recovery_walls=walls)
+                if tow.winch_anchor:
+                    staged=True
+                    self.assertIsNotNone(tow.truck)
+                if key not in sim.tows:break
+        self.assertTrue(staged)
+        self.assertIs(sim.wrecks[key],wreck)
+        self.assertTrue(wreck.recovered)
+        self.assertGreater(abs(wreck.x)-wreck.radius,3.)
+        self.assertFalse(sim.pickup_space)
+
     def test_tow_stages_at_the_wreck_after_a_long_slide(self):
         from pnw.traffic import Traffic
         route=make_route([(0.,0.),(0.,200.)],lane_count=1,decks={((0.,0.),(0.,200.)):4})

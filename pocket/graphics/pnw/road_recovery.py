@@ -112,6 +112,9 @@ class Tow:
         self.driver=None
         self.truck=None
         self.pickup_space=[]
+        self.winch_anchor=None
+        self.winch_goal=None
+        self.next_winch_check=0.
         self.drop=None
         self.staging_delay=0.
 
@@ -217,7 +220,6 @@ class Tow:
                 # to its mapped end if the forward escape has filled with traffic.
                 if self.station-self.hitch+to_end<=120.:self.back_to=self.hitch-to_end
             return False
-        self.blocked_time=0.
         if not self.hauling and at==self.hitch:
             self.loading+=dt
             self.hauling=self.loading>=3.
@@ -235,7 +237,8 @@ class Tow:
             target=h+self.hook_angle
             angle=target+t*math.remainder(oh-target,math.tau)
             level=height(x,z,h,deck) if height else truck.elevation
-            if self.back_to is not None and blocked(Body(x,z,angle,0.,0.,0.,wreck.mass,wreck.length,wreck.radius,elevation=level)):
+            if blocked(Body(x,z,angle,0.,0.,0.,wreck.mass,wreck.length,wreck.radius,elevation=level)):
+                self.blocked_time+=dt
                 return False
             wreck.x,wreck.z=x,z
             wreck.heading+=math.remainder(angle-wreck.heading,math.tau)
@@ -245,9 +248,107 @@ class Tow:
         # Keep the checked backing path clear until the truck reaches the hook.
         while self.pickup_space and (self.hauling or self.pickup_space[-1][0]>=at):
             self.pickup_space.pop()
+        self.blocked_time=0.
         self.truck=truck
         self.station=at
         return self.hauling and (at>=self.length or at==self.back_to)
+
+
+def verge_clear(body,ground,walls):
+    """Check wheel support, bank slope, water and upright obstacles across a footprint."""
+    from pnw.inland_water import wet
+    nx,nz=math.cos(body.heading)*body.radius,-math.sin(body.heading)*body.radius
+    for x,z in body.discs():
+        y=ground(x,z)
+        if abs(y-body.elevation)>.18*math.hypot(x-body.x,z-body.z)+.25:return False
+        for side in (-1,0,1):
+            u,v=x+side*nx,z+side*nz
+            if wet(u,v) or abs(ground(u,v)-y)>.32:return False
+        if any(w.contact(x,z,y+.65,body.radius) for w in walls):return False
+    return True
+
+
+def roadside_winch(tow,wreck,age,dt,ground,walls,blocked):
+    """A shoulder wrecker pulls a blocked load clear, with the first rig still present."""
+    from pnw.regional_roads import nearby
+    from copy import copy
+    if tow.driver or not walls or getattr(wreck,'deck',None) not in (None,-1):return False
+    def clear(probe):
+        return (not blocked(probe) and not (tow.truck and contact(tow.truck,probe))
+                and verge_clear(probe,ground,walls))
+    if tow.winch_anchor is None:
+        if age<tow.next_winch_check:return False
+        tow.next_winch_check=age+4.
+        x,z=wreck.x,wreck.z
+        if abs(wreck.elevation-ground(x,z))>.4:return False
+        h=getattr(wreck,'lane_heading',wreck.heading)
+        nx,nz=math.cos(h),-math.sin(h)
+        edges=[]
+        for ax,az,dx,dz,l2,width in nearby(x,z,1.):
+            if l2==0:continue
+            scale=math.sqrt(l2)
+            along=((x-ax)*dx+(z-az)*dz)/l2
+            if not 0<=along<=1:continue
+            side=(x-ax-along*dx)*nx+(z-az-along*dz)*nz
+            if abs(side)>width:continue
+            if abs(dx*nx+dz*nz)>.22*scale:return False
+            edges.append((width-side,width+side))
+        if not edges:return False
+        # Choose the closer edge first. Both the parked wreck and the anchor
+        # must fit clear of every mapped carriageway, including parallel roads.
+        reach=abs(math.sin(wreck.heading-h))*wreck.length+abs(math.cos(wreck.heading-h))*wreck.radius
+        left,right=max(b for a,b in edges),max(a for a,b in edges)
+        offsets=[right+reach+.6]
+        if tow.legs and tow.legs[0][1][0][0][5]>0:offsets.append(-left-reach-.6)
+        for distance in sorted(offsets,key=abs):
+            if abs(distance)>13.:continue
+            sign=1 if distance>0 else -1
+            gx,gz=x+distance*nx,z+distance*nz
+            stand=distance+sign*(reach+3.4)
+            u,v=x+stand*nx,z+stand*nz
+            anchor=Body(u,v,h+sign*math.pi/2,0,0,0,4500.,2.6,1.05,elevation=ground(u,v))
+            anchor.deck=-1
+            probe=copy(wreck)
+            probe.x,probe.z=gx,gz
+            if any(point_on_road(px,pz,b.radius) for b in (probe,anchor) for px,pz in b.discs()):continue
+            if not clear(anchor):continue
+            steps=math.ceil(abs(distance)/.75)
+            corridor=[]
+            for i in range(1,steps+1):
+                probe.x,probe.z=x+distance*nx*i/steps,z+distance*nz*i/steps
+                probe.elevation=ground(probe.x,probe.z)
+                if not clear(probe):break
+                corridor.append((i,copy(probe)))
+            else:
+                tow.winch_anchor,tow.winch_goal=anchor,(gx,gz)
+                tow.pickup_space=corridor
+                tow.loading=0.
+                break
+        if tow.winch_anchor is None:return False
+    tow.loading+=dt
+    if tow.loading<3.:return False
+    gx,gz=tow.winch_goal
+    gap=math.hypot(gx-wreck.x,gz-wreck.z)
+    step=min(gap,dt*.85)
+    probe=copy(wreck)
+    if gap:
+        probe.x+=(gx-wreck.x)*step/gap
+        probe.z+=(gz-wreck.z)*step/gap
+    probe.elevation=ground(probe.x,probe.z)
+    if not clear(probe):return False
+    wreck.x,wreck.z,wreck.elevation=probe.x,probe.z,probe.elevation
+    wreck.vx=wreck.vz=wreck.spin=0.
+    wreck.support_position=wreck.x,wreck.z
+    return step>=gap
+
+
+def point_on_road(x,z,radius):
+    from pnw.regional_roads import nearby
+    for ax,az,dx,dz,l2,half in nearby(x,z,radius):
+        if not l2:continue
+        along=max(0.,min(1.,((x-ax)*dx+(z-az)*dz)/l2))
+        if math.hypot(x-ax-along*dx,z-az-along*dz)<half+radius:return True
+    return False
 
 
 def parked_dispatch(car,body,traffic,height):
