@@ -736,13 +736,13 @@ class Traffic:
         return clearance
 
     @staticmethod
-    def merge_room(space,key,body,offset,lane_count):
-        """Make room inside the occupied lane for a slow vehicle nosing in ahead."""
+    def merge_room(space,key,body,offset,lane_count,intended):
+        """Choose a steady track beside a slow vehicle on a converging road."""
         lane=round((lane_offset(0)-offset)/3.6)
         if not 0<=lane<lane_count:return None
         center=lane_offset(lane)
         margin=min(.65,1.8-body.radius-.15)
-        if margin<=0 or abs(offset-center)>margin+.1:return None
+        if margin<=0:return None
         sn,cs=math.sin(body.heading),math.cos(body.heading)
         cx,cz=math.floor(body.x/20),math.floor(body.z/20)
         for ix in range(cx-1,cx+2):
@@ -754,8 +754,13 @@ class Traffic:
                     if math.cos(delta)<.85:continue
                     dx,dz=other.x-body.x,other.z-body.z
                     ahead,side=dx*sn+dz*cs,dx*cs-dz*sn
-                    if not (.2<ahead<body.length+other.length+1.5 and 1.<abs(side)<3.3):continue
-                    return lane,center-math.copysign(margin,side)
+                    if not (abs(ahead)<body.length+other.length+1.5 and 1.<abs(side)<3.3):continue
+                    if ahead<-.2 and side*(lane_offset(intended)-offset)>0.:
+                        # The front car can pull clear with the wheel straight.
+                        # Keep both lanes reserved while it straddles the stripe.
+                        return intended,offset
+                    if ahead>.2 and abs(offset-center)<=margin+.1:
+                        return lane,center-math.copysign(margin,side)
         return None
 
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,recovery_roads=None,recovery_walls=()):
@@ -1265,13 +1270,14 @@ class Traffic:
                                 (-80<along<12 or (along>=0 and math.cos(driver.heading-angle)<-.7)))
                     horizon=max(35.,speed*2.5)
                     merge_space=None
-                    if (speed<2. and blocked and lane_count>=2 and key in previous and
+                    if (speed<2. and (blocked or lateral!=home) and lane_count>=2 and key in previous and
                             detour is None and not (pulling_over or siren_near or key in self.yielding)):
-                        merge_space=self.merge_room(space,key,previous[key],lateral,lane_count)
+                        merge_space=self.merge_room(space,key,previous[key],lateral,lane_count,current_lane)
                     if merge_space:
-                        current_lane,home=merge_space
+                        current_lane,clear_offset=merge_space
+                        home=lane_offset(current_lane)
                         occupied.reserve(key,current_lane,at,speed)
-                        lateral+=max(-dt,min(dt,home-lateral))
+                        lateral+=max(-dt,min(dt,clear_offset-lateral))
                         front,front_speed,_,_=occupied.gaps(key,current_lane,at,length)
                         if lateral!=initial_offset:clearance=0.
                     elif pulling_over or siren_near:

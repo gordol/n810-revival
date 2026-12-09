@@ -111,6 +111,32 @@ class TrafficDriveTests(unittest.TestCase):
                         self.assertGreaterEqual(sim.offsets[through],traffic.lane_offset(1)-.65)
                 self.assertTrue(all(key[0]==main_id and at>210. for key,(at,_,_) in sim.cars.items()))
 
+    def test_car_on_stripe_pulls_clear_before_resuming_a_blocked_merge(self):
+        from pnw.vehicle_impact import Body
+        main_id,ramp_id=10000010,10000012
+        main=traffic.make_route([(0.,0.),(0.,200.),(0.,600.)],lane_count=2,motorway=True)
+        ramp=traffic.make_route([(30.,0.),(0.,200.)],lane_count=1)
+        sim=traffic.Traffic()
+        joining,through=(ramp_id,0,7),(main_id,1,5)
+        at=ramp[1][-1]-7.4
+        x,z,h=traffic.point(ramp,at,1.8)
+        sim.cars[joining]=at,0.,True
+        sim.bodies[joining]=Body(x,z,h,0.,0.,0.,1500.,traffic.half_length(ramp_id+7),.95)
+        with (patch.object(traffic,'traffic_tile',return_value=((main_id,main),(ramp_id,ramp))),
+              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
+            sim.update(0.,200.,0.,200.)
+            peer=sim.bodies[joining]
+            x,z=peer.x-2.1,peer.z+3.25
+            sim.cars[through]=z,0.,True
+            sim.lanes[through]=0
+            sim.offsets[through]=x
+            sim.bodies[through]=Body(x,z,0.,0.,0.,0.,1500.,traffic.half_length(main_id+5),.95)
+            for tick in range(1,101):
+                sim.update(0.,200.,tick*.1,200.)
+                self.assertEqual(len(sim.bodies),2)
+                self.assertIsNone(contact(*sim.bodies.values()))
+            self.assertTrue(all(key[0]==main_id and at>210. for key,(at,_,_) in sim.cars.items()))
+
     def test_destination_autopilot_stops_for_red_then_turns_and_parks(self):
         from pnw.outings import StreetRide
         from pnw.road_signals import GREEN,RED
