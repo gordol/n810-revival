@@ -1559,14 +1559,17 @@ class Traffic:
             if not candidates:return None
             turn=min(candidates)[1:3]
             if turn[1]:return None
-            new=self.network[turn[0]][0][0]
+            outgoing=self.network[turn[0]]
+            new=outgoing[0][0]
             merge=self.approaches.get(direction)
-            if merge and merge[0]==turn[0]:
+            mapped_merge=merge and merge[0]==turn[0]
+            if mapped_merge or len(candidates)>1:
+                # A shallow exit can run almost parallel to the mainline.
+                # Carry lanes through a fork only onto the selected route.
                 x,z,dx,dz=new[:4]
-                run=self.network[turn[0]][1][0]
-                if math.dist(b,(x+dx*run,z+dz*run))<=ROUTE_MATCH_METERS:
-                    return range(old[5]),merge[1],True
-                return None
+                run=outgoing[1][0]
+                if math.dist(b,(x+dx*run,z+dz*run))>ROUTE_MATCH_METERS:return None
+                if mapped_merge:return range(old[5]),merge[1],True
         length=math.dist(a,b)
         if (new[5]<1 or old[2]*new[2]+old[3]*new[3]<.94 or length<.01
                 or math.dist(a,new[:2])>ROUTE_MATCH_METERS

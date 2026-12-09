@@ -337,6 +337,23 @@ class TrafficDriveTests(unittest.TestCase):
                     if ride.z>225.:break
                 self.assertGreater(ride.z,225.)
 
+    def test_wider_mainline_does_not_keep_inside_lanes_open_for_a_shallow_exit(self):
+        from pnw.outings import StreetRide
+        start,node,mainline,ramp=(0.,0.),(0.,300.),(0.,550.),(18.,550.)
+        paths={7:traffic.make_route([start,node],lane_count=4,motorway=True),
+               8:traffic.make_route([node,mainline],lane_count=5,motorway=True),
+               9:traffic.make_route([node,ramp],lane_count=1)}
+        sim=traffic.Traffic()
+        sim.network=paths
+        sim.by_cell={cell:list(paths) for path in paths.values() for cell in path[2]}
+        ride=StreetRide('sports-car',planned=True)
+        ride.x,ride.z,ride.heading,ride.speed=-5.4,240.,0.,16.
+        ride.shop_route=(start,node,ramp)
+        ride.toggle_autopilot()
+        sim.choose_passing_lane(ride,0.,(),2.25)
+        self.assertAlmostEqual(ride.autopilot.lane_target,-1.8)
+        self.assertLess(ride.autopilot.merge_speed,math.inf)
+
     def test_left_fork_keeps_its_lanes_and_approaches_one_lane_at_a_time(self):
         from pnw.outings import StreetRide
         a,node,left,right=(0.,0.),(0.,300.),(-15.,430.),(17.,430.)
