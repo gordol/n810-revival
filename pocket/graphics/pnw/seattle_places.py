@@ -1243,6 +1243,7 @@ class BridgeRoads:
         self.connected_decks={bridge:self.joins[tuple(start[:2])] | self.joins[tuple(end[:2])]
                               for bridge,(start,end) in terminals.items()}
         self.fork_shoulders={}
+        self.fork_levels={}
         self.passage_ends={}
         self.lining_limits={}
         self.passage_widths={}
@@ -1328,15 +1329,21 @@ class BridgeRoads:
             heights.append(span[6] if first else span[6]+span[5]*span[7])
             other=span[4] if first else span[3]
             arms.append((span[2],owner,first,(other[0]-node[0])/span[5],(other[1]-node[1])/span[5]))
-        main,left,right=sorted(arms,reverse=True)
         if max(heights)-min(heights)>=.85:return
+        # Find the common approach by direction. All three ways may have
+        # the same lane count, or the branches may start tangent to each other.
+        for i,main in enumerate(arms):
+            left,right=arms[:i]+arms[i+1:]
+            if (left[3]*right[3]+left[4]*right[4]>.90 and
+                    all(main[3]*arm[3]+main[4]*arm[4]<-.90 for arm in (left,right))):break
+        else:return
+        self.fit_fork_levels(left,right)
         if main[0]<=max(left[0],right[0]):return
         # At an option lane the two outgoing widths count one lane twice.
         excess=left[0]+right[0]-main[0]
         lanes=[max(1,round((arm[0]-.55)/1.8)) for arm in (main,left,right)]
         shared=lanes[1]+lanes[2]==lanes[0]+1
         if abs(excess-(1.8 if shared else 0.))>1.5:return
-        if any(main[3]*arm[3]+main[4]*arm[4]>-.90 for arm in (left,right)):return
         spread=left[3]*right[4]-left[4]*right[3]
         if abs(spread)<.001:return
         for arm,side in ((left,1 if spread>0 else -1),(right,-1 if spread>0 else 1)):
@@ -1352,6 +1359,37 @@ class BridgeRoads:
                 if distance>=run:break
                 for cell in crossing_cells(span[3],span[4],main[0]):
                     if span not in self.cells.setdefault(cell,[]):self.cells[cell].append(span)
+
+    def fit_fork_levels(self,left,right):
+        # The two arms share pavement until their inside edges separate. Fit
+        # both to the higher deck through that overlap so a climbing ramp's
+        # parapet cannot cross a lane on the descending arm.
+        for arm,peer in ((left,right),(right,left)):
+            levels=self.fork_levels.setdefault(arm[1],{})
+            rows=self.regional_spans[arm[1]]
+            other=self.regional_spans[peer[1]]
+            outward=iter(other if peer[2] else reversed(other))
+            span=next(outward)
+            station=peer_start=0.
+            shared_width=arm[0]+peer[0]
+            for row in (rows if arm[2] else reversed(rows)):
+                station+=row[5]
+                point=row[4] if arm[2] else row[3]
+                while peer_start+span[5]<station:
+                    peer_start+=span[5]
+                    span=next(outward,None)
+                    if span is None:break
+                if span is None:break
+                t=(station-peer_start)/span[5]
+                if not peer[2]:t=1.-t
+                a,b=span[3:5]
+                gap=math.hypot(point[0]-a[0]-t*(b[0]-a[0]),point[1]-a[1]-t*(b[1]-a[1]))
+                # Fade once the two pavement footprints separate. Keep the
+                # independently connected far endpoints at their surveyed grade.
+                blend=min(1.,2.-gap/shared_width,
+                          (min(self.lengths[arm[1]],self.lengths[peer[1]])-station)/shared_width)
+                if blend<=0.:break
+                levels.setdefault(point,[]).append((span,t,blend))
 
     def is_tunnel(self,deck):
         spans=self.regional_spans.get(deck)
@@ -1405,6 +1443,21 @@ class BridgeRoads:
                              for span in spans}
 
     def fitted_span(self,span,ground):
+        fitted=self.unjoined_span(span,ground)
+        peers=self.fork_levels.get(span[0])
+        if not peers:return fitted
+        _,_,_,a,b,run,h,grade=fitted
+        levels=[h,h+run*grade]
+        for i,point in enumerate((a,b)):
+            original=levels[i]
+            for peer,t,blend in peers.get(point,()):
+                other=self.unjoined_span(peer,ground)
+                top=other[6]+t*other[5]*other[7]
+                levels[i]=max(levels[i],original+(top-original)*blend)
+        if levels[0]==h and levels[1]==h+run*grade:return fitted
+        return (*fitted[:6],levels[0],(levels[1]-levels[0])/run)
+
+    def unjoined_span(self,span,ground):
         if ground is self.height and span[1] not in ('tunnel','cut'):return span
         bridge,kind,width,a,b,length,y,grade=span
         start,end,base_start,base_end,f,df,_,_=self.anchors[bridge,a]

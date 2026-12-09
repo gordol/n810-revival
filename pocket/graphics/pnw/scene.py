@@ -2625,10 +2625,11 @@ class RainierView:
                 deep=bridges.is_tunnel(deck) and bridges.end_distance(deck,x,z)>=BORE_PORTAL_RANGE/2
                 frame=self.step_traffic(x,z,road.heading,self.age,400.,self.elevation,0.,deep,deck)
                 self.trip_traffic=frame
+            pilot=road.autopilot
             self.advance_driver(owner,dt)
             self.advance_parked(dt)
             if road.autopilot is None:
-                if road.trip and math.dist((road.x,road.z),road.trip.route[-1])<4. and abs(road.speed)<.35:
+                if road.trip and pilot and pilot.route is road.trip.route and pilot.arrived and not road.disabled:
                     self.photo_hint='Arrived · '+road.trip.name
                 else:self.photo_hint='Autopilot disengaged'
                 self.hint_until=self.age+4.

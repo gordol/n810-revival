@@ -504,6 +504,40 @@ class RoadSurfaceTests(unittest.TestCase):
                     self.assertFalse(any(vehicle_wall_contacts(18,x,z,8.75,0.,1.,[walls])))
                 self.assertEqual(roads.deck,5+side)
 
+    def test_diverging_bridge_grades_share_pavement_until_the_split(self):
+        from array import array
+        from pnw.regional_scenery import bridge_faces,mesh_writer
+        from pnw.vehicle_impact import vehicle_wall_contacts
+        ground=lambda x,z:0.
+        survey=lambda x,z:.03*x
+        for reverse in (False,True):
+            rows=[]
+            for owner,half,side,slope,stations in (
+                    (1,5.95,0.,0.,[-30.,0.]),
+                    (2,2.9,0.,.05,range(0,121,6)),
+                    (3,2.9,.12,-.045,range(0,121,6))):
+                order=list(reversed(stations)) if reverse else stations
+                for start,end in zip(order,order[1:]):
+                    a,b=(start*side,start),(end*side,end)
+                    length=math.dist(a,b)
+                    rows.append((owner,'motorway_link',half,a,b,length,12.+slope*start,slope*(end-start)/length))
+            with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+                roads=BridgeRoads(ground)
+            mesh=array('f')
+            bridge_faces(roads,rows,survey,mesh_writer(mesh))
+            walls=StreetObstacles(mesh,len(mesh)//7)
+            for deck,side in ((2,0.),(3,.12)):
+                yaw=math.atan(side)
+                for z in range(6,45):
+                    x=z*side
+                    y=roads.lane_height(x,z,yaw,survey(x,z),deck,survey=survey)
+                    self.assertAlmostEqual(y,walls.top_surface(walls.pavement,x,z),delta=.09)
+                    self.assertFalse(any(vehicle_wall_contacts(10,x,z,y+.75,math.sin(yaw),math.cos(yaw),[walls])))
+                # The far abutments still match their independently surveyed grades.
+                end=120.
+                expected=12.+end*(.05 if deck==2 else -.045)+survey(side*end,end)
+                self.assertAlmostEqual(roads.lane_height(side*end,end,yaw,0.,deck,survey=survey),expected)
+
     def test_low_tunnel_lining_stays_below_crossing_and_blocks_cars_inside(self):
         from array import array
         from pnw.regional_scenery import bridge_faces, mesh_writer

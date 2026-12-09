@@ -42,6 +42,7 @@ class RouteDriver:
     def __init__(self,route,x,z,heading,limit=None,*,limits=None):
         self.route=route
         self.vehicle_max=False
+        self.arrived=False
         self.steering_geometry=None
         if limits is not None:
             self.limits=limits
@@ -172,8 +173,9 @@ class RouteDriver:
             if left>1.6 or self.leg==len(route)-2:break
             self.leg+=1
         remaining=left+self.remaining[self.leg+1]
-        limit=min(self.limits[self.leg],math.sqrt(self.exit_speeds[self.leg]**2+5.*left))
-        if self.vehicle_max:limit=math.sqrt(self.corner_exits[self.leg]**2+5.*left)
+        limit=math.sqrt(self.corner_exits[self.leg]**2+5.*left)
+        if not self.vehicle_max:
+            limit=min(limit,self.limits[self.leg],math.sqrt(self.exit_speeds[self.leg]**2+5.*left))
         look=steering_lookahead(speed)
         ahead=look
         i=self.leg
@@ -191,9 +193,17 @@ class RouteDriver:
         tx+=dx*min(left,ahead)+self.lane_offset*dz
         tz+=dz*min(left,ahead)-self.lane_offset*dx
         angle=math.remainder(math.atan2(tx-x,tz-z)-heading,math.tau)
-        if remaining<1.5 and abs(speed)<.35:return None
+        if remaining<1.5 and abs(speed)<.35:
+            # The itinerary ends on a road centerline. A car finishes in its
+            # selected lane, which may be several lanes away from that point.
+            self.arrived=self.leg==len(route)-2 and math.hypot(tx-x,tz-z)<4.
+            return None
         # Pure pursuit curvature depends on both bearing and lookahead distance.
         # Small corrections on a straight can be made at highway speed.
+        # Pure pursuit assumes a forward target. After a spin, a waypoint
+        # straight behind the car would otherwise request full speed ahead.
+        if abs(angle)>math.pi/2:
+            return math.copysign(1.,angle),min(2.5,traffic_speed,limit)
         curvature=2.*abs(math.sin(angle))/max(1.,math.hypot(tx-x,tz-z))
         turn_limit=math.sqrt(3./max(.001,curvature))
         target=min(limit,turn_limit,traffic_speed,math.sqrt(5.*max(0.,remaining-1.)))

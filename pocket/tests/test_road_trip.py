@@ -164,6 +164,42 @@ class TripTests(unittest.TestCase):
         road.measure_rate(.05,.5)
         self.assertIn('12× target',road.hint())
 
+    def test_arrival_uses_the_final_lane_and_requires_a_driver_finish(self):
+        view=RainierView(None)
+        view.road=road=StreetRide('sports-car',planned=True)
+        trip=PlannedTrip('Town',[(0,0,0),(10,0,100),(20,0,200)],12)
+        for lane,manual,arrival in ((5.4,False,True),(1.4,True,False),(18.,False,False)):
+            road.start_trip(trip)
+            road.autopilot.leg=1
+            road.autopilot.lane_offset=road.autopilot.lane_target=5.4
+            road.x,road.z,road.speed=lane,199.,.2
+            view.advance_driver=lambda owner,dt:road.advance(dt,(float(manual),0.))
+            view.advance_parked=lambda dt:None
+            view.advance_trip(None,.01,0.)
+            self.assertIsNone(road.autopilot)
+            self.assertEqual(view.photo_hint,'Arrived · Town' if arrival else 'Autopilot disengaged')
+
+    def test_posted_cruise_brakes_before_a_sharp_bend(self):
+        from pnw.road_autopilot import RouteDriver
+        route=((0.,0.),(0.,80.),(10.,80.),(150.,80.))
+        pilot=RouteDriver(route,1.4,0.,0.,limit=30.)
+        # The 4 m steering target is still straight ahead, but braking must
+        # already have started for the turn 15 m down the road.
+        normal=pilot.controls(1.4,65.,0.,0.,30.)[1]
+        pilot.vehicle_max=True
+        self.assertAlmostEqual(normal,pilot.controls(1.4,65.,0.,0.,30.)[1])
+        self.assertLess(normal,12.)
+
+    def test_driver_turns_back_at_low_speed_after_being_spun(self):
+        from pnw.road_autopilot import RouteDriver
+        import math
+        driver=RouteDriver(((0.,0.),(0.,200.)),1.4,40.,0.,limit=20.)
+        for yaw in (math.pi-.01,-math.pi+.01):
+            steer,speed=driver.controls(1.4,40.,yaw,2.,20.)
+            self.assertEqual(steer,-math.copysign(1.,yaw))
+            self.assertLessEqual(speed,2.5)
+            self.assertEqual(driver.controls(1.4,40.,yaw,2.,0.)[1],0.)
+
     def test_trip_rate_rejects_invalid_clocks(self):
         for rate in (0, -1, 'inf', 'nan'):
             with self.subTest(rate=rate), self.assertRaises(ValueError):
