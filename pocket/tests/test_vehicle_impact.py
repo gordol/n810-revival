@@ -31,6 +31,25 @@ class ImpactTests(unittest.TestCase):
         walls.add_wall(0,0,4,0,3,6)
         self.assertIsNotNone(walls.contact(2,.3,10,.5))
 
+    def test_sideswipe_slides_along_a_barrier_and_stops_at_a_corner(self):
+        from types import SimpleNamespace
+        from pnw.vehicle_impact import strike_scenery
+        wall=StreetObstacles([],0)
+        wall.add_wall(0.,-15.,0.,15.,0.,3.)
+        car=SimpleNamespace(x=.75,z=3.,heading=0.,speed=15.,slip=-1.25,actor_kind=14,damage=0.)
+        strike_scenery(car,(1.,0.),lambda x,z:0.,[wall])
+        self.assertGreaterEqual(car.x,.95)
+        self.assertAlmostEqual(car.z,3.)
+        self.assertAlmostEqual(car.speed,15.)
+        self.assertAlmostEqual(car.slip,0.)
+        wall.add_wall(0.,7.,5.,7.,0.,3.)
+        old=car.x,car.z
+        car.z+=6.
+        strike_scenery(car,old,lambda x,z:0.,[wall])
+        self.assertGreater(car.z,3.)
+        self.assertLess(car.z,5.)
+        self.assertAlmostEqual(car.speed,0.)
+
     def test_combined_neighborhood_shares_finished_cells_until_a_wall_changes(self):
         tile=StreetObstacles([],0)
         tile.add_wall(3,3,7,3,0,4)

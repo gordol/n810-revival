@@ -274,16 +274,28 @@ def strike_scenery(ride, previous, height, layers):
     dx,dz=ride.x-previous[0],ride.z-previous[1]
     steps=max(1,math.ceil(math.hypot(dx,dz)/.45))
     sn,cs=math.sin(ride.heading),math.cos(ride.heading)
-    for i in range(1,steps+1):
-        x,z=previous[0]+dx*i/steps,previous[1]+dz*i/steps
-        y=height(x,z)+.75
-        for nx,nz in vehicle_wall_contacts(ride.actor_kind,x,z,y,sn,cs,layers):
+    x,z=previous
+    ux,uz=dx/steps,dz/steps
+    for _ in range(steps):
+        # Slide the remaining displacement along the struck face. Check the
+        # revised sweep as well, since another wall may meet it at a corner.
+        for _attempt in range(3):
+            u,v=x+ux,z+uz
+            normals=vehicle_wall_contacts(ride.actor_kind,u,v,height(u,v)+.75,sn,cs,layers)
+            hit=next(((nx,nz) for nx,nz in normals if ux*nx+uz*nz < -1e-8),None)
+            if hit is None:
+                x,z=u,v
+                break
+            nx,nz=hit
+            into=ux*nx+uz*nz
+            ux-=nx*into
+            uz-=nz*into
             vx,vz=sn*ride.speed+cs*ride.slip,cs*ride.speed-sn*ride.slip
-            inward=vx*nx+vz*nz
-            if inward>=0:continue
-            ride.x,ride.z=x-dx/steps,z-dz/steps
+            inward=min(0.,vx*nx+vz*nz)
             vx-=nx*inward
             vz-=nz*inward
             ride.speed,ride.slip=vx*sn+vz*cs,vx*cs-vz*sn
             ride.damage=min(1.,ride.damage+max(0.,-inward-3.)/60)
-            return
+        else:
+            break
+    ride.x,ride.z=x,z
