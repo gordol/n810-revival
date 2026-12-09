@@ -313,6 +313,30 @@ class TrafficDriveTests(unittest.TestCase):
                 self.assertGreater(ride.z,325.)
                 self.assertAlmostEqual(ride.x,1.8 if lane==0 else -1.8,delta=.6)
 
+    def test_widening_highway_keeps_inside_lanes_open_from_a_standing_start(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        route=((0.,0.),(0.,200.),(0.,520.))
+        paths={7:traffic.make_route(route[:2],lane_count=4,motorway=True),
+               8:traffic.make_route(route[1:],lane_count=5,motorway=True)}
+        sim=traffic.Traffic()
+        sim.network=paths
+        sim.by_cell={cell:list(paths) for path in paths.values() for cell in path[2]}
+        for lane in range(4):
+            with self.subTest(lane=lane):
+                ride=StreetRide('sports-car',planned=True)
+                ride.shop_route=route
+                ride.x,ride.z,ride.heading,ride.speed=5.4-3.6*lane,192.,0.,0.
+                ride.toggle_autopilot()
+                follower=Body(ride.x,187.,0.,0.,0.,0.,1500.,2.25,.95)
+                sim.bodies={1:follower}
+                sim.choose_passing_lane(ride,0.,(),2.25)
+                self.assertEqual(ride.autopilot.continuing_lane,(1,lane))
+                for _ in range(160):
+                    ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,()))
+                    if ride.z>225.:break
+                self.assertGreater(ride.z,225.)
+
     def test_left_fork_keeps_its_lanes_and_approaches_one_lane_at_a_time(self):
         from pnw.outings import StreetRide
         a,node,left,right=(0.,0.),(0.,300.),(-15.,430.),(17.,430.)

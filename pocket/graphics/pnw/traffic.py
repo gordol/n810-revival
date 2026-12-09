@@ -1568,10 +1568,11 @@ class Traffic:
                     return range(old[5]),merge[1],True
                 return None
         length=math.dist(a,b)
-        if (not 0<new[5]<old[5] or old[2]*new[2]+old[3]*new[3]<.94 or length<.01
+        if (new[5]<1 or old[2]*new[2]+old[3]*new[3]<.94 or length<.01
                 or math.dist(a,new[:2])>ROUTE_MATCH_METERS
                 or (b[0]-a[0])*new[2]+(b[1]-a[1])*new[3]<.98*length):return None
-        return range(new[5]),0,False
+        # A straight continuation that gains lanes keeps every incoming lane open.
+        return range(min(old[5],new[5])),0,False
 
     def passing_gaps(self,road,height,parked,length,path,station,deck,centers,horizon):
         spans,ends,_=path
