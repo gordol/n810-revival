@@ -2457,7 +2457,9 @@ class RainierView:
             road.speed=road.slip=road.spin=0.
             road.cruise=False
         deck=road.bridge_roads
-        if not deck.move_supported(owner.x,owner.z,self.terrain_height(owner.x,owner.z),1.):
+        pilot=road.autopilot
+        preferred=pilot.mapped_deck(deck) if pilot else None
+        if not deck.move_supported(owner.x,owner.z,self.terrain_height(owner.x,owner.z),1.,preferred):
             road.x,road.z=owner.x,owner.z=old
             road.speed=road.slip=road.spin=0.
             road.cruise=False

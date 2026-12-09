@@ -3,6 +3,7 @@ from collections import defaultdict
 import json
 import math
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import zlib
@@ -10,6 +11,23 @@ import zlib
 from geojson_sequence import geojson_features
 from pnw.terrain import location
 from pnw.road_access import motor_direction,passage_kind
+
+
+def mapped_clearance(tags):
+    """OSM heights default to metres and may use feet and inches."""
+    for tag in ('maxheight:physical', 'maxheight'):
+        value = tags.get(tag, '').strip()
+        feet = re.fullmatch(r'''(\d+)'\s*(?:(\d{1,2})")?''', value)
+        metres = re.fullmatch(r'(\d+(?:\.\d+)?)\s*(?:m)?', value)
+        if feet and int(feet[2] or 0) < 12:
+            height = int(feet[1]) * .3048 + int(feet[2] or 0) * .0254
+        elif metres:
+            height = float(metres[1])
+        else:
+            continue
+        if math.isfinite(height) and height > 0:
+            return height
+    return None
 
 
 def chains(ways,directed):
@@ -57,7 +75,7 @@ def bake_traffic(region,folder,database):
             passage=passage_kind(p)
             if passage:
                 geometry=[location('sound',lat,lon) for lon,lat in points]
-                passages.append((way,passage,lanes,max(1,-layer),json.dumps(geometry)))
+                passages.append((way,passage,lanes,max(1,-layer),json.dumps(geometry),mapped_clearance(p)))
             if travel is None:continue
             if travel<0:points.reverse()
             if passage or p.get('bridge','no')!='no':
@@ -72,8 +90,8 @@ def bake_traffic(region,folder,database):
         db.execute('CREATE TABLE traffic_paths(way INTEGER PRIMARY KEY,directions INTEGER,points BLOB)')
         db.execute('CREATE TABLE traffic_cells(tx INTEGER,tz INTEGER,way INTEGER)')
         db.execute('DROP TABLE IF EXISTS passages')
-        db.execute('CREATE TABLE passages(way INTEGER PRIMARY KEY,kind TEXT,lanes INTEGER,depth INTEGER,points TEXT)')
-        db.executemany('INSERT INTO passages VALUES(?,?,?,?,?)',passages)
+        db.execute('CREATE TABLE passages(way INTEGER PRIMARY KEY,kind TEXT,lanes INTEGER,depth INTEGER,points TEXT,clearance REAL)')
+        db.executemany('INSERT INTO passages VALUES(?,?,?,?,?,?)',passages)
         db.execute('DROP TABLE IF EXISTS bridge_styles')
         db.execute('CREATE TABLE bridge_styles(way INTEGER PRIMARY KEY,lanes INTEGER,backward INTEGER,reversed INTEGER)')
         db.executemany('INSERT INTO bridge_styles VALUES(?,?,?,?)',bridge_styles)

@@ -15,6 +15,13 @@ from washington_source import cached_state
 
 
 class TripRegionTests(unittest.TestCase):
+    def test_mapped_tunnel_headroom_uses_physical_then_posted_clearance(self):
+        from bake_traffic import mapped_clearance
+        self.assertAlmostEqual(mapped_clearance({'maxheight': '9\'7"'}), 2.921)
+        self.assertEqual(mapped_clearance({'maxheight:physical':'4.2 m','maxheight':'4'}), 4.2)
+        self.assertEqual(mapped_clearance({'maxheight:physical':'unknown','maxheight':'3'}), 3.)
+        self.assertIsNone(mapped_clearance({'maxheight':'none'}))
+
     def test_split_only_a_trailing_state(self):
         self.assertEqual(split_stop('Birmingham, AL'), ('Birmingham', 'Alabama'))
         self.assertEqual(split_stop('400 Broad St, Seattle'), ('400 Broad St, Seattle', None))

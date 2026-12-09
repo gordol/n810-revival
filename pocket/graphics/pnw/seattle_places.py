@@ -926,9 +926,11 @@ def clear_footbridges(spans, tunnels, ground, path):
     from collections import defaultdict
     from heapq import heapify, heappop, heappush
     cells=defaultdict(list)
-    for _,_,width,a,b,length,y,grade in tunnels:
+    roofs=tunnel_ceilings(path)
+    for tunnel,_,width,a,b,length,y,grade in tunnels:
+        crown=roofs.get(tunnel,DEFAULT_TUNNEL_ROOF)+.45
         for cell in crossing_cells(a,b,width):
-            cells[cell].append((a,b,length,width,y,grade))
+            cells[cell].append((a,b,length,width,y,grade,crown))
     streets=crossing_streets(spans,path)
     links=defaultdict(list)
     lifts={}
@@ -948,15 +950,15 @@ def clear_footbridges(spans, tunnels, ground, path):
                 lift=ground(a[0]+t*ux,a[1]+t*uz)+5.8-(y+t*length*grade)
                 for node in (a,b):lifts[node]=max(lifts.get(node,0.),lift)
         # Probe the start, middle and end of each (at most 12 m) span.
-        # Keep the 0.8 m deck slab above the 5.55 m tunnel crown.
+        # Keep the 0.8 m deck slab above the tunnel crown.
         for t in (0.,.5,1.):
             x,z=(u+(v-u)*t for u,v in zip(a,b))
-            for p,q,run,half,base,slope in cells.get((math.floor(x/32),math.floor(z/32)),()):
+            for p,q,run,half,base,slope,crown in cells.get((math.floor(x/32),math.floor(z/32)),()):
                 dx,dz=(q[0]-p[0])/run,(q[1]-p[1])/run
                 if abs(dx*(b[0]-a[0])+dz*(b[1]-a[1]))>.9*length:continue
                 along=min(run,max(0.,(x-p[0])*dx+(z-p[1])*dz))
                 if math.hypot(x-p[0]-along*dx,z-p[1]-along*dz)>half+width:continue
-                lift=base+slope*along+5.55+.8-(y+grade*length*t)
+                lift=base+slope*along+crown+.8-(y+grade*length*t)
                 if lift>0:
                     for node in (a,b):lifts[node]=max(lifts.get(node,0.),lift)
     queue=[(-lift,node) for node,lift in lifts.items()]
@@ -974,6 +976,7 @@ def clear_footbridges(spans, tunnels, ground, path):
         yield bridge,kind,width,a,b,length,y+start,grade+(end-start)/length
 
 
+DEFAULT_TUNNEL_ROOF=5.1
 PASSAGE_HALF_LANE=1.85
 PASSAGE_SHOULDER=1.05
 PULLOUT_WIDTH=3.
@@ -1007,6 +1010,8 @@ class BridgeRoads:
     def __init__(self,height,live_height=None):
         self.height=height
         self.live_height=live_height or height
+        from pnw.regional_scenery import database_path
+        self.tunnel_roofs=tunnel_ceilings(database_path().resolve())
         self.cells={}
         self.allow_paths=False
         self.regional_tiles={}
@@ -1228,7 +1233,7 @@ class BridgeRoads:
                         break
                 if not intrudes:continue
             widths=tuple(self.driving_width(span,d,side) for d in (0.,length) for side in (-1,1))
-            ceiling=5.28 if kind=='tunnel' else math.inf if kind=='cut' else 2.5
+            ceiling=self.tunnel_roofs.get(deck,DEFAULT_TUNNEL_ROOF)+.18 if kind=='tunnel' else math.inf if kind=='cut' else 2.5
             openings.append((distance,(*a,dx,dz),(length,ceiling,y,grade),widths))
         return sorted(openings)[:48]
 
@@ -1258,10 +1263,11 @@ class BridgeRoads:
                     # A truly stacked alignment has no shared lateral shoulder.
                     if gap<width+w-2*PASSAGE_SHOULDER or gap>width+w+2*PULLOUT_WIDTH:continue
                     separation=abs(level-y-station*g)
-                    if separation>=6.5:continue
+                    crown=self.tunnel_roofs.get(bridge if level<=y+station*g else owner,DEFAULT_TUNNEL_ROOF)+.45
+                    if separation>=crown+.95:continue
                     room=max(width-PASSAGE_SHOULDER+.30,(gap+width-w)*.5-.12)
                     # Restore the shoulder gradually once the roof clears the other floor.
-                    limit=min(limit,room+max(0.,separation-5.55)*(PULLOUT_WIDTH+1.)/.95)
+                    limit=min(limit,room+max(0.,separation-crown)*(PULLOUT_WIDTH+1.)/.95)
         self.lining_limits[key]=limit
         return limit
 
@@ -1378,16 +1384,16 @@ class BridgeRoads:
         matches=decks_at(a)&decks_at(ahead)
         return next(iter(matches)) if len(matches)==1 else None
 
-    def move_supported(self,x,z,ground,step_height):
+    def move_supported(self,x,z,ground,step_height,preferred=None):
         """Leave a deck only where it meets a reachable surface."""
         old_deck,old_height,old_pos=self.deck,self.last_height,self.last_position
-        height=self.sample(x,z,ground,update=True)
+        height=self.sample(x,z,ground,update=True,preferred=preferred)
         if old_deck is not None and self.deck is None and abs(height-old_height)>step_height:
             self.deck,self.last_height,self.last_position=old_deck,old_height,old_pos
             return False
         return True
 
-    def sample(self,x,z,ground,update=False):
+    def sample(self,x,z,ground,update=False,preferred=None):
         if self.deck is None and not update:return ground
         best=None
         for span in self.cells.get((math.floor(x/32),math.floor(z/32)),()):
@@ -1398,9 +1404,9 @@ class BridgeRoads:
             projected=(x-ax)*dx+(z-az)*dz
             along=max(0.,min(length,projected))
             gap=math.hypot(x-ax-dx*along,z-az-dz*along)
-            # End the driven surface at the portal plane. Extending its last
-            # height a half-width into a falling approach creates a ledge.
-            if projected!=along and kind in ('cut','tunnel'):
+            # At a ground-level abutment or portal, pavement ends at the
+            # endpoint plane. Carrying its height into a slope creates a ledge.
+            if projected!=along:
                 tip=(ax,az) if projected<0 else (bx,bz)
                 if tip in self.entries[bridge]:continue
             if gap>self.driving_width(span,along,(x-ax)*dz-(z-az)*dx):continue
@@ -1421,7 +1427,7 @@ class BridgeRoads:
             top+=bank*((x-ax)*dz-(z-az)*dx)
             if self.deck is None and abs(top-ground)>=.8:continue
             if self.deck is not None and bridge!=self.deck and abs(top-self.last_height)>=.85:continue
-            candidate=(abs(projected-along)>.001,bridge!=self.deck,gap,bridge,top)
+            candidate=(abs(projected-along)>.001,bridge!=preferred,bridge!=self.deck,gap,bridge,top)
             if best is None or candidate<best:best=candidate
         if update:
             self.last_position=(x,z)
@@ -1472,6 +1478,21 @@ def bridge_stripes():
                 if lanes:styles[offset]=(lanes,backward,reverse)
                 offset+=1
         return styles
+
+
+@lru_cache(maxsize=2)
+def tunnel_ceilings(path):
+    """Translate mapped clearances into roof heights above the driving surface."""
+    import sqlite3
+    if path is None or not path.is_file():
+        return {}
+    with sqlite3.connect(path.as_uri()+'?mode=ro', uri=True) as db:
+        if 'clearance' not in {r[1] for r in db.execute('PRAGMA table_info(passages)')}:
+            return {}
+        offset = len(overpasses(False, path)) + db.execute('SELECT count(*) FROM regional_bridges').fetchone()[0]
+        # The lowest light fitting hangs 15 cm below the roof.
+        return {i: height + .15 for i, (height,) in enumerate(
+            db.execute('SELECT clearance FROM passages ORDER BY way'), offset) if height is not None}
 
 
 @lru_cache(maxsize=512)
@@ -1576,6 +1597,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
         return tuple(other for other in neighbors(cell) or ()
                      if other[0]!=deck_id and (kind=='footway')==(other[1]=='footway')
                      and (not passage or not roads or other[0] in roads.connected_decks[deck_id]))
+    roof=roads.tunnel_roofs.get(deck_id,DEFAULT_TUNNEL_ROOF) if roads and kind=='tunnel' else DEFAULT_TUNNEL_ROOF
     guides=()
     if kind=='tunnel' and roads:
         from pnw.tunnel_signs import guide_boards,guide_sites
@@ -1625,12 +1647,12 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 def rim(lateral,rise):
                     return section_point(end,lateral,rise)
                 outer=half+.42
-                for lo,hi,low,high in ((-outer,-half,-.65,5.1),(half,outer,-.65,5.1),
-                                       (-outer,outer,5.1,5.55)):
+                for lo,hi,low,high in ((-outer,-half,-.65,roof),(half,outer,-.65,roof),
+                                       (-outer,outer,roof,roof+.45)):
                     quad([rim(lo,low),rim(hi,low),rim(hi,high),rim(lo,high)],(.53,.54,.52),0.)
                 # Give the lintel a top surface where it emerges from a bank.
                 back=1. if not end else -1.
-                a,b=rim(-outer,5.55),rim(outer,5.55)
+                a,b=rim(-outer,roof+.45),rim(outer,roof+.45)
                 quad([a,b,(b[0]+back*dx,b[1],b[2]+back*dz),
                           (a[0]+back*dx,a[1],a[2]+back*dz)],(.54,.55,.53),0.)
                 # Lap the threshold under the approach. A vertical skirt here
@@ -1674,12 +1696,12 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 quad(points,color,material)
 
             if kind=='tunnel':
-                strip(-half,5.1,half,5.1,(.28,.29,.29),.248)
+                strip(-half,roof,half,roof,(.28,.29,.29),.248)
                 if not coarse:
                     for station,panels in guides:
                         at=(total+station if station<0 else station)-chain
                         if 0<=at<length:
-                            guide_boards(quad,x+dx*at,base+grade*at,z+dz*at,dx,dz,half,panels)
+                            guide_boards(quad,x+dx*at,base+grade*at+roof-DEFAULT_TUNNEL_ROOF,z+dz*at,dx,dz,half,panels)
                     # Two rows of warm fixtures following the bore, with their
                     # own housings. Clip at span boundaries to keep spacing.
                     at=-(chain%12.)
@@ -1688,10 +1710,10 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                         if start<end:
                             for side in (-1,1):
                                 rail=side*(half-.65)
-                                band_at(start,end,rail-.19,rail+.19,4.98,(.26,.27,.25),.248)
+                                band_at(start,end,rail-.19,rail+.19,roof-.12,(.26,.27,.25),.248)
                                 lip=rail-side*.19
-                                band_at(start,end,lip,lip,4.98,(.42,.43,.40),.248,right_rise=5.1)
-                                band_at(start,end,rail-.115,rail+.115,4.95,(1.,.90,.68),.247)
+                                band_at(start,end,lip,lip,roof-.12,(.42,.43,.40),.248,right_rise=roof)
+                                band_at(start,end,rail-.115,rail+.115,roof-.15,(1.,.90,.68),.247)
                         at+=12.
             if not coarse:
                 paved=half-PASSAGE_SHOULDER
@@ -1735,7 +1757,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             end=section_point(1,edge,0)
             if passage:
                 curb=edge-side*.30
-                barrier=((edge,.16,edge,5.1,(.36,.37,.36)),
+                barrier=((edge,.16,edge,roof,(.36,.37,.36)),
                          (curb,.16,edge,.16,(.63,.63,.59)),
                          (curb,0.,curb,.16,(.54,.54,.51)))
             else:

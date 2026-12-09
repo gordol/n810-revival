@@ -1290,7 +1290,14 @@ class Traffic:
         pilot.merge_speed=math.inf
         if section is None or pilot.pickup:
             pilot.passing=False
-            pilot.lane_target=1.4
+            pilot.lane_target=pilot.home_offset
+            if road.bridge_roads and not pilot.pickup:
+                deck=pilot.mapped_deck(road.bridge_roads)
+                if deck is not None:
+                    from pnw.seattle_places import bridge_stripes
+                    lanes,backward,_=bridge_stripes().get(deck,(0,0,False))
+                    if lanes==1 and not backward:
+                        pilot.lane_target=0.
             return
         path,legs,first,end=section
         segment=first+pilot.leg-legs.start

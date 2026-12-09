@@ -174,7 +174,7 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 23):
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 24):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -232,7 +232,7 @@ def install(target, region=None):
         from bake_bridge_approaches import bake_approaches
         bake_approaches(database)
         with sqlite3.connect(database) as db:
-            db.execute('PRAGMA user_version=23')
+            db.execute('PRAGMA user_version=24')
         os.replace(database, target)
         print(f'Installed {target} ({dict(counts)})')
 

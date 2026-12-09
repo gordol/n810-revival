@@ -58,10 +58,15 @@ def for_trip(points, graph, source=None):
         stat = source.stat()
         size, modified = stat.st_size, stat.st_mtime_ns
     shape = corridor(points)
-    identity = [1, str(source), size, modified, shape]
+    identity = [2, str(source), size, modified, shape]
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:20]
     cache = graph.parent/'trip-scenery'
     cache.mkdir(exist_ok=True)
+    if not source.is_file():
+        legacy_key = hashlib.sha256(json.dumps([1, *identity[1:]]).encode()).hexdigest()[:20]
+        legacy = cache/(legacy_key+'.sqlite')
+        if not (cache/(key+'.sqlite')).is_file() and legacy.is_file():
+            return legacy
     target = cache/(key+'.sqlite')
     with (cache/(key+'.lock')).open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

@@ -60,6 +60,7 @@ class RouteDriver:
         self.passing=False
         self.lane_check=0.
         self.pass_section=None
+        self.deck_key=self.deck_hint=None
         self.merge_speed=math.inf
         self.remaining=[0.]*len(route)
         for i in range(len(route)-2,-1,-1):
@@ -81,6 +82,13 @@ class RouteDriver:
             angle=math.atan2(b[0]-a[0],b[1]-a[1])
             if gap<=8 and math.cos(heading-angle)>.35:choices.append((gap,i))
         self.leg=min(choices)[1] if choices else None
+
+    def mapped_deck(self,roads):
+        key=(roads,self.leg)
+        if self.deck_key!=key:
+            self.deck_hint=roads.departure_deck(*self.route[self.leg:self.leg+2])
+            self.deck_key=key
+        return self.deck_hint
 
     def advance_lane(self,dt,speed):
         self.lane_check-=dt

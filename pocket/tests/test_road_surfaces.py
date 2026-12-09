@@ -352,6 +352,36 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertEqual(roads.sample(x,z,ground(x,z)),y)
             self.assertEqual(roads.lane_height(x,z,0.,ground(x,z),3),y)
 
+    def test_leaves_ground_level_bridge_at_abutment_before_steep_approach(self):
+        for direction in (1,-1):
+            ground=lambda x,z:max(0.,abs(z)-10.)*.4
+            span=(0,'primary',4.,(0.,-10.),(0.,10.),20.,.055,0.)
+            with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
+                roads=BridgeRoads(ground)
+            roads.deck,roads.last_height,roads.last_position=0,.055,(1.,direction*9.9)
+            for d in range(1,7):
+                z=direction*(10+d*.7)
+                self.assertTrue(roads.move_supported(1.,z,ground(1.,z),1.))
+                self.assertIsNone(roads.deck)
+
+    def test_low_tunnel_lining_stays_below_crossing_and_blocks_cars_inside(self):
+        from array import array
+        from pnw.regional_scenery import bridge_faces, mesh_writer
+        from pnw.vehicle_impact import vehicle_wall_contacts
+        ground=lambda *_:0.
+        tunnel=(0,'tunnel',4.,(0.,0.),(0.,40.),40.,-4.,0.)
+        overpass=(1,'motorway_link',3.,(-10.,20.),(10.,20.),20.,0.,0.)
+        with patch('pnw.seattle_places.bridge_spans',return_value=[tunnel,overpass]), \
+                patch('pnw.seattle_places.tunnel_ceilings',return_value={0:3.1}):
+            roads=BridgeRoads(ground)
+        with patch('pnw.seattle_places.passage_stripes',return_value=(2,1,False)):
+            mesh=array('f')
+            bridge_faces(roads,[tunnel],ground,mesh_writer(mesh))
+        walls=StreetObstacles(mesh,len(mesh)//7)
+        self.assertTrue(any(vehicle_wall_contacts(18,-3.8,20.,-3.25,0.,1.,[walls])))
+        for x in range(-10,11):
+            self.assertFalse(any(vehicle_wall_contacts(18,x,20.,.75,1.,0.,[walls])))
+
     def test_streaming_keeps_a_connected_tunnel_fork_level(self):
         fork=(0.,0.)
         edges=[((0.,-100.),fork),(fork,(0.,100.)),(fork,(16.,100.))]
@@ -379,6 +409,21 @@ class RoadSurfaceTests(unittest.TestCase):
             bridge_mesh(ground,lambda *args:faces.append(args),lambda *args,rotation:faces.append((*args,rotation)),parts,roads=roads)
             return faces
         self.assertEqual(mesh(spans[:2]),mesh(spans[:1])+mesh(spans[1:2]))
+
+    def test_driver_can_select_routed_fork_only_on_reachable_pavement(self):
+        ground=lambda *_:0.
+        fork=(0.,0.)
+        rows=[(0,'motorway_link',3.,(0.,-15.),fork,15.,5.,0.),
+              (1,'motorway_link',3.,fork,(0.,25.),25.,5.,0.),
+              (2,'motorway_link',3.,fork,(3.,25.),math.hypot(3,25),5.,0.),
+              (3,'motorway_link',3.,(-20.,1.),(20.,1.),40.,12.,0.)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(ground)
+        self.assertEqual(roads.departure_deck(fork,(3.,25.)),2)
+        for preferred,expected in ((None,1),(2,2),(3,1)):
+            roads.deck,roads.last_height,roads.last_position=0,5.,(0.,-.1)
+            self.assertTrue(roads.move_supported(0.,1.,0.,1.,preferred))
+            self.assertEqual(roads.deck,expected)
 
     def test_walking_out_of_car_in_connected_ramp_overlap_keeps_deck(self):
         from pnw.scene import RainierView
