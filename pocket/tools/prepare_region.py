@@ -174,7 +174,7 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 24):
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 25):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -205,8 +205,8 @@ def install(target, region=None, *, road_region=None):
         region = region or cached_region()
         features = folder / 'features.osm.pbf'
         subprocess.run(['osmium', 'tags-filter', region, 'wr/building', 'nwr/shop', 'nwr/amenity',
-                        'nwr/tourism', 'nwr/office', 'nwr/craft', 'nwr/leisure', 'wr/landuse=residential', 'n/natural=tree', 'w/natural=tree_row',
-                        'w/footway=sidewalk', 'w/sidewalk', 'w/sidewalk:left', 'w/sidewalk:right', 'w/sidewalk:both', 'n/highway=traffic_signals', 'w/parking=multi-storey',
+                        'nwr/tourism', 'nwr/office', 'nwr/craft', 'nwr/leisure', 'wr/landuse=residential,flowerbed','wr/animal_keeping','wr/animal','wr/garden:type=flower_garden', 'n/natural=tree', 'w/natural=tree_row',
+                        'w/footway=sidewalk', 'w/sidewalk', 'w/sidewalk:left', 'w/sidewalk:right', 'w/sidewalk:both', 'n/highway=traffic_signals,street_lamp', 'nwr/highway=services', 'w/parking=multi-storey',
                         'w/highway=residential,living_street,secondary,tertiary,unclassified','w/parking:left','w/parking:right','w/parking:both','w/parking:lane:left','w/parking:lane:right',
                         'w/parking:lane:both','w/highway=service','w/footway=crossing','n/highway=bus_stop,crossing',
                         'n/emergency=fire_hydrant','nwr/public_transport=station,platform','-o',features], check=True)
@@ -233,7 +233,7 @@ def install(target, region=None, *, road_region=None):
         from bake_bridge_approaches import bake_approaches
         bake_approaches(database)
         with sqlite3.connect(database) as db:
-            db.execute('PRAGMA user_version=24')
+            db.execute('PRAGMA user_version=25')
         os.replace(database, target)
         print(f'Installed {target} ({dict(counts)})')
 

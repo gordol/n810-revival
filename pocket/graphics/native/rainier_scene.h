@@ -1,6 +1,12 @@
 #include <limits.h>
 /* Static world-space terrain and vegetation. Use the SDL OpenGL canvas
  * directly, preserving the renderer state used by subsequent UI drawing. */
+void pocket_scene_street_lamps(void *ptr,const float *sources,unsigned count){
+ struct gpu_scene *s=ptr;
+ if(!s)return;
+ s->street_lamp_count=count>8?8:count;
+ if(s->street_lamp_count)memcpy(s->street_lamps,sources,s->street_lamp_count*sizeof(s->street_lamps[0]));
+}
 void pocket_scene_headlamps(void *ptr,const float *sources,unsigned count){
  struct gpu_scene *s=ptr;
  s->headlamp_count=count>4?4:count;
@@ -64,6 +70,12 @@ static GLuint rainier_program(void){
   "vec3 sunlight=mix(vec3(1.,.57,.29),vec3(1.,.91,.72),smoothstep(.38,.94,daylight));"
   "col+=sunlight*sunUp*(.19*pow(alignment,16.)+.78*smoothstep(.99990,.99998,alignment));"
   "col=mix(col,mix(vec3(.13,.16,.22),vec3(.87,.88,.86),daylight),cloud);return mix(col,horizon()*(.77+.14*n),.85*overcast*overcast);}"
+  "uniform int streetLampCount;uniform vec4 streetLamps[8];"
+  "vec3 streetLight(vec3 surfaceColor){vec3 light=vec3(0.);for(int i=0;i<8;i++){if(i>=streetLampCount)break;"
+  "vec4 lamp=streetLamps[i];vec3 d=lamp.xyz-pos;float height=abs(lamp.w);"
+  "if(d.y<0. || d.y>height+1.2)continue;float pool=1.-smoothstep(.12,1.,length(d.xz)/max(1.,d.y*1.8));"
+  "light+=pool*pool*(lamp.w>0.?vec3(1.,.63,.30):vec3(.88,.92,1.));}"
+  "return surfaceColor*min(light,vec3(1.))*(1.-smoothstep(.32,.64,daylight));}"
   "uniform int headlampCount;uniform vec4 headlights[8];"
   "vec3 roadLight(vec3 surfaceColor){float light=0.;for(int i=0;i<4;i++){if(i>=headlampCount)break;"
   "vec4 source=headlights[2*i],aim=headlights[2*i+1];vec3 d=pos-source.xyz;"
@@ -432,7 +444,7 @@ static GLuint rainier_program(void){
   "float stall=exp(-2.*length(max(vec2(bay-1.65,abs(local.z-5.25)-.75),0.)));"
   "if(local.x> -2. && local.x<6.)stall=0.;lit*=1.-.38*stall-.24*base;}"
   "if(abs(tint.a-.256)<.0001||abs(tint.a-.244)<.0001||abs(tint.a-.259)<.0001)lit+=vec3(.67,.49,.30)*spec;}}"
-  "if(regional==2 && abs(tint.a-.247)<.0001)lit=tint.rgb;lit+=marketSpec;if(headlampCount>0)lit+=roadLight(col);if(marketNear!=0)lit+=lampGlow(normalize(pos-waterEye),distanceToEye);gl_FragColor=vec4(mix(mix(lit,reflected,reflection),horizon(),haze),alpha);}";
+  "if(regional==2 && abs(tint.a-.247)<.0001)lit=tint.rgb;lit+=marketSpec;if(streetLampCount>0)lit+=streetLight(col);if(headlampCount>0)lit+=roadLight(col);if(marketNear!=0)lit+=lampGlow(normalize(pos-waterEye),distanceToEye);gl_FragColor=vec4(mix(mix(lit,reflected,reflection),horizon(),haze),alpha);}";
  GLuint vert=wildlife_shader(GL_VERTEX_SHADER,vs);if(!vert)return 0;
  GLuint frag=wildlife_shader(GL_FRAGMENT_SHADER,fs);if(!frag){glDeleteShader(vert);return 0;}
  GLuint program=glCreateProgram();glAttachShader(program,vert);glAttachShader(program,frag);
@@ -1653,6 +1665,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  float cb=cosf(roll*.017453293f),sb=sinf(roll*.017453293f);
  glUniform2f(glGetUniformLocation(s->rainier_program,"bankCS"),cb,sb);
  glUniform1i(glGetUniformLocation(s->rainier_program,"underwater"),aircraft && aircraft[0]==15.f);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"streetLampCount"),s->street_lamp_count);
+ if(s->street_lamp_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"streetLamps[0]"),s->street_lamp_count,&s->street_lamps[0][0]);
  glUniform1i(glGetUniformLocation(s->rainier_program,"headlampCount"),s->headlamp_count);
  if(s->headlamp_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"headlights[0]"),2*s->headlamp_count,&s->headlamps[0][0]);
  int near_market=rich_light && lens==-2 && s->market_glow && hypotf(east-s->market_lamps[0],north-s->market_lamps[2])<150.f;

@@ -4080,6 +4080,16 @@ class RainierView:
         fog.argtypes=[C.c_void_p,C.c_float]
         fog.restype=None
         fog(ctx.handle,marine_fog(camera_x,camera_z,eye+origin.y,self.age,self.weather) if sound_region else 0.)
+        street_lamps=[]
+        if sound_region and self.neighborhood and not deep and daylight<.64:
+            nearby=((math.hypot(u-x,v-z),u,y,v,height) for u,y,v,height in self.neighborhood.lamps
+                    if abs(u-x)<100. and abs(v-z)<100.)
+            for _,u,y,v,height in sorted(nearby)[:8]:
+                street_lamps.extend((u-origin.x,y-origin.y,v-origin.z,height))
+        lights=ctx.lib.pocket_scene_street_lamps
+        lights.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.c_uint]
+        lights.restype=None
+        lights(ctx.handle,(C.c_float*len(street_lamps))(*street_lamps),len(street_lamps)//4)
         beams=ctx.lib.pocket_scene_headlamps
         beams.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.c_uint]
         beams.restype=None

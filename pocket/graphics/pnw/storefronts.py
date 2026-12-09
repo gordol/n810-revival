@@ -7,6 +7,9 @@ from pnw.market_visit import lettering
 
 def style(category):
     key,_,value=category.partition('=')
+    if category=='amenity=fuel':return 'fuel'
+    if category=='highway=services':return 'travel_center'
+    if category in ('shop=farm','amenity=marketplace'):return 'market'
     if key=='office':return 'office'
     if key=='amenity':
         if value in ('school','university','college','kindergarten','prep_school'):return 'school'
@@ -39,9 +42,9 @@ class Frontages:
     def __init__(self):
         self.cells=defaultdict(list)
 
-    def add(self,x,z,name,category,cuisine=''):
+    def add(self,x,z,name,category,cuisine='',brand=''):
         kind=style(category)
-        if kind:self.cells[math.floor(x/64),math.floor(z/64)].append((x,z,name,kind,cuisine))
+        if kind:self.cells[math.floor(x/64),math.floor(z/64)].append((x,z,name,kind,cuisine,brand))
 
     def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False):
         walls=list(zip(points,points[1:]+points[:1]))
@@ -49,7 +52,7 @@ class Frontages:
         tenants=defaultdict(set)
         for i in range(math.floor(min(xs)/64),math.floor(max(xs)/64)+1):
             for j in range(math.floor(min(zs)/64),math.floor(max(zs)/64)+1):
-                for x,z,name,kind,cuisine in self.cells.get((i,j),()):
+                for x,z,name,kind,cuisine,brand in self.cells.get((i,j),()):
                     if not sum((a[1]>z)!=(b[1]>z) and x<a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1])
                                for a,b in walls)%2:continue
                     choices=[]
@@ -61,7 +64,7 @@ class Frontages:
                         choices.append((math.hypot(x-a[0]-t*dx,z-a[1]-t*dz),a,b,t))
                     if choices:
                         _,a,b,t=min(choices)
-                        tenants[a,b].add((t,name,kind,cuisine))
+                        tenants[a,b].add((t,name,kind,cuisine,brand))
         direction=1 if sum(a[0]*b[1]-a[1]*b[0] for a,b in walls)>0 else -1
         for (a,b),shops in tenants.items():
             length=math.dist(a,b)
@@ -69,7 +72,7 @@ class Frontages:
             # Screen-right as seen from the street.
             ux,uz=direction*dx,direction*dz
             nx,nz=direction*dz,-direction*dx
-            for index,(t,name,kind,cuisine) in enumerate(sorted(shops)):
+            for index,(t,name,kind,cuisine,brand) in enumerate(sorted(shops)):
                 span=length/len(shops)
                 width=min(4.8,span*.46)
                 if width<1.35:continue
@@ -84,28 +87,42 @@ class Frontages:
                     face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),color,0.)
                 if doors is not None and width>=1.65 and kind!='worship':
                     from pnw.shop_rooms import Room
-                    room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine)
+                    room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine,brand)
                     if room.fits(points):
                         doors.append(room)
                         if room==active:
                             room.render(ground,face)
                             continue
-                shopfront(kind,name,width,panel,detail,airborne)
+                shopfront(kind,name,width,panel,detail,airborne,brand)
+
+
+# Authored fascia and canopy paint. Sign lettering comes from the mapped name.
+CHAIN_COLORS={
+    'starbucks':(.0,.32,.21),"mcdonald's":(.68,.09,.08),'subway':(.0,.39,.24),
+    'walgreens':(.64,.11,.15),'whole foods':(.07,.32,.20),'chase bank':(.06,.29,.52),
+    'shell':(.98,.72,.04),'chevron':(.05,.29,.53),'76':(.91,.28,.06),
+    'marathon':(.08,.23,.52),'bp':(.17,.48,.17),'sunoco':(.09,.24,.52),
+    'exxon':(.74,.09,.12),'mobil':(.09,.25,.52),'arco':(.09,.29,.59),
+    'circle k':(.73,.12,.11),'7-eleven':(.08,.40,.24),'pilot':(.68,.10,.09),
+    "love's":(.98,.74,.06),'flying j':(.66,.13,.08),'dollar general':(.96,.76,.12),
+    'publix':(.19,.43,.21),'safeway':(.68,.09,.12),'autozone':(.87,.24,.08),
+}
 
 
 def fascia(kind,name):
-    tones={'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
+    tones={'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
            'fire_station':(.52,.13,.10),'police':(.12,.22,.31),'office':(.24,.30,.34),'museum':(.30,.32,.34),'gallery':(.40,.39,.36),'cinema':(.50,.14,.18),'restaurant':(.48,.24,.14),'bar':(.17,.28,.21),'bakery':(.51,.32,.18),'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
            'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),
            'worship':(.37,.29,.24),'brewery':(.42,.27,.13),'cleaners':(.27,.35,.44),'garden':(.24,.36,.17)}
-    brands={'starbucks':(.0,.32,.21),'mcdonald':(.68,.09,.08),'subway':(.0,.39,.24),
-            'walgreens':(.64,.11,.15),'whole foods':(.07,.32,.20),'chase bank':(.06,.29,.52)}
-    return next((color for brand,color in brands.items() if brand in name.casefold()),tones[kind])
+    label=' '.join(name.casefold().replace("’","'").split())
+    for brand,tone in CHAIN_COLORS.items():
+        if label==brand or label.startswith(brand+' ') or label.startswith(brand+"'s "):return tone
+    return tones[kind]
 
 
-def shopfront(kind,name,w,panel,detail,airborne=False):
-    tone=fascia(kind,name)
+def shopfront(kind,name,w,panel,detail,airborne=False,brand=''):
+    tone=fascia(kind,brand or name)
     def rect(l,b,r,t,d,color):
         panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
     rect(-w,.12,w,3.25,.08,(.73,.70,.63))

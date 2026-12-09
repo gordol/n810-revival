@@ -490,6 +490,7 @@ class Neighborhood:
         self.wildlife=[]
         self.room=None
         self.places=[]
+        self.lamps=[]
         self.signals=[]
         self.parking={}
         self.foot_routes=()
@@ -547,7 +548,7 @@ class Neighborhood:
             for tile in staging.render_tiles:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
                 walls.include(tile.obstacles)
-            state={k:getattr(staging,k) for k in ('loaded_key','cell','escapes','doors','room','places','signals','parking','wildlife','foot_routes','render_tiles')}
+            state={k:getattr(staging,k) for k in ('loaded_key','cell','escapes','doors','room','places','signals','lamps','parking','wildlife','foot_routes','render_tiles')}
             state.update(flight_radius=flight_radius,flight_detail=staging.flight_detail,walking_detail=False)
             return mesh,walls,state
         finally:staging.close()
@@ -685,6 +686,7 @@ class Neighborhood:
         self.foot_routes=()
         self.wildlife=[]
         self.parking={}
+        self.lamps=[]
         self.signals=[]
         self.loaded_key=None
         if self.pending:self.obsolete.set()
@@ -703,7 +705,7 @@ class Neighborhood:
         def signature(tx,tz,radius):
             return ground.cell_detail(tx,tz,radius)[1] if hasattr(ground,'cell_detail') else ()
         tiles=[]
-        names=('places','signals','doors','wildlife')
+        names=('places','signals','lamps','doors','wildlife')
         combined={name:[] for name in names}
         parking={}
         cells=[(cx+i,cz+j) for i in range(-rings,rings+1) for j in range(-rings,rings+1)]
@@ -776,7 +778,7 @@ class Neighborhood:
         self.doors=[]
         self.cell=cell
         self.render_tiles=[]
-        mesh=array('f');self.places=[];self.signals=[];self.parking={}
+        mesh=array('f');self.places=[];self.signals=[];self.lamps=[];self.parking={}
         face=mesh_writer(mesh)
         if flight_local is None:
             services=regional_landmarks(x,z,cell,field,ground,face,mesh,bridges)
@@ -976,6 +978,8 @@ class Neighborhood:
         frontages=Frontages()
         storefront_vertices=0
         frontage_cells=set()
+        roadside_sites=set()
+        farm_sites=[]
         def load_places(tx,tz,local):
             if (tx,tz) in frontage_cells:return
             frontage_cells.add((tx,tz))
@@ -986,7 +990,10 @@ class Neighborhood:
                     label=category.partition('=')[2].replace('_',' ')
                     display=f'{name} · {label}' if label and label.casefold()!=name.casefold() else name
                     self.places.append((px/10,pz/10,display))
-                frontages.add(px/10,pz/10,name,category,tags[1] if len(tags)>1 else '')
+                brand=tags[2] if len(tags)>2 else ''
+                frontages.add(px/10,pz/10,name,category,tags[1] if len(tags)>1 else '',brand)
+                if local and category in ('amenity=fuel','highway=services','shop=farm'):
+                    roadside_sites.add((px/10,pz/10,name,category,brand))
         for tx,tz in nearby:
             if obsolete and obsolete.is_set():return None
             load_places(tx,tz,True)
@@ -1003,7 +1010,7 @@ class Neighborhood:
         trees=[];buildings={}
         def features():
             for tx,tz in nearby:
-                for rowid,kind,blob in self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('tree','building','garage','house','signal','garden') ORDER BY rowid",(tx,tz)):
+                for rowid,kind,blob in self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('tree','building','garage','house','signal','garden','street_lamp','farm_site') ORDER BY rowid",(tx,tz)):
                     yield tx,tz,rowid,kind,json.loads(zlib.decompress(blob))
         rows=features()
         if on_foot:
@@ -1044,6 +1051,13 @@ class Neighborhood:
                 continue
             if vertex_count()>detail_limit:continue
             drawn.add(rowid)
+            if kind=='farm_site':
+                farm_sites.append((row[0]/10,row[1]/10,row[2]))
+                continue
+            if kind=='street_lamp':
+                from pnw.roadside_places import lamp
+                self.lamps.append(lamp(row[0]/10,row[1]/10,*row[2:],ground,face))
+                continue
             if kind=='garden':
                 points=[(u/10,v/10) for u,v in row]
                 for tri in roof_faces(points):
@@ -1234,6 +1248,24 @@ class Neighborhood:
                 f=max(0.,min(1.,((px-ax)*dx+(pz-az)*dz)/l2))
                 if math.hypot(px-ax-f*dx,pz-az-f*dz)<radius+w:return True
             return False
+        from pnw.roadside_places import venue
+        occupied_sites=[]
+        for px,pz,name,category,brand in sorted(roadside_sites,key=lambda site:(site[3]!='highway=services',site)):
+            if any(math.hypot(px-u,pz-v)<10.4 for u,v in occupied_sites):continue
+            if vertex_count()+1800>detail_limit:break
+            radius=5.2
+            if blocked(px,pz,radius):continue
+            square=carriageways.rectangle(px-radius,pz,2*radius,0.,radius)
+            if any(carriageways.overlaps(square,poly) for poly in carriageways.footprints(square,path)):continue
+            venue(px,pz,name,category,brand,ground,face)
+            occupied_sites.append((px,pz))
+        from pnw.roadside_places import farm_detail
+        for px,pz,kind in farm_sites:
+            if vertex_count()+1700>detail_limit:break
+            if math.hypot(px-x,pz-z)>160. or blocked(px,pz,1.8):continue
+            square=carriageways.rectangle(px-1.8,pz,3.6,0.,1.8)
+            if any(carriageways.overlaps(square,poly) for poly in carriageways.footprints(square,path)):continue
+            farm_detail(px,pz,kind,ground,face)
         self.wildlife=habitat_sites(woods,trees,blocked)
         if flight_local is None:
             from pnw import foot_traffic

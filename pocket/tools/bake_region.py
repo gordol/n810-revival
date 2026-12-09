@@ -16,6 +16,7 @@ from bake_housing import ResidentialAreas
 from bake_walkways import sidewalk_quads,row_trees
 
 def place_type(props):
+    if props.get('highway')=='services':return 'highway=services'
     for key in ('shop','amenity','tourism','office','craft','leisure','public_transport'):
         if props.get(key):
             return key+'='+str(props[key])
@@ -36,6 +37,33 @@ def interior_point(polygons):
             candidate=(right-left,(left+right)/2,y)
             if best is None or candidate>best:best=candidate
     return best[1:] if best else None
+
+
+def farm_sites(polygon,project,kind):
+    """Choose a few repeatable sites with room inside the enclosure, including its holes."""
+    import math
+    import random
+    rings=[[project(*p[:2]) for p in ring] for ring in polygon if len(ring)>=4]
+    if not rings:return
+    edges=[(a,b) for ring in rings for a,b in zip(ring,ring[1:]) if a!=b]
+    if not edges:return
+    xs,zs=zip(*rings[0])
+    rng=random.Random(min(xs)*73856093 ^ min(zs)*19349663)
+    margin=18 if kind=='cattle' else 8
+    sites=[]
+    for _ in range(48):
+        x,z=rng.randint(min(xs),max(xs)),rng.randint(min(zs),max(zs))
+        if not sum((a[1]>z)!=(b[1]>z) and x<a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1])
+                   for a,b in edges)%2:continue
+        for (ax,az),(bx,bz) in edges:
+            dx,dz=bx-ax,bz-az
+            t=max(0.,min(1.,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz)))
+            if math.hypot(x-ax-t*dx,z-az-t*dz)<margin:break
+        else:
+            if all(math.hypot(x-u,z-v)>3*margin for u,v in sites):
+                sites.append((x,z))
+                yield x,z
+                if len(sites)>=6:return
 
 
 def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
@@ -76,6 +104,14 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                 name=props.get('name') or (props.get('names') or {}).get('primary','')
                 if kind in ('Polygon','MultiPolygon'):
                     for polygon in coords if kind=='MultiPolygon' else [coords]:
+                        cover=props.get('landuse')
+                        species=props.get('animal_keeping') or props.get('animal','')
+                        farm={'chicken':'chickens','chickens':'chickens','cattle':'cattle','sheep':'sheep'}.get(species)
+                        if props.get('building') or (not props.get('animal_keeping') and
+                                cover not in ('animal_keeping','farmyard','meadow','farmland','pasture')):farm=None
+                        if cover=='flowerbed' or props.get('garden:type')=='flower_garden':farm='flowers'
+                        if farm:
+                            for x,z in farm_sites(polygon,project,farm):store(x,z,'farm_site',[x,z,farm])
                         if props.get('landuse')=='residential':housing.add(polygon,project)
                         if props.get('leisure')=='garden' and len(polygon)==1:
                             ring=[project(*p[:2]) for p in polygon[0][:-1]]
@@ -100,6 +136,8 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                     label=name or props.get('brand') or ''
                     if not label and props.get('shop') not in (None,'yes','vacant'):
                         label=props['shop'].replace('_',' ').title()
+                    if not label and category in ('amenity=fuel','highway=services'):
+                        label='Fuel' if category=='amenity=fuel' else 'Travel Center'
                     if not label and category in ('amenity=ferry_terminal','public_transport=station','public_transport=platform','amenity=bus_station'):
                         label=category.split('=')[1].replace('_',' ').title()
                     if label:
@@ -110,9 +148,14 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                         if anchor:
                             x,z=project(*anchor)
                             cuisine=props.get('cuisine','')
-                            store(x,z,'place',[x,z,label,category]+([cuisine] if cuisine else []))
+                            brand=props.get('brand','')
+                            store(x,z,'place',[x,z,label,category]+([cuisine,brand] if brand else [cuisine] if cuisine else []))
                 if kind=='Point':
                     if props.get('highway')=='traffic_signals':model='signal'
+                    elif props.get('highway')=='street_lamp':
+                        x,z=project(*coords[:2])
+                        store(x,z,'street_lamp',[x,z,props.get('lamp_mount',''),props.get('lamp_type',''),props.get('height','')])
+                        continue
                     elif props.get('natural')=='tree':model='tree'
                     else:continue
                     x,z=project(*coords[:2])

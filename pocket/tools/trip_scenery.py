@@ -63,13 +63,13 @@ def for_trip(points, graph, source=None, *, alternates=()):
     # a legal turnaround. Keep roads, bridges and traffic for nearby detours
     # and the offered alternatives without baking every surrounding building.
     road_shapes = [corridor(route, padding=3) for route in routes]
-    identity = [3, str(source), size, modified, shape, road_shapes]
+    identity = [4, str(source), size, modified, shape, road_shapes]
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:20]
     cache = graph.parent/'trip-scenery'
     cache.mkdir(exist_ok=True)
     if not source.is_file():
         if not (cache/(key+'.sqlite')).is_file():
-            for version in (2, 1):
+            for version in (3, 2, 1):
                 legacy_key = hashlib.sha256(json.dumps([version, str(source), size, modified, shape]).encode()).hexdigest()[:20]
                 legacy = cache/(legacy_key+'.sqlite')
                 if legacy.is_file():

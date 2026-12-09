@@ -15,6 +15,7 @@ class Room:
     edge: tuple
     along: float
     cuisine: str = ''
+    brand: str = ''
 
     def point(self,side,depth):
         return self.x-self.nz*side-self.nx*depth,self.z+self.nx*side-self.nz*depth
@@ -71,7 +72,7 @@ class Room:
             wall(l,l+.055,.86,2.55,0,(.26,.29,.27))
             wall(r-.055,r,.86,2.55,0,(.26,.29,.27))
         from pnw.storefronts import fascia
-        wall(-w,w,2.55,3.28,0,fascia(self.kind,self.name))
+        wall(-w,w,2.55,3.28,0,fascia(self.kind,self.brand or self.name))
         from pnw.market_visit import lettering
         lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
         wall(-w+.15,w-.15,0,1.05,3.48,(.43,.44,.41))
