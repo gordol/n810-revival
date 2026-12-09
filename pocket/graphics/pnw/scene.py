@@ -56,7 +56,7 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate
     terminal=ferries.STARTS.get(outing)
     kind=terminal[0] if terminal else outing
     street=is_road_ride(kind)
-    vehicle=StreetRide(kind) if street else None
+    vehicle=StreetRide(kind,planned=trip is not None) if street else None
     if autopilot:
         from pnw.outings import sr99_autopilot_route
         vehicle.shop_route=vehicle.route=sr99_autopilot_route(outing)
@@ -2822,6 +2822,7 @@ class RainierView:
                 if arrived:real_dt=0.
                 start_age=now-owner.started-owner.paused_total+self.world_time_offset-real_dt
                 dt=self.advance_trip(owner,min(MAX_DRIVE_STEP,real_dt),start_age)
+                road.measure_rate(real_dt,dt)
                 self.world_time_offset+=dt-real_dt
             else:self.advance_driver(owner,dt)
         if not self.notebook and not stepped_trip:self.advance_parked(dt)

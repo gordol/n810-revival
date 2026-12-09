@@ -94,6 +94,17 @@ class TripTests(unittest.TestCase):
         with patch('pnw.seattle_places.bridge_spans',return_value=[bridge,(9,*bridge[1:-2],16.,0.)]):
             self.assertIsNone(BridgeRoads(flat).departure_deck((0.,50.),(0.,80.)))
 
+    def test_hud_reports_elapsed_simulation_time_including_slow_frames(self):
+        road=StreetRide('car')
+        road.start_trip(PlannedTrip('Park',[(0,0,0),(20,0,150)],30.))
+        self.assertIn('30× target',road.hint())
+        for _ in range(2):road.measure_rate(.2,.6)
+        road.measure_rate(.8,.6)
+        self.assertIn('1.5× of 30×',road.hint())
+        road.simulation_rate=12.
+        road.measure_rate(.05,.5)
+        self.assertIn('12× target',road.hint())
+
     def test_trip_rate_rejects_invalid_clocks(self):
         for rate in (0, -1, 'inf', 'nan'):
             with self.subTest(rate=rate), self.assertRaises(ValueError):

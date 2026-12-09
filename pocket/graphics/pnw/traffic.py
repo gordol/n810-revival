@@ -1222,7 +1222,8 @@ class Traffic:
                     if leg+1>=len(pilot.route):break
                     u,v,sn,cs,at,count,level=spans[j]
                     length=ends[j]-at
-                    if count!=lanes or level!=deck or math.dist(pilot.route[leg+1],(u+sn*length,v+cs*length))>.15:break
+                    if count!=lanes or math.dist(pilot.route[leg+1],(u+sn*length,v+cs*length))>.15:break
+                    if level!=deck and roads and roads.outgoing_lane_taper(level,count):break
                     stop=j+1
                 if stop>first:
                     return path,range(pilot.leg,pilot.leg+stop-first),first,ends[stop-1]
@@ -1230,10 +1231,10 @@ class Traffic:
 
     def passing_gaps(self,road,height,parked,length,path,station,deck,centers,horizon):
         spans,ends,_=path
-        front=[math.inf,math.inf]
-        rear=[math.inf,math.inf]
-        pace=[0.,0.]
-        rear_pace=[0.,0.]
+        front=[math.inf]*len(centers)
+        rear=[math.inf]*len(centers)
+        pace=[0.]*len(centers)
+        rear_pace=[0.]*len(centers)
         rear_reach=max(125.,45.*1.1+(45.-road.speed)*3.)
         # Classify other vehicles against the curved road including its part
         # behind the player. A vehicle astride a stripe occupies both lanes.
@@ -1285,32 +1286,42 @@ class Traffic:
         station=start+(road.x-x)*dx+(road.z-z)*dz
         remaining=end-station
         right=(count-1)*1.8
-        centers=(right,right-3.6)
+        centers=[right-i*3.6 for i in range(count)]
+        lateral=(road.x-x)*dz-(road.z-z)*dx
         if entering:
-            lateral=(road.x-x)*dz-(road.z-z)*dx
-            pilot.passing=lateral<right-1.8
-            pilot.lane_offset=max(centers[1],min(right,lateral))
+            pilot.lane_offset=max(centers[-1],min(right,lateral))
+            pilot.lane_target=min(centers,key=lambda offset:abs(offset-lateral))
         desired=road.maximum_speed()
         if not pilot.vehicle_max:desired=min(desired,pilot.limits[pilot.leg])
-        horizon=max(40.,road.speed*2.5)
+        horizon=max(40.,road.speed*(4. if pilot.vehicle_max else 2.5))
         front,pace,rear,rear_pace=self.passing_gaps(road,height,parked,length,path,station,deck,centers,horizon)
         if load:
             tail=math.hypot(road.x-load.x,road.z-load.z)+BODY_SIZE.get(load.actor_kind,(2.2,1.45))[0]
             rear=[gap-max(0.,tail-length) for gap in rear]
         def clear(i):
+            # Vehicle max can use smaller gaps between speed-matched cars.
+            # A closing vehicle still needs room for the whole lane change.
+            if pilot.vehicle_max:
+                ahead=max(10.,.8*road.speed)+max(0.,road.speed-pace[i])*3.
+                behind=max(9.,.85*rear_pace[i])+max(0.,rear_pace[i]-road.speed)*3.
+                return front[i]>ahead and rear[i]>behind
             return (front[i]>max(10.,road.speed*1.1+(road.speed-pace[i])*2.)
                     and rear[i]>max(9.,rear_pace[i]*1.1+(rear_pace[i]-road.speed)*3.))
         finishing=remaining<max(95.,road.speed*5.)
-        if pilot.passing:
-            if clear(0) and (finishing or front[0]>horizon or pace[0]>=desired):
-                pilot.passing=False
-            elif finishing:
+        target=min(range(count),key=lambda i:abs(centers[i]-pilot.lane_target))
+        # A vehicle already bumper-to-bumper cannot turn out of its lane
+        # without sweeping its nose through the stopped leader.
+        boxed_in=road.speed<1. and pace[target]<1. and front[target]<7.
+        if not boxed_in and abs(pilot.lane_offset-centers[target])<.3 and abs(lateral-centers[target])<.9:
+            if target>0 and clear(target-1) and (finishing or front[target-1]>horizon or pace[target-1]>=desired):
+                target-=1
+            elif target>0 and finishing:
                 pilot.merge_speed=math.sqrt(5.*max(0.,remaining-10.))
-        elif (not finishing and station>max(45.,road.speed*3.) and
-                front[0]<horizon and pace[0]+1.5<desired and clear(1) and
-                (front[1]>horizon or pace[1]>pace[0]+1.5)):
-            pilot.passing=True
-        target=int(pilot.passing)
+            elif (not finishing and target+1<count and station>max(45.,road.speed*3.) and
+                  front[target]<horizon and pace[target]+1.5<desired and clear(target+1) and
+                  (front[target+1]>horizon or pace[target+1]>pace[target]+1.5)):
+                target+=1
+        pilot.passing=target>0
         pilot.lane_target=centers[target]
         if legs.stop==len(pilot.route)-1 and remaining<25. and not pilot.passing:
             pilot.lane_target=1.4+(right-1.4)*max(0.,remaining/25.)
@@ -1330,7 +1341,7 @@ class Traffic:
         bar=signal_clearance(self.signals,road.x,road.z,height,road.heading,road.speed,length,0.,0.,math.inf)
         limit=min(pilot.merge_speed,math.sqrt(5.*max(0.,bar-2.)))
         reach=max(35.,road.speed**2/5.+15.)
-        lane=road.autopilot.lane_ahead(road.x,road.z,reach)
+        lane=road.autopilot.lane_ahead(road.x,road.z,reach,road.speed)
         deck=getattr(road.bridge_roads,'deck',None)
         for group in (self.bodies.values(),self.wrecks.values(),parked):
             for body in group:
@@ -1348,8 +1359,9 @@ class Traffic:
                     # A motorcycle anywhere in our lane is a leader, even
                     # before its wheels intersect the predicted tire tracks.
                     if abs(ux*dz-uz*dx)>max(1.8,1.+width):continue
-                    gap=start+along-length-(aligned*body.length+sideways*body.radius)-4.
                     pace=max(0.,body.vx*dx+body.vz*dz)
+                    buffer=9. if pace<1. and pilot.pass_section else 4.
+                    gap=start+along-length-(aligned*body.length+sideways*body.radius)-buffer
                     # Match a moving leader. Open a short following gap gradually
                     # when speeds already match, and brake for actual closure.
                     limit=min(limit,following_speed(road.speed,pace,gap))

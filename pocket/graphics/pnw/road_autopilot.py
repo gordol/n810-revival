@@ -32,6 +32,10 @@ def projection(a,b,x,z):
     return a[0]+t*dx,a[1]+t*dz,(1.-t)*length
 
 
+def steering_lookahead(speed):
+    return min(22.,4.+max(0.,speed)*.8)
+
+
 class RouteDriver:
     home_offset=1.4
 
@@ -83,7 +87,7 @@ class RouteDriver:
         step=dt*min(1.3,.4+.05*abs(speed))
         self.lane_offset+=max(-step,min(step,self.lane_target-self.lane_offset))
 
-    def lane_ahead(self,x,z,reach):
+    def lane_ahead(self,x,z,reach,speed=0.):
         """Lane segments ahead, with distance measured from the center of the car."""
         lane=[]
         distance=0.
@@ -95,6 +99,20 @@ class RouteDriver:
             if not length:continue
             # Follow the lateral offset used by the steering lookahead.
             ex,ez=b[0]+self.lane_offset*dz/length,b[1]-self.lane_offset*dx/length
+            lateral=((u-a[0])*dz-(v-a[1])*dx)/length
+            if not lane and abs(lateral-self.lane_offset)>.05:
+                # Forecast the same near steering target as pure pursuit.
+                # A long map edge must not stretch a lane change over blocks.
+                along=((u-a[0])*dx+(v-a[1])*dz)/length
+                lead=max(0.,along)+steering_lookahead(speed)
+                if lead<length:
+                    nx=a[0]+(lead*dx+self.lane_offset*dz)/length
+                    nz=a[1]+(lead*dz-self.lane_offset*dx)/length
+                    run=math.hypot(nx-u,nz-v)
+                    if run>.1:
+                        lane.append((u,v,(nx-u)/run,(nz-v)/run,run,0.))
+                        distance=run
+                        u,v=nx,nz
             lx,lz=ex-u,ez-v
             span=math.hypot(lx,lz)
             if span<.1 or lx*dx+lz*dz<=0.:continue
@@ -123,7 +141,7 @@ class RouteDriver:
         remaining=left+self.remaining[self.leg+1]
         limit=min(self.limits[self.leg],math.sqrt(self.exit_speeds[self.leg]**2+5.*left))
         if self.vehicle_max:limit=math.sqrt(self.corner_exits[self.leg]**2+5.*left)
-        look=min(22.,4.+max(0.,speed)*.8)
+        look=steering_lookahead(speed)
         ahead=look
         i=self.leg
         tx,tz=u,v

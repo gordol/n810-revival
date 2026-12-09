@@ -78,8 +78,12 @@ distance and estimated time. Use `ROUTE=2` to select a listed alternative or
 `VIA` to require a stop. In a car, Places offers the available route choices
 after a search. The tunnel planner retains the current road deck.
 
-The van starts on autopilot. Use **Pause → Driving controls → Simulation speed**
+The van starts on autopilot. Use `VEHICLE=sports-car` for a sports car.
+Select **Pause → Driving controls → Autopilot speed → Vehicle max** to let it
+look for passes earlier and exceed the route estimate where curves and traffic permit.
+Use **Pause → Driving controls → Simulation speed**
 to run the drive, nearby traffic and signals together at ½×, 1×, 2×, 4×, 12× or 30×.
+The driving HUD shows simulated seconds per real second alongside the requested rate.
 For a custom multiplier, pass a positive finite number such as `RATE=7.5` or
 `RATE=45` to `make road-trip`.
 The speedometer shows road speed. A slower leader, a red light or a tight turn

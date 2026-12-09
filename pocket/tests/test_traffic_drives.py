@@ -94,6 +94,55 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertTrue(returned)
         self.assertGreater(ride.speed,leader.vz+5.)
 
+    def test_vehicle_max_passes_two_leaders_on_a_three_lane_motorway(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        ride=StreetRide('sports-car',planned=True)
+        ride.route=ride.shop_route=((0.,0.),(0.,550.),(0.,1800.))
+        ride.x,ride.z,ride.heading,ride.speed=3.6,190.,0.,22.
+        ride.toggle_autopilot()
+        ride.toggle_autopilot_speed()
+        path=traffic.make_route(ride.route,lane_count=3,motorway=True,
+                                decks={(ride.route[0],ride.route[1]):4})
+        sim=traffic.Traffic()
+        sim.network={7:path}
+        sim.by_cell={cell:[7] for cell in path[2]}
+        slow=Body(3.6,260.,0.,0.,10.,0.,1500.,2.3,.95)
+        middle=Body(0.,310.,0.,0.,13.,0.,1500.,2.3,.95)
+        sim.bodies={0:slow,1:middle}
+        leftmost=ride.x
+        for _ in range(620):
+            ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,()))
+            player=Body(ride.x,ride.z,ride.heading,0.,0.,0.,1500.,2.25,.95)
+            for body in (slow,middle):
+                body.z+=body.vz*.05
+                self.assertIsNone(contact(player,body))
+            leftmost=min(leftmost,ride.x)
+        self.assertLess(leftmost,-2.5)
+        self.assertGreater(ride.z,middle.z+20.)
+        self.assertAlmostEqual(ride.x,3.6,delta=.4)
+
+    def test_vehicle_max_uses_a_gap_with_matching_speed_but_yields_to_closing_traffic(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        ride=StreetRide('sr99-northbound')
+        ride.route=ride.shop_route=((0.,0.),(0.,900.))
+        ride.x,ride.z,ride.heading,ride.speed=1.8,200.,0.,22.
+        ride.toggle_autopilot()
+        path=traffic.make_route(ride.route,lane_count=2,motorway=True)
+        sim=traffic.Traffic()
+        sim.network={7:path}
+        sim.by_cell={cell:[7] for cell in path[2]}
+        leader=Body(1.8,240.,0.,0.,15.,0.,1500.,2.3,.95)
+        rear=Body(-1.8,174.,0.,0.,22.,0.,1500.,2.3,.95)
+        ride.toggle_autopilot_speed()
+        rear.vz=31.
+        sim.choose_passing_lane(ride,0.,(leader,rear),2.3)
+        self.assertEqual(ride.autopilot.lane_target,1.8)
+        rear.vz=22.
+        sim.choose_passing_lane(ride,0.,(leader,rear),2.3)
+        self.assertEqual(ride.autopilot.lane_target,-1.8)
+
     def test_engaging_in_passing_lane_waits_for_clearance_to_return(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

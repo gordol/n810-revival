@@ -455,6 +455,28 @@ class TunnelTests(unittest.TestCase):
         self.assertIn(key,sim.taken)
         self.assertFalse(sim.wrecks or sim.tows)
 
+    def test_wrecked_bus_gets_hooked_and_cleared(self):
+        from pnw.traffic import BODY_SIZE,Traffic,vehicle_type
+        route=make_route([(0.,0.),(0.,160.)],lane_count=1)
+        sim=Traffic()
+        number=next(n for n in range(10000) if vehicle_type(50+n)==11)
+        key=(50,0,number)
+        bus=Body(0.,65.,0.,0.,0.,0.,10500.,BODY_SIZE[11][0],1.2)
+        bus.crash_station=(65.,0)
+        bus.deck=-1
+        bus.parked_at=0.
+        sim.wrecks[key]=bus
+        prepared=({50:route},{(0,0):[50]},[],frozenset({50}))
+        hauled=False
+        with patch('pnw.traffic.prepare_window',return_value=prepared):
+            for tick in range(1,1001):
+                sim.update(0.,65.,tick*.1,160,lane_height=lambda *_:0.)
+                if key in sim.tows:hauled|=sim.tows[key].hauling and bus.z>72.
+                if key in sim.taken:break
+        self.assertTrue(hauled)
+        self.assertIn(key,sim.taken)
+        self.assertNotIn(key,sim.wrecks)
+
     def test_opposing_npc_crash_dispatches_police_and_both_tows_clear(self):
         from pnw.traffic import Traffic,half_length,point
         sim=Traffic()

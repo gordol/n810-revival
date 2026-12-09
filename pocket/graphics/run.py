@@ -251,9 +251,9 @@ def main():
         args.outing='terrain-pack'
     trip=None
     if args.road_trip:
-        if args.outing not in (None,'car') or args.autopilot or args.tow_test:
-            p.error('--road-trip requires the car outing')
-        args.outing='car'
+        if args.outing not in (None,'car','sports-car') or args.autopilot or args.tow_test:
+            p.error('--road-trip requires the car or sports-car outing')
+        args.outing=args.outing or 'car'
         try:trip=PlannedTrip.read(args.road_trip,args.trip_rate)
         except (OSError,ValueError,KeyError,TypeError) as error:p.error(str(error))
     if args.tow_test:args.autopilot=True

@@ -481,7 +481,7 @@ class StreetRide:
             candidates=[p for p in candidates if p not in hit]
             if not candidates:return
 
-    def __init__(self,kind):
+    def __init__(self,kind,*,planned=False):
         import os
         from pnw.seattle_places import delivery_route,street_lines,tacoma_corridor
         self.overhead=False
@@ -542,6 +542,9 @@ class StreetRide:
         self.autopilot=None
         self.trip=None
         self.simulation_rate=1.
+        self.rate_sample_key=None
+        self.rate_wall=self.rate_world=0.
+        self.effective_rate=None
         self.autopilot_max=False
         self.poi_target=None
         self.cruise=self.delivered=False
@@ -550,7 +553,7 @@ class StreetRide:
         self.drag=(0.,0.)
         self.menu=False
         self.patrol=None
-        if self.kind=='sports-car' and not self.assist and not self.scenic:
+        if self.kind=='sports-car' and not planned and not self.assist and not self.scenic:
             # A fictional encounter at the start of the southbound freeway.
             freeway=next(points for _,kind,points,_,_ in tacoma_corridor() if kind=='freeway')
             x,z=freeway[0]
@@ -819,12 +822,13 @@ class StreetRide:
             self.x=x+self.slip*dt*math.cos(self.heading)
             self.z=z-self.slip*dt*math.sin(self.heading)
             self.slip*=math.exp(-2.4*dt)
-        if self.kind=='sports-car' and not self.assist and not self.scenic:
+        if self.kind=='sports-car' and not self.trip and not self.assist and not self.scenic:
             from bisect import bisect_right
             from pnw.seattle_places import corridor_position,corridor_path
             position=corridor_position(self.x,self.z)
             if position:
                 self.leg=min(len(self.route)-1,1+bisect_right(corridor_path()[1],position[0]+8.))
+        if self.patrol and self.kind=='sports-car' and not self.assist and not self.scenic:
             self.advance_patrol(dt)
         if not self.tunnel_drive and abs(self.speed)<.5 and math.dist((self.x,self.z),self.route[-1])<6:self.delivered=True
         if two_wheels and dt>0:
@@ -937,11 +941,27 @@ class StreetRide:
     def draw_minimap(self,ink,width,height):
         draw_vehicle_map(ink,width,height,self.x,self.z,self.heading,self.speed,self)
 
+    def measure_rate(self,wall,simulated):
+        key=(self.autopilot,self.simulation_rate)
+        if self.rate_sample_key!=key or wall<=0.:
+            self.rate_sample_key=key
+            self.rate_wall=self.rate_world=0.
+            self.effective_rate=None
+        self.rate_wall+=wall
+        self.rate_world+=simulated
+        if self.rate_wall>=1.:
+            self.effective_rate=self.rate_world/self.rate_wall
+            self.rate_wall=self.rate_world=0.
+
     def hint(self):
         if self.disabled:return 'Vehicle disabled · E to exit for a tow'
-        if self.autopilot and self.simulation_rate!=1.:return f'Autopilot · {self.simulation_rate:g}× · {mph(self.speed)}'
+        if self.autopilot and self.simulation_rate!=1.:
+            target=f'{self.simulation_rate:g}×'
+            rate=f'{target} target' if self.effective_rate is None else f'{self.effective_rate:.1f}× of {target}'
+            return f'Autopilot · {rate} · {mph(self.speed)}'
         if self.autopilot and self.autopilot.pickup:return 'Tow autopilot · backing to hook'
         if self.autopilot:return f'Autopilot · {mph(self.speed)}'
+        if self.trip:return f'{self.trip.name} · {mph(self.speed)}'
         if self.tunnel_drive:return f'SR 99 · {mph(self.speed)}'
         if self.scenic:return f'{self.scenic[0]} · {mph(self.speed)}'
         if self.kind=='sports-car':
