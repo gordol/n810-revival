@@ -862,11 +862,11 @@ def highway_abutment_profile(spans,height,streets):
         previous=top
 
 
-def clear_crossing_lanes(spans,streets,ground,deck_start,deck_end):
+def clear_crossing_lanes(spans,streets,ground,deck_start,deck_end,supports=None):
     """Keep a mapped deck above transverse surface lanes between its fixed abutments."""
     stations=[0.]
     levels=[spans[0][6]]
-    crossings=[]
+    crossings=set()
     for _,_,half,a,b,length,y,grade in spans:
         dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
         for cell in crossing_cells(a,b):
@@ -879,31 +879,52 @@ def clear_crossing_lanes(spans,streets,ground,deck_start,deck_end):
                 t=(x*dz-z*dx)/det
                 if not (0<=at<=length and 0<=t<=1):continue
                 side_run=(width*math.hypot(ux,uz)+half*abs(dx*ux+dz*uz))/abs(det)
-                crossings.append((stations[-1]+at,side_run,ground(a[0]+at*dx,a[1]+at*dz)+5.8))
+                crossings.add((stations[-1]+at,side_run,(a[0]+at*dx,a[1]+at*dz)))
         stations.append(stations[-1]+length)
         levels.append(y+length*grade)
-    required={}
-    for at,run,floor in crossings:
+    sites={}
+    for at,run,point in crossings:
         if not deck_start+.25<at<deck_end-.25:continue
         for i in range(1,len(levels)-1):
-            if stations[i-1]<at+run and stations[i+1]>at-run and levels[i]<floor:
-                required[i]=max(required.get(i,floor),floor)
+            if stations[i-1]<at+run and stations[i+1]>at-run:
+                sites.setdefault(i,set()).add(point)
+    if not sites:
+        yield from spans
+        return
+    floors={i:max(ground(*p) for p in points)+5.8 for i,points in sites.items()}
+    required={i:y for i,y in floors.items() if levels[i]<y}
+    # Tie the clearance envelope back into the existing road at both ends.
+    if required:
+        pins=[0,*sorted(required),len(spans)]
+        for first,last in zip(pins,pins[1:]):
+            y0=required.get(first,levels[first])
+            y1=required.get(last,levels[last])
+            grade=(y1-y0)/(stations[last]-stations[first])
+            for i in range(first,last+1):
+                levels[i]=max(levels[i],y0+grade*(stations[i]-stations[first]))
+    if supports is not None:
+        # A streamed survey can raise the lower road independently of either
+        # abutment. Retain the crossing sites and ease any extra lift between
+        # those interior bearings, keeping both ends of the bridge fixed.
+        deck_support=supports.setdefault(spans[0][0],{})
+        bearings={i:(levels[i],stations[i]/stations[-1],tuple(sorted(points)))
+                  for i,points in sites.items()}
+        pins=[0,*sorted(bearings),len(spans)]
+        for first,last in zip(pins,pins[1:]):
+            for i in range(max(first,1),last+1):
+                if i==len(spans):continue
+                t=(stations[i]-stations[first])/(stations[last]-stations[first])
+                deck_support[spans[i][3]]=tuple(
+                    (weight,*bearings[j]) for j,weight in ((first,1.-t),(last,t))
+                    if weight and j in bearings)
     if not required:
         yield from spans
         return
-    # Tie the clearance envelope back into the existing road at both ends.
-    pins=[0,*sorted(required),len(spans)]
-    for first,last in zip(pins,pins[1:]):
-        y0=required.get(first,levels[first])
-        y1=required.get(last,levels[last])
-        grade=(y1-y0)/(stations[last]-stations[first])
-        for i in range(first,last):
-            a=max(levels[i],y0+grade*(stations[i]-stations[first]))
-            b=max(levels[i+1],y0+grade*(stations[i+1]-stations[first]))
-            yield (*spans[i][:6],a,(b-a)/spans[i][5])
+    for i,span in enumerate(spans):
+        yield (*span[:6],levels[i],(levels[i+1]-levels[i])/span[5])
 
 
-def bridge_spans(height,include_region=True):
+def bridge_spans(height,include_region=True,*,crossing_supports=None):
     # OSM divides one physical deck into ways. Shared endpoints must meet at
     # exactly one height even when their sampled terrain and grades differ.
     from pnw.regional_scenery import database_path
@@ -1034,7 +1055,7 @@ def bridge_spans(height,include_region=True):
             if fit_abutments:
                 abutment_spans=list(highway_abutment_profile(abutment_spans,height,streets))
             if regional:
-                yield from clear_crossing_lanes(abutment_spans,streets,height,lead_len,lead_len+total)
+                yield from clear_crossing_lanes(abutment_spans,streets,height,lead_len,lead_len+total,crossing_supports)
             else:yield from abutment_spans
 
     # Chain all covered and open-cut ways before fitting portal approaches.
@@ -1210,7 +1231,8 @@ class BridgeRoads:
         self.regional_spans={}
         self.lengths={}
         terminals={}
-        for span in bridge_spans(height):
+        self.crossing_supports={}
+        for span in bridge_spans(height,crossing_supports=self.crossing_supports):
             bridge,kind,w,(x,z),(u,v),length,y,grade=span
             self.regional_spans.setdefault(bridge,[]).append(span)
             cell=(math.floor((x+u)/1024),math.floor((z+v)/1024))
@@ -1487,6 +1509,18 @@ class BridgeRoads:
             finish=min(top+rise,start_y+.085*(at+length),end_y+.085*(total-at-length))
             top=min(top,start_y+.085*at,end_y+.085*(total-at))
             rise=finish-top
+        elif bridge in self.crossing_supports:
+            bearings=self.crossing_supports[bridge]
+            def lift(point):
+                extra=0.
+                for weight,base,fraction,sites in bearings.get(point,()):
+                    fitted=base+da+(db-da)*fraction
+                    floor=max(ground(*site) for site in sites)+5.8
+                    extra+=weight*max(0.,floor-fitted)
+                return extra
+            start_lift,end_lift=lift(a),lift(b)
+            top+=start_lift
+            rise+=end_lift-start_lift
         return bridge,kind,width,a,b,length,top,rise/length
 
     def spans_at(self,x,z):

@@ -344,6 +344,27 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertAlmostEqual(clearance[-1][6]+10*clearance[-1][7],.1)
         self.assertEqual(list(clear_crossing_lanes(spans,{(1,0):[freeway]},lambda *_:0.,60.,110.)),spans)
 
+    def test_streamed_survey_preserves_crossing_clearance_between_abutments(self):
+        from pnw.seattle_places import BridgeRoads,clear_crossing_lanes
+        spans=[(7,'residential',3.5,(x,0.),(x+10,0.),10.,6.,0.) for x in range(0,100,10)]
+        highway=((55.,-30.),(55.,30.),7.)
+        def regional_spans(height,*,crossing_supports):
+            return clear_crossing_lanes(spans,{(1,0):[highway]},height,0.,100.,crossing_supports)
+        with patch('pnw.seattle_places.bridge_spans',side_effect=regional_spans):
+            roads=BridgeRoads(lambda *_:0.)
+        for rise in (8.,12.):
+            # The live terrain between the two abutments has risen more
+            # than either end since the original bridge mesh was prepared.
+            def survey(x,z):return 20.+.02*x+(rise if 48.<=x<=62. else 0.)
+            fitted=[roads.fitted_span(span,survey) for span in spans]
+            self.assertAlmostEqual(fitted[0][6],26.)
+            self.assertAlmostEqual(fitted[-1][6]+10.*fitted[-1][7],28.)
+            for a,b in zip(fitted,fitted[1:]):
+                self.assertAlmostEqual(a[6]+a[5]*a[7],b[6])
+            for x in (48.,55.,62.):
+                row=fitted[int(x/10)]
+                self.assertGreaterEqual(row[6]+(x-row[3][0])*row[7],survey(55.,0.)+5.8-1e-7)
+
     def test_low_midspan_does_not_capture_walker_below_it(self):
         spans=[(1,'motorway',4.,(0,0),(0,10),10.,0.,.07),
                (1,'motorway',4.,(0,10),(0,30),20.,.7,0.),
