@@ -417,11 +417,11 @@ class TunnelTests(unittest.TestCase):
         def height(x,z,heading,deck):
             self.assertEqual(deck,4)
             return -20.+.05*z
-        for _ in range(10):self.assertFalse(tow.step(wreck,.1,height,lambda _:True))
+        for _ in range(10):self.assertFalse(tow.step(wreck,.1,height,lambda *_:True))
         self.assertEqual(wreck.z,20.)
         positions=[]
         for i in range(400):
-            done=tow.step(wreck,.1,height,lambda _:False)
+            done=tow.step(wreck,.1,height,lambda *_:False)
             positions.append(wreck.z)
             if tow.truck:self.assertAlmostEqual(tow.truck.elevation,-20.+.05*tow.truck.z)
             if done:break
@@ -434,13 +434,13 @@ class TunnelTests(unittest.TestCase):
         route=make_route([(0.,0.),(0.,200.)],lane_count=2)
         wreck=Body(1.8,65.,0.,0.,0.,0.,1500.,2.,.95)
         tow=Tow(route,65.,0,50,{50:route},{(0,0):[50]},wreck)
-        tow.step(wreck,.1,None,lambda _:False)
+        tow.step(wreck,.1,None,lambda *_:False)
         tow.drop=(28.,7.5)
         tow.length=tow.drop[0]+tow.hitch
         lane=tow.truck.x
         for _ in range(400):
             # Adjacent traffic occupies the shoulder-side lane at the pickup.
-            finished=tow.step(wreck,.1,None,lambda b: b.x>lane+2. and b.x<lane+4. and b.z<80.)
+            finished=tow.step(wreck,.1,None,lambda b,*_: b.x>lane+2. and b.x<lane+4. and b.z<80.)
             if not tow.hauling:self.assertAlmostEqual(tow.truck.x,lane)
             if finished:break
         self.assertTrue(finished)
@@ -451,7 +451,7 @@ class TunnelTests(unittest.TestCase):
         wreck=Body(0,100.15,0,0,0,0,1500,2,.95)
         tow=Tow(route,100.15,0,50,{50:route},{(0,0):[50]},wreck)
         for _ in range(600):
-            if tow.step(wreck,.1,None,lambda truck:False):break
+            if tow.step(wreck,.1,None,lambda truck,*_:False):break
         else:self.fail('Tow never cleared the dead end')
         self.assertLess(wreck.z,15.)
 
@@ -573,23 +573,50 @@ class TunnelTests(unittest.TestCase):
         ground=lambda *_:0.
         with (patch('pnw.regional_roads.nearby',return_value=[(0.,0.,0.,200.,40000.,3.)]),
               patch('pnw.inland_water.wet',return_value=False)):
-            self.assertFalse(roadside_winch(tow,wreck,8.,.1,ground,[wall],lambda _:True))
+            self.assertFalse(roadside_winch(tow,wreck,8.,.1,ground,[wall],lambda *_:True))
             self.assertIsNone(tow.winch_anchor)
             wreck.deck=1
-            self.assertFalse(roadside_winch(tow,wreck,15.,.1,ground,[wall],lambda _:False))
+            self.assertFalse(roadside_winch(tow,wreck,15.,.1,ground,[wall],lambda *_:False))
             self.assertIsNone(tow.winch_anchor)
             wreck.deck=-1
             for tick in range(200):
                 before=wreck.x,wreck.z
                 # A late pedestrian can interrupt an active pull.
                 held=50<tick<75
-                done=roadside_winch(tow,wreck,20.+tick*.1,.1,ground,[wall],lambda _:held)
+                done=roadside_winch(tow,wreck,20.+tick*.1,.1,ground,[wall],lambda *_:held)
                 self.assertLessEqual(math.dist(before,(wreck.x,wreck.z)),.086)
                 if held:self.assertEqual(before,(wreck.x,wreck.z))
                 if done:break
             self.assertTrue(done)
             self.assertGreater(abs(wreck.x)-wreck.radius,3.)
             self.assertEqual((tow.truck.x,tow.truck.z),(0.,71.))
+
+    def test_winch_pulls_diagonally_away_from_existing_bumper_contact(self):
+        from pnw.road_recovery import roadside_winch
+        from pnw.vehicle_impact import StreetObstacles,blocks_pull,contact
+        route=make_route([(0.,0.),(0.,200.)],lane_count=1,decks={})
+        wreck=Body(0.,65.,0.,0.,0.,0.,1500.,2.,.95)
+        bumper=Body(0.,61.1,0.,0.,0.,0.,1500.,2.,.95)
+        tow=Tow(route,65.,0,50,{50:route},{(0,0):[50]},wreck)
+        depth=contact(wreck,bumper)[0]
+        def blocked(probe,previous=None):
+            return blocks_pull(previous,probe,bumper)
+        crossroads=[(0.,0.,0.,200.,40000.,3.),(-40.,65.,80.,0.,6400.,2.8)]
+        with (patch('pnw.regional_roads.nearby',return_value=crossroads),
+              patch('pnw.inland_water.wet',return_value=False)):
+            walls=[StreetObstacles([],0)]
+            for tick in range(200):
+                before=wreck.x,wreck.z
+                done=roadside_winch(tow,wreck,tick*.1,.1,lambda *_:0.,walls,blocked)
+                if before!=(wreck.x,wreck.z):
+                    hit=contact(wreck,bumper)
+                    if hit:self.assertLess(hit[0],depth)
+                    depth=hit[0] if hit else 0.
+                if done:break
+        self.assertTrue(done)
+        self.assertGreater(wreck.z-wreck.length,65.+2.8)
+        self.assertGreater(abs(wreck.x)-wreck.radius,3.)
+        self.assertIsNone(contact(wreck,bumper))
 
     def test_blocked_tow_dispatches_helper_and_releases_the_lane(self):
         from pnw.traffic import Traffic
@@ -658,7 +685,7 @@ class TunnelTests(unittest.TestCase):
             view.traffic.wrecks[key]=wreck
             view.traffic.tows[key]=tow
             for _ in range(200):
-                tow.step(wreck,.1,None,lambda _:False)
+                tow.step(wreck,.1,None,lambda *_:False)
                 self.assertAlmostEqual(wreck.heading,math.pi)
                 if wreck.z>30.:break
             self.assertGreater(wreck.z,30.)
@@ -674,7 +701,7 @@ class TunnelTests(unittest.TestCase):
             start=wreck.z
             for _ in range(25):
                 view.road.z+=.4
-                tow.step(wreck,.1,None,lambda _:False)
+                tow.step(wreck,.1,None,lambda *_:False)
             self.assertAlmostEqual(wreck.z,start+10.)
             self.assertAlmostEqual(wreck.heading,math.pi)
             view.toggle_ground_view()

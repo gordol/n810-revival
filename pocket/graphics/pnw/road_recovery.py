@@ -2,7 +2,7 @@
 import math
 
 from pnw.seattle_places import service_frontage
-from pnw.vehicle_impact import Body,contact
+from pnw.vehicle_impact import Body,blocks_pull,contact
 
 
 def stage_test_car(truck, bridges, now):
@@ -211,7 +211,7 @@ class Tow:
         elif self.hauling:at=min(self.length,at+dt*6.)
         elif at>self.hitch:at=max(self.hitch,at-dt*3.)
         truck=truck_at(at)
-        if blocked(truck):
+        if blocked(truck,self.truck):
             self.blocked_time+=dt
             if self.hauling and self.drop is None and self.back_to is None and self.blocked_time>=5.:
                 _,first,origin,sign=self.legs[0]
@@ -237,7 +237,7 @@ class Tow:
             target=h+self.hook_angle
             angle=target+t*math.remainder(oh-target,math.tau)
             level=height(x,z,h,deck) if height else truck.elevation
-            if blocked(Body(x,z,angle,0.,0.,0.,wreck.mass,wreck.length,wreck.radius,elevation=level)):
+            if blocked(Body(x,z,angle,0.,0.,0.,wreck.mass,wreck.length,wreck.radius,elevation=level),wreck):
                 self.blocked_time+=dt
                 return False
             wreck.x,wreck.z=x,z
@@ -273,8 +273,8 @@ def roadside_winch(tow,wreck,age,dt,ground,walls,blocked):
     from pnw.regional_roads import nearby
     from copy import copy
     if tow.driver or not walls or getattr(wreck,'deck',None) not in (None,-1):return False
-    def clear(probe):
-        return (not blocked(probe) and not (tow.truck and contact(tow.truck,probe))
+    def clear(probe,previous_pose=None):
+        return (not blocked(probe,previous_pose) and not (tow.truck and blocks_pull(previous_pose,probe,tow.truck))
                 and verge_clear(probe,ground,walls))
     if tow.winch_anchor is None:
         if age<tow.next_winch_check:return False
@@ -291,7 +291,10 @@ def roadside_winch(tow,wreck,age,dt,ground,walls,blocked):
             if not 0<=along<=1:continue
             side=(x-ax-along*dx)*nx+(z-az-along*dz)*nz
             if abs(side)>width:continue
-            if abs(dx*nx+dz*nz)>.22*scale:return False
+            # Estimate the verge from the occupied road. A crossing road
+            # can still leave a reachable corner; check its pavement at the
+            # actual parking and anchor positions below.
+            if abs(dx*nx+dz*nz)>.22*scale:continue
             edges.append((width-side,width+side))
         if not edges:return False
         # Choose the closer edge first. Both the parked wreck and the anchor
@@ -300,30 +303,40 @@ def roadside_winch(tow,wreck,age,dt,ground,walls,blocked):
         left,right=max(b for a,b in edges),max(a for a,b in edges)
         offsets=[right+reach+.6]
         if tow.legs and tow.legs[0][1][0][0][5]>0:offsets.append(-left-reach-.6)
+        # A stopped vehicle or lamp post may occupy the nearest spot on the
+        # verge. Try a short diagonal pull as well, within the same cable reach.
         for distance in sorted(offsets,key=abs):
-            if abs(distance)>13.:continue
-            sign=1 if distance>0 else -1
-            gx,gz=x+distance*nx,z+distance*nz
-            stand=distance+sign*(reach+3.4)
-            u,v=x+stand*nx,z+stand*nz
-            anchor=Body(u,v,h+sign*math.pi/2,0,0,0,4500.,2.6,1.05,elevation=ground(u,v))
-            anchor.deck=-1
-            probe=copy(wreck)
-            probe.x,probe.z=gx,gz
-            if any(point_on_road(px,pz,b.radius) for b in (probe,anchor) for px,pz in b.discs()):continue
-            if not clear(anchor):continue
-            steps=math.ceil(abs(distance)/.75)
-            corridor=[]
-            for i in range(1,steps+1):
-                probe.x,probe.z=x+distance*nx*i/steps,z+distance*nz*i/steps
-                probe.elevation=ground(probe.x,probe.z)
-                if not clear(probe):break
-                corridor.append((i,copy(probe)))
-            else:
-                tow.winch_anchor,tow.winch_goal=anchor,(gx,gz)
-                tow.pickup_space=corridor
-                tow.loading=0.
-                break
+            for along in (0.,wreck.length+3.,-wreck.length-3.):
+                run=math.hypot(distance,along)
+                if run>13.:continue
+                dx=distance*nx-along*nz
+                dz=distance*nz+along*nx
+                gx,gz=x+dx,z+dz
+                pull=math.atan2(dx,dz)
+                extent=abs(math.cos(pull-wreck.heading))*wreck.length+abs(math.sin(pull-wreck.heading))*wreck.radius
+                u,v=gx+(extent+3.4)*dx/run,gz+(extent+3.4)*dz/run
+                anchor=Body(u,v,pull,0,0,0,4500.,2.6,1.05,elevation=ground(u,v))
+                anchor.deck=-1
+                probe=copy(wreck)
+                probe.x,probe.z=gx,gz
+                if any(point_on_road(px,pz,b.radius) for b in (probe,anchor) for px,pz in b.discs()):continue
+                if not clear(anchor):continue
+                steps=math.ceil(run/.75)
+                corridor=[]
+                previous=wreck
+                for i in range(1,steps+1):
+                    probe=copy(wreck)
+                    probe.x,probe.z=x+dx*i/steps,z+dz*i/steps
+                    probe.elevation=ground(probe.x,probe.z)
+                    if not clear(probe,previous):break
+                    corridor.append((i,probe))
+                    previous=probe
+                else:
+                    tow.winch_anchor,tow.winch_goal=anchor,(gx,gz)
+                    tow.pickup_space=corridor
+                    tow.loading=0.
+                    break
+            if tow.winch_anchor:break
         if tow.winch_anchor is None:return False
     tow.loading+=dt
     if tow.loading<3.:return False
@@ -335,7 +348,7 @@ def roadside_winch(tow,wreck,age,dt,ground,walls,blocked):
         probe.x+=(gx-wreck.x)*step/gap
         probe.z+=(gz-wreck.z)*step/gap
     probe.elevation=ground(probe.x,probe.z)
-    if not clear(probe):return False
+    if not clear(probe,wreck):return False
     wreck.x,wreck.z,wreck.elevation=probe.x,probe.z,probe.elevation
     wreck.vx=wreck.vz=wreck.spin=0.
     wreck.support_position=wreck.x,wreck.z
@@ -438,10 +451,9 @@ def recover_parked(car,body,traffic,now,dt,height,ground,walls,stationary,observ
             return None
         car.recovery=None
         car.tow_job=tow
-    def blocked(truck):
+    def blocked(truck,previous_pose=None):
         others=(*traffic.bodies.values(),*traffic.wrecks.values(),*stationary,observer)
-        return any(b is not None and b is not body and abs(b.elevation-truck.elevation)<2.7 and
-                   contact(truck,b) for b in others)
+        return any(b is not None and b is not body and blocks_pull(previous_pose,truck,b) for b in others)
     staging=tow.truck is None
     finished=tow.step(body,dt,height,blocked)
     if staging and tow.truck:drop_at_shoulder(tow,body,ground,car.bridge_roads,walls)

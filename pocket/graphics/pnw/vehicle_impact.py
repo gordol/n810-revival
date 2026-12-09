@@ -54,6 +54,15 @@ def contact(a,b):
     return depth,nx,nz
 
 
+def blocks_pull(current, proposed, other):
+    if abs(other.elevation-proposed.elevation)>=2.7:return False
+    hit=contact(proposed,other)
+    if not hit:return False
+    # A disabled car may already be touching the vehicle behind it.
+    old=contact(current,other) if current is not None and abs(other.elevation-current.elevation)<2.7 else None
+    return old is None or hit[0]>=old[0] or hit[1]*old[1]+hit[2]*old[2]<0.
+
+
 def collide(a, b):
     hit=contact(a,b)
     if hit is None:return 0.

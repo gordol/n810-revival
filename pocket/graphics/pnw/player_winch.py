@@ -3,7 +3,7 @@ import math
 from copy import copy
 
 from pnw.traffic import vehicle_type,vehicle_paint
-from pnw.vehicle_impact import Body,contact
+from pnw.vehicle_impact import Body,blocks_pull
 
 
 def end_point(car,offset):
@@ -24,15 +24,6 @@ def targets(view,truck,x,z,level):
             if job and (job.truck or job.driver):continue
             if math.hypot(x-b.x,z-b.z)<=b.length+3.:
                 yield None,key,b,vehicle_type(key[0]+key[2])
-
-
-def blocks_pull(current, proposed, other):
-    if abs(other.elevation-proposed.elevation)>=2.7:return False
-    hit=contact(proposed,other)
-    if not hit:return False
-    # A disabled car may already be touching the vehicle behind it.
-    old=contact(current,other) if abs(other.elevation-current.elevation)<2.7 else None
-    return old is None or hit[0]>=old[0]
 
 
 class PlayerWinch:

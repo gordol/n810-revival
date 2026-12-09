@@ -6,7 +6,7 @@ from pnw.seattle_places import corridor_path, freeway_data, freeway_lines, stree
 from pnw.regional_scenery import database_path
 from pnw.terrain import location
 from pnw.road_signals import GREEN,AMBER
-from pnw.vehicle_impact import Body, collide, contact
+from pnw.vehicle_impact import Body, blocks_pull, collide, contact
 
 MAX_DRIVE_STEP=.1
 ROUTE_MATCH_METERS=.5
@@ -698,8 +698,15 @@ class Traffic:
                     if not margin-.2<ahead<22 or not -other.length-1<approaching<22:continue
                     other_speed=math.hypot(other.vx,other.vz)
                     committed=abs(approaching)<other.length+1.
-                    if other_speed>.35 and (committed or approaching/other_speed+.25<ahead/max(1.,speed)):
-                        clearance=min(clearance,ahead-margin)
+                    if not committed:
+                        if other_speed<=.35:continue
+                        lead=ahead/max(1.,speed)-approaching/other_speed
+                        if lead<-.25:continue
+                        # Simultaneous arrivals must agree on one winner even
+                        # when several through roads cross at the same node.
+                        if lead<=.25 and isinstance(other_key,tuple) and isinstance(other_key[0],int) and key<other_key:
+                            continue
+                    clearance=min(clearance,ahead-margin)
         return clearance
 
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,recovery_roads=None,recovery_walls=()):
@@ -904,10 +911,10 @@ class Traffic:
                 tow=Tow(route,station,lane,key[0],network,self.by_cell,body)
                 self.tows[key]=tow
             if tow:
-                def blocked(probe):
-                    if player and abs(player.elevation-probe.elevation)<2.7 and contact(probe,player):return True
+                def blocked(probe,previous_pose=None):
+                    if player and blocks_pull(previous_pose,probe,player):return True
                     cx,cz=cell(probe)
-                    return any(k!=key and abs(other.elevation-probe.elevation)<2.7 and contact(probe,other)
+                    return any(k!=key and blocks_pull(previous_pose,probe,other)
                                for u in range(cx-1,cx+2) for v in range(cz-1,cz+2)
                                for k,other in space.get((u,v),{}).items())
                 staging=tow.truck is None

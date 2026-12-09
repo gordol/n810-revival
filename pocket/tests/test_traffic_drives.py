@@ -24,6 +24,22 @@ def distance_on_route(route, x, z):
 
 
 class TrafficDriveTests(unittest.TestCase):
+    def test_simultaneous_crossing_traffic_yields_until_the_winner_clears(self):
+        from pnw.vehicle_impact import Body
+        a,b=(12,0,1),(22,0,1)
+        north=Body(0.,-14.,0.,0.,10.,0.,1500.,2.,.95)
+        east=Body(-14.,0.,math.pi/2,10.,0.,0.,1500.,2.,.95)
+        def clearance(key,car,peer,other):
+            cell=(math.floor(other.x/20),math.floor(other.z/20))
+            return traffic.Traffic.crossing_clearance({cell:{peer:other}},key,car.x,car.z,0.,
+                       car.heading,math.hypot(car.vx,car.vz),car.length,math.inf)
+        limits=[clearance(a,north,b,east),clearance(b,east,a,north)]
+        self.assertEqual(sum(math.isfinite(value) for value in limits),1)
+        north.z,north.vz=0.,0.
+        self.assertLess(clearance(b,east,a,north),14.)
+        north.z=8.
+        self.assertEqual(clearance(b,east,a,north),math.inf)
+
     def test_destination_autopilot_stops_for_red_then_turns_and_parks(self):
         from pnw.outings import StreetRide
         from pnw.road_signals import GREEN,RED
