@@ -190,7 +190,7 @@ def prepare(launch=False):
         install(target)
 
 
-def install(target, region=None):
+def install(target, region=None, *, road_region=None):
     with tempfile.TemporaryDirectory(dir=target.parent) as work:
         folder = Path(work)
         database = folder / 'region.sqlite'
@@ -221,14 +221,15 @@ def install(target, region=None):
                 raise SystemExit('Regional feature export failed.')
         if not trip_region and not all(counts[k] for k in ('building', 'place', 'tree')):
             raise SystemExit(f'Incomplete regional extract: {counts}')
-        add_airport_roads(region, folder, database)
-        add_regional_roads(region,folder,database)
+        road_region = road_region or region
+        add_airport_roads(road_region, folder, database)
+        add_regional_roads(road_region,folder,database)
         add_woodland(region,folder,database)
         add_berry_fields(region,folder,database)
         add_ground_cover(region,folder,database)
         bake_utilities(region,folder,database)
-        add_footways(region,folder,database)
-        bake_traffic(region,folder,database)
+        add_footways(road_region,folder,database)
+        bake_traffic(road_region,folder,database)
         from bake_bridge_approaches import bake_approaches
         bake_approaches(database)
         with sqlite3.connect(database) as db:

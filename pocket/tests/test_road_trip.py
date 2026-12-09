@@ -49,12 +49,33 @@ class TripTests(unittest.TestCase):
             info=source.stat()
             (graph/'source.json').write_text(json.dumps(dict(path=str(source),size=info.st_size,mtime_ns=info.st_mtime_ns)))
             points=[(100000.,0.),(104000.,4000.)]
-            with patch('trip_scenery.subprocess.run') as extract, patch('prepare_region.install',side_effect=lambda target,region:target.touch()) as bake:
+            with patch('trip_scenery.subprocess.run') as extract, patch('prepare_region.install',side_effect=lambda target,**kwargs:target.touch()) as bake:
                 first=for_trip(points,graph)
                 source.unlink()
                 self.assertEqual(for_trip(points,graph),first)
             bake.assert_called_once()
-            extract.assert_called_once()
+            self.assertEqual(extract.call_count,2)
+            self.assertNotEqual(bake.call_args.kwargs['region'],bake.call_args.kwargs['road_region'])
+
+    def test_offered_alternates_and_detours_get_road_coverage(self):
+        from trip_scenery import for_trip, corridor
+        selected=[(100000.,0.),(140000.,0.)]
+        alternate=[selected[0],(120000.,32000.),selected[-1]]
+        shapes=[]
+        def run(cmd,check):
+            if cmd[1]=='extract':
+                shapes.append(json.loads(cmd[3].read_text()))
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            source=root/'map.pbf'
+            source.touch()
+            graph=root/'graph'
+            graph.mkdir()
+            with patch('trip_scenery.subprocess.run',side_effect=run) as osmium, patch('prepare_region.install') as bake:
+                for_trip(selected,graph,source,alternates=[alternate])
+            self.assertEqual(shapes,[corridor(selected,3),corridor(alternate,3),corridor(selected)])
+            self.assertEqual(osmium.call_args.args[0][1],'merge')
+            self.assertEqual(bake.call_args.kwargs['road_region'].name,'roads.pbf')
 
     def test_timed_file_sets_cruise_and_lane_without_moving_to_schedule(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -156,7 +156,8 @@ def plan(args,root):
         from trip_scenery import for_trip
         from trip_canopy import prepare_canopy
         points = [p[1:] for p in geometry]
-        scenery = for_trip(points, pack, args.source)
+        alternates = [[p[1:] for p in itinerary(other)] for other in trips if other is not trip]
+        scenery = for_trip(points, pack, args.source, alternates=alternates)
         prepare_canopy(points)
         args.scenery_output.write_text(str(scenery))
     if args.routing_output:
