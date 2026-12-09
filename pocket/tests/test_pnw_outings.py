@@ -1175,9 +1175,11 @@ class OutingTests(unittest.TestCase):
             car=pnw.StreetRide('car')
         car.x=car.z=car.heading=0.
         self.assertFalse(on_road(car.x,car.z))
-        for _ in range(20):car.advance(.1,(0,-1))
+        # Allow the stock sedan to reach 10 m/s from rest at 3.5 m/s².
+        for _ in range(30):car.advance(.1,(0,-1))
         self.assertGreater(car.speed,10.)
         self.assertGreater(car.z,10.)
+        self.assertFalse(on_road(car.x,car.z))
 
     def test_car_stays_below_bridge_unless_it_enters_on_approach(self):
         from pnw.seattle_places import BridgeRoads,overpasses
