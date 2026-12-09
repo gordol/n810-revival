@@ -154,7 +154,10 @@ def plan(args,root):
     geometry = itinerary(trip)
     if getattr(args, 'scenery_output', None):
         from trip_scenery import for_trip
-        scenery = for_trip([p[1:] for p in geometry], pack, args.source)
+        from trip_canopy import prepare_canopy
+        points = [p[1:] for p in geometry]
+        scenery = for_trip(points, pack, args.source)
+        prepare_canopy(points)
         args.scenery_output.write_text(str(scenery))
     if args.routing_output:
         args.routing_output.write_text(str(pack))

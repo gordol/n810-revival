@@ -1055,8 +1055,10 @@ class ExploreMenu(HikeMenu):
             self.departures=dict(board_entries())
             return ('Departure board','',*self.departures,'','Back')
         if self.group=='Credits':
-            return ('Credits','','Seattle map data','© OpenStreetMap contributors',
-                    'Open Database License (ODbL)','openstreetmap.org/copyright','','Back')
+            return ('Credits','','Map data','© OpenStreetMap contributors',
+                    'Open Database License (ODbL)','openstreetmap.org/copyright','',
+                    'Satellite tree cover sampled from','ESA WorldCover 2021 © ESA WorldCover project',
+                    'CC BY 4.0 · doi.org/10.5281/zenodo.7254221','','Back')
         if v.party:return ('Explore','Local trails and activities','Credits','Back')
         if self.group:return (self.group,'',*self.groups[self.group],'','Back',v.travel_error[:width])
         return ('Explore','',*self.groups,'Credits','','Return to Ohanapecosh' if v.regional else 'Back',v.travel_error[:width])

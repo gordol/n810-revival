@@ -931,11 +931,14 @@ class Neighborhood:
             street_name_signs(nearby,x,z,ground,face,min(16000,240000-vertex_count()))
         # Reserve crowns in each occupied tile before close-up detail can
         # exhaust the mesh. A dense stand should thin across its whole area.
+        from pnw import worldcover
+        canopy_folder=worldcover.directory()
         woodland={}
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
             rows=self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='woodland'",(tx,tz))
             points=[point for (blob,) in rows for point in json.loads(zlib.decompress(blob))]
+            if not points:points=worldcover.trees(canopy_folder,tx,tz)
             if points:woodland[tx,tz]=points
         weights={cell_key:4 if cell_key in nearby else 1 for cell_key in woodland}
         total=sum(weights.values())

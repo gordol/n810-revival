@@ -1,4 +1,4 @@
-"""Offline street routing and location labels for the Puget Sound HUD."""
+"""Offline street routing and location labels for the driving HUD."""
 from functools import lru_cache
 import heapq
 import json
@@ -33,7 +33,16 @@ def neighborhood(tile_x,tile_z):
     if distance<1350:return name
     distance,name=min(((math.dist(here,pt),name) for name,kind,pt in localities()
                        if kind in ('city','town','village')),default=(math.inf,''))
-    return 'Near '+name if distance<5000 else 'Puget Sound region'
+    if distance<5000:return 'Near '+name
+    from pnw.destination_search import routing_pack
+    pack=routing_pack()
+    if pack.parent.parent.name=='regions':
+        return pack.parent.name.replace('-',' ').title()
+    spacing=layout('sound')[2]
+    nx,nz=GRIDS['sound'][-2:]
+    if abs(here[0])<=nx//2*spacing and abs(here[1])<=nz//2*spacing:
+        return 'Puget Sound region'
+    return 'Regional map'
 
 
 @lru_cache(maxsize=1)

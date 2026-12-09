@@ -68,6 +68,11 @@ Seattle landmarks, building footprints, and the delivery route use map data
 In the game, open **Explore → Credits**. The [Seattle asset notes](graphics/assets/seattle/README.md)
 identify the source features and how the extracts were prepared.
 
+Road-trip preparation uses GDAL to cache tree-cover samples along the route.
+The renderer uses these samples in cells with no mapped OSM woodland.
+The samples are derived from [ESA WorldCover 2021 v200](https://doi.org/10.5281/zenodo.7254221),
+© ESA WorldCover project, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ### Family launcher on Termux or a laptop
 
 From the repository root run `make family`. Use `make family EXTRA="--offline"` to
