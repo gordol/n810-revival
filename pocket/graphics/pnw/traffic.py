@@ -510,6 +510,15 @@ def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,cl
     return clearance
 
 
+def same_traffic_level(deck,body,height):
+    other=getattr(body,'deck',None)
+    # Traffic tagged -1 follows terrain. Two vehicles on that surface can
+    # be at very different altitudes within a single braking distance.
+    if other is not None and (other==deck or (other==-1 and deck is None)):
+        return True
+    return abs(body.elevation-height)<=2.7
+
+
 def following_speed(speed,pace,gap):
     closing=max(0.,speed-pace)
     safe=math.sqrt(max(0.,pace**2+5.*(gap-.65*closing)))
@@ -806,6 +815,9 @@ class Traffic:
                 if lane_height:
                     level=lane_height(body.x,body.z,getattr(body,'lane_heading',body.heading),getattr(body,'deck',None))
                     if abs(level-body.elevation)>.45+.4*math.dist(old,(body.x,body.z)):
+                        # The streamed surface itself may have changed since impact.
+                        # Anchor the wreck to its last supported point on this deck.
+                        body.elevation=lane_height(*old,getattr(body,'lane_heading',body.heading),getattr(body,'deck',None))
                         body.x,body.z=old
                         body.vx=body.vz=body.spin=0.
                     else:body.elevation=level
@@ -1243,7 +1255,7 @@ class Traffic:
         for group in (self.bodies.values(),self.wrecks.values(),parked):
             for body in group:
                 if math.hypot(body.x-road.x,body.z-road.z)>max(rear_reach,horizon+35.)+body.length:continue
-                if (deck is None or deck<0 or deck!=getattr(body,'deck',None)) and abs(body.elevation-height)>2.7:continue
+                if not same_traffic_level(deck,body,height):continue
                 best=math.inf
                 candidate=None
                 for j in range(lo,hi):
@@ -1346,8 +1358,7 @@ class Traffic:
         for group in (self.bodies.values(),self.wrecks.values(),parked):
             for body in group:
                 if math.hypot(body.x-road.x,body.z-road.z)>reach+body.length:continue
-                same_deck=deck is not None and deck>=0 and deck==getattr(body,'deck',None)
-                if not same_deck and abs(body.elevation-height)>2.7:continue
+                if not same_traffic_level(deck,body,height):continue
                 sn,cs=math.sin(body.heading),math.cos(body.heading)
                 for x,z,dx,dz,span,start in lane:
                     ux,uz=body.x-x,body.z-z

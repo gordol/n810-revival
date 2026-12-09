@@ -6,6 +6,8 @@ static GLuint fleet_surface_program(void){
   "void main(){vec4 vertex=gl_Vertex;vec3 n=gl_Normal;vec2 hub=gl_MultiTexCoord0.xy;"
   "if(finish>=0 && hub.x>0.){mat2 roll=mat2(wheelTurn.x,wheelTurn.y,-wheelTurn.y,wheelTurn.x);"
   "vertex.yz=hub+roll*(vertex.yz-hub);n.yz=roll*n.yz;}"
+  // Move a damaged wheel as one piece about its axle, keeping it in its wheel well.
+  "if(crushAxle>0. && finish>=0 && hub.x>0.)vertex.z-=.65*max(0.,hub.y-crushAxle+.5);"
   "if(crushAxle>0. && finish>=0 && hub.x<=0.){float fold=max(0.,vertex.z-crushAxle+.5);"
   "vertex.z-=fold*.65;vertex.y+=min(fold,.9)*(.16+.15*cos(vertex.x*6.+vertex.z*9.));}"
   "vertex.y+=min(0.,vertex.z-2.7)*trailerGrade;at=vertex.xyz;eye=(gl_ModelViewMatrix*vertex).xyz;"

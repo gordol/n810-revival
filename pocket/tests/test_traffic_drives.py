@@ -208,6 +208,25 @@ class TrafficDriveTests(unittest.TestCase):
         car.x=26.
         self.assertLess(scene.driving_speed_limit(road,0.,(car,)),road.speed)
 
+    def test_autopilot_stops_behind_surface_traffic_on_a_grade(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        road=StreetRide('sports-car')
+        road.x,road.z,road.heading,road.speed=1.4,0.,0.,30.
+        road.shop_route=((0.,0.),(0.,500.))
+        road.toggle_autopilot()
+        road.toggle_autopilot_speed()
+        sim=traffic.Traffic()
+        leader=Body(1.4,100.,0.,0.,0.,0.,1500.,2.3,.95,elevation=8.)
+        leader.deck=44
+        self.assertEqual(sim.driving_speed_limit(road,0.,(leader,)),math.inf)
+        leader.deck=-1
+        for _ in range(250):
+            road.advance(.05,(0.,0.),sim.driving_speed_limit(road,.08*road.z,(leader,)))
+            self.assertLess(road.z,95.)
+        self.assertLess(road.speed,.1)
+        self.assertGreater(road.z,85.)
+
     def test_highway_lane_correction_does_not_trigger_a_brake_step(self):
         from pnw.road_autopilot import RouteDriver
         pilot=RouteDriver(((0.,0.),(0.,600.)),1.4,0.,0.,limit=55*.44704)
@@ -735,6 +754,16 @@ class TrafficDriveTests(unittest.TestCase):
         with patch.object(traffic,'traffic_tile',return_value=()),patch.object(traffic,'road_cells',return_value={}):
             sim.update(0.,0.,.1,80,lane_height=lambda x,z,h,d:11. if x<=2. else 0.)
         self.assertEqual((b.x,b.z,b.elevation,b.vx),(1.8,0.,11.,0.))
+
+    def test_stopped_wreck_settles_when_terrain_detail_loads(self):
+        from pnw.vehicle_impact import Body
+        sim=traffic.Traffic()
+        body=Body(0.,0.,0.,0.,0.,0.,1500.,2.,.95,elevation=30.)
+        body.deck=-1
+        sim.wrecks[(100,0,1)]=body
+        with patch.object(traffic,'traffic_tile',return_value=()),patch.object(traffic,'road_cells',return_value={}):
+            sim.update(0.,0.,.1,80,lane_height=lambda *_:8.)
+        self.assertEqual((body.x,body.z,body.elevation),(0.,0.,8.))
 
     def test_brake_pressure_and_horn_dodge(self):
         from pnw.outings import StreetRide
