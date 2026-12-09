@@ -476,15 +476,17 @@ class RoadSurfaceTests(unittest.TestCase):
         from pnw.regional_scenery import bridge_faces,mesh_writer
         from pnw.vehicle_impact import vehicle_wall_contacts
         ground=lambda *_:0.
-        for reverse in (False,True):
+        for reverse,shared in ((False,False),(True,False),(False,True),(True,True)):
             def span(owner,kind,half,a,b):
                 if reverse:a,b=b,a
                 return owner,kind,half,a,b,math.dist(a,b),8.,0.
             node=(0.,0.)
-            rows=[span(3,'motorway',7.75,(0.,-40.),node)]
+            outer=7.2 if shared else 5.4
+            rows=[span(3,'motorway',outer+2.35,(0.,-40.),node)]
             intervals=((0.,10.),(10.,20.),(20.,40.),(40.,90.))
             for side in (-1,1):
-                rows.extend(span(5+side,'motorway_link',4.15,(side*.1*a,a),(side*.1*b,b))
+                half=7.75 if shared and side<0 else 4.15
+                rows.extend(span(5+side,'motorway_link',half,(side*.1*a,a),(side*.1*b,b))
                             for a,b in (intervals[::-1] if reverse else intervals))
             with patch('pnw.seattle_places.bridge_spans',return_value=rows):
                 roads=BridgeRoads(ground)
@@ -492,10 +494,10 @@ class RoadSurfaceTests(unittest.TestCase):
             bridge_faces(roads,rows,ground,mesh_writer(mesh))
             walls=StreetObstacles(mesh,len(mesh)//7)
             for side in (-1,1):
-                roads.deck,roads.last_height,roads.last_position=3,8.,(side*5.4,-2.)
+                roads.deck,roads.last_height,roads.last_position=3,8.,(side*outer,-2.)
                 for i in range(100):
                     z=-2.+i*.32
-                    x=side*(5.4+max(0.,z)*.03)
+                    x=side*(outer+max(0.,z)*.03)
                     self.assertTrue(roads.move_supported(x,z,0.,1.,5+side))
                     self.assertAlmostEqual(roads.last_height,8.)
                     self.assertAlmostEqual(walls.top_surface(walls.pavement,x,z),8.,msg=(reverse,side,x,z))

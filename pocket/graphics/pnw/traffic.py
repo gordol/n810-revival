@@ -344,9 +344,7 @@ def demand(x,z,hour):
     return (1.-.65*overnight)*(1.+urban*peak)
 
 
-def road_connections(direction,route,network,index=-1,by_cell=None):
-    if index==-1 and hasattr(route,'circle_exit'):
-        return route.circle_exit,()
+def road_options(direction,route,network,index,by_cell):
     spans,ends,_=route
     ax,az,dx,dz,start,_,_=spans[index]
     length=ends[index]-start
@@ -375,19 +373,37 @@ def road_connections(direction,route,network,index=-1,by_cell=None):
                     outgoing==route.continuation and i==0 or route.local and alignment<-.99)):continue
             turn=math.atan2(dz*ex-dx*ez,alignment)
             candidates.append((-alignment,outgoing,station,turn,lanes))
+    return candidates
+
+
+def forward_lane_groups(direction,route,index,candidates,network):
+    """Lanes feeding each forward branch; one option lane can serve both."""
+    incoming=route[0][index][5]
+    if not (route.motorway or direction<2) or incoming<2 or len(candidates)!=2:return ()
+    if any(not 0<n<incoming or station!=0. or abs(turn)>=math.pi/4
+           for _,_,station,turn,n in candidates):return ()
+    right,left=sorted(candidates,key=lambda c:-c[3])
+    overlap=right[4]+left[4]-incoming
+    if right[3]-left[3]<=.001 or overlap not in (0,1):return ()
+    # A shared exit lane needs a continuing highway. A highway ending at
+    # two surface roads does not establish how their turn lanes are signed.
+    if overlap and not any(network[c[1]].motorway for c in candidates):return ()
+    return ((right[1],range(right[4])),(left[1],range(incoming-left[4],incoming)))
+
+
+def road_connections(direction,route,network,index=-1,by_cell=None):
+    if index==-1 and hasattr(route,'circle_exit'):return route.circle_exit,()
+    candidates=road_options(direction,route,network,index,by_cell)
     if not candidates:return None,()
     default=min(candidates)[1:3]
-    incoming=spans[index][5]
-    # Scenery packs retain the directed lane counts but omit turn:lanes. Only
-    # infer a fork where every lane has a distinct forward continuation.
-    if ((route.motorway or direction<2) and incoming>=2 and len(candidates)==2
-            and all(lanes>0 and station==0 and abs(turn)<math.pi/4 for _,_,station,turn,lanes in candidates)
-            and sum(c[4] for c in candidates)==incoming):
-        branches=sorted(candidates,key=lambda c:-c[3])
-        if branches[0][3]-branches[1][3]>.001:
-            return default,tuple((outgoing,lane) for _,outgoing,_,_,lanes in branches
-                                 for lane in range(lanes))
-    return default,()
+    groups=forward_lane_groups(direction,route,index,candidates,network)
+    if not groups:return default,()
+    # Where one lane can take either branch, ambient through traffic follows
+    # the straighter branch. A navigated vehicle uses its selected itinerary.
+    lanes={}
+    for outgoing,indices in sorted(groups,key=lambda group:group[0]==default[0]):
+        for idx in indices:lanes[idx]=(outgoing,idx-indices.start)
+    return default,tuple(lanes[i] for i in range(route[0][index][5]))
 
 
 def next_road(direction,route,network,index=-1,by_cell=None):
@@ -414,8 +430,9 @@ def fork_entrances(network,by_cell):
             lx,lz,_=point(left_road,distance,lane_offset((left_count-1)/2))
             if math.hypot(rx-lx,rz-lz)>=width:break
         if distance>0:
-            entrances[right]=(left_count*1.8,distance)
-            entrances[left]=(-right_count*1.8,distance)
+            incoming=route[0][-1][5]
+            entrances[right]=((incoming-right_count)*1.8,distance)
+            entrances[left]=(-(incoming-left_count)*1.8,distance)
     return entrances
 
 
@@ -1352,7 +1369,7 @@ class Traffic:
         candidates={direction for cell in nearby for direction in self.by_cell.get(cell,())}
         for direction in sorted(candidates):
             path=self.network[direction]
-            if not path.motorway:continue
+            if not path.motorway and direction not in self.entrances:continue
             spans,ends,cells=path
             for first in sorted({i for cell in nearby for i in cells.get(cell,())}):
                 x,z,_,_,_,lanes,deck=spans[first]
@@ -1423,17 +1440,19 @@ class Traffic:
         else:
             source=self.network.get(direction)
             if not source:return None
-            turn,fork=road_connections(direction,source,self.network,by_cell=self.by_cell)
-            if fork:
-                for outgoing in dict.fromkeys(key for key,_ in fork):
+            candidates=road_options(direction,source,self.network,-1,self.by_cell)
+            groups=forward_lane_groups(direction,source,-1,candidates,self.network)
+            if groups:
+                for outgoing,lanes in groups:
                     branch=self.network[outgoing]
                     x,z,dx,dz,_,_,_=branch[0][0]
                     end=(x+dx*branch[1][0],z+dz*branch[1][0])
                     if math.dist(a,(x,z))<=ROUTE_MATCH_METERS and math.dist(b,end)<=ROUTE_MATCH_METERS:
-                        lanes=[i for i,(key,_) in enumerate(fork) if key==outgoing]
-                        return range(lanes[0],lanes[-1]+1),-lanes[0],True
+                        return lanes,-lanes.start,True
                 return None
-            if not turn or turn[1]:return None
+            if not candidates:return None
+            turn=min(candidates)[1:3]
+            if turn[1]:return None
             new=self.network[turn[0]][0][0]
             merge=self.approaches.get(direction)
             if merge and merge[0]==turn[0]:

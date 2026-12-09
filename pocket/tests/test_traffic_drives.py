@@ -221,6 +221,33 @@ class TrafficDriveTests(unittest.TestCase):
                 if side==right and lane>1:adjacent-=1
                 self.assertAlmostEqual(ride.autopilot.lane_target,5.4-3.6*adjacent)
 
+    def test_shared_freeway_exit_lane_reaches_either_branch_with_a_car_alongside(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        start,node,through,exit_end=(0.,0.),(0.,300.),(0.,550.),(83.,550.)
+        paths={7:traffic.make_route([start,node],lane_count=5,motorway=True),
+               8:traffic.make_route([node,through],lane_count=4,motorway=True),
+               9:traffic.make_route([node,exit_end],lane_count=2)}
+        sim=traffic.Traffic()
+        sim.network=paths
+        sim.by_cell={cell:list(paths) for path in paths.values() for cell in path[2]}
+        sim.entrances=traffic.fork_entrances(paths,sim.by_cell)
+        self.assertAlmostEqual(sim.entrances[8][0],-1.8)
+        self.assertAlmostEqual(sim.entrances[9][0],5.4)
+        _,ambient=traffic.road_connections(7,paths[7],paths)
+        self.assertEqual(ambient,((9,0),(8,0),(8,1),(8,2),(8,3)))
+        for branch,receiving in ((through,0),(exit_end,1)):
+            with self.subTest(branch=branch):
+                ride=StreetRide('sports-car',planned=True)
+                ride.shop_route=(start,node,branch)
+                ride.x,ride.z,ride.heading,ride.speed=3.6,274.,0.,16.
+                ride.toggle_autopilot()
+                beside=Body(7.2,274.,0.,0.,16.,0.,1500.,2.25,.95)
+                sim.choose_passing_lane(ride,0.,(beside,),2.25)
+                self.assertAlmostEqual(ride.autopilot.lane_target,3.6)
+                self.assertEqual(ride.autopilot.continuing_lane,(1,receiving))
+                self.assertEqual(ride.autopilot.merge_speed,math.inf)
+
     def test_lane_added_by_a_parallel_merge_stays_with_its_approach(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

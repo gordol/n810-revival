@@ -1330,7 +1330,12 @@ class BridgeRoads:
             arms.append((span[2],owner,first,(other[0]-node[0])/span[5],(other[1]-node[1])/span[5]))
         main,left,right=sorted(arms,reverse=True)
         if max(heights)-min(heights)>=.85:return
-        if main[0]<=max(left[0],right[0]) or abs(main[0]-left[0]-right[0])>1.5:return
+        if main[0]<=max(left[0],right[0]):return
+        # At an option lane the two outgoing widths count one lane twice.
+        excess=left[0]+right[0]-main[0]
+        lanes=[max(1,round((arm[0]-.55)/1.8)) for arm in (main,left,right)]
+        shared=lanes[1]+lanes[2]==lanes[0]+1
+        if abs(excess-(1.8 if shared else 0.))>1.5:return
         if any(main[3]*arm[3]+main[4]*arm[4]>-.90 for arm in (left,right)):return
         spread=left[3]*right[4]-left[4]*right[3]
         if abs(spread)<.001:return
