@@ -618,41 +618,53 @@ class TunnelTests(unittest.TestCase):
         self.assertGreater(abs(wreck.x)-wreck.radius,3.)
         self.assertIsNone(contact(wreck,bumper))
 
-    def test_blocked_tow_dispatches_helper_and_releases_the_lane(self):
-        from pnw.traffic import Traffic
-        from pnw.vehicle_impact import StreetObstacles
-        route=make_route([(0.,0.),(0.,200.)],lane_count=1,decks={})
-        sim=Traffic()
-        key=(50,0,9)
-        wreck=Body(0.,65.,0.,0.,0.,0.,1500.,2.,.95)
-        wreck.deck,wreck.parked_at,wreck.crash_station=-1,0.,(65.,0)
-        sim.wrecks[key]=wreck
-        tow=Tow(route,65.,0,50,{50:route},{(0,0):[50]},wreck)
-        tow.station=tow.hitch+1.
-        tow.truck=Body(0.,65.+tow.station,0.,0.,0.,0.,3100.,2.6,1.05)
-        tow.hauling,tow.hook_angle=True,0.
-        sim.tows[key]=tow
-        # The tractor cannot pull forward or back its load out.
-        barriers=[Body(0.,z,0.,0.,0.,0.,1500.,2.,.95) for z in (60.7,75.6)]
-        roads=SimpleNamespace(live_height=lambda *_:0.,outgoing_lane_taper=lambda *_:None)
-        walls=[StreetObstacles([],0)]
-        staged=False
-        with (patch('pnw.traffic.prepare_window',return_value=({50:route},{(0,0):[50]},[],frozenset({50}))),
-              patch('pnw.traffic.demand',return_value=0.),
-              patch('pnw.regional_roads.nearby',return_value=[(0.,0.,0.,200.,40000.,3.)]),
-              patch('pnw.inland_water.wet',return_value=False)):
-            for tick in range(400):
-                sim.update(0.,65.,tick*.1,160,parked=barriers,lane_height=roads.live_height,
-                           recovery_roads=roads,recovery_walls=walls)
-                if tow.winch_anchor:
-                    staged=True
-                    self.assertIsNotNone(tow.truck)
-                if key not in sim.tows:break
-        self.assertTrue(staged)
-        self.assertIs(sim.wrecks[key],wreck)
-        self.assertTrue(wreck.recovered)
-        self.assertGreater(abs(wreck.x)-wreck.radius,3.)
-        self.assertFalse(sim.pickup_space)
+    def test_blocked_tows_clear_adjacent_lanes_after_a_pileup(self):
+        from pnw.traffic import Traffic,lane_offset,point
+        from pnw.vehicle_impact import StreetObstacles,contact
+        for count,width in ((1,3.),(2,4.5)):
+            with self.subTest(lanes=count):
+                route=make_route([(0.,0.),(0.,200.)],lane_count=count,decks={})
+                sim=Traffic()
+                barriers=[]
+                jobs=[]
+                for lane in range(count):
+                    key=(50,lane,9)
+                    x,z,_=point(route,65.,lane_offset(lane))
+                    wreck=Body(x,z,0.,0.,0.,0.,1500.,2.,.95)
+                    wreck.deck,wreck.parked_at,wreck.crash_station=-1,0.,(65.,lane)
+                    sim.wrecks[key]=wreck
+                    tow=Tow(route,65.,lane,50,{50:route},{(0,0):[50]},wreck)
+                    tow.station=tow.hitch+1.
+                    tow.truck=Body(x,z+tow.station,0.,0.,0.,0.,3100.,2.6,1.05)
+                    tow.hauling,tow.hook_angle=True,0.
+                    sim.tows[key]=tow
+                    jobs.append((key,tow,wreck))
+                    # The queue has closed onto the rear bumper. A second vehicle
+                    # keeps the towing rig from pulling ahead in either lane.
+                    barriers.extend(Body(x,bz,0.,0.,0.,0.,1500.,2.,.95) for bz in (61.1,75.6))
+                roads=SimpleNamespace(live_height=lambda *_:0.,outgoing_lane_taper=lambda *_:None)
+                walls=[StreetObstacles([],0)]
+                staged=set()
+                with (patch('pnw.traffic.prepare_window',return_value=({50:route},{(0,0):[50]},[],frozenset({50}))),
+                      patch('pnw.traffic.demand',return_value=0.),
+                      patch('pnw.regional_roads.nearby',return_value=[(0.,0.,0.,200.,40000.,width)]),
+                      patch('pnw.inland_water.wet',return_value=False)):
+                    for tick in range(400):
+                        sim.update(0.,65.,tick*.1,160,parked=barriers,lane_height=roads.live_height,
+                                   recovery_roads=roads,recovery_walls=walls)
+                        for key,tow,wreck in jobs:
+                            if tow.winch_anchor:
+                                staged.add(key)
+                                self.assertIsNotNone(tow.truck)
+                        if count>1:self.assertIsNone(contact(jobs[0][2],jobs[1][2]))
+                        if not sim.tows:break
+                self.assertFalse(sim.tows)
+                self.assertFalse(sim.pickup_space)
+                for key,tow,wreck in jobs:
+                    self.assertIn(key,staged)
+                    self.assertIs(sim.wrecks[key],wreck)
+                    self.assertTrue(wreck.recovered)
+                    self.assertGreater(abs(wreck.x)-wreck.radius,width)
 
     def test_tow_stages_at_the_wreck_after_a_long_slide(self):
         from pnw.traffic import Traffic
