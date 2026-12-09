@@ -430,6 +430,15 @@ class TunnelTests(unittest.TestCase):
         self.assertGreater(wreck.z,90.)
         self.assertTrue(all(0<=b-a<.61 for a,b in zip(positions,positions[1:])))
 
+    def test_tow_recovers_wreck_pushed_past_the_last_station(self):
+        route=make_route([(0,0),(0,100)],lane_count=1)
+        wreck=Body(0,100.15,0,0,0,0,1500,2,.95)
+        tow=Tow(route,100.15,0,50,{50:route},{(0,0):[50]},wreck)
+        for _ in range(600):
+            if tow.step(wreck,.1,None,lambda truck:False):break
+        else:self.fail('Tow never cleared the dead end')
+        self.assertLess(wreck.z,15.)
+
     def test_traffic_dispatches_and_releases_the_wreck_and_truck(self):
         from pnw.traffic import Traffic
         route=make_route([(0.,0.),(0.,100.)],lane_count=1,decks={((0.,0.),(0.,100.)):4})

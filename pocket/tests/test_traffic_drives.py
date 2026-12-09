@@ -391,6 +391,22 @@ class TrafficDriveTests(unittest.TestCase):
         network[20000001]=traffic.make_route([(0,0),(0,90)],lane_count=2)
         self.assertEqual(traffic.next_road(approach.direction,approach,network),(20000001,0.))
 
+    def test_ramp_and_mainline_merge_across_a_shared_submetre_stub(self):
+        import zlib
+        deck={((20,-100),(0,0)):7}
+        with patch.object(traffic,'mapped_decks',return_value=deck):
+            ramp,=traffic.mapped_paths(301,5,zlib.compress(b'[[20,-100],[0,0],[-0.1,0]]'))
+            main,=traffic.mapped_paths(302,273,zlib.compress(b'[[-4,-100],[0,0],[-0.1,0]]'))
+            joined,=traffic.mapped_paths(303,277,zlib.compress(b'[[-0.1,0],[0,100]]'))
+        self.assertEqual(ramp[0][-1][6],7)
+        network={r.direction:r for r in (main,ramp,joined)}
+        cells={cell:list(network) for r in network.values() for cell in r[2]}
+        for r in (main,ramp):
+            self.assertEqual(traffic.next_road(r.direction,r,network),(joined.direction,0.))
+        approaches=traffic.merge_approaches(network,cells)
+        self.assertEqual(approaches[ramp.direction][:2],(joined.direction,0))
+        self.assertEqual(approaches[main.direction][:2],(joined.direction,1))
+
     def test_freeway_fork_preserves_four_lanes_across_two_branches(self):
         from pnw.vehicle_impact import Body
         approach=traffic.make_route([(0.,-250.),(0.,0.)],lane_count=4,motorway=True)

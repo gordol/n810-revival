@@ -77,6 +77,8 @@ class Tow:
     """Back up to the disabled car, hook it, then haul it along its mapped lane."""
     def __init__(self,route,station,lane,direction,network,by_cell,wreck):
         from pnw.traffic import next_road
+        # An impact can push the recorded station beyond the last mapped segment.
+        station=max(0.,min(station,route[1][-1]))
         first,origin_station=route,station
         self.legs=[]
         self.length=0.

@@ -137,6 +137,21 @@ def mapped_paths(way,directions,blob):
     count=directions&3
     lanes=((directions&255)>>2) if count==1 else 0
     points=[p for i,p in enumerate(points) if not i or p!=points[i-1]]
+    decks=mapped_decks()
+    # A sub-tolerance edge at a junction has no reliable tangent after map
+    # quantization. Keep the endpoint for connectivity and the long edge's deck.
+    if len(points)>2 and (math.dist(*points[:2])<=.25 or math.dist(*points[-2:])<=.25):
+        aliases={}
+        while len(points)>2 and math.dist(*points[:2])<=.25:
+            a,b,c=map(tuple,points[:3])
+            aliases[a,c]=aliases[c,a]=decks.get((b,c),-1)
+            del points[1]
+        while len(points)>2 and math.dist(*points[-2:])<=.25:
+            a,b,c=map(tuple,points[-3:])
+            aliases[a,c]=aliases[c,a]=aliases.get((a,b),decks.get((a,b),-1))
+            del points[-2]
+        from collections import ChainMap
+        decks=ChainMap(aliases,decks)
     result=[]
     for i in range(count):
         line=points if i==0 else points[::-1]
@@ -149,7 +164,7 @@ def mapped_paths(way,directions,blob):
             dot=(b[0]-a[0])*(c[0]-b[0])+(b[1]-a[1])*(c[1]-b[1])
             if dot < -.65*math.dist(a,b)*math.dist(b,c):cuts.append(j)
         for end in (*cuts,len(line)-1):
-            route=make_route(line[start:end+1],lane_count=lanes,decks=mapped_decks(),
+            route=make_route(line[start:end+1],lane_count=lanes,decks=decks,
                              motorway=bool(directions&256),local=bool(directions&512))
             route.direction=direction if not start else (start<<40) | direction
             if end<len(line)-1:route.continuation=(end<<40) | direction
@@ -323,7 +338,7 @@ def road_connections(direction,route,network,index=-1,by_cell=None):
     nearby=network if by_cell is None else {key for cell in cells for key in by_cell.get(cell,())}
     candidates=[]
     for outgoing in nearby:
-        parts,_,index_cells=network[outgoing]
+        parts,out_ends,index_cells=network[outgoing]
         if network[outgoing].local and not route.local:continue
         for i in {i for cell in cells for i in index_cells.get(cell,())}:
             u,v,ex,ez,station,lanes,_=parts[i]
@@ -332,7 +347,7 @@ def road_connections(direction,route,network,index=-1,by_cell=None):
             if outgoing==direction and (index!=-1 or i!=0):continue
             if i and hasattr(network[outgoing],'circle_exit'):continue
             if outgoing<2 and not lanes:continue
-            if math.hypot(x-u,z-v)>.25:continue
+            if math.hypot(x-u,z-v)>.25 or out_ends[-1]-station<=.25:continue
             alignment=dx*ex+dz*ez
             # At the end of a two-way residential cul-de-sac the last
             # legal choice is to turn back onto the opposing lane.
@@ -388,10 +403,11 @@ def merge_approaches(network,by_cell):
     """Assign incoming carriageways their lanes where the road gains all their lanes."""
     groups={}
     for direction,road in network.items():
-        if not road.motorway or not road[0] or not road[0][-1][5]:continue
+        if not road[0] or not road[0][-1][5]:continue
         turn,fork=road_connections(direction,road,network,by_cell=by_cell)
         if not turn or fork or turn[1]!=0.:continue
         outgoing=turn[0]
+        if not network[outgoing].motorway:continue
         receiving=network[outgoing][0][0]
         dx,dz=road[0][-1][2:4]
         ux,uz=receiving[2:4]
