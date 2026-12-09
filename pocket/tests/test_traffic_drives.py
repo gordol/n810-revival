@@ -41,27 +41,35 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertEqual(clearance(b,east,a,north),math.inf)
 
     def test_stopped_through_car_makes_room_inside_its_lane_at_a_ramp(self):
+        from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body
         main_id,ramp_id=10000010,10000012
         main=traffic.make_route([(0.,0.),(0.,200.),(0.,600.)],lane_count=3,motorway=True)
         ramp=traffic.make_route([(30.,0.),(0.,200.)],lane_count=1)
-        sim=traffic.Traffic()
-        through,joining=(main_id,0,5),(ramp_id,0,7)
-        for key,path,station,offset in ((through,main,184.5,-1.8),(joining,ramp,ramp[1][-1]-12.,1.8)):
-            x,z,h=traffic.point(path,station,offset)
-            sim.cars[key]=station,0.,True
-            sim.bodies[key]=Body(x,z,h,0.,0.,0.,1500.,traffic.half_length(key[0]+key[2]),.95)
-            sim.offsets[key]=offset
-            sim.lanes[key]=0
-        with (patch.object(traffic,'traffic_tile',return_value=((main_id,main),(ramp_id,ramp))),
-              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
-            for tick in range(90):
-                sim.update(0.,200.,tick*.1,200.)
-                self.assertFalse(sim.wrecks)
-                self.assertEqual(len(sim.bodies),2)
-                self.assertIsNone(contact(*sim.bodies.values()))
-                self.assertGreaterEqual(sim.offsets[through],traffic.lane_offset(1)-.65)
-        self.assertTrue(all(key[0]==main_id and at>210. for key,(at,_,_) in sim.cars.items()))
+        driver=StreetRide('sports-car',planned=True)
+        driver.x,driver.z,driver.heading=-2.,184.5,0.
+        player=Body(driver.x,driver.z,0.,0.,0.,0.,1500.,2.25,.95)
+        for occupied in (False,True):
+            with self.subTest(player_beside_queue=occupied):
+                sim=traffic.Traffic()
+                through,joining=(main_id,0,5),(ramp_id,0,7)
+                for key,path,station,offset in ((through,main,184.5,-1.8),(joining,ramp,ramp[1][-1]-12.,1.8)):
+                    x,z,h=traffic.point(path,station,offset)
+                    sim.cars[key]=station,0.,True
+                    sim.bodies[key]=Body(x,z,h,0.,0.,0.,1500.,traffic.half_length(key[0]+key[2]),.95)
+                    sim.offsets[key]=offset
+                    sim.lanes[key]=0
+                with (patch.object(traffic,'traffic_tile',return_value=((main_id,main),(ramp_id,ramp))),
+                      patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
+                    for tick in range(90):
+                        beside=occupied and tick<12
+                        sim.update(0.,200.,tick*.1,200.,driver if beside else None,driver_height=0.)
+                        if beside:self.assertIsNone(contact(sim.bodies[through],player))
+                        self.assertFalse(sim.wrecks)
+                        self.assertEqual(len(sim.bodies),2)
+                        self.assertIsNone(contact(*sim.bodies.values()))
+                        self.assertGreaterEqual(sim.offsets[through],traffic.lane_offset(1)-.65)
+                self.assertTrue(all(key[0]==main_id and at>210. for key,(at,_,_) in sim.cars.items()))
 
     def test_destination_autopilot_stops_for_red_then_turns_and_parks(self):
         from pnw.outings import StreetRide
