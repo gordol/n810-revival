@@ -327,6 +327,29 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertAlmostEqual(roads.sample(x,z,terrain(x,z),True),y)
             self.assertAlmostEqual(roads.lane_height(x,z,0.,terrain(x,z),5),y)
 
+    def test_full_width_of_a_bridge_transitions_to_a_cross_sloping_road(self):
+        from pnw.seattle_places import bridge_sections
+        base=lambda x,z:0.
+        ground=lambda x,z:.4*x
+        spans=[(5,'motorway',6.,(0.,z),(0.,z+12.),12.,.055,0.) for z in (0.,12.,24.)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=spans):
+            roads=BridgeRoads(base,ground)
+        faces=[]
+        bridge_sections(spans,ground,lambda points,color,material=0.:faces.append((points,material)),
+                        lambda *a,**kw:None,{}.get,roads=roads)
+        asphalt=[face for face,material in faces if material==.249]
+        for x,y,z in asphalt[0]+asphalt[-1]:
+            if z in (0.,36.):self.assertAlmostEqual(y,ground(x,z)+.055)
+        for x in (-5.,0.,5.):
+            roads.deck=roads.last_position=roads.last_height=None
+            for z in (-.1,.1,12.,24.,35.9,36.1):
+                self.assertTrue(roads.move_supported(x,z,ground(x,z),.55))
+                if 0.<z<36.:
+                    self.assertEqual(roads.deck,5)
+                    self.assertAlmostEqual(roads.last_height,roads.lane_height(x,z,0.,ground(x,z),5))
+                else:self.assertIsNone(roads.deck)
+            self.assertLess(abs(roads.lane_height(x,18.,0.,ground(x,18.),5)),.31)
+
     def test_bridge_uses_surveyed_abutments_for_mesh_driver_and_traffic(self):
         flat=lambda x,z:0.
         surveyed=lambda x,z:32.+.05*z+.1*x

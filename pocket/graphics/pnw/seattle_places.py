@@ -894,7 +894,8 @@ def bridge_spans(height,include_region=True):
         for a,b in zip(path,path[1:]):
             length=math.dist(a,b)
             if length<.01:continue
-            steps=math.ceil(length/12.)
+            # Keep an interior cross-section between the two ground abutments.
+            steps=max(2 if len(path)==2 else 1, math.ceil(length/12.))
             prev=a;y=elevation(a,chain)
             for i in range(1,steps+1):
                 f=i/steps
@@ -1057,14 +1058,14 @@ def passage_pullout(station,length):
     return PULLOUT_WIDTH*max(0.,min(1.,(32.-distance)/16.))
 
 
-def pavement_bank(kind,x,z,nx,nz,half,level,ground):
+def pavement_bank(kind,x,z,nx,nz,half,level,ground,ground_end=False):
     """One transverse slope supports the asphalt, paint and wheels at a station."""
     blend=approach_crossfall(level,ground(x,z))
     if not blend:return 0.
     right=ground(x+nx*half,z+nz*half)
     left=ground(x-nx*half,z-nz*half)
     slope=(right-left)/(2.*half)
-    if kind!='footway':slope=max(-.05,min(.05,slope))
+    if kind!='footway' and not ground_end:slope=max(-.05,min(.05,slope))
     return blend*slope
 
 
@@ -1400,6 +1401,21 @@ class BridgeRoads:
                 return True
         return False
 
+    def ground_edge(self,bridge,node):
+        # Use the full surveyed crossfall at the join, then ease back to the
+        # normal deck bank over the first span. Never fit an elevated crossing.
+        spans=self.regional_spans[bridge]
+        return (len(spans)>1 and spans[0][1] not in ('tunnel','cut','footway')
+                and node in self.entries[bridge] and len(self.joins[node])==1)
+
+    def lane_profile(self,span,height):
+        bridge,kind,width,a,b,length,_,_=span
+        nx,nz=(b[1]-a[1])/length,(a[0]-b[0])/length
+        y,grade=self.fitted_span(span,height)[-2:]
+        first=pavement_bank(kind,*a,nx,nz,width,y,height,self.ground_edge(bridge,a))
+        last=pavement_bank(kind,*b,nx,nz,width,y+length*grade,height,self.ground_edge(bridge,b))
+        return y,grade,first,(last-first)/length
+
     def lane_height(self,x,z,heading,ground,deck=None,*,survey=None):
         if deck==-1:return ground
         # A vehicle on a crossing street stays below the elevated lanes.
@@ -1423,10 +1439,7 @@ class BridgeRoads:
                 # Survey elevation affects the deck height only after the lane matches in plan.
                 profile=self.lane_profiles.get(span) if survey is not None else None
                 if profile is None:
-                    y,grade=self.fitted_span(span,height)[-2:]
-                    first=pavement_bank(kind,ax,az,dz,-dx,width,y,height)
-                    last=pavement_bank(kind,bx,bz,dz,-dx,width,y+length*grade,height)
-                    profile=y,grade,first,(last-first)/length
+                    profile=self.lane_profile(span,height)
                     if survey is not None:self.lane_profiles[span]=profile
                 y,grade,first,bank_grade=profile
                 top=y+grade*along
@@ -1497,9 +1510,9 @@ class BridgeRoads:
                 at_join=any(self.deck in self.joins.get(pt,()) and math.dist((x,z),pt)<width+4
                             for pt in ((ax,az),(bx,bz)))
                 if not at_join and not (self.last_position and self.on_footprint(bridge,*self.last_position)):continue
-            y,grade=self.fitted_span(span,self.live_height)[-2:]
+            y,grade,first,bank_grade=self.lane_profile(span,self.live_height)
             top=y+grade*along
-            bank=pavement_bank(kind,ax+dx*along,az+dz*along,dz,-dx,width,top,self.live_height)
+            bank=first+bank_grade*along
             top+=bank*((x-ax)*dz-(z-az)*dx)
             if self.deck is None and abs(top-ground)>=.8:continue
             if self.deck is not None and bridge!=self.deck and abs(top-self.last_height)>=.85:continue
@@ -1689,8 +1702,15 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     extensions[side]=tuple(roads.driving_width(spans[i],d,side)-half for d in (0.,length))
                 else:
                     extensions[side]=tuple(passage_pullout(chain+d,total) if side==1 and kind=='tunnel' else 0. for d in (0.,length))
-        banks=(pavement_bank(kind,x,z,*edges[i],half,base,height),
-               pavement_bank(kind,ex,ez,*edges[i+1],half,base+length*grade,height))
+        if roads:
+            first_ground=roads.ground_edge(bridge,(x,z))
+            last_ground=roads.ground_edge(bridge,(ex,ez))
+        else:
+            exposed=not passage and len(spans)>1
+            first_ground=exposed and i==0 and abs(base-height(x,z))<.25
+            last_ground=exposed and i+1==len(spans) and abs(base+length*grade-height(ex,ez))<.25
+        banks=(pavement_bank(kind,x,z,*edges[i],half,base,height,first_ground),
+               pavement_bank(kind,ex,ez,*edges[i+1],half,base+length*grade,height,last_ground))
         def section_point(end,lateral,rise):
             px,pz,py=(ex,ez,base+length*grade) if end else (x,z,base)
             nx,nz=edges[i+end]
