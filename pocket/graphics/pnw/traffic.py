@@ -633,6 +633,32 @@ def following_speed(speed,pace,gap):
     return safe
 
 
+def crossing_speed(segment,body,sn,cs,speed,length,yield_at=math.inf):
+    """Brake before a moving vehicle occupies the same part of the planned lane."""
+    x,z,dx,dz,span,start=segment
+    sine=dx*cs-dz*sn
+    if abs(sine)<.45:return math.inf
+    pace=body.vx*sn+body.vz*cs
+    if pace<.5:return math.inf
+    ux,uz=body.x-x,body.z-z
+    along=(ux*cs-uz*sn)/sine
+    if not 0.<=along<=span:return math.inf
+    cross=(ux*dz-uz*dx)/sine
+    cosine=abs(dx*sn+dz*cs)
+    # Each bumper must clear the width projected onto its path.
+    half=length+(body.radius+.95*cosine)/abs(sine)
+    other_half=body.length+(.95+body.radius*cosine)/abs(sine)
+    distance=start+along
+    free=max(0.,distance-half)
+    # Compare occupancy intervals, allowing time to start from rest.
+    speed=max(0.,speed)
+    arrival=2.*free/(speed+math.sqrt(speed*speed+5.*free)) if free else 0.
+    if (cross+other_half)/pace+.6<arrival:return math.inf
+    clearing_speed=min(speed,5.) if math.isfinite(yield_at) else speed
+    if clearing_speed>.5 and (distance+half)/clearing_speed+.6<(cross-other_half)/pace:return math.inf
+    return math.sqrt(5.*max(0.,min(free,yield_at)-1.))
+
+
 class Traffic:
     def __init__(self,submit=None):
         self.submit=submit
@@ -1744,12 +1770,29 @@ class Traffic:
         reach=max(35.,road.speed**2/5.+15.)
         lane=road.autopilot.lane_ahead(road.x,road.z,reach,road.speed)
         deck=getattr(road.bridge_roads,'deck',None)
-        for group in (self.bodies.values(),self.wrecks.values(),parked):
+        # Hold before steering into a turn across traffic. The car follows an
+        # arc and its nose can enter the opposing lane before the map corner.
+        bearing=math.sin(road.heading),math.cos(road.heading)
+        turn_at=math.inf
+        approach=[]
+        for segment in lane:
+            _,_,dx,dz,_,start=segment
+            if bearing[0]*dx+bearing[1]*dz<.8:
+                turn_at=min(turn_at,start-max(5.,length+3.))
+            approach.append((segment,turn_at))
+        for moving,group in ((True,self.bodies.values()),(False,self.wrecks.values()),(False,parked)):
             for body in group:
-                if math.hypot(body.x-road.x,body.z-road.z)>reach+body.length:continue
+                sight=reach+body.length
+                if moving:sight+=min(85.,math.hypot(body.vx,body.vz)*3.)
+                distance=math.hypot(body.x-road.x,body.z-road.z)
+                if distance>sight:continue
                 if not same_traffic_level(deck,body,height):continue
                 sn,cs=math.sin(body.heading),math.cos(body.heading)
-                for x,z,dx,dz,span,start in lane:
+                for segment,yield_at in approach:
+                    if moving and abs(height-body.elevation)<2.7:
+                        limit=min(limit,crossing_speed(segment,body,sn,cs,road.speed,length,yield_at))
+                    if distance>reach+body.length:continue
+                    x,z,dx,dz,span,start=segment
                     ux,uz=body.x-x,body.z-z
                     along=ux*dx+uz*dz
                     if along<0 or along>span:continue

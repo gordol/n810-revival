@@ -40,6 +40,46 @@ class TrafficDriveTests(unittest.TestCase):
         north.z=8.
         self.assertEqual(clearance(b,east,a,north),math.inf)
 
+    def test_player_yields_before_moving_cross_traffic_enters_the_route(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=((0.,-60.),(0.,0.),(0.,90.))
+        ride.x,ride.z,ride.heading,ride.speed=1.4,-18.,0.,9.
+        ride.toggle_autopilot()
+        peer=Body(-16.6,0.,math.pi/2,9.,0.,0.,1500.,2.35,.95)
+        sim=traffic.Traffic()
+        sim.bodies={(9,0,1):peer}
+        self.assertEqual(sim.driving_speed_limit(ride,8.,()),math.inf)
+        self.assertLess(sim.driving_speed_limit(ride,0.,()),ride.speed)
+        for _ in range(140):
+            ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,()))
+            peer.x+=peer.vx*.05
+            player=Body(ride.x,ride.z,ride.heading,0.,0.,0.,1500.,2.25,.95)
+            self.assertIsNone(contact(player,peer))
+        self.assertGreater(ride.z,10.)
+
+    def test_left_turn_waits_on_the_approach_for_oncoming_traffic(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        for oncoming_z in (28.,42.,56.,90.):
+            with self.subTest(oncoming_z=oncoming_z):
+                ride=StreetRide('sports-car',planned=True)
+                ride.shop_route=((0.,-80.),(0.,0.),(-8.,0.),(-65.,0.))
+                ride.x,ride.z,ride.heading,ride.speed=1.4,-28.,0.,9.
+                ride.toggle_autopilot()
+                pilot=ride.autopilot
+                peer=Body(-1.4,oncoming_z,math.pi,0.,-10.,0.,1500.,2.4,.95)
+                sim=traffic.Traffic()
+                sim.bodies={(5,0,9):peer}
+                for _ in range(550):
+                    ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,()))
+                    peer.z+=peer.vz*.05
+                    player=Body(ride.x,ride.z,ride.heading,0.,0.,0.,1500.,2.25,.95)
+                    self.assertIsNone(contact(player,peer))
+                    if not ride.autopilot:break
+                self.assertTrue(pilot.arrived)
+
     def test_stopped_through_car_makes_room_inside_its_lane_at_a_ramp(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body
