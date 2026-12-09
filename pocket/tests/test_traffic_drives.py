@@ -94,6 +94,28 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertTrue(returned)
         self.assertGreater(ride.speed,leader.vz+5.)
 
+    def test_queue_near_a_way_boundary_can_use_the_adjacent_lane(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=((.12,0.),(.12,110.))
+        ride.x,ride.z,ride.heading=1.56,20.,0.
+        ride.toggle_autopilot()
+        # The planner and traffic path put this endpoint in neighboring cells.
+        path=traffic.make_route([(-.24,0.),(-.24,110.)],lane_count=2,motorway=True)
+        sim=traffic.Traffic()
+        sim.network={7:path}
+        sim.by_cell={cell:[7] for cell in path[2]}
+        van=Body(1.56,40.,0.,0.,0.,0.,2500.,2.8,1.)
+        blocker=Body(-2.04,20.,0.,0.,0.,0.,1500.,2.3,.95)
+        sim.choose_passing_lane(ride,0.,(van,blocker),2.3)
+        self.assertFalse(ride.autopilot.passing)
+        for _ in range(500):
+            if ride.z>46.:break
+            ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,(van,)))
+            self.assertIsNone(contact(Body(ride.x,ride.z,ride.heading,0,0,0,1500.,2.3,.95),van))
+        self.assertGreater(ride.z,46.)
+
     def test_vehicle_max_passes_two_leaders_on_a_three_lane_motorway(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

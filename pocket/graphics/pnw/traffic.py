@@ -9,6 +9,7 @@ from pnw.road_signals import GREEN,AMBER
 from pnw.vehicle_impact import Body, collide, contact
 
 MAX_DRIVE_STEP=.1
+ROUTE_MATCH_METERS=.5
 
 
 def traffic_step(age,last,driver):
@@ -1233,14 +1234,17 @@ class Traffic:
     def passing_section(self,pilot,roads):
         """Find the stretch of the itinerary that follows this directed motorway."""
         a=pilot.route[pilot.leg]
-        cell=math.floor(a[0]/256),math.floor(a[1]/256)
-        for direction in self.by_cell.get(cell,()):
+        tolerance=ROUTE_MATCH_METERS
+        nearby=[(i,j) for i in range(math.floor((a[0]-tolerance)/256),math.floor((a[0]+tolerance)/256)+1)
+                for j in range(math.floor((a[1]-tolerance)/256),math.floor((a[1]+tolerance)/256)+1)]
+        candidates={direction for cell in nearby for direction in self.by_cell.get(cell,())}
+        for direction in sorted(candidates):
             path=self.network[direction]
             if not path.motorway:continue
             spans,ends,cells=path
-            for first in cells.get(cell,()):
+            for first in sorted({i for cell in nearby for i in cells.get(cell,())}):
                 x,z,_,_,_,lanes,deck=spans[first]
-                if lanes<2 or math.dist(a,(x,z))>.15:continue
+                if lanes<2 or math.dist(a,(x,z))>tolerance:continue
                 if roads and roads.outgoing_lane_taper(deck,lanes):continue
                 # End the passing zone before the itinerary branches, a lane
                 # drops, or the mapped way ends. Never include a pullout.
@@ -1250,7 +1254,10 @@ class Traffic:
                     if leg+1>=len(pilot.route):break
                     u,v,sn,cs,at,count,level=spans[j]
                     length=ends[j]-at
-                    if count!=lanes or math.dist(pilot.route[leg+1],(u+sn*length,v+cs*length))>.15:break
+                    ax,az=pilot.route[leg]
+                    bx,bz=pilot.route[leg+1]
+                    if count!=lanes or (bx-ax)*sn+(bz-az)*cs<=0:break
+                    if math.dist((bx,bz),(u+sn*length,v+cs*length))>tolerance:break
                     if level!=deck and roads and roads.outgoing_lane_taper(level,count):break
                     stop=j+1
                 if stop>first:
@@ -1342,8 +1349,10 @@ class Traffic:
                 return front[i]>ahead and rear[i]>behind
             return (front[i]>max(10.,road.speed*1.1+(road.speed-pace[i])*2.)
                     and rear[i]>max(9.,rear_pace[i]*1.1+(rear_pace[i]-road.speed)*3.))
-        finishing=remaining<max(95.,road.speed*5.)
         target=min(range(count),key=lambda i:abs(centers[i]-pilot.lane_target))
+        queued=road.speed<3. and pace[target]<1. and front[target]<horizon
+        # A slow queue needs less pavement to change lanes than a highway pass.
+        finishing=remaining<max(35. if queued else 95.,road.speed*5.)
         # A vehicle already bumper-to-bumper cannot turn out of its lane
         # without sweeping its nose through the stopped leader.
         boxed_in=road.speed<1. and pace[target]<1. and front[target]<7.
@@ -1352,7 +1361,7 @@ class Traffic:
                 target-=1
             elif target>0 and finishing:
                 pilot.merge_speed=math.sqrt(5.*max(0.,remaining-10.))
-            elif (not finishing and target+1<count and station>max(45.,road.speed*3.) and
+            elif (not finishing and target+1<count and (queued or station>max(45.,road.speed*3.)) and
                   front[target]<horizon and pace[target]+1.5<desired and clear(target+1) and
                   (front[target+1]>horizon or pace[target+1]>pace[target]+1.5)):
                 target+=1
