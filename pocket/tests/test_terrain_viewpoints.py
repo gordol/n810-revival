@@ -65,12 +65,24 @@ class ViewpointTests(unittest.TestCase):
   try:
    field=SimpleNamespace(nx=5,nz=5,dx=1.,dz=1.,origin=SimpleNamespace(x=0.,z=0.))
    view.world=(field,)
-   view.navigation_car=SimpleNamespace(trip=object())
+   from pnw.outings import PauseMenu,StreetRide
+   menu=PauseMenu(view)
+   view.road=StreetRide('sports-car',planned=True)
+   route=((22000.,18000.),(22000.,18500.))
+   with patch.object(view,'resume_game'):
+    menu.set_destination((*route[-1],'Destination'),route,SimpleNamespace(route=route))
+    menu.page='Places'
+    menu.destinations=()
+    menu.selected=menu.rows().index('Clear destination')
+    menu.activate()
+   self.assertIsNone(view.road.trip)
+   view.road=None
    app.x,app.z=22000.,18000.
    app._translate(1.,0.,.8,heading=0.)
    self.assertEqual(app.x,22000.)
    self.assertAlmostEqual(app.z,18000.+.8*view.pace)
-   view.navigation_car=None
+   view.release()
+   view.world=(field,)
    self.assertEqual(app.movement_bounds(),(0.,4.,0.,4.))
   finally:
    view.world=None

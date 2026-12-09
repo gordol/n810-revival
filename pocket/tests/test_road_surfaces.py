@@ -24,6 +24,13 @@ class RoadSurfaceTests(unittest.TestCase):
             roads.append((7.,10.,0.,40.,1600.,5.))
             self.assertEqual(ramp_approach(None,(0.,0.),extension,3.),extension[:1])
 
+    def test_footbridge_approach_finishes_before_the_vehicle_lane(self):
+        from pnw.seattle_places import ramp_approach
+        extension=[(0.,8.),(0.,20.)]
+        roads=[(0.,8.,0.,30.,900.,2.9)]
+        with patch('pnw.regional_roads.nearby',return_value=roads):
+            self.assertEqual(ramp_approach(None,(0.,0.),extension,1.65,footway=True),extension[:1])
+
     def test_short_road_tunnel_uses_approach_up_to_first_fork(self):
         from pnw.seattle_places import underpass_approaches
         spans=[('', 'tunnel', 3., [(0.,0.),(40.,0.)], [], [])]
@@ -452,6 +459,49 @@ class RoadSurfaceTests(unittest.TestCase):
                 self.assertTrue(roads.move_supported(1.,z,ground(1.,z),1.))
                 self.assertIsNone(roads.deck)
 
+    def test_short_steep_spans_do_not_hold_a_car_past_the_abutment(self):
+        ground=lambda *_:0.
+        for sign in (-1,1):
+            rows=[(0,'motorway',9.,(0.,sign*a),(0.,sign*b),b-a,y,-.18)
+                  for a,b,y in ((0.,8.,2.575),(8.,14.,1.135))]
+            with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+                roads=BridgeRoads(ground)
+            roads.deck,roads.last_height,roads.last_position=0,.055,(1.,14.*sign)
+            for step in range(1,14):
+                self.assertTrue(roads.move_supported(1.,sign*(14.+step/4.),0.,1.))
+                self.assertIsNone(roads.deck)
+
+    def test_outer_lanes_have_continuous_pavement_at_a_divided_bridge_fork(self):
+        from array import array
+        from pnw.regional_scenery import bridge_faces,mesh_writer
+        from pnw.vehicle_impact import vehicle_wall_contacts
+        ground=lambda *_:0.
+        for reverse in (False,True):
+            def span(owner,kind,half,a,b):
+                if reverse:a,b=b,a
+                return owner,kind,half,a,b,math.dist(a,b),8.,0.
+            node=(0.,0.)
+            rows=[span(3,'motorway',7.75,(0.,-40.),node)]
+            intervals=((0.,10.),(10.,20.),(20.,40.),(40.,90.))
+            for side in (-1,1):
+                rows.extend(span(5+side,'motorway_link',4.15,(side*.1*a,a),(side*.1*b,b))
+                            for a,b in (intervals[::-1] if reverse else intervals))
+            with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+                roads=BridgeRoads(ground)
+            mesh=array('f')
+            bridge_faces(roads,rows,ground,mesh_writer(mesh))
+            walls=StreetObstacles(mesh,len(mesh)//7)
+            for side in (-1,1):
+                roads.deck,roads.last_height,roads.last_position=3,8.,(side*5.4,-2.)
+                for i in range(100):
+                    z=-2.+i*.32
+                    x=side*(5.4+max(0.,z)*.03)
+                    self.assertTrue(roads.move_supported(x,z,0.,1.,5+side))
+                    self.assertAlmostEqual(roads.last_height,8.)
+                    self.assertAlmostEqual(walls.top_surface(walls.pavement,x,z),8.,msg=(reverse,side,x,z))
+                    self.assertFalse(any(vehicle_wall_contacts(18,x,z,8.75,0.,1.,[walls])))
+                self.assertEqual(roads.deck,5+side)
+
     def test_low_tunnel_lining_stays_below_crossing_and_blocks_cars_inside(self):
         from array import array
         from pnw.regional_scenery import bridge_faces, mesh_writer
@@ -542,12 +592,61 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertEqual(car.bridge_roads.deck,1)
 
     def test_ground_median_opens_only_on_ground_ramp(self):
-        from pnw.seattle_places import ground_ramp_cells,inside_ground_ramp
+        from pnw.seattle_places import ground_ramp_cells,median_sections
         points=[(0,0),(16,0),(32,0)]
         index=ground_ramp_cells([('Ramp','motorway_link',points,3.,())],{frozenset(points[1:])})
-        self.assertTrue(inside_ground_ramp(8,2,index))
-        self.assertFalse(inside_ground_ramp(8,4,index))
-        self.assertFalse(inside_ground_ramp(24,0,index))
+        # The old 16 m midpoint test missed an opening at the very end.
+        self.assertEqual(median_sections((15.,-16.),(15.,0.),index),[(0.,.75,False),(.75,1.,True)])
+        self.assertEqual(median_sections((15.,0.),(15.,16.),index),[(0.,.25,True),(.25,1.,False)])
+        self.assertEqual(median_sections((24.,-16.),(24.,0.),index),[(0.,1.,False)])
+
+    def test_parallel_bridge_merge_marks_only_the_open_side_on_both_hands(self):
+        from pnw.seattle_places import bridge_mesh
+        for side in (-1,1):
+            main=(4,'motorway',4.,(0.,0.),(0.,32.),32.,6.,0.)
+            a,b=(side*6.,0.),(side*2.,32.)
+            ramp=(5,'motorway_link',2.,a,b,math.dist(a,b),6.,0.)
+            for height,guide in ((6.,True),(13.,False)):
+                faces=[]
+                with patch('pnw.seattle_places.bridge_stripes',return_value={}):
+                    bridge_mesh(lambda *_:0.,lambda p,c,m=0.:faces.append((p,c)),lambda *a,**k:None,
+                                [main,(*ramp[:-2],height,0.)])
+                # Mainline dotted guide has short white strokes. At a stacked
+                # crossing the complete outer parapet and its solid line remain.
+                dots=[p for p,c in faces if c==(.86,.86,.83) and 3.3<side*p[0][0]<3.8
+                      and abs(p[0][1]-6.018)<.001 and .05<abs(p[1][2]-p[0][2])<1.01]
+                self.assertEqual(bool(dots),guide)
+                outer=[p for p,c in faces if c==(.48,.48,.45) and p[0][0]==-side*4.]
+                self.assertTrue(any(abs(p[1][2]-p[0][2])>=31.9 for p in outer))
+
+    def test_vehicle_sweep_across_rendered_merge_clears_only_on_same_level(self):
+        from array import array
+        from pnw.regional_scenery import mesh_writer
+        from pnw.seattle_places import bridge_mesh
+        from pnw.vehicle_impact import vehicle_wall_contacts
+        for side in (-1,1):
+            main=(4,'motorway',4.,(0.,0.),(0.,32.),32.,6.,0.)
+            a,b=(side*6.,0.),(side*2.,32.)
+            for height,blocked in ((6.,False),(12.,True)):
+                ramp=(5,'motorway_link',2.,a,b,math.dist(a,b),height,0.)
+                mesh=array('f')
+                face=mesh_writer(mesh)
+                def quad(vertices,color,material=0.):
+                    a,b,c,d=vertices
+                    face((a,b,c,a,c,d),color,material)
+                with patch('pnw.seattle_places.bridge_stripes',return_value={}):
+                    bridge_mesh(lambda *_:0.,quad,lambda *a,**k:None,[main,ramp])
+                walls=StreetObstacles(mesh,len(mesh)//7)
+                yaw=math.atan2(side*2.6,13.)
+                contacts=[]
+                for tick in range(81):
+                    f=tick/80.
+                    x,z=side*(1.6+2.6*f),3.+13.*f
+                    hits=list(vehicle_wall_contacts(18,x,z,6.75,math.sin(yaw),math.cos(yaw),[walls]))
+                    if hits:contacts.append((tick,x,z,hits[0]))
+                    if not blocked:
+                        self.assertAlmostEqual(walls.top_surface(walls.pavement,x,z),6.)
+                self.assertEqual(bool(contacts),blocked,contacts[:2])
 
     def test_first_hill_portland_ramp_uses_a_single_centered_lane(self):
         from pnw.terrain import location

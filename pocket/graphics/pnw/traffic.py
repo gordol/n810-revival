@@ -294,6 +294,14 @@ def point(route,at,lane,taper=None):
         if taper and taper[0]>0:lane-=3.6
         outer=(lanes-1)*1.8
         lane=max(-outer,min(outer,lane+outer-1.8))
+        if not taper and i+1<len(spans):
+            following=spans[i+1]
+            if 0<following[5]<lanes and dx*following[2]+dz*following[3]>.94:
+                run=min(45.,ends[i]-start)
+                blend=max(0.,1.-(ends[i]-at)/run)
+                last_through=outer-3.6*(following[5]-1)
+                through=max(0.,min(1.,1.+(lane-last_through)/3.6))
+                lane+=through*(following[5]-lanes)*1.8*blend*blend*(3.-2.*blend)
         if taper:
             side,tip,run=taper
             remaining=math.hypot(x+dx*(at-start)-tip[0],z+dz*(at-start)-tip[1])
@@ -448,6 +456,56 @@ def merge_approaches(network,by_cell):
     return approaches
 
 
+def motorway_warnings(network,by_cell,approaches):
+    """Roadside lane-end and entering-traffic warnings on the affected approach."""
+    from pnw.incident_control import sample
+    signs={}
+    feeders={}
+    def place(direction,station,symbol):
+        route=network[direction]
+        if station<15.:return
+        x,z,yaw,lanes,deck=sample(route,max(0.,station-180.))
+        if not lanes:return
+        shoulder=(lanes*1.8+1.)*(1 if symbol>0 else -1)
+        site=(x+shoulder*math.cos(yaw),z-shoulder*math.sin(yaw))
+        signs[site,direction]=(site,x,z,yaw,deck,symbol)
+    for direction,route in network.items():
+        if not route.motorway or not route[0]:continue
+        for old,new in zip(route[0],route[0][1:]):
+            if 0<new[5]<old[5]:place(direction,new[4],0)
+        turn,fork=road_connections(direction,route,network,by_cell=by_cell)
+        if not turn or fork or direction in approaches:continue
+        outgoing,entry=turn
+        receiving=network[outgoing]
+        if not receiving.motorway:continue
+        old=route[0][-1]
+        new=receiving[0][bisect_left(receiving[1],entry)]
+        if old[2]*new[2]+old[3]*new[3]<.7:continue
+        if not entry:
+            feeders.setdefault(outgoing,[]).append(direction)
+            if 0<new[5]<old[5]:place(direction,route[1][-1],0)
+        elif entry and old[5]==1 and new[5]>=2:
+            cross=old[2]*new[3]-old[3]*new[2]
+            if abs(cross)>.01:place(outgoing,entry,1 if cross<0 else -1)
+    for outgoing,incoming in feeders.items():
+        receiving=network[outgoing][0][0]
+        if receiving[5]<2:continue
+        main=[d for d in incoming if network[d][0][-1][5]==receiving[5]]
+        if len(main)!=1:continue
+        through=main[0]
+        for direction in incoming:
+            if network[direction][0][-1][5]!=1:continue
+            # Both centerlines end at the same node. Look back along each
+            # approach to determine which side the entering traffic comes from.
+            ramp,road=network[direction],network[through]
+            back=min(30.,ramp[1][-1],road[1][-1])
+            x,z,*_=sample(ramp,ramp[1][-1]-back)
+            u,v,yaw,*_=sample(road,road[1][-1]-back)
+            side=(x-u)*math.cos(yaw)-(z-v)*math.sin(yaw)
+            if abs(side)>.5:place(through,road[1][-1],1 if side>0 else -1)
+    return tuple(signs.values())
+
+
 def connect_small_circles(network,by_cell):
     """Give each entry to a compact one-way circle a continuous trip to the far side."""
     for direction,ring in tuple(network.items()):
@@ -575,11 +633,13 @@ class Traffic:
         self.visible=[]
         self.bodies={}
         self.wrecks={}
+        self.pickup_space=()
         self.tows={}
         self.taken={}
         self.impact=0.
         self.turns={}
         self.entrances={}
+        self.merge_signs=()
         self.approaches={}
         self.crossings={}
         self.circle_wait={}
@@ -595,6 +655,7 @@ class Traffic:
             self.turns.clear()
             self.entrances=fork_entrances(self.network,self.by_cell)
             self.approaches=merge_approaches(self.network,self.by_cell)
+            self.merge_signs=motorway_warnings(self.network,self.by_cell,self.approaches)
         self.network_keys=keys
         self.window=window
 
@@ -691,17 +752,8 @@ class Traffic:
             # Keep the original sample for support on the mapped deck.
             i=min(bisect_left(route[1],at),len(route[0])-1)
             u,v,yaw=point(route,at,offset,taper(route[0][i]))
-            entrance=self.entrances.get(direction)
-            if entrance and at<entrance[1]:
-                shift,length=entrance
-                lateral=shift*(1.-at/length)
-                return u+lateral*math.cos(yaw),v-lateral*math.sin(yaw),yaw-math.atan(shift/length),u,v
-            merge=self.approaches.get(direction)
-            remaining=route[1][-1]-at
-            if merge and remaining<merge[3]:
-                shift=merge[2]*(1.-remaining/merge[3])
-                return u+shift*math.cos(yaw),v-shift*math.sin(yaw),yaw+math.atan(merge[2]/merge[3]),u,v
-            return u,v,yaw,u,v
+            shift,turn=self.carriageway_shift(direction,at,route[1][-1]-at)
+            return u+shift*math.cos(yaw),v-shift*math.sin(yaw),yaw+turn,u,v
 
         def lane_point(direction,route,at,offset,lane):
             if route[1][-1]-at<=200:
@@ -792,11 +844,18 @@ class Traffic:
         if driver and driver_height is not None and self.wrecks:
             player=Body(driver.x,driver.z,driver.heading,0,0,0,1500,
                         BODY_SIZE.get(driver.actor_kind,(2.2,1.45))[0],.95,elevation=driver_height)
+        # Dispatch sees the entire incident, including a second wreck or truck
+        # that has not taken its turn yet in this update.
+        for key,body in self.wrecks.items():reserve(key,body)
+        for key,tow in self.tows.items():
+            if tow.truck:reserve(('tow',key),tow.truck)
         for key,body in list(self.wrecks.items()):
+            space[cell(body)].pop(key,None)
+            tow=self.tows.get(key)
+            if tow and tow.truck:space[cell(tow.truck)].pop(('tow',key),None)
             if math.hypot(x-body.x,z-body.z)>radius+100:
                 self.take(key,body)
                 continue
-            tow=self.tows.get(key)
             if tow is None and getattr(body,'dropped_by_driver',False) and age-body.parked_at>=12. and lane_height:
                 from pnw.road_recovery import parked_dispatch
                 tow=parked_dispatch(body,body,self,lane_height)
@@ -812,7 +871,7 @@ class Traffic:
                 for j in route[2].get((math.floor(body.x/256),math.floor(body.z/256)),()):
                     ax,az,dx,dz,start,_,deck=route[0][j]
                     candidate=max(start,min(route[1][j],start+(body.x-ax)*dx+(body.z-az)*dz))
-                    if deck==body.deck:
+                    if deck==body.deck or (deck in (None,-1) and body.deck in (None,-1)):
                         station=min((station,candidate),key=lambda d:math.dist(point(route,d,lane_offset(lane))[:2],(body.x,body.z)))
                 tow=Tow(route,station,lane,key[0],network,self.by_cell,body)
                 self.tows[key]=tow
@@ -824,7 +883,12 @@ class Traffic:
                                for u in range(cx-1,cx+2) for v in range(cz-1,cz+2)
                                for k,other in space.get((u,v),{}).items())
                 staging=tow.truck is None
-                finished=tow.step(body,dt,lane_height,blocked)
+                # Work a pileup from one end. Two trucks reversing into
+                # overlapping pickup areas otherwise block each other's hook.
+                occupied_pickup=staging and any(other.truck and not other.driver and not other.hauling and abs(other.truck.elevation-body.elevation)<2.7
+                    and math.hypot(other.truck.x-body.x,other.truck.z-body.z)<tow.hitch+30.
+                    for other in self.tows.values())
+                finished=not occupied_pickup and tow.step(body,dt,lane_height,blocked)
                 if staging and tow.truck and recovery_roads:
                     from pnw.road_recovery import drop_at_shoulder
                     drop_at_shoulder(tow,body,recovery_roads.live_height,recovery_roads,recovery_walls)
@@ -853,6 +917,12 @@ class Traffic:
             reserve(key,body)
             identity=key[0]+key[2]
             visible.append((math.hypot(x-body.x,z-body.z),body.x,body.z,body.heading,identity,True,2,body.elevation,0.,math.hypot(body.vx,body.vz)))
+        # Let traffic and autopilot yield before entering a truck's short
+        # backing path. Once it has hooked up, only the vehicles occupy space.
+        self.pickup_space=tuple(probe for tow in self.tows.values() if not tow.driver
+                                for _,probe in tow.pickup_space)
+        for index,probe in enumerate(self.pickup_space):reserve(('pickup',index),probe)
+        parked+=self.pickup_space+tuple(tow.truck for tow in self.tows.values() if tow.truck)
         # A turning vehicle occupies the crossing until its tail clears the
         # receiving lane, including after its route key changes at handoff.
         live={(k[0]+k[2],k[1]):b for k,b in previous.items()}
@@ -1017,6 +1087,9 @@ class Traffic:
                     initial_offset=lateral
                     length=half_length(n+direction)
                     cruise=(25. if fast else pace)*cruise_factor(n+direction)
+                    if control.arrived and direction==control.route and at<=control.at+18.:
+                        # Brake progressively to a working speed past the crew.
+                        cruise=min(cruise,math.sqrt(8.**2+5.*max(0.,control.at-at-30.)))
                     px,pz,angle,deck,ax,az=lane_point(direction,route,at,lateral,current_lane)
                     distance=math.hypot(x-px,z-pz)
                     if distance>radius+30:continue
@@ -1076,6 +1149,16 @@ class Traffic:
                         dx,dz=obstacle.x-px,obstacle.z-pz
                         along=dx*math.sin(angle)+dz*math.cos(angle)
                         across=dx*math.cos(angle)-dz*math.sin(angle)
+                        if driver and key not in previous and first_frame:
+                            # A trip may start in live traffic. Admit a new car only
+                            # where both vehicles have time to avoid initial contact.
+                            yaw=driver.heading-angle
+                            reach=BODY_SIZE.get(driver.actor_kind,(2.2,1.45))[0]
+                            if abs(across)<1.2+.95*abs(math.cos(yaw))+reach*abs(math.sin(yaw)):
+                                relative=speed-driver.speed*math.cos(yaw)
+                                closing=max(0.,relative if along>=0 else -relative)
+                                room=length+reach*abs(math.cos(yaw))+.95*abs(math.sin(yaw))
+                                if abs(along)<room+1.+.65*closing+closing**2/12.:continue
                         if abs(across)<2.1 and along>=0:clearance=min(clearance,along-half_length(n+direction)-2.6)
                         player_ahead=(driver and abs(across)<2.1 and 10.<along<max(38.,speed*2.5)
                                       and getattr(driver,'speed',0.)+1.<cruise)
@@ -1094,22 +1177,40 @@ class Traffic:
                     else:
                         # Only plan a pass if the adjacent lane continues far
                         # enough to finish it before a narrowing or junction.
-                        directed=(control.arrived and direction==control.route and current_lane==control.lane
-                                  and -70.<at-control.at<5. and lane_count>1)
+                        diversion=control.open_lane(direction,current_lane,at,lane_count,closures,occupied,key,length,speed)
+                        directed=diversion is not None
                         passing=directed or player_ahead or (front<horizon and front_speed+1.<cruise)
-                        if (key in previous and lane_count>=2 and lateral==home and
-                                at+horizon<ends[-1] and (passing or current_lane>0)):
-                            ahead_span=bisect_left(ends,at+horizon)
+                        if (key in previous and lane_count>=2 and lateral==home
+                                and (passing or current_lane>0)):
+                            merge_horizon=max(150.,speed*7.)
+                            ahead_span=min(len(spans)-1,bisect_left(ends,at+merge_horizon))
                             available=lane_count
                             lane_end=math.inf
                             for index in range(span_index+1,ahead_span+1):
                                 available=min(available,max(1,through_count(spans[index])))
-                                if current_lane>=available:lane_end=min(lane_end,ends[index-1])
+                                if current_lane>=available:
+                                    taper_start=max(spans[index-1][4],ends[index-1]-45.)
+                                    lane_end=min(lane_end,taper_start)
+                            # A lane-count change is often stored as two ways.
+                            # Yield before entering the turn connector in a lane
+                            # that ceases to exist on the receiving carriageway.
+                            if at+merge_horizon>=ends[-1] and direction not in self.approaches:
+                                turn_at,turn,_=departure(direction,route,current_lane)
+                                if turn and turn_at==ends[-1] and not self.turns[direction][2]:
+                                    receiving,entry=turn
+                                    other=network[receiving]
+                                    first=other[0][bisect_left(other[1],entry)]
+                                    if (0<through_count(first)<lane_count and entry==0.
+                                            and spans[-1][2]*first[2]+spans[-1][3]*first[3]>.94):
+                                        available=min(available,through_count(first))
+                                        if current_lane>=available:
+                                            lane_end=min(lane_end,turn_at-turn_length(route,turn_at,other,entry))
                             merging_right=lane_end<math.inf
                             passing=passing and not merging_right
                             bypass=(passing and current_lane==available-1 and current_lane>0 and
                                     (directed or any(at<pos<at+horizon for pos in closures.get((direction,current_lane),()))))
                             other_lane=current_lane+(1 if passing and not bypass else -1)
+                            if directed and not merging_right:other_lane=diversion
                             allowed=0<=other_lane<available or merging_right
                             if not merging_right and at+horizon>=ends[-1]-180:
                                 turn_at,_,_=departure(direction,route,current_lane)
@@ -1242,9 +1343,9 @@ class Traffic:
         self.visible=sorted(visible)
         return self.visible
 
-    def passing_section(self,pilot,roads):
+    def passing_section(self,pilot,roads,leg):
         """Find the stretch of the itinerary that follows this directed motorway."""
-        a=pilot.route[pilot.leg]
+        a=pilot.route[leg]
         tolerance=ROUTE_MATCH_METERS
         nearby=[(i,j) for i in range(math.floor((a[0]-tolerance)/256),math.floor((a[0]+tolerance)/256)+1)
                 for j in range(math.floor((a[1]-tolerance)/256),math.floor((a[1]+tolerance)/256)+1)]
@@ -1261,19 +1362,91 @@ class Traffic:
                 # drops, or the mapped way ends. Never include a pullout.
                 stop=first
                 for j in range(first,len(spans)):
-                    leg=pilot.leg+j-first
-                    if leg+1>=len(pilot.route):break
+                    index=leg+j-first
+                    if index+1>=len(pilot.route):break
                     u,v,sn,cs,at,count,level=spans[j]
                     length=ends[j]-at
-                    ax,az=pilot.route[leg]
-                    bx,bz=pilot.route[leg+1]
+                    ax,az=pilot.route[index]
+                    bx,bz=pilot.route[index+1]
                     if count!=lanes or (bx-ax)*sn+(bz-az)*cs<=0:break
                     if math.dist((bx,bz),(u+sn*length,v+cs*length))>tolerance:break
                     if level!=deck and roads and roads.outgoing_lane_taper(level,count):break
                     stop=j+1
                 if stop>first:
-                    return path,range(pilot.leg,pilot.leg+stop-first),first,ends[stop-1]
+                    return path,range(leg,leg+stop-first),first,ends[stop-1],direction
         return None
+
+    def carriageway_shift(self,direction,station,remaining):
+        entrance=self.entrances.get(direction)
+        if entrance and station<entrance[1]:
+            shift,run=entrance
+            return shift*(1.-max(0.,station)/run),-math.atan(shift/run)
+        merge=self.approaches.get(direction)
+        if merge and remaining<merge[3]:
+            shift,run=merge[2:]
+            return shift*(1.-max(0.,remaining)/run),math.atan(shift/run)
+        return 0.,0.
+
+    def continue_passing_section(self,pilot,roads,section,station):
+        """Carry lanes across a map-way boundary when the driving lanes continue."""
+        path,legs,first,end,direction=section
+        source=self.network.get(direction)
+        if not source or legs.stop>=len(pilot.route)-1 or end!=path[1][-1]:return section
+        if direction in self.approaches:return section
+        turn,fork=road_connections(direction,source,self.network,by_cell=self.by_cell)
+        if not turn or fork or turn[1]!=0. or turn[0] in self.entrances:return section
+        onward=self.passing_section(pilot,roads,legs.stop)
+        if not onward:return section
+        following,next_legs,index,next_end,next_direction=onward
+        if index or next_direction!=turn[0]:return section
+        old,new=path[0][-1],following[0][0]
+        if old[5]!=new[5] or old[2]*new[2]+old[3]*new[3]<.94:return section
+        if roads and old[6]!=new[6] and old[6] in roads.connected_decks and new[6] in roads.connected_decks:
+            if new[6] not in roads.connected_decks[old[6]]:return section
+        # Keep enough of the old road for passing_gaps to see approaching
+        # traffic behind us, without copying the entire trip at every join.
+        skip=min(first+pilot.leg-legs.start,bisect_left(path[1],station-200.))
+        spans=path[0][skip:]+[(*row[:4],end+row[4],*row[5:]) for row in following[0]]
+        ends=path[1][skip:]+[end+d for d in following[1]]
+        retained=range(legs.start+max(0,skip-first),next_legs.stop)
+        return (spans,ends,{}),retained,max(0,first-skip),end+next_end,next_direction
+
+    def continuing_lanes(self,pilot,section):
+        """Incoming lane indices that continue on the selected highway."""
+        path,legs,first,_,direction=section
+        if legs.stop>=len(pilot.route)-1:return None
+        a,b=pilot.route[legs.stop:legs.stop+2]
+        last=first+len(legs)-1
+        old=path[0][last]
+        if last+1<len(path[0]):
+            new=path[0][last+1]
+        else:
+            source=self.network.get(direction)
+            if not source:return None
+            turn,fork=road_connections(direction,source,self.network,by_cell=self.by_cell)
+            if fork:
+                for outgoing in dict.fromkeys(key for key,_ in fork):
+                    branch=self.network[outgoing]
+                    x,z,dx,dz,_,_,_=branch[0][0]
+                    end=(x+dx*branch[1][0],z+dz*branch[1][0])
+                    if math.dist(a,(x,z))<=ROUTE_MATCH_METERS and math.dist(b,end)<=ROUTE_MATCH_METERS:
+                        lanes=[i for i,(key,_) in enumerate(fork) if key==outgoing]
+                        return range(lanes[0],lanes[-1]+1),-lanes[0],True
+                return None
+            if not turn or turn[1]:return None
+            new=self.network[turn[0]][0][0]
+            merge=self.approaches.get(direction)
+            if merge and merge[0]==turn[0]:
+                x,z,dx,dz=new[:4]
+                run=self.network[turn[0]][1][0]
+                if math.dist(b,(x+dx*run,z+dz*run))<=ROUTE_MATCH_METERS:
+                    return range(old[5]),merge[1],True
+                return None
+        length=math.dist(a,b)
+        if (not 0<new[5]<old[5] or old[2]*new[2]+old[3]*new[3]<.94 or length<.01
+                or math.dist(a,new[:2])>ROUTE_MATCH_METERS
+                or (b[0]-a[0])*new[2]+(b[1]-a[1])*new[3]<.98*length):return None
+        return range(new[5]),0,False
 
     def passing_gaps(self,road,height,parked,length,path,station,deck,centers,horizon):
         spans,ends,_=path
@@ -1331,7 +1504,11 @@ class Traffic:
             span=path[0][min(bisect_left(path[1],at),len(path[0])-1)]
             right=(span[5]-1)*1.8
             offset=lane+(target-lane)*min(1.,distance/max(.1,change_distance))
-            x,z,yaw=point(path,at,offset-right+1.8)
+            shift,turn=self.carriageway_shift(road.autopilot.pass_section[-1],at,path[1][-1]-at)
+            x,z,yaw=point(path,at,offset-shift-right+1.8)
+            x+=shift*math.cos(yaw)
+            z-=shift*math.sin(yaw)
+            yaw+=turn
             cell=math.floor(x/16),math.floor(z/16)
             if any(cell in wall.cells for wall in walls):
                 from pnw.vehicle_impact import vehicle_wall_contacts
@@ -1345,7 +1522,7 @@ class Traffic:
         section=pilot.pass_section
         entering=section is None or pilot.leg not in section[1]
         if entering:
-            section=pilot.pass_section=self.passing_section(pilot,road.bridge_roads)
+            section=pilot.pass_section=self.passing_section(pilot,road.bridge_roads,pilot.leg)
         pilot.merge_speed=math.inf
         if section is None or pilot.pickup:
             pilot.passing=False
@@ -1358,17 +1535,29 @@ class Traffic:
                     if lanes==1 and not backward:
                         pilot.lane_target=0.
             return
-        path,legs,first,end=section
+        path,legs,first,end,_=section
         segment=first+pilot.leg-legs.start
         x,z,dx,dz,start,count,deck=path[0][segment]
         station=start+(road.x-x)*dx+(road.z-z)*dz
+        # Short OSM ways can end in the middle of an ordinary freeway lane.
+        # Include traffic and barrier clearance across those boundaries.
+        shift,_=self.carriageway_shift(section[-1],station,path[1][-1]-station)
+        while not shift and end-station<max(180.,road.speed*8.):
+            onward=self.continue_passing_section(pilot,road.bridge_roads,section,station)
+            if onward is section:break
+            section=pilot.pass_section=onward
+            path,legs,first,end,_=section
         remaining=end-station
-        right=(count-1)*1.8
+        shift,_=self.carriageway_shift(section[-1],station,path[1][-1]-station)
+        right=(count-1)*1.8+shift
         centers=[right-i*3.6 for i in range(count)]
         lateral=(road.x-x)*dz-(road.z-z)*dx
         if entering:
             pilot.lane_offset=max(centers[-1],min(right,lateral))
-            pilot.lane_target=min(centers,key=lambda offset:abs(offset-lateral))
+            next_leg,lane=pilot.continuing_lane
+            pilot.lane_target=(centers[max(0,min(lane,count-1))] if next_leg==pilot.leg
+                               else min(centers,key=lambda offset:abs(offset-lateral)))
+            pilot.continuing_lane=(None,0)
         desired=road.maximum_speed()
         if not pilot.vehicle_max:desired=min(desired,pilot.limits[pilot.leg])
         horizon=max(40.,road.speed*(4. if pilot.vehicle_max else 2.5))
@@ -1391,20 +1580,38 @@ class Traffic:
         queued=road.speed<3. and pace[target]<1. and front[target]<horizon
         # A slow queue needs less pavement to change lanes than a highway pass.
         finishing=remaining<max(35. if queued else 95.,road.speed*5.)
+        early_merge=remaining<max(180.,road.speed*8.)
+        transition=self.continuing_lanes(pilot,section) if early_merge else None
+        # An itinerary that stops on a multilane road does not close the other
+        # lanes. Finish in the occupied lane if there is no gap to the right.
+        terminal=legs.stop==len(pilot.route)-1
+        lanes,lane_change,joined=transition or (range(count if terminal else 1),0,False)
+        if transition:
+            finishing=True
+            if pilot.continuing_lane[0]==legs.stop:target=pilot.continuing_lane[1]-lane_change
+        required_merge=finishing and target not in lanes
         # A vehicle already bumper-to-bumper cannot turn out of its lane
         # without sweeping its nose through the stopped leader.
         boxed_in=road.speed<1. and pace[target]<1. and front[target]<7.
+        if required_merge:pilot.merge_speed=math.sqrt(5.*max(0.,remaining-10.))
         if not boxed_in and abs(pilot.lane_offset-centers[target])<.3 and abs(lateral-centers[target])<.9:
-            if target>0 and (finishing or front[target-1]>horizon or pace[target-1]>=desired) and clear(target-1):
+            if required_merge:
+                adjacent=target+(1 if target<lanes.start else -1)
+                if clear(adjacent):target=adjacent
+            elif not transition and not shift and target>0 and (front[target-1]>horizon or pace[target-1]>=desired) and clear(target-1):
                 target-=1
-            elif target>0 and finishing:
-                pilot.merge_speed=math.sqrt(5.*max(0.,remaining-10.))
             elif (not finishing and target+1<count and (queued or station>max(45.,road.speed*3.)) and
                   front[target]<horizon and pace[target]+1.5<desired and clear(target+1) and
                   (front[target+1]>horizon or pace[target+1]>pace[target]+1.5)):
                 target+=1
+        if transition:pilot.continuing_lane=(legs.stop,target+lane_change)
         pilot.passing=target>0
         pilot.lane_target=centers[target]
+        if transition and not joined and target in lanes:
+            # The mapped centerline stays fixed when the pavement narrows.
+            # Ease surviving lanes toward their new centers before the join.
+            blend=max(0.,min(1.,1.-remaining/max(35.,road.speed*3.5)))
+            pilot.lane_target+=(len(lanes)-count)*1.8*blend*blend*(3.-2.*blend)
         if legs.stop==len(pilot.route)-1 and remaining<25. and not pilot.passing:
             pilot.lane_target=1.4+(right-1.4)*max(0.,remaining/25.)
         # Until we have crossed the stripe, the ordinary forward scan still
@@ -1414,6 +1621,7 @@ class Traffic:
             pilot.merge_speed=min(pilot.merge_speed,safe)
 
     def driving_speed_limit(self,road,height,parked,load=None,walls=(),ground=None):
+        if self.pickup_space:parked=(*parked,*self.pickup_space)
         length=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]
         pilot=road.autopilot
         if pilot.lane_check<=0:

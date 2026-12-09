@@ -430,6 +430,22 @@ class TunnelTests(unittest.TestCase):
         self.assertGreater(wreck.z,90.)
         self.assertTrue(all(0<=b-a<.61 for a,b in zip(positions,positions[1:])))
 
+    def test_assigned_drop_does_not_swerve_the_truck_before_pickup(self):
+        route=make_route([(0.,0.),(0.,200.)],lane_count=2)
+        wreck=Body(1.8,65.,0.,0.,0.,0.,1500.,2.,.95)
+        tow=Tow(route,65.,0,50,{50:route},{(0,0):[50]},wreck)
+        tow.step(wreck,.1,None,lambda _:False)
+        tow.drop=(28.,7.5)
+        tow.length=tow.drop[0]+tow.hitch
+        lane=tow.truck.x
+        for _ in range(400):
+            # Adjacent traffic occupies the shoulder-side lane at the pickup.
+            finished=tow.step(wreck,.1,None,lambda b: b.x>lane+2. and b.x<lane+4. and b.z<80.)
+            if not tow.hauling:self.assertAlmostEqual(tow.truck.x,lane)
+            if finished:break
+        self.assertTrue(finished)
+        self.assertAlmostEqual(wreck.x,lane+7.5)
+
     def test_tow_recovers_wreck_pushed_past_the_last_station(self):
         route=make_route([(0,0),(0,100)],lane_count=1)
         wreck=Body(0,100.15,0,0,0,0,1500,2,.95)
@@ -514,6 +530,35 @@ class TunnelTests(unittest.TestCase):
         self.assertEqual(hauled,keys)
         self.assertTrue(keys.issubset(sim.taken))
         self.assertFalse(sim.wrecks or sim.tows)
+
+    def test_cross_traffic_yields_until_the_tow_has_backed_through_its_gap(self):
+        from pnw.outings import StreetRide
+        from pnw.traffic import Traffic
+        route=make_route([(0.,0.),(0.,200.)],lane_count=1)
+        sim=Traffic()
+        key=(50,0,9)
+        wreck=Body(0.,65.,0.,0.,0.,0.,1500.,2.,.95)
+        wreck.crash_station=(65.,0)
+        wreck.deck=None
+        wreck.parked_at=0.
+        sim.wrecks[key]=wreck
+        prepared=({50:route},{(0,0):[50]},[],frozenset({50}))
+        ride=StreetRide('sports-car',planned=True)
+        ride.x,ride.z,ride.heading=-9.,73.,math.pi/2
+        ride.route=ride.shop_route=((-40.,73.),(60.,73.))
+        ride.toggle_autopilot()
+        with patch('pnw.traffic.prepare_window',return_value=prepared):
+            sim.update(0.,65.,15.,160,lane_height=lambda *_:0.)
+            tow=sim.tows[key]
+            self.assertTrue(sim.pickup_space)
+            self.assertFalse(tow.hauling)
+            waiting=sim.driving_speed_limit(ride,0.,())
+            for tick in range(1,300):
+                sim.update(0.,65.,15.+tick*.1,160,lane_height=lambda *_:0.)
+                if tow.hauling and wreck.z>85.:break
+            self.assertTrue(tow.hauling)
+            self.assertFalse(sim.pickup_space)
+            self.assertLess(waiting,sim.driving_speed_limit(ride,0.,()))
 
     def test_tow_stages_at_the_wreck_after_a_long_slide(self):
         from pnw.traffic import Traffic

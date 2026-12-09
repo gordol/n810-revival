@@ -1367,6 +1367,7 @@ class PauseMenu:
         road.poi_target=name,(x,z)
         road.autopilot=None
         road.trip=trip
+        if trip is not None:self.view.trip_roaming=True
         road.shop_route=route
         if len(route)<2:
             self.view.photo_hint='No mapped driving route to this destination'

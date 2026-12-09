@@ -83,8 +83,9 @@ class PoliceControl:
                 crashed=[body for at,_,body in crashes.get(road_lane,()) if abs(at-head)<1.]
                 obstacles=max((sum(math.hypot(b.x-c.x,b.z-c.z)<42 and abs(b.elevation-c.elevation)<2.7
                                    for b in wrecks.values()) for c in crashed),default=0)
-                if queue<5 and obstacles<2:continue
-                score=(obstacles>=2,queue,obstacles,head in blocks,head)
+                needs_response=obstacles>=2 or bool(crashed and queue)
+                if queue<5 and not needs_response:continue
+                score=(needs_response,queue,obstacles,head in blocks,head)
                 if best is None or score>best[0]:
                     nearby=[at for at,_,_ in crashes.get(road_lane,()) if abs(at-head)<42.]
                     center=(min(nearby)+max(nearby))/2 if obstacles>=2 and nearby else head
@@ -157,6 +158,19 @@ class PoliceControl:
         self.cruiser=Body(x+offset*math.cos(h),z-offset*math.sin(h),h,
                           0.,0.,0.,1800.,2.33,.98,elevation=y)
         self.cruiser.deck=deck
+
+    def open_lane(self,direction,lane,at,count,closures,occupied,key,length,speed):
+        """Point a queued driver into a usable adjacent through lane."""
+        if not self.arrived or direction!=self.route or lane!=self.lane or count<2:return None
+        if not -150.<at-self.at<5.:return None
+        choices=[]
+        for other in (lane-1,lane+1):
+            if not 0<=other<count:continue
+            if any(at-5.<p<self.at+18. for p in closures.get((direction,other),())):continue
+            front,pace,rear,rear_pace=occupied.gaps(key,other,at,length)
+            if front<=max(9.,speed*1.1) or rear<=max(8.,rear_pace*1.2+(rear_pace-speed)*1.5):continue
+            choices.append((min(front,150.),pace,-other,other))
+        return max(choices)[-1] if choices else None
 
     def movement(self,key,at,length):
         """Return a virtual stop bar and a lateral target for a borrowing driver."""

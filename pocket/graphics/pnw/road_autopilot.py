@@ -60,6 +60,7 @@ class RouteDriver:
         self.passing=False
         self.lane_check=0.
         self.pass_section=None
+        self.continuing_lane=(None,0)
         self.deck_key=self.deck_hint=None
         self.merge_speed=math.inf
         self.remaining=[0.]*len(route)

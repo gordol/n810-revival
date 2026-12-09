@@ -1407,6 +1407,28 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     for(int side=-1;side<=1;side+=2)
      market_panel(side*.12f,2.46f,.112f,.077f,.053f,.01f,pose>.5f?1.f:.28f,pose>.5f?.58f:.19f,.025f);
    }
+  }else if(kind==69){
+   /* Yellow diamond facing approaching traffic. Left lane ends, or a
+    * branch joins the through lane from the indicated side. */
+   market_panel(0,1.4f,0,.045f,1.4f,.045f,.46f,.47f,.47f);
+   glPushMatrix();glTranslatef(0,2.6f,-.05f);
+   glPushMatrix();glRotatef(45,0,0,1);
+   market_panel(0,0,0,.53f,.53f,.035f,.14f,.14f,.12f);
+   market_panel(0,0,-.038f,.50f,.50f,.009f,.99f,.78f,.04f);
+   glPopMatrix();
+   if(pose==0.f){
+    market_panel(.20f,0,-.057f,.030f,.37f,.009f,.06f,.06f,.05f);
+    market_panel(-.20f,-.20f,-.057f,.030f,.17f,.009f,.06f,.06f,.05f);
+    glPushMatrix();glTranslatef(-.10f,.12f,-.057f);glRotatef(-33,0,0,1);
+    market_panel(0,0,0,.030f,.20f,.009f,.06f,.06f,.05f);glPopMatrix();
+   }else{
+    market_panel(0,0,-.057f,.045f,.32f,.009f,.06f,.06f,.05f);
+    glBegin(GL_TRIANGLES);glColor3f(.06f,.06f,.05f);
+    glVertex3f(-.12f,.23f,-.068f);glVertex3f(0,.42f,-.068f);glVertex3f(.12f,.23f,-.068f);glEnd();
+    glPushMatrix();glTranslatef(.12f*pose,-.06f,-.057f);glRotatef(40.f*pose,0,0,1);
+    market_panel(0,0,0,.043f,.21f,.009f,.06f,.06f,.05f);glPopMatrix();
+   }
+   glPopMatrix();
   }else if(kind==68){
    /* Free-roaming winter gear follows the sampled grade under the rider. */
    glRotatef(-p[6],1,0,0);

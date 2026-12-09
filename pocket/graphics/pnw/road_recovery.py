@@ -111,6 +111,7 @@ class Tow:
         self.origin=wreck.x,wreck.z,wreck.heading
         self.driver=None
         self.truck=None
+        self.pickup_space=[]
         self.drop=None
         self.staging_delay=0.
 
@@ -122,7 +123,7 @@ class Tow:
         station=max(0.,min(route[1][-1],entry+sign*(at-start)))
         x,z,angle=point(route,station,lane_offset(self.lane))
         if sign<0:angle+=math.pi
-        if self.drop:
+        if self.hauling and self.drop:
             stop,offset=self.drop
             t=min(1.,max(0.,(at-stop+16.)/16.))
             x+=math.cos(angle)*offset*t*t*(3.-2.*t)
@@ -182,16 +183,19 @@ class Tow:
                     probe=truck_at(self.hitch)
                     if blocked(probe):continue
                     at=self.hitch
-                    stage=min(self.length,self.hitch+25.)
+                    approach=[(at,probe)]
+                    stage=min(self.length,self.hitch+8.)
                     while at<stage:
                         ahead=min(stage,at+1.5)
                         candidate=truck_at(ahead)
                         if blocked(candidate):break
                         at,probe=ahead,candidate
+                        approach.append((at,probe))
                     # Check there is room to pull away after the hook catches.
                     # Where oncoming traffic is nose-to-nose, stage at the
                     # other bumper and haul back along the occupied pavement.
                     if at<min(self.length,self.hitch+6.):continue
+                    self.pickup_space=approach
                     self.station,self.truck=at,probe
                     break
                 if self.truck is not None:break
@@ -238,6 +242,9 @@ class Tow:
             wreck.deck,wreck.lane_heading=deck,h
             wreck.elevation=level
             wreck.support_position=(wreck.x,wreck.z)
+        # Keep the checked backing path clear until the truck reaches the hook.
+        while self.pickup_space and (self.hauling or self.pickup_space[-1][0]>=at):
+            self.pickup_space.pop()
         self.truck=truck
         self.station=at
         return self.hauling and (at>=self.length or at==self.back_to)

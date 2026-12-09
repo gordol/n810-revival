@@ -874,6 +874,7 @@ class RainierView:
         self.wallet=20
         self.food_order=None
         self.navigation_car=None
+        self.trip_roaming=False
         self.parked_cars=[]
         self.parking_cell=None
         self.winch=None
@@ -1028,8 +1029,7 @@ class RainierView:
         return True
 
     def movement_bounds(self):
-        route_car=self.road or self.navigation_car
-        if (route_car and route_car.trip) or (self.glider and self.outing in AIRCRAFT):
+        if self.trip_roaming or (self.glider and self.outing in AIRCRAFT):
             return -math.inf,math.inf,-math.inf,math.inf
         west,east,south,north=bounds(self.world[0])
         if self.world[0].nx==241 and self.world[0].nz==289:
@@ -2118,6 +2118,7 @@ class RainierView:
         if self.flight_horizon:self.flight_horizon.close();self.flight_horizon=None
         self.road=self.bike=self.glider=self.climb=None
         self.navigation_car=None
+        self.trip_roaming=False
         self.stop_ski()
         if self.context and self.context.handle:
             release=self.context.lib.pocket_scene_rainier_release
@@ -2669,9 +2670,11 @@ class RainierView:
                 terminal=ferries.STARTS.get(self.pending_outing)
                 kind=terminal[0] if terminal else self.pending_outing
                 self.road=self.navigation_car=None
+                self.trip_roaming=False
                 if is_road_ride(kind):
                     if departure:self.road,self.flight_horizon=departure
                     else:self.road=StreetRide(kind)
+                    self.trip_roaming=self.road.trip is not None
                     if self.road.bridge_roads:
                         if self.road.trip and self.flight_horizon:
                             self._elevation=self.flight_horizon.departure_surface(world[0])
@@ -3640,6 +3643,9 @@ class RainierView:
                 cars,lane_height,signals_and_tows,recovery_decks,recovery_wheels,crossing_walkers=frame
                 vehicle_decks.update(recovery_decks)
                 poses.extend(signals_and_tows)
+                for (sx,sz),cx,cz,h,deck,symbol in self.traffic.merge_signs:
+                    if math.hypot(sx-x,sz-z)<radius and (not deep or deck==viewer_deck):
+                        poses.append((69,sx,lane_height(cx,cz,h,deck),sz,math.degrees(h),symbol,0))
                 wheel_owners.update(recovery_wheels)
                 crossing_walkers=list(crossing_walkers)
                 for bodies in (self.traffic.bodies,self.traffic.wrecks):

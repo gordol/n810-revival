@@ -71,6 +71,25 @@ class IncidentTests(unittest.TestCase):
         self.assertEqual(self.sim.control.route,self.north)
         self.assertFalse(self.sim.control.arrived)
 
+    def test_officer_directs_a_middle_lane_queue_around_a_second_blocked_lane(self):
+        control=self.sim.control
+        control.route,control.lane,control.at,control.arrived=self.north,1,450.,True
+        key=(self.north,1,4)
+        occupied=traffic.LaneTraffic()
+        closures={(self.north,2):[442.]}
+        self.assertEqual(control.open_lane(self.north,1,320.,3,closures,occupied,key,2.,12.),0)
+        # The officer still yields to an overtaking car in that lane.
+        occupied.reserve((self.north,0,8),0,310.,25.)
+        self.assertIsNone(control.open_lane(self.north,1,320.,3,closures,occupied,key,2.,12.))
+
+    def test_single_blocking_wreck_calls_police_when_a_driver_is_queued(self):
+        self.sim.wrecks[self.north,0,9]=Body(1.8,445.,0.,0.,0.,0.,1500.,2.2,.95)
+        self.step()
+        self.assertIsNone(self.sim.control.route)
+        self.car(self.north,5,439.)
+        for _ in range(12):self.step()
+        self.assertEqual(self.sim.control.route,self.north)
+
     def test_parked_cars_alone_do_not_call_police(self):
         self.parked=[Body(1.8,z,0,0,0,0,1500.,2.2,.95) for z in (440,455)]
         for _ in range(310):self.step()

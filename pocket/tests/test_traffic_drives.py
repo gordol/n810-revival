@@ -165,6 +165,164 @@ class TrafficDriveTests(unittest.TestCase):
         sim.choose_passing_lane(ride,0.,(leader,rear),2.3)
         self.assertEqual(ride.autopilot.lane_target,-1.8)
 
+    def test_three_to_two_lanes_only_requires_the_ending_lane_to_move(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        route=((0.,0.),(0.,300.),(0.,650.))
+        paths={7:traffic.make_route(route[:2],lane_count=3,motorway=True),
+               8:traffic.make_route(route[1:],lane_count=2,motorway=True)}
+        for lane in (0,1,2):
+            with self.subTest(lane=lane):
+                sim=traffic.Traffic()
+                sim.network=paths
+                sim.by_cell={cell:list(paths) for path in paths.values() for cell in path[2]}
+                ride=StreetRide('sports-car',planned=True)
+                ride.shop_route=route
+                ride.x,ride.z,ride.heading,ride.speed=3.6-3.6*lane,140.,0.,16.
+                ride.toggle_autopilot()
+                # Keep the receiving middle lane occupied until a gap opens.
+                adjacent=Body(0.,140.,0.,0.,16.,0.,1500.,2.25,.95)
+                if lane==2:
+                    sim.bodies={1:adjacent}
+                    sim.choose_passing_lane(ride,0.,(),2.25)
+                    self.assertEqual(ride.autopilot.lane_target,-3.6)
+                    self.assertLess(ride.autopilot.merge_speed,math.inf)
+                sim.bodies={}
+                sim.choose_passing_lane(ride,0.,(),2.25)
+                self.assertEqual(ride.autopilot.lane_target,3.6-3.6*min(lane,1))
+                # Through traffic on the right keeps the left through lane in use.
+                for _ in range(700):
+                    if ride.z>325.:break
+                    blocker=Body(3.6 if ride.z<300. else 1.8,ride.z,0.,0.,ride.speed,0.,1500.,2.25,.95)
+                    sim.bodies={1:blocker} if lane else {}
+                    ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,()))
+                    if lane:self.assertIsNone(contact(Body(ride.x,ride.z,ride.heading,0,0,0,1500.,2.25,.95),blocker))
+                self.assertGreater(ride.z,325.)
+                self.assertAlmostEqual(ride.x,1.8 if lane==0 else -1.8,delta=.6)
+
+    def test_left_fork_keeps_its_lanes_and_approaches_one_lane_at_a_time(self):
+        from pnw.outings import StreetRide
+        a,node,left,right=(0.,0.),(0.,300.),(-15.,430.),(17.,430.)
+        paths={7:traffic.make_route([a,node],lane_count=4,motorway=True),
+               8:traffic.make_route([node,left],lane_count=2,motorway=True),
+               9:traffic.make_route([node,right],lane_count=2,motorway=True)}
+        for side in (left,right):
+            for lane in range(4):
+                sim=traffic.Traffic()
+                sim.network=paths
+                sim.by_cell={cell:list(paths) for path in paths.values() for cell in path[2]}
+                ride=StreetRide('sports-car',planned=True)
+                ride.shop_route=(a,node,side)
+                ride.x,ride.z,ride.heading,ride.speed=5.4-3.6*lane,165.,0.,16.
+                ride.toggle_autopilot()
+                sim.choose_passing_lane(ride,0.,(),2.25)
+                adjacent=lane
+                if side==left and lane<2:adjacent+=1
+                if side==right and lane>1:adjacent-=1
+                self.assertAlmostEqual(ride.autopilot.lane_target,5.4-3.6*adjacent)
+
+    def test_lane_added_by_a_parallel_merge_stays_with_its_approach(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        node=(0.,0.)
+        right,left,end=(16.,-240.),(-16.,-240.),(0.,300.)
+        paths={7:traffic.make_route([right,node],lane_count=2,motorway=True),
+               8:traffic.make_route([left,node],lane_count=2,motorway=True),
+               9:traffic.make_route([node,end],lane_count=4,motorway=True)}
+        sim=traffic.Traffic()
+        sim.network=paths
+        sim.by_cell={cell:list(paths) for path in paths.values() for cell in path[2]}
+        sim.approaches=traffic.merge_approaches(paths,sim.by_cell)
+        for direction,start in ((7,right),(8,left)):
+            with self.subTest(direction=direction):
+                path=paths[direction]
+                _,receiving,shift,run=sim.approaches[direction]
+                at=path[1][-1]-18.
+                x,z,h=traffic.point(path,at,traffic.lane_offset(1))
+                offset=shift*(1.-18./run)
+                ride=StreetRide('sports-car',planned=True)
+                ride.x,ride.z,ride.heading=x+offset*math.cos(h),z-offset*math.sin(h),h
+                ride.shop_route=(start,node,end)
+                ride.toggle_autopilot()
+                neighbor=Body(ride.x+3.6*math.cos(h),ride.z-3.6*math.sin(h),h,0,0,0,1500.,2.25,.95)
+                sim.choose_passing_lane(ride,0.,(neighbor,),2.25)
+                self.assertEqual(ride.autopilot.continuing_lane,(1,1+receiving))
+                self.assertAlmostEqual(ride.autopilot.lane_target,-1.8+offset)
+                self.assertEqual(ride.autopilot.merge_speed,math.inf)
+
+    def test_trip_can_end_in_a_through_lane_with_the_right_lane_occupied(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        route=((0.,0.),(0.,200.))
+        path=traffic.make_route(route,lane_count=3,motorway=True)
+        sim=traffic.Traffic()
+        sim.network={7:path}
+        sim.by_cell={cell:[7] for cell in path[2]}
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=route
+        ride.x,ride.z,ride.heading,ride.speed=0.,170.,0.,9.
+        ride.toggle_autopilot()
+        for _ in range(400):
+            if ride.autopilot is None:break
+            beside=Body(3.6,ride.z,0.,0.,ride.speed,0.,1500.,2.25,.95)
+            ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,(beside,)))
+            self.assertAlmostEqual(ride.x,0.,delta=.25)
+        self.assertIsNone(ride.autopilot)
+        self.assertGreater(ride.z,198.)
+
+    def test_traffic_lane_centers_meet_across_an_internal_width_change(self):
+        route=traffic.make_route([(0.,0.),(0.,120.),(0.,280.)],lane_count=3,motorway=True)
+        route[0][1]=(*route[0][1][:5],2,None)
+        for lane in (0,1):
+            x=[traffic.point(route,at,traffic.lane_offset(lane))[0] for at in range(65,126)]
+            self.assertAlmostEqual(x[0]-x[-1],1.8)
+            self.assertLess(max(abs(b-a) for a,b in pairwise(x)),.07)
+
+    def test_npc_in_a_dropping_lane_waits_for_a_gap_before_the_connector(self):
+        from pnw.vehicle_impact import Body
+        a,b=10000010,10000014
+        roads={a:traffic.make_route([(0.,0.),(0.,300.)],lane_count=3,motorway=True),
+               b:traffic.make_route([(0.,300.),(0.,800.)],lane_count=2,motorway=True)}
+        sim=traffic.Traffic()
+        key=(a,1,12)
+        sim.cars[key]=(185.,15.,False)
+        sim.lanes[key]=2
+        sim.bodies[key]=Body(-3.6,185.,0.,0.,15.,0.,1500.,2.25,.95)
+        queue=[Body(0.,z,0.,0.,0.,0.,1500.,2.25,.95) for z in range(174,305,8)]
+        with (patch.object(traffic,'traffic_tile',return_value=roads.items()),
+              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
+            for tick in range(700):
+                sim.update(0.,280.,tick*.1,190.,parked=queue if tick<250 else ())
+                if tick==249:
+                    self.assertIn(key,sim.cars)
+                    self.assertLess(sim.bodies[key].z,288.)
+                    self.assertEqual(sim.lanes[key],2)
+                if any(k[0]==b and car.z>325. for k,car in sim.bodies.items()):break
+            else:self.fail('The ending lane did not clear after the receiving lane opened')
+
+    def test_advance_signs_distinguish_lane_drops_from_entering_traffic(self):
+        def road(points,count):return traffic.make_route(points,lane_count=count,motorway=True)
+        paths={7:road([(0.,0.),(0.,400.)],3),8:road([(0.,400.),(0.,650.),(0.,900.)],2),
+               9:road([(12.,580.),(0.,650.)],1)}
+        cells={cell:list(paths) for route in paths.values() for cell in route[2]}
+        signs=traffic.motorway_warnings(paths,cells,{})
+        self.assertEqual({s[-1] for s in signs},{0,1})
+        for (x,z),cx,cz,yaw,deck,symbol in signs:
+            self.assertGreater(x if symbol else -x,3.6 if symbol else 5.4)
+            self.assertAlmostEqual(yaw,0.)
+            self.assertAlmostEqual(z,(650. if symbol else 400.)-180.)
+
+    def test_shared_node_merge_warns_upstream_on_the_through_road(self):
+        def road(points,count):return traffic.make_route(points,lane_count=count,motorway=True)
+        for side in (-1,1):
+            paths={7:road([(0.,0.),(0.,400.)],2),8:road([(0.,400.),(0.,800.)],2),
+                   9:road([(30.*side,300.),(0.,400.)],1)}
+            cells={cell:list(paths) for route in paths.values() for cell in route[2]}
+            sign,=traffic.motorway_warnings(paths,cells,{})
+            self.assertEqual(sign[-1],side)
+            self.assertGreater(sign[0][0]*side,3.6)
+            self.assertEqual(sign[2],220.)
+
     def test_return_from_passing_lane_waits_for_end_of_barrier(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import StreetObstacles
@@ -183,6 +341,29 @@ class TrafficDriveTests(unittest.TestCase):
             ride.autopilot.lane_target=-1.8
             sim.choose_passing_lane(ride,elevation,(),2.3,walls=(wall,),ground=lambda x,z:elevation)
             self.assertEqual(ride.autopilot.lane_target,expected)
+
+    def test_occupied_right_lane_at_a_way_split_does_not_stop_the_through_lane(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        route=((0.,0.),(0.,100.),(0.,400.))
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=route
+        ride.x,ride.z,ride.heading,ride.speed=-1.8,70.,0.,16.
+        ride.toggle_autopilot()
+        ride.toggle_autopilot_speed()
+        sim=traffic.Traffic()
+        sim.network={7:traffic.make_route(route[:2],lane_count=2,motorway=True),
+                     8:traffic.make_route(route[1:],lane_count=2,motorway=True)}
+        sim.by_cell={cell:[7,8] for path in sim.network.values() for cell in path[2]}
+        other=Body(1.8,70.,0.,0.,16.,0.,1500.,2.3,.95)
+        for _ in range(80):
+            other.z=ride.z
+            cap=sim.driving_speed_limit(ride,0.,(other,))
+            ride.advance(.05,(0.,0.),cap)
+            self.assertIsNotNone(ride.autopilot)
+            self.assertLess(ride.x,0.)
+        self.assertGreater(ride.z,120.)
+        self.assertGreater(ride.speed,16.)
 
     def test_wide_freeway_measures_departure_from_the_selected_lane(self):
         from pnw.outings import StreetRide
@@ -529,6 +710,23 @@ class TrafficDriveTests(unittest.TestCase):
                     self.assertGreater(z,-8.)
         self.assertEqual(key[0],outgoing)
         self.assertGreater(z,45.)
+
+    def test_departure_traffic_spawns_clear_of_the_player_on_the_same_level(self):
+        from pnw.outings import StreetRide
+        route=traffic.make_route([(0.,0.),(0.,2000.)],lane_count=2,motorway=True)
+        with (patch.object(traffic,'traffic_tile',return_value=[(37,route)]),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=2.)):
+            scene=traffic.Traffic()
+            scene.update(0.,900.,0.,250.)
+            key,body=min(scene.bodies.items(),key=lambda item:abs(item[1].z-900.))
+            driver=StreetRide('sports-car',planned=True)
+            driver.x,driver.z,driver.heading=body.x,body.z,body.heading
+            for height,present in ((0.,False),(8.,True)):
+                scene=traffic.Traffic()
+                scene.update(driver.x,driver.z,0.,250.,driver=driver,driver_height=height)
+                self.assertEqual(key in scene.bodies,present)
+                self.assertTrue(scene.bodies)
 
     def test_second_lane_survives_the_junction_on_a_multilane_arterial(self):
         from pnw.vehicle_impact import Body

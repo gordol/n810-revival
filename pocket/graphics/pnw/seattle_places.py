@@ -237,11 +237,38 @@ def ground_ramp_cells(lines,elevated):
                     cells.setdefault((i,j),[]).append(segment)
     return cells
 
-def inside_ground_ramp(x,z,cells):
-    for ax,az,dx,dz,length2,width in cells.get((math.floor(x/32),math.floor(z/32)),()):
-        t=((x-ax)*dx+(z-az)*dz)/length2
-        if 0<=t<=1 and math.hypot(x-ax-t*dx,z-az-t*dz)<width-.2:return True
-    return False
+def median_sections(a,b,ramps):
+    """Split the barrier run wherever its full base approaches ramp pavement."""
+    # The profiled base is 0.63 m wide. Allow a little paved shy distance
+    # beside it as well, including at the ends of the mapped ramp segments.
+    margin=1.
+    openings=[]
+    for segment in {s for i,j in crossing_cells(a,b,margin) for s in ramps.get((i,j),())}:
+        x,z,dx,dz,length2,width=segment
+        length=math.sqrt(length2)
+        sn,cs=dx/length,dz/length
+        enter,leave=0.,1.
+        for nx,nz,low,high in ((sn,cs,-margin,length+margin),(cs,-sn,-width-margin,width+margin)):
+            origin=(a[0]-x)*nx+(a[1]-z)*nz
+            delta=(b[0]-a[0])*nx+(b[1]-a[1])*nz
+            if abs(delta)<1e-9:
+                if not low<=origin<=high:break
+            else:
+                near,far=sorted(((low-origin)/delta,(high-origin)/delta))
+                enter,leave=max(enter,near),min(leave,far)
+                if enter>=leave:break
+        else:
+            openings.append((enter,leave))
+    runs=[]
+    end=0.
+    for left,right in sorted(openings):
+        if left>end:runs.append((end,left,False))
+        if right>end:
+            runs.append((max(left,end),right,True))
+            end=right
+    if end<1.:runs.append((end,1.,False))
+    return runs
+
 
 def split_pavement(points,a,b,offset):
     low,high=[],[]
@@ -443,15 +470,19 @@ def streets(height,quad,field=None):
             for t in range(0,math.ceil(length),16):
                 end=min(length,t+16)
                 if highway:
-                    if kind=='motorway' and not inside_ground_ramp(*offset_point((t+end)*.5,-half-.45),ramps):
-                        # A profiled concrete median follows the grade at each end.
+                    if kind=='motorway':
                         profile=((-half-.75,0.),(-half-.57,.84),(-half-.36,.84),(-half-.12,0.))
-                        for (u,h),(v,k),shade in zip(profile,profile[1:],(.51,.67,.46)):
-                            wall=[]
-                            for along,lateral,rise in ((t,u,h),(end,u,h),(end,v,k),(t,v,k)):
-                                px,pz=offset_point(along,lateral)
-                                wall.append((px,height(px,pz)+rise,pz))
-                            quad(wall,(shade,shade*.99,shade*.95),0.)
+                        for lo,hi,opening in median_sections(offset_point(t,-half-.44),offset_point(end,-half-.44),ramps):
+                            first,last=t+lo*(end-t),t+hi*(end-t)
+                            if opening:
+                                band(-half-.75,-half,first,last,.032,(.25,.26,.265))
+                                continue
+                            for (u,h),(v,k),shade in zip(profile,profile[1:],(.51,.67,.46)):
+                                wall=[]
+                                for along,lateral,rise in ((first,u,h),(last,u,h),(last,v,k),(first,v,k)):
+                                    px,pz=offset_point(along,lateral)
+                                    wall.append((px,height(px,pz)+rise,pz))
+                                quad(wall,(shade,shade*.99,shade*.95),0.)
                     if kind.startswith('motorway'):
                         for lane in range(1,round((half-.6)/1.8)):
                             stripe=-half+.6+lane*3.6
@@ -593,8 +624,8 @@ def clip_traffic_approaches(db,approaches,records):
                     break
 
 
-def ramp_approach(path,tip,extension,half):
-    """End a generated ramp before its side rail runs into parallel surface lanes."""
+def ramp_approach(path,tip,extension,half,footway=False):
+    """End generated approach rails before they enter parallel surface lanes."""
     from pnw.regional_roads import nearby
     a=tip
     for j,b in enumerate(extension):
@@ -610,7 +641,7 @@ def ramp_approach(path,tip,extension,half):
                 if not 0<=t<=1:continue
                 lateral=math.hypot(x-u-t*sx,z-v-t*sz)
                 # Ignore the coincident pavement of the ramp itself.
-                if .3<lateral<width+half:return extension[:j]
+                if lateral<width+half and (lateral>.3 or footway and width>half):return extension[:j]
         a=b
     return extension
 
@@ -705,10 +736,10 @@ def overpasses(include_region=True,source_path=None):
                     width=max(width,1.8*styles.get(way,0)+.55)
                 points=[tuple(p) for p in json.loads(data)]
                 lead,tail=approaches.get(way,([],[]))
-                if kind.endswith('_link'):
+                if kind.endswith('_link') or kind=='footway':
                     path=source_path or database_path().resolve()
-                    lead=ramp_approach(path,points[0],lead,width)
-                    tail=ramp_approach(path,points[-1],tail,width)
+                    lead=ramp_approach(path,points[0],lead,width,footway=kind=='footway')
+                    tail=ramp_approach(path,points[-1],tail,width,footway=kind=='footway')
                 spans.append((name,kind,width,points,lead,tail))
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone():
                 for kind,lanes,blob in db.execute('SELECT kind,lanes,points FROM passages ORDER BY way'):
@@ -1211,6 +1242,7 @@ class BridgeRoads:
                 if abs(y-height(x,z))<.25:self.entries[bridge].append((x,z))
         self.connected_decks={bridge:self.joins[tuple(start[:2])] | self.joins[tuple(end[:2])]
                               for bridge,(start,end) in terminals.items()}
+        self.fork_shoulders={}
         self.passage_ends={}
         self.lining_limits={}
         self.passage_widths={}
@@ -1219,6 +1251,8 @@ class BridgeRoads:
         self.lane_profiles={}
         for node,owners in self.joins.items():
             if len(owners)<2:continue
+            if len(owners)==3:
+                self.fit_fork_shoulders(node,owners)
             ends=[]
             for owner in owners:
                 rows=self.regional_spans[owner]
@@ -1280,6 +1314,39 @@ class BridgeRoads:
         self.deck=None
         self.last_height=None
         self.last_position=None
+
+    def fit_fork_shoulders(self,node,owners):
+        # Three one-way bridge centerlines meet at one map node. Keep the
+        # outside pavement of the wide deck until the two branches separate.
+        arms=[]
+        heights=[]
+        for owner in owners:
+            rows=self.regional_spans[owner]
+            first=rows[0][3]==node
+            span=rows[0] if first else rows[-1]
+            if span[1] not in ('motorway','motorway_link'):return
+            heights.append(span[6] if first else span[6]+span[5]*span[7])
+            other=span[4] if first else span[3]
+            arms.append((span[2],owner,first,(other[0]-node[0])/span[5],(other[1]-node[1])/span[5]))
+        main,left,right=sorted(arms,reverse=True)
+        if max(heights)-min(heights)>=.85:return
+        if main[0]<=max(left[0],right[0]) or abs(main[0]-left[0]-right[0])>1.5:return
+        if any(main[3]*arm[3]+main[4]*arm[4]>-.90 for arm in (left,right)):return
+        spread=left[3]*right[4]-left[4]*right[3]
+        if abs(spread)<.001:return
+        for arm,side in ((left,1 if spread>0 else -1),(right,-1 if spread>0 else 1)):
+            width,owner,first,_,_=arm
+            side=side if first else -side
+            run=min(self.lengths[owner],200.,(left[0]+right[0])/abs(spread))
+            self.fork_shoulders.setdefault(owner,{})[node,side]=(main[0]-width,run)
+            # Add the tapered shoulder to the same spatial bins as its deck.
+            rows=self.regional_spans[owner]
+            for span in (rows if first else reversed(rows)):
+                station=self.anchors[owner,span[3]][-1]
+                distance=station if first else self.lengths[owner]-station-span[5]
+                if distance>=run:break
+                for cell in crossing_cells(span[3],span[4],main[0]):
+                    if span not in self.cells.setdefault(cell,[]):self.cells[cell].append(span)
 
     def is_tunnel(self,deck):
         spans=self.regional_spans.get(deck)
@@ -1434,8 +1501,16 @@ class BridgeRoads:
 
     def driving_width(self,span,along,lateral):
         bridge,kind,width,a,_,length,_,_=span
-        if kind not in ('cut','tunnel'):return width
         side=1 if lateral>0. else -1
+        if kind not in ('cut','tunnel'):
+            shoulders=self.fork_shoulders.get(bridge)
+            if not shoulders:return width
+            start,end,_,_,_,_,_,station=self.anchors[bridge,a]
+            extra=0.
+            for node,d in ((start,station+along),(end,self.lengths[bridge]-station-along)):
+                taper=shoulders.get((node,side))
+                if taper:extra=max(extra,taper[0]*(1.-d/taper[1]))
+            return width+extra
         key=bridge,a,side
         widths=self.passage_widths.get(key)
         if widths is None:
@@ -1590,6 +1665,18 @@ class BridgeRoads:
             if projected!=along:
                 tip=(ax,az) if projected<0 else (bx,bz)
                 if tip in self.entries[bridge]:continue
+                # A short penultimate span has a round proximity cap that can
+                # reach past the final cross-section. Clip it at the road end
+                # before its stale height can catch a car leaving the bridge.
+                outside=False
+                for node in self.entries[bridge]:
+                    if math.dist(tip,node)>width or math.dist((x,z),node)>width:continue
+                    rows=self.regional_spans[bridge]
+                    inside=rows[0][4] if rows[0][3]==node else rows[-1][3]
+                    if (x-node[0])*(inside[0]-node[0])+(z-node[1])*(inside[1]-node[1])<0:
+                        outside=True
+                        break
+                if outside:continue
             if gap>self.driving_width(span,along,(x-ax)*dz-(z-az)*dx):continue
             if self.deck is None:
                 if not any(math.hypot(x-u,z-v)<width+4 for u,v in self.entries[bridge]):continue
@@ -1788,7 +1875,8 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
         passage=kind in ('tunnel','cut')
         coarse=detail_cells is not None and (math.floor((x+ex)/1024),math.floor((z+ez)/1024)) not in detail_cells
         extensions={}
-        if passage:
+        extended=passage or (roads and bridge in roads.fork_shoulders)
+        if extended:
             for side in (-1,1):
                 if roads:
                     extensions[side]=tuple(roads.driving_width(spans[i],d,side)-half for d in (0.,length))
@@ -1806,7 +1894,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
         def section_point(end,lateral,rise):
             px,pz,py=(ex,ez,base+length*grade) if end else (x,z,base)
             nx,nz=edges[i+end]
-            if passage and abs(lateral)>=half-.31:
+            if extended and abs(lateral)>=half-(.31 if passage else .56):
                 side=1 if lateral>0 else -1
                 lateral+=side*extensions[side][end]
             u,v=px+nx*lateral,pz+nz*lateral
@@ -1844,12 +1932,11 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 a,b=rim(-half,0.),rim(half,0.)
                 quad([a,b,(b[0]-back*dx,b[1]-1.2,b[2]-back*dz),
                           (a[0]-back*dx,a[1]-1.2,a[2]-back*dz)],(.30,.31,.31),.249)
-        if not passage and kind!='footway' and (not coarse or kind in ('motorway','motorway_link')):
+        edge_paint=not passage and kind!='footway' and (not coarse or kind in ('motorway','motorway_link'))
+        if edge_paint:
             lanes,backward,reverse=bridge_stripes().get(bridge,(max(1,round((half-.55)/1.8)),
                 0 if kind.endswith('_link') or kind=='motorway' or half<3. else max(1,round((half-.55)/3.6)),False))
             stripe_color=(.86,.74,.40)
-            strip(half-.55,.018,half-.42,.018,stripe_color if backward==0 and reverse else (.86,.86,.83))
-            strip(-half+.35,.018,-half+.48,.018,stripe_color if backward==0 and not reverse else (.86,.86,.83))
             for lane in range(1,lanes):
                 stripe=-half+.55+(2*half-1.1)*lane/lanes
                 if lane==backward:
@@ -1862,13 +1949,6 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                             quad([edge_point(f,stripe+w,.025) for f,w in
                                   ((first,-.075),(last,-.075),(last,.075),(first,.075))],(.85,.85,.82),0.)
                         at+=12.
-        if coarse and not passage:
-            # Retain the full deck profile at flight distance. Fine railings,
-            # fixtures and minor-road stripes belong to the nearby geometry.
-            for edge in (-half,half):strip(edge,0,edge,-.8,(.48,.48,.45))
-            chain+=length
-            while next_pier<chain:next_pier+=32.
-            continue
         if passage:
             def band_at(first,last,left,right,rise,color,material=0.,end_shift=0.,right_rise=None):
                 points=[]
@@ -1952,42 +2032,67 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 mx,my,mz=(u+(v-u)*f for u,v in zip(start,end))
                 # A side opens only when there is pavement beyond it. Testing
                 # the wall itself removed both outer walls of coincident branches.
-                if passage:
-                    mx+=side*dz*.24
-                    mz-=side*dx*.24
+                mx+=side*dz*.24
+                mz-=side*dx*.24
+                state='edge'
                 for other in merge_candidates((math.floor(mx/32),math.floor(mz/32))):
                     _,other_kind,w,(u,v),(bu,bv),dist,bottom,slope=other
                     t=((mx-u)*(bu-u)+(mz-v)*(bv-v))/dist
                     if not 0<=t<=dist:continue
                     px,pz=u+t*(bu-u)/dist,v+t*(bv-v)/dist
                     gap=math.hypot(mx-px,mz-pz)
-                    if passage and roads:
+                    if roads:
                         lateral=(mx-u)*(bv-v)/dist-(mz-v)*(bu-u)/dist
                         w=roads.driving_width(other,t,lateral)
                     if gap>w+(0. if passage else .12):continue
                     top=bottom+t*slope
                     nx,nz=(bv-v)/dist,(u-bu)/dist
                     bank=pavement_bank(other_kind,px,pz,nx,nz,other[2],top,height)
-                    if abs(top+bank*((mx-u)*nx+(mz-v)*nz)-my)<.85:return True
-                return False
+                    if abs(top+bank*((mx-u)*nx+(mz-v)*nz)-my)>=.85:continue
+                    if kind=='motorway' and other_kind=='motorway_link':
+                        other_reverse=bridge_stripes().get(other[0],(1,0,False))[2]
+                        alignment=(dx*(bu-u)+dz*(bv-v))/dist
+                        if alignment*(-1 if other_reverse!=reverse else 1)>.8:return 'guide'
+                    state='open'
+                return state
             steps=max(1,math.ceil(length))
             # Most edges never meet another deck. Check the containing cells
             # before doing a metre-by-metre search for an opening.
-            ox,oz=(side*dz*.24,-side*dx*.24) if passage else (0.,0.)
+            ox,oz=side*dz*.24,-side*dx*.24
             ix,jx=sorted((math.floor((start[0]+ox)/32),math.floor((end[0]+ox)/32)))
             iz,jz=sorted((math.floor((start[2]+oz)/32),math.floor((end[2]+oz)/32)))
             check=(jx-ix+1)*(jz-iz+1)>steps or any(merge_candidates((u,v))
                     for u in range(ix,jx+1) for v in range(iz,jz+1))
-            first=0
-            for j in range(0 if check else steps,steps+1):
-                if j<steps and not in_merge((j+.5)/steps):continue
-                if first<j:
-                    left,right=first/steps,j/steps
-                    for u,h,v,k,color in barrier:
+            def draw_edge(left,right,state):
+                if state=='edge':
+                    faces=barrier if not coarse or passage else ((edge,0.,edge,-.8,(.48,.48,.45)),)
+                    for u,h,v,k,color in faces:
                         quad([edge_point(left,u,h),edge_point(right,u,h),edge_point(right,v,k),edge_point(left,v,k)],color,.248 if kind=='tunnel' else 0.)
-                first=j+1
-        if passage:
+                if not edge_paint or state=='open':return
+                u,v=(half-.55,half-.42) if side==1 else (-half+.35,-half+.48)
+                white=(.86,.86,.83)
+                color=stripe_color if state=='edge' and not backward and side==(1 if reverse else -1) else white
+                def paint(lo,hi):
+                    quad([edge_point(lo,u,.018),edge_point(hi,u,.018),edge_point(hi,v,.018),edge_point(lo,v,.018)],color,0.)
+                if state=='edge':paint(left,right)
+                else:
+                    # Dotted white lane extension, phased across mesh subdivisions.
+                    at=left*length-(chain+left*length)%3.6
+                    while at<right*length:
+                        lo,hi=max(left,at/length),min(right,(at+.9)/length)
+                        if lo<hi:paint(lo,hi)
+                        at+=3.6
+            first=0
+            state=in_merge(.5/steps) if check else 'edge'
+            for j in range(1,steps) if check else ():
+                following=in_merge((j+.5)/steps)
+                if following!=state:
+                    draw_edge(first/steps,j/steps,state)
+                    first,state=j,following
+            draw_edge(first/steps,1.,state)
+        if passage or coarse:
             chain+=length
+            while next_pier<chain:next_pier+=32.
             continue
         if chain<=next_pier<chain+length:
             offset=next_pier-chain
