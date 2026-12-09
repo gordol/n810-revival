@@ -1871,8 +1871,12 @@ class RainierView:
         menu.selected = menu.rows().index('Places')
         menu.activate()
         if search:
-            menu.selected = menu.rows().index('Find destination')
-            menu.activate()
+            rows=menu.rows()
+            if 'Recalculate current route' in rows:
+                menu.selected=rows.index('Recalculate current route')
+            else:
+                menu.selected=rows.index('Find destination')
+                menu.activate()
 
     def pedestrian_hit(self,body,speed,heading):
         if self.foot_contacts.hit(body,speed,heading):

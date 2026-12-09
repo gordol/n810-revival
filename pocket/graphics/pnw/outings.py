@@ -1132,8 +1132,9 @@ class PauseMenu:
         if self.page=='Search results':return (*(name for _,_,name in self.matches),'Edit search','Back')
         if self.page=='Places':
             road=self.view.road
-            if road.at_shop():return ('Repair vehicle','Change paint','Toggle street tune','Find destination','Back')
-            return ('Nearest repair shop',*(name for _,_,name in self.destinations),'Find destination','Clear destination','Back')
+            reroute=('Recalculate current route',) if getattr(road,'poi_target',None) else ()
+            if road.at_shop():return ('Repair vehicle','Change paint','Toggle street tune',*reroute,'Find destination','Back')
+            return ('Nearest repair shop',*(name for _,_,name in self.destinations),*reroute,'Find destination','Clear destination','Back')
         if self.page=='Driving controls':
             from pnw.traffic import BEAM_PATTERNS
             road=self.view.road
@@ -1250,6 +1251,10 @@ class PauseMenu:
             if label=='Clear destination':
                 road.poi_target=None
                 road.shop_action('leave-shop')
+            elif label=='Recalculate current route':
+                name,point=road.poi_target
+                self.choose_destination((*point,name))
+                return
             elif label in actions:road.shop_action(actions[label])
             else:
                 self.choose_destination(self.destinations[self.selected-1])
@@ -1353,6 +1358,11 @@ class PauseMenu:
     def set_destination(self,destination,route,trip=None):
         x,z,name=destination
         road=self.view.road
+        if len(route)<2 and road.shop_route and road.poi_target==(name,(x,z)):
+            self.view.photo_hint='Could not recalculate · current route kept'
+            self.view.hint_until=self.view.age+4.
+            self.view.resume_game()
+            return
         road.shop_target=None
         road.poi_target=name,(x,z)
         road.autopilot=None

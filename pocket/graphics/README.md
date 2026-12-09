@@ -93,11 +93,14 @@ For a custom multiplier, pass a positive finite number such as `RATE=7.5` or
 The speedometer shows road speed. A slower leader, a red light or a tight turn
 can lengthen the trip. Heavy frames can also reduce the achieved simulation rate.
 Steering or braking returns control and the clock to normal speed. **P** re-engages
-autopilot when aligned with the route.
+autopilot when aligned with the route. After a detour, **Navigate → Recalculate
+current route** gets new directions from your position to your selected destination.
 
 When a command-line trip leaves the default Sound scenery area, `make road-trip`
 bakes a local scenery pack along the itinerary using the routing graph’s OSM
-source. This includes mapped roads, bridge decks, traffic paths and buildings.
+source. Buildings and detailed scenery follow your chosen route. Roads, bridge
+decks and traffic cover a wider area around the itinerary and the alternatives
+listed at departure, so you can take a nearby exit or detour.
 Repeated drives through the same corridor reuse the pack. Keep the source PBF
 available for new trips. Elevation and photographic imagery depend on the
 installed terrain coverage.

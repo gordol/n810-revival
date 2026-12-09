@@ -55,6 +55,25 @@ class DestinationTests(unittest.TestCase):
         self.assertIn('P for autopilot',view.photo_hint)
         view.resume_game.assert_called_once()
 
+    def test_detour_can_recalculate_the_selected_destination(self):
+        from unittest.mock import Mock
+        from pnw.scene import RainierView
+        road=SimpleNamespace(x=12.,z=14.,poi_target=('Test dock',(5.,2.)),shop_target=None,
+                             shop_route=((0.,0.),(5.,2.)),at_shop=lambda:False,has_car_camera=True,assist=False)
+        view=SimpleNamespace(outing='car',vehicle_damage=True,road=road,age=1.,neighborhood=None,
+                             resume_game=Mock())
+        view.pause_game=lambda:setattr(view,'notebook',PauseMenu(view))
+        for result in ((),((12.,14.),(5.,2.))):
+            previous=road.shop_route
+            road.route_to=Mock(return_value=result)
+            RainierView.open_places(view,search=True)
+            menu=view.notebook
+            self.assertEqual(menu.rows()[menu.selected],'Recalculate current route')
+            with patch('pnw.destination_search.router_available',return_value=False):menu.activate()
+            road.route_to.assert_called_once_with((5.,2.))
+            self.assertEqual(road.shop_route,result or previous)
+            self.assertEqual(road.poi_target,('Test dock',(5.,2.)))
+
     def test_empty_offline_route_choices_use_local_roads(self):
         from concurrent.futures import Future
         from unittest.mock import Mock
