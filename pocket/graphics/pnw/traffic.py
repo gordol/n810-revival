@@ -285,6 +285,17 @@ class LaneTraffic:
         return front_gap,front_speed,back_gap,back_speed
 
 
+@lru_cache(maxsize=4096)
+def lane_frame(previous, span, following):
+    """Heading and offset-line intersections for a mapped road segment."""
+    dx,dz=span[2:4]
+    def tangent(neighbor):
+        if neighbor is None:return 0.
+        ex,ez=neighbor[2:4]
+        return (ex*dz-ez*dx)/max(.35,1.+dx*ex+dz*ez)
+    return math.atan2(dx,dz),tangent(previous),tangent(following)
+
+
 def point(route,at,lane,taper=None,*,span_index=None):
     spans,ends,_=route
     i=min(bisect_left(ends,at),len(spans)-1) if span_index is None else span_index
@@ -310,13 +321,10 @@ def point(route,at,lane,taper=None,*,span_index=None):
     # Interpolate those endpoints so the lane never jumps sideways at a node.
     length=ends[i]-start
     t=max(0.,min(1.,(at-start)/length))
-    shift=0.
-    for j,weight in ((i-1,1.-t),(i+1,t)):
-        if 0<=j<len(spans):
-            ex,ez=spans[j][2:4]
-            tangent=(ex*dz-ez*dx)/max(.35,1.+dx*ex+dz*ez)
-            shift-=lane*tangent*weight
-    return x+dx*(at-start+shift)+dz*lane,z+dz*(at-start+shift)-dx*lane,math.atan2(dx,dz)
+    heading,entry,exit_tangent=lane_frame(spans[i-1] if i else None,spans[i],
+                                          spans[i+1] if i+1<len(spans) else None)
+    shift=-lane*entry*(1.-t)-lane*exit_tangent*t
+    return x+dx*(at-start+shift)+dz*lane,z+dz*(at-start+shift)-dx*lane,heading
 
 ADAPTIVE_LIGHTS=(10,18,23)
 BEAM_PATTERNS=('Factory','Narrow','Wide')
