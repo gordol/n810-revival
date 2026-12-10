@@ -1727,11 +1727,36 @@ class BridgeRoads:
         matches=decks_at(a)&decks_at(ahead)
         return next(iter(matches)) if len(matches)==1 else None
 
+    def crosses_ground_entry(self,bridge,outside,inside,tolerance):
+        """Compare the two surfaces where the movement crosses an abutment."""
+        if outside is None or inside is None:return False
+        rows=self.regional_spans[bridge]
+        for node in self.entries[bridge]:
+            first=node==rows[0][3]
+            span=rows[0] if first else rows[-1]
+            a,b,run=span[3:6]
+            dx,dz=(b[0]-a[0])/run,(b[1]-a[1])/run
+            sign=1. if first else -1.
+            before=sign*((outside[0]-node[0])*dx+(outside[1]-node[1])*dz)
+            after=sign*((inside[0]-node[0])*dx+(inside[1]-node[1])*dz)
+            if not before<=0.<=after or after==before:continue
+            t=-before/(after-before)
+            u=outside[0]+t*(inside[0]-outside[0])
+            v=outside[1]+t*(inside[1]-outside[1])
+            lateral=(u-node[0])*dz-(v-node[1])*dx
+            station=0. if first else run
+            if abs(lateral)>self.driving_width(span,station,lateral):continue
+            y,grade,bank,bank_grade=self.lane_profile(span,self.live_height)
+            top=y+grade*station+(bank+bank_grade*station)*lateral
+            if abs(top-self.live_height(u,v))<tolerance:return True
+        return False
+
     def move_supported(self,x,z,ground,step_height,preferred=None):
         """Leave a deck only where it meets a reachable surface."""
         old_deck,old_height,old_pos=self.deck,self.last_height,self.last_position
         height=self.sample(x,z,ground,update=True,preferred=preferred)
-        if old_deck is not None and self.deck is None and abs(height-old_height)>step_height:
+        if (old_deck is not None and self.deck is None and abs(height-old_height)>step_height
+                and not self.crosses_ground_entry(old_deck,(x,z),old_pos,step_height)):
             self.deck,self.last_height,self.last_position=old_deck,old_height,old_pos
             return False
         return True
@@ -1788,7 +1813,8 @@ class BridgeRoads:
             top=y+grade*along
             bank=first+bank_grade*along
             top+=bank*((x-ax)*dz-(z-az)*dx)
-            if self.deck is None and abs(top-ground)>=.8:continue
+            if self.deck is None and abs(top-ground)>=.8:
+                if not self.crosses_ground_entry(bridge,self.last_position,(x,z),.8):continue
             if self.deck is not None and bridge!=self.deck and abs(top-self.last_height)>=.85:continue
             candidate=(abs(projected-along)>.001,bridge!=preferred,bridge!=self.deck,gap,bridge,top)
             if best is None or candidate<best:best=candidate

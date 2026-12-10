@@ -403,6 +403,34 @@ class RoadSurfaceTests(unittest.TestCase):
         for z in range(21):y=roads.sample(0,z,0.,True)
         self.assertAlmostEqual(y,.7)
 
+    def test_single_step_can_cross_a_grounded_bridge_seam_in_an_outer_lane(self):
+        # The seam is reachable at the tire track. A full highway-speed step
+        # lands beyond it, already more than a metre above the ground below.
+        ground=lambda x,z: .6 if x>3. else 0.
+        rows=[(5,'motorway',7.8,(0.,0.),(0.,12.),12.,.055,.5),
+              (5,'motorway',7.8,(0.,12.),(0.,24.),12.,6.055,-.5)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            for outside,inside,far in ((-.4,2.8,26.),(24.4,21.2,-2.)):
+                roads=BridgeRoads(lambda *_:0.,ground)
+                self.assertTrue(roads.move_supported(-5.4,outside,0.,1.))
+                self.assertTrue(roads.move_supported(-5.4,inside,0.,1.,5))
+                self.assertEqual(roads.deck,5)
+                self.assertGreater(roads.last_height,1.)
+                self.assertTrue(roads.move_supported(-5.4,24.-inside,0.,1.,5))
+                self.assertTrue(roads.move_supported(-5.4,far,0.,1.))
+                self.assertIsNone(roads.deck)
+            # A lower lane can pass along the same alignment. It must not
+            # acquire the deck if its elevation differs at the actual seam.
+            lower=lambda x,z:-4. if 4.<x<6. else 0.
+            roads=BridgeRoads(lambda *_:0.,lower)
+            for z in (-.2,1.4):
+                self.assertTrue(roads.move_supported(5.,z,-4.,1.,5))
+                self.assertIsNone(roads.deck)
+            roads=BridgeRoads(lambda *_:0.,ground)
+            for x in (-12.,-4.,4.,12.):
+                self.assertTrue(roads.move_supported(x,12.,ground(x,12.),1.))
+                self.assertIsNone(roads.deck)
+
     def test_entry_deck_meets_sloping_pavement_across_its_width(self):
         from pnw.seattle_places import bridge_sections
         terrain=lambda x,z:.035*x
