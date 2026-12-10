@@ -413,7 +413,7 @@ def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False,
     mesh=buffer_type('f')
     child=getattr(field,'survey',None) or (getattr(field,'inset',None) if hasattr(field,'covered') else None)
     if child:left,bottom,right,top=field.covered
-    land_material = {'hoh':.974, 'leavenworth':.198}.get(region,.197)
+    land_material = .974 if region=='hoh' else .197
     rows=[]
     for j in range(nz):
         row=[]

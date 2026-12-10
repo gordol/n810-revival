@@ -4112,9 +4112,10 @@ class RainierView:
         beams.restype=None
         beams(ctx.handle,(C.c_float*len(headlamps))(*headlamps),len(headlamps)//8)
         anchors=getattr(data,"anchors",None) if self.upload else None
+        render_flags = int(high) | (int(detailed_lighting)<<1) | (int(getattr(field,'winter_snow_cover',False))<<2)
         result=draw(ctx.handle,*rect,data.buffer_info()[0] if self.upload else None,self.counts[0],terrain_count if high or self.regional else base_count,
                        indices.buffer_info()[0] if self.upload else None,self.counts[1],commands,len(commands),
-                       camera_x,eye,camera_z,yaw,pitch,self.age,mask,direction,self.trail.fed,int(high) | (int(detailed_lighting)<<1),
+                       camera_x,eye,camera_z,yaw,pitch,self.age,mask,direction,self.trail.fed,render_flags,
                        C.addressof(C.c_ubyte.from_buffer(shadows)) if upload_shade and shadows is not None else None,hikers_buffer,len(hikers)//3,marker,ripple,-2 if sound_region else -1 if self.regional else int(self.lens or self.binoculars),pixels,photo_index,focal, ((1+int(self.story) if self.tent else 0)+4*self.supplies+32*int(self.camp_built)) if not self.regional else 0,self.season,self.weather+(8 if inside_shop or shelter else 0),origin.y,daylight,sun_angle,*center,stand_ptr,self.stand_count if self.regional else 0,0 if self.regional else 6*(len(channel().rows)-1),omit_first,omit_end,equipment,market,actor_count,
                        anchors.buffer_info()[0] if anchors else None,len(anchors)//4 if anchors else 0)
         self.context=ctx

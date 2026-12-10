@@ -18,11 +18,12 @@ class WalkArea:
     heading: float
     samples: int
     spacing: float
+    winter_snow_cover: bool = False
 
 
 # Start on the mapped path at Front Street Park, looking across the gazebo toward the shopping street.
 TOWNS = {'leavenworth': WalkArea('Leavenworth', 47.5957803, -120.6619778,
-                               (47.5954666, -120.6618283), 3.12, 129, 32.)}
+                               (47.5954666, -120.6618283), 3.12, 129, 32., winter_snow_cover=True)}
 ASSETS = Path(__file__).resolve().parents[1] / 'assets'
 
 
@@ -30,6 +31,7 @@ ASSETS = Path(__file__).resolve().parents[1] / 'assets'
 class TownTerrain(HeightField):
     scenery_path: Path | None = None
     area_name: str = ''
+    winter_snow_cover: bool = False
 
 
 def grid(key):
@@ -47,7 +49,7 @@ def world(key):
     raster = zlib.decompress((directory / 'heights.i16.zlib').read_bytes())
     values = struct.unpack(f'<{size * size}h', raster)
     field = TownTerrain(size, size, Vec(x, 0, z), spacing, spacing, values, 'meters',
-                        directory / 'scenery.sqlite', TOWNS[key].name)
+                        directory / 'scenery.sqlite', TOWNS[key].name, TOWNS[key].winter_snow_cover)
     mesh = terrain_grid_mesh(field, values, None, key)
     count = len(mesh) // 7
     return field, Vec(0, 0, 0), mesh, count, array('I', [0]), (), count, None

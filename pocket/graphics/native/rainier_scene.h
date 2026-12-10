@@ -45,7 +45,7 @@ static GLuint rainier_program(void){
  const char *fs="#version 120\n"
   "uniform vec3 roadbedArea;uniform int roadbedPass;"
   "varying vec3 pos,relativePos;varying vec4 tint;varying float distanceToEye;"
-  "uniform vec4 supplies;uniform int camp;uniform int season;uniform float originY;uniform float hazeDensity;uniform float waterTime;uniform vec3 picked;uniform int highDetail;uniform int animal;uniform sampler2D forestShade;uniform sampler2D flightPhoto;uniform vec3 photoArea;uniform vec3 flightAreas[111];uniform int photoSlot;uniform int checkPhotoCoverage;uniform int coastPass;uniform int runwayCount;uniform vec4 runwayFrames[8];uniform vec2 runwaySizes[8];uniform float hiddenPlane;uniform int underwater;"
+  "uniform vec4 supplies;uniform int camp;uniform int season;uniform int winterSnowCover;uniform float originY;uniform float hazeDensity;uniform float waterTime;uniform vec3 picked;uniform int highDetail;uniform int animal;uniform sampler2D forestShade;uniform sampler2D flightPhoto;uniform vec3 photoArea;uniform vec3 flightAreas[111];uniform int photoSlot;uniform int checkPhotoCoverage;uniform int coastPass;uniform int runwayCount;uniform vec4 runwayFrames[8];uniform vec2 runwaySizes[8];uniform float hiddenPlane;uniform int underwater;"
   "float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}"
   "float noise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);"
   "return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}"
@@ -313,6 +313,10 @@ static GLuint rainier_program(void){
   "else if(inMask){if(tidal && animal==0)discard;waterSurface=insideWater(mod(code,16.),fract(grid));}}"
   "if(regional==2 && tint.a>=.1929 && tint.a<=.1941){vec3 bank=texture2D(forestShade,pos.xz/shadeCenter+.5).rgb;"
   "col=mix(col,bank,.62)*(.88+.16*noise(pos.xz*.08+pos.y*.2));}"
+  /* Snow belongs to the landscape. Apply it to both base and photo terrain
+   * after resolving water and before painting runways or drawing streets. */
+  "if(regional==2 && animal==0 && season==2 && !waterSurface && (abs(tint.a-.292)<.0001 || "
+  "(winterSnowCover!=0 && tint.a>=.1969 && tint.a<=.2191)))col=mix(vec3(.78,.83,.87),vec3(.96,.97,1.),noise(pos.xz*.33));"
   "if(regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
   "for(int i=0;i<8;i++){if(i>=runwayCount)break;vec4 strip=runwayFrames[i];vec2 d=pos.xz-strip.xy;"
   "float along=dot(d,strip.zw),across=abs(dot(d,vec2(strip.w,-strip.z)));vec2 size=runwaySizes[i];"
@@ -336,11 +340,9 @@ static GLuint rainier_program(void){
   "float churn=exp(-crosswake*.42)*exp(-max(astern,0.)*.08);"
   "float foam=trail*(.40*exp(-ridge*ridge)+.53*churn)*wakeGain;"
   "col=mix(col,vec3(.76,.85,.83),foam*(.45+.55*noise(pos.xz*.85+waterTime*.65)));}}"
-  /* Front Street holiday bulbs, snow-catching roofs and the town walking-area ground. */
+  /* Front Street holiday bulbs. */
   "if(regional==2 && animal==0 && abs(tint.a-.291)<.0001){if(season!=2)discard;"
   "float fog=1.-exp(-distanceToEye*hazeDensity);gl_FragColor=vec4(mix(tint.rgb*(1.-.22*daylight),horizon(),fog),1.);return;}"
-  "if(regional==2 && animal==0 && season==2 && !waterSurface && (abs(tint.a-.292)<.0001 || abs(tint.a-.198)<.0001))"
-  "col=mix(vec3(.78,.83,.87),vec3(.96,.97,1.),noise(pos.xz*.33));"
   // World-space clusters, shoots and needle tips. Fade subpixel octaves
   // toward their mean so distant foliage holds together during camera motion.
   "if(animal==0 && tint.a>=.499 && tint.a<.516){"
@@ -1567,7 +1569,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
                          const struct rainier_animal *animals,unsigned na,
                          float east,float eye,float north,float yaw,float pitch,float age,int picked,float direction,int fed,int high,const unsigned char *shadows,const float *hikers,unsigned nh,const float *marker,const float *ripple,int lens,unsigned char *photo,int photo_animal,float focal,int camp,int season,int weather,float originY,float daylight,float sun_angle,float center_x,float center_z,const float *grove,unsigned grove_count,unsigned water_count,unsigned omit_first,unsigned omit_end,const float *aircraft,const float *market,unsigned market_count,const float *anchors,unsigned ranges){
  struct gpu_scene *s=ptr;
- int rich_light=(high & 2)!=0;high &= 1;
+ int winter_snow_cover=(high & 4)!=0,rich_light=(high & 2)!=0;high &= 1;
  /* Cached terrain and appended wildlife poses have separate budgets. */
  if(!s||w<1||h<1||count<3||terrain_count>4200000||count>4265536||(!vertices&&!s->rainier_buffer))
   return SDL_SetError("Invalid Rainier scene (%dx%d, %u vertices, %u terrain, uploaded %d, cached %u)",w,h,count,terrain_count,vertices!=NULL,s?s->rainier_buffer:0);
@@ -1715,6 +1717,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1i(glGetUniformLocation(s->rainier_program,"camp"),camp&3);
  glUniform4f(glGetUniformLocation(s->rainier_program,"supplies"),(camp>>2)&1,(camp>>3)&1,(camp>>4)&1,(camp>>5)&1);
  glUniform1i(glGetUniformLocation(s->rainier_program,"season"),season);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"winterSnowCover"),winter_snow_cover);
  glUniform1f(glGetUniformLocation(s->rainier_program,"originY"),originY);
  glUniform3f(glGetUniformLocation(s->rainier_program,"picked"),picked&1,(picked>>1)&1,(picked>>2)&1);
  glUniform1f(glGetUniformLocation(s->rainier_program,"waterTime"),age);
