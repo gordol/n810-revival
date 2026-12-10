@@ -176,11 +176,12 @@ class HousingTests(unittest.TestCase):
         mesh=RegionalMesh('f')
         triangles=[((0,7,0),(10,7,0),(0,7,10)),
                    ((0,0,0),(10,0,0),(10,7,0)),
+                   ((0,0,0),(10,7,0),(0,7,0)),
                    ((20,2,0),(30,2,0),(20,2,10))]
         for tri in triangles:
             for v in tri:mesh.extend((*v,1,1,1,0))
-        mesh.anchors=array('f',[0,6,4,2])
-        layer=StreetObstacles(mesh,9)
+        mesh.anchors=array('f',[0,9,4,2])
+        layer=StreetObstacles(mesh,12)
         layer.height_offset=lambda x,z:x*.5
         for x in (1.,8.):
             self.assertEqual(layer.roof_height(x,1.),9.)

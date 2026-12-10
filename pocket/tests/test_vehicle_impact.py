@@ -23,6 +23,23 @@ class ImpactTests(unittest.TestCase):
         self.assertIsNone(packed.contact(34,32.3,1,.5))
         self.assertEqual(packed.top_surface(packed.pavement,1,1),0)
 
+    def test_rising_bridge_edge_only_blocks_at_its_local_height(self):
+        # Two upright triangles form the side of a 0.8 m thick inclined deck.
+        a,b,c,d=(0.,0.,0.),(0.,.8,0.),(10.,6.8,0.),(10.,6.,0.)
+        mesh=array('f')
+        for x,y,z in (a,b,c,a,c,d):mesh.extend((x,y,z,.2,.3,.4,0.))
+        tile=StreetObstacles(mesh,6)
+        walls=StreetObstacles([],0)
+        walls.include(tile)
+        for x in (1.,5.,9.):
+            bottom=.6*x
+            self.assertIsNone(walls.contact(x,.2,bottom-.6,.4))
+            self.assertIsNone(walls.contact(x,.2,bottom+1.4,.4))
+            self.assertIsNotNone(walls.contact(x,.2,bottom+.4,.4))
+        walls.height_offset=lambda x,z:190.
+        self.assertIsNone(walls.contact(9.,.2,190.75,1.))
+        self.assertIsNotNone(walls.contact(9.,.2,195.8,1.))
+
     def test_high_altitude_wall_rejection_tracks_added_walls_and_survey(self):
         walls=StreetObstacles([],0)
         walls.add_wall(0,0,4,0,0,3)

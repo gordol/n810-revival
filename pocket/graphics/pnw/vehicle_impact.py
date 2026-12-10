@@ -130,7 +130,11 @@ class StreetObstacles:
         ranges=iter(getattr(mesh,'anchors',()))
         anchors=((first,end,(x,z)) for first,end,x,z in zip(ranges,ranges,ranges,ranges))
         interval=next(anchors,None)
-        previous_wall=None
+        pending=None
+        def index_wall(wall,site):
+            edge=self.add_wall(*wall)
+            if site:self.survey_sites[edge]=site
+
         for i,face in enumerate(collision_triangles(mesh,vertices)):
             ax,ay,az,material,bx,by,bz,cx,cy,cz=face
             if interval and 3*i>=interval[1]:interval=next(anchors,None)
@@ -154,17 +158,29 @@ class StreetObstacles:
                 continue
             # Each wall quad has a vertical edge. Also accept tapered trunks.
             if abs(ax-bx)+abs(az-bz) < .35 and abs(ay-by) > .6:
-                bx, bz = cx, cz
+                near_low,near_high=sorted((ay,by))
+                bx,bz,far=cx,cz,cy
             elif abs(ax-cx)+abs(az-cz) < .35 and abs(ay-cy) > .6:
-                pass
-            elif abs(bx-cx)+abs(bz-cz) >= .35 or abs(by-cy) <= .6:
-                continue
-            # Both triangles of a vertical quad often index the same wall.
-            wall=(ax,az,bx,bz,low,high)
-            if wall!=previous_wall:
-                edge=self.add_wall(*wall)
-                if site:self.survey_sites[edge]=site
-                previous_wall=wall
+                near_low,near_high=sorted((ay,cy))
+                far=by
+            elif abs(bx-cx)+abs(bz-cz) < .35 and abs(by-cy) > .6:
+                near_low,near_high=sorted((by,cy))
+                ax,az,bx,bz,far=bx,bz,ax,az,ay
+            else:continue
+            wall=(ax,az,bx,bz,low,high,near_low,near_high,far)
+            if pending:
+                other,other_site=pending
+                # Store an ordinary rectangular quad as one wall. Its two
+                # triangles have opposite vertical edges and share a diagonal.
+                if (site==other_site and other[:4]==(bx,bz,ax,az)
+                        and other[6:8]==(near_low,near_high)
+                        and {other[8],far}=={near_low,near_high}):
+                    index_wall(wall[:6],site)
+                    pending=None
+                    continue
+                index_wall(other,other_site)
+            pending=wall,site
+        if pending:index_wall(*pending)
 
     def include(self,other):
         """Combine finished tile indices, sharing their immutable cell contents."""
@@ -186,9 +202,9 @@ class StreetObstacles:
                 else:target[key]=triangles
         self.wall_tops.clear()
 
-    def add_wall(self,ax,az,bx,bz,low,high):
+    def add_wall(self,ax,az,bx,bz,low,high,*profile):
         self.wall_tops.clear()
-        edge=(ax,az,bx-ax,bz-az,low,high)
+        edge=(ax,az,bx-ax,bz-az,low,high,*profile)
         z_cells=range(math.floor((min(az,bz)-1.4)/16),math.floor((max(az,bz)+1.4)/16)+1)
         for u in range(math.floor((min(ax,bx)-1.4)/16),math.floor((max(ax,bx)+1.4)/16)+1):
             for v in z_cells:
@@ -199,6 +215,15 @@ class StreetObstacles:
                     if isinstance(bucket,tuple):bucket=self.cells[key]=set(bucket)
                     bucket.add(edge)
         return edge
+
+    @staticmethod
+    def wall_limits(edge,t):
+        if len(edge)==6:return edge[4],edge[5]
+        # A mesh triangle has a vertical edge at one end and a single
+        # vertex at the other. The global height range fills the empty
+        # space underneath a sloping bridge edge unless sampled locally.
+        low,high,far=edge[6:]
+        return low+t*(far-low),high+t*(far-high)
 
     def roof_height(self,x,z,ceiling=math.inf):
         return self.top_surface(self.roofs,x,z,ceiling=ceiling)
@@ -225,7 +250,7 @@ class StreetObstacles:
         rigid=self.height_offset and self.survey_sites
         if not rigid and local_y>top+.1:return None
         for edge in walls:
-            ax,az,dx,dz,low,high=edge
+            ax,az,dx,dz,low,high=edge[:6]
             site=self.survey_sites.get(edge) if rigid else None
             wall_y=y-self.height_offset(*site) if site else local_y
             if not low-.1 <= wall_y <= high+.1:
@@ -233,8 +258,21 @@ class StreetObstacles:
             t=max(0.,min(1.,((x-ax)*dx+(z-az)*dz)/max(.0001,dx*dx+dz*dz)))
             nx,nz=x-ax-t*dx,z-az-t*dz
             distance=math.hypot(nx,nz)
-            if .00001 < distance < radius:
-                return nx/distance,nz/distance
+            if distance>=radius:continue
+            if len(edge)>6:
+                low,high=self.wall_limits(edge,t)
+                if wall_y<low-.1 or wall_y>high+.1:
+                    # Limit the horizontal segment to the part that exists
+                    # at this height, including contact with its sloping end.
+                    below=wall_y<low-.1
+                    start=edge[6] if below else edge[7]
+                    end=edge[8]
+                    if start==end:continue
+                    t=((wall_y+.1 if below else wall_y-.1)-start)/(end-start)
+                    if not 0.<=t<=1.:continue
+                    nx,nz=x-ax-t*dx,z-az-t*dz
+                    distance=math.hypot(nx,nz)
+            if .00001<distance<radius:return nx/distance,nz/distance
         return None
 
 
