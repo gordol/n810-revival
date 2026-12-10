@@ -73,6 +73,11 @@ make road-trip FROM="Birmingham, AL" TO="Huntsville, AL" VEHICLE=sports-car RATE
 make road-trip FROM="400 Broad Street, Seattle" VIA="Snoqualmie Pass" TO="Easton" RATE=12 SEASON=Winter WEATHER="Snow flurries" DEPART=2026-12-15T09:00
 ```
 
+Add `VERIFY=1` to run an unattended drive with a temporary save. It prints a JSON
+result with the final position, damage and longest stop. The command exits
+successfully on arrival and fails if autopilot disengages, the car is disabled,
+or the car stays within four metres for 180 simulated seconds.
+
 The first trip needs network access for missing tools and extracts. Subsequent
 trips reuse the local graph. For international or multi-state routes, pass
 `OSM_PBF=/absolute/path/region.osm.pbf` covering the entire drive. To make a
