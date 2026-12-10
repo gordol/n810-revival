@@ -194,6 +194,32 @@ class TripTests(unittest.TestCase):
         self.assertLessEqual(max(steps),.05)
         self.assertAlmostEqual(view.age,.24)
 
+    def test_slow_trip_recovers_time_without_a_burst_or_carrying_it_to_a_new_clock(self):
+        view=RainierView(None)
+        view.road=road=StreetRide('car',planned=True)
+        trip=PlannedTrip('Town',[(0,0,0),(10,0,100)],1.)
+        road.start_trip(trip)
+        ticks=[]
+        view.advance_driver=lambda owner,dt:ticks.append(dt)
+        def hitch():
+            with patch('pnw.scene.time.monotonic',side_effect=(0.,1.)):
+                return view.advance_trip(None,.6,0.)
+        self.assertAlmostEqual(hitch(),.4)
+        with patch('pnw.scene.time.monotonic',return_value=1.):
+            recovery=[view.advance_trip(None,.1,.4+i*.15) for i in range(5)]
+        self.assertAlmostEqual(sum(recovery),.7)
+        self.assertLessEqual(max(recovery),.15+1e-9)
+        self.assertLessEqual(max(ticks),.05)
+        self.assertAlmostEqual(recovery[-1],.1)
+        hitch()
+        road.simulation_rate=2.
+        self.assertAlmostEqual(view.advance_trip(None,.1,0.),.2)
+        road.simulation_rate=1.
+        hitch()
+        road.toggle_autopilot()
+        road.toggle_autopilot()
+        self.assertAlmostEqual(view.advance_trip(None,.1,0.),.1)
+
     def test_hud_reports_elapsed_simulation_time_including_slow_frames(self):
         road=StreetRide('car')
         road.start_trip(PlannedTrip('Park',[(0,0,0),(20,0,150)],30.))

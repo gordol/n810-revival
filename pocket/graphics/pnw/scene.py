@@ -778,6 +778,8 @@ def load_person_mesh(slot):
 
 
 PARKED_CAR_LIMIT=48
+TRIP_COLLISION_STEP=.05
+MAX_TRIP_FRAME_SECONDS=3.
 
 
 class RainierView:
@@ -935,6 +937,7 @@ class RainierView:
         self.age=0.
         self.world_time_offset=0.
         self.trip_traffic=None
+        self.trip_backlog=None
         self.wet_walk_time=0.
         self.next_call=0.
         self.stand_center=None
@@ -1912,6 +1915,7 @@ class RainierView:
         owner=self.pause_owner
         owner.paused_total+=max(0.,owner.clock()-owner.paused_total-self.pause_started)
         self.last_tick=owner.clock()
+        self.trip_backlog=None
         self.notebook=self.pause_previous
         self.pixel_dirty=True
 
@@ -2138,6 +2142,7 @@ class RainierView:
         self.fishing=Fishing()
         self.age=0.
         self.trip_traffic=None
+        self.trip_backlog=None
         self.wet_walk_time=0.
         self.next_call=0.
         self.stand_center=None
@@ -2607,9 +2612,15 @@ class RainierView:
         road=self.road
         # Allow 30x even at ten frames per second. Extra fast-forward work
         # yields to input and rendering when the simulation is expensive.
-        duration=min(3.,elapsed*road.simulation_rate)
+        clock=(road.autopilot,road.simulation_rate)
+        owed=0.
+        if self.trip_backlog and self.trip_backlog[0]==clock and elapsed>0.:
+            owed=self.trip_backlog[1]
+        requested=min(MAX_TRIP_FRAME_SECONDS,elapsed*road.simulation_rate)
+        # Repay a hitch one collision step at a time as spare capacity returns.
+        duration=min(MAX_TRIP_FRAME_SECONDS,requested+min(owed,requested,TRIP_COLLISION_STEP))
         deadline=time.monotonic()+.03
-        steps=max(1,math.ceil(duration/.05))
+        steps=max(1,math.ceil(duration/TRIP_COLLISION_STEP))
         dt=duration/steps
         previous_age=self.age
         driven=0.
@@ -2634,6 +2645,8 @@ class RainierView:
                 else:self.photo_hint='Autopilot disengaged'
                 self.hint_until=self.age+4.
                 break
+        remaining=min(MAX_TRIP_FRAME_SECONDS,owed+requested-driven)
+        self.trip_backlog=(clock,remaining) if remaining>1e-9 and road.autopilot is clock[0] else None
         self.age=previous_age
         return driven
 
@@ -2871,7 +2884,9 @@ class RainierView:
                 road.measure_rate(real_dt,dt)
                 self.world_time_offset+=dt-real_dt
             else:self.advance_driver(owner,dt)
-        if not self.notebook and not stepped_trip:self.advance_parked(dt)
+        if not stepped_trip:
+            self.trip_backlog=None
+            if not self.notebook:self.advance_parked(dt)
         if self.vehicle_slip and self.road and not self.travel_job:
             slip=self.vehicle_slip
             along,across=slip.offsets(self.road.x,self.road.z)
