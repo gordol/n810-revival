@@ -118,7 +118,7 @@ class HousingTests(unittest.TestCase):
         def build(x,z,sample,*args,**kw):
             built.append((x,z))
             region.places=[(x,z,'test')]
-            region.signals=region.doors=region.wildlife=[]
+            region.signals=region.lamps=region.doors=region.wildlife=[]
             region.parking={}
             y=sample(2000 if x==256 and z==256 else x,z)
             return array('f',[x,y,z,int(kw['flight_local']),1,1,0]*3)

@@ -55,6 +55,33 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertTrue(canopy_over_road(6.,15.,3.,12.,None,ground,bridge))
             self.assertFalse(canopy_over_road(6.,15.,3.,7.,None,ground,bridge))
 
+    def test_mapped_tree_crowns_clear_road_in_near_and_far_meshes(self):
+        import json,sqlite3,tempfile,zlib
+        from pnw.carriageways import rectangle
+        from pnw.regional_scenery import Neighborhood
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'trees.sqlite'
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE features(tx,tz,model,data)')
+                # Both trunks are outside the curb at x=24. Only the first
+                # tree's crown reaches the roadway.
+                for x in (25,35):
+                    row=[x*10,200,0,'broadleaved','deciduous']
+                    db.execute("INSERT INTO features VALUES(0,0,'tree',?)",
+                               (zlib.compress(json.dumps(row).encode()),))
+            road=rectangle(20.,0.,0.,50.,4.)
+            with (patch('pnw.regional_scenery.database_path',return_value=path),
+                  patch('pnw.carriageways.footprints',return_value=[road])):
+                for near in (True,False):
+                    neighborhood=Neighborhood()
+                    try:
+                        mesh=neighborhood.update(32.,24.,lambda x,z:0.,airborne=True,flight_local=near)
+                        crown=[mesh[i] for i in range(0,len(mesh),7) if abs(mesh[i+6]-.515)<1e-5]
+                        self.assertTrue(crown)
+                        self.assertGreater(min(crown),29.)
+                    finally:
+                        neighborhood.close()
+
     def test_minimap_and_surface_checks_share_the_city_lane_index(self):
         from pnw.seattle_places import driving_lanes
         city=driving_lanes()
@@ -223,7 +250,7 @@ class RoadSurfaceTests(unittest.TestCase):
                 h=sum(surface(field,*p) for p in tri)/3
                 self.assertAlmostEqual(h,surface(field,x,z),delta=.008)
 
-    def test_legacy_bridge_approach_ends_at_first_connected_junction(self):
+    def test_legacy_bridge_approach_leaves_the_last_surface_leg_into_a_junction_open(self):
         import json,sqlite3,zlib
         from pnw.seattle_places import clip_traffic_approaches
         db=sqlite3.connect(':memory:')
@@ -236,7 +263,7 @@ class RoadSurfaceTests(unittest.TestCase):
         extension=[(10,1),(20,1),(30,1)]
         approaches={11:([],extension.copy()),12:([],extension.copy())}
         clip_traffic_approaches(db,approaches,[(11,'motorway_link',[(0,1),(1,1)]),(12,'footway',[(0,1),(1,1)])])
-        self.assertEqual(approaches[11][1],extension[:2])
+        self.assertEqual(approaches[11][1],extension[:1])
         self.assertEqual(approaches[12][1],extension)
 
     def test_divided_surface_road_edges_follow_traffic_direction(self):

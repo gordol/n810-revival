@@ -49,6 +49,7 @@ def bake_approaches(database):
                 if not choices:break
                 alignment,b=max(choices)
                 if alignment<.72:break
+                if not foot and len(branches(math.floor(b[0]/512),math.floor(b[1]/512),foot).get(b,()))>2:break
                 result.append(b);used.add(b);length+=math.dist(p,b);q,p=p,b
             return result
         def crosses(a,b):

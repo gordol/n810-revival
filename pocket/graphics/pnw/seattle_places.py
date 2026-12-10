@@ -591,7 +591,7 @@ def streets(height,quad,field=None):
 
 
 def clip_traffic_approaches(db,approaches,records):
-    """Trim legacy baked bridge extensions at the first shared surface junction."""
+    """Keep generated bridge approaches upstream of a shared surface junction."""
     import json
     import zlib
     # Only inspect network cells touched by a road extension. Neighbours are
@@ -620,7 +620,10 @@ def clip_traffic_approaches(db,approaches,records):
         for start,extension in zip((points[0],points[-1]),approaches[way]):
             for i,p in enumerate((start,*extension)):
                 if tuple(round(v,1) for v in p) in joins:
-                    del extension[i:]
+                    # The final surface segment supplies the turning or merging
+                    # pavement. Extending a raised parapet to its node fences
+                    # off the junction mouth before the two centerlines meet.
+                    del extension[max(0,i-1):]
                     break
 
 

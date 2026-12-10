@@ -297,17 +297,21 @@ def sightline_tile(path,revision,tx,tz,ground):
     return FlightTile(memoryview(mesh))
 
 
-def flight_tree(row,ground,face):
-    """Keep the same crown and trunk when a street tree crosses a flight tile ring."""
-    x,z=row[0]/10,row[1]/10
+def mapped_tree_shape(row):
     seed=(row[0]*73+row[1]*19)&255
     leaf=row[3] if len(row)>3 else ''
     cycle=row[4] if len(row)>4 else ''
     broad=leaf=='broadleaved' or (not leaf and seed%4!=0)
-    material=.515 if cycle=='deciduous' or (broad and cycle!='evergreen') else .512
+    deciduous=cycle=='deciduous' or (broad and cycle!='evergreen')
+    return seed,broad,deciduous,(1.7+seed/110.)*(1.25 if broad else 1.),5.8+seed/28.
+
+
+def flight_tree(row,ground,face,shape=None):
+    """Keep the same crown and trunk when a street tree crosses a flight tile ring."""
+    x,z=row[0]/10,row[1]/10
+    _,broad,deciduous,radius,height=shape or mapped_tree_shape(row)
+    material=.515 if deciduous else .512
     y=ground(x,z)
-    height=5.8+seed/28.
-    radius=(1.7+seed/110.)*(1.25 if broad else 1.)
     skirt=y+(.43 if broad else .2)*height
     ring=((x-radius,skirt,z),(x,skirt,z+radius),(x+radius,skirt,z),(x,skirt,z-radius))
     for a,b in zip(ring,ring[1:]+ring[:1]):
@@ -1064,47 +1068,39 @@ class Neighborhood:
                     face([(u,ground(u,v)+.055,v) for u,v in tri],(.23,.38,.18),.512)
                 continue
             if kind=='tree':
-                positions=[(row[0]/10,row[1]/10)]
                 from pnw.quad import TREE_KEYS
-                for px,pz in positions:
-                    if kind=='tree' and (row[0],row[1]) in TREE_KEYS:continue
-                    if vertex_count()>detail_limit:break
-                    if carriageways.contains(px,pz,path):continue
-                    seed=(int(px*10)*73+int(pz*10)*19)&255
-                    if airborne:
-                        flight_tree(row,ground,face)
-                        continue
-                    y=ground(px,pz)
-                    r=1.7+seed/110
-                    h=5.8+seed/28
-                    leaf=row[3] if kind=='tree' and len(row)>3 else ''
-                    cycle=row[4] if kind=='tree' and len(row)>4 else ''
-                    broad=leaf=='broadleaved' or (not leaf and seed%4!=0 and kind=='tree')
-                    deciduous=cycle=='deciduous' or (broad and cycle!='evergreen')
-                    green=(.21,.36+seed/1800,.17) if broad else (.14,.25+seed/1800,.16)
-                    bark=(.32,.24,.18)
-                    if broad:r*=1.25
-                    for i in range(6):
-                        a=i*math.tau/6;b=(i+1)*math.tau/6
-                        e=(px+r*math.cos(a),y+h*.42,pz+r*math.sin(a))
-                        f=(px+r*math.cos(b),y+h*.42,pz+r*math.sin(b))
-                        low=(px,y+h*.18,pz)
-                        if broad:
-                            upper=(px+.72*r*math.cos(a),y+h*.79,pz+.72*r*math.sin(a))
-                            other=(px+.72*r*math.cos(b),y+h*.79,pz+.72*r*math.sin(b))
-                            face((low,e,f,e,f,other,e,other,upper,upper,other,(px,y+h,pz)),
-                                 green,.515 if deciduous else .512)
-                        else:face((low,e,f,e,f,(px,y+h,pz)),green,.515 if deciduous else .512)
-                        if deciduous:
-                            branch=(px+r*.85*math.cos(a),y+h*(.68+.035*(i%3)),pz+r*.85*math.sin(a))
-                            face(((px-.12,y+h*.31,pz),(px+.12,y+h*.31,pz),branch,
-                                  (px,y+h*.31,pz-.12),(px,y+h*.31,pz+.12),branch),bark,0.)
-                        base=y-.18
-                        e=(px+.27*math.cos(a),base,pz+.27*math.sin(a))
-                        f=(px+.27*math.cos(b),base,pz+.27*math.sin(b))
-                        top=(px+.12*math.cos(a),y+h*.48,pz+.12*math.sin(a))
-                        end=(px+.12*math.cos(b),y+h*.48,pz+.12*math.sin(b))
-                        face((e,f,end,e,end,top),bark,0.)
+                if (row[0],row[1]) in TREE_KEYS:continue
+                px,pz=row[0]/10,row[1]/10
+                shape=mapped_tree_shape(row)
+                seed,broad,deciduous,r,h=shape
+                if carriageways.canopy_over_road(px,pz,r,h,path,ground,bridges):continue
+                if airborne:
+                    flight_tree(row,ground,face,shape)
+                    continue
+                y=ground(px,pz)
+                green=(.21,.36+seed/1800,.17) if broad else (.14,.25+seed/1800,.16)
+                bark=(.32,.24,.18)
+                for i in range(6):
+                    a=i*math.tau/6;b=(i+1)*math.tau/6
+                    e=(px+r*math.cos(a),y+h*.42,pz+r*math.sin(a))
+                    f=(px+r*math.cos(b),y+h*.42,pz+r*math.sin(b))
+                    low=(px,y+h*.18,pz)
+                    if broad:
+                        upper=(px+.72*r*math.cos(a),y+h*.79,pz+.72*r*math.sin(a))
+                        other=(px+.72*r*math.cos(b),y+h*.79,pz+.72*r*math.sin(b))
+                        face((low,e,f,e,f,other,e,other,upper,upper,other,(px,y+h,pz)),
+                             green,.515 if deciduous else .512)
+                    else:face((low,e,f,e,f,(px,y+h,pz)),green,.515 if deciduous else .512)
+                    if deciduous:
+                        branch=(px+r*.85*math.cos(a),y+h*(.68+.035*(i%3)),pz+r*.85*math.sin(a))
+                        face(((px-.12,y+h*.31,pz),(px+.12,y+h*.31,pz),branch,
+                              (px,y+h*.31,pz-.12),(px,y+h*.31,pz+.12),branch),bark,0.)
+                    base=y-.18
+                    e=(px+.27*math.cos(a),base,pz+.27*math.sin(a))
+                    f=(px+.27*math.cos(b),base,pz+.27*math.sin(b))
+                    top=(px+.12*math.cos(a),y+h*.48,pz+.12*math.sin(a))
+                    end=(px+.12*math.cos(b),y+h*.48,pz+.12*math.sin(b))
+                    face((e,f,end,e,end,top),bark,0.)
                 continue
             height,ring,cx,cz,roof,*metadata=row if len(row)>=5 else [*row,True]
             px,pz=cx/10,cz/10
@@ -1221,8 +1217,10 @@ class Neighborhood:
                 if kind=='tree':
                     from pnw.quad import TREE_KEYS
                     if budget<18 or (row[0],row[1]) in TREE_KEYS:continue
-                    if carriageways.contains(row[0]/10,row[1]/10,path):continue
-                    flight_tree(row,ground,face)
+                    shape=mapped_tree_shape(row)
+                    _,_,_,radius,height=shape
+                    if carriageways.canopy_over_road(row[0]/10,row[1]/10,radius,height,path,ground,bridges):continue
+                    flight_tree(row,ground,face,shape)
                     budget-=18
                     continue
                 h,outline,cx,cz,*_=row

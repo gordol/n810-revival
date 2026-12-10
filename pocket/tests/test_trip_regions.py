@@ -15,6 +15,30 @@ from washington_source import cached_state
 
 
 class TripRegionTests(unittest.TestCase):
+    def test_baked_bridge_extension_leaves_surface_junction_open(self):
+        import json,sqlite3,zlib
+        from bake_bridge_approaches import bake_approaches
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'crossing.sqlite'
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE regional_bridges(way,kind,points)')
+                db.execute('CREATE TABLE traffic_cells(tx,tz,way)')
+                db.execute('CREATE TABLE traffic_paths(way,points)')
+                db.execute('INSERT INTO regional_bridges VALUES(1,?,?)',
+                           ('trunk',json.dumps([[2,10],[12,10]])))
+                # A surface road crosses underneath the middle of the bridge.
+                # At x=32 the approach meets a side street at the same level.
+                for way,line in enumerate(([(12,10),(22,10),(32,10),(122,10)],[(32,10),(32,30)])):
+                    db.execute('INSERT INTO traffic_paths VALUES(?,?)',(way,zlib.compress(json.dumps(line).encode())))
+                    db.execute('INSERT INTO traffic_cells VALUES(0,0,?)',(way,))
+            with (patch('bake_bridge_approaches.freeway_data',return_value={'roads':[]}),
+                  patch('bake_bridge_approaches.freeway_lines',return_value=[]),
+                  patch('pnw.regional_roads.tile',return_value=[(7.,0.,0.,20.,400.,2.5)])):
+                bake_approaches(path)
+            with sqlite3.connect(path) as db:
+                after,=db.execute('SELECT after FROM bridge_approaches WHERE way=1').fetchone()
+            self.assertEqual(json.loads(after),[[22,10]])
+
     def test_mapped_tunnel_headroom_uses_physical_then_posted_clearance(self):
         from bake_traffic import mapped_clearance
         self.assertAlmostEqual(mapped_clearance({'maxheight': '9\'7"'}), 2.921)
