@@ -285,9 +285,9 @@ class LaneTraffic:
         return front_gap,front_speed,back_gap,back_speed
 
 
-def point(route,at,lane,taper=None):
+def point(route,at,lane,taper=None,*,span_index=None):
     spans,ends,_=route
-    i=min(bisect_left(ends,at),len(spans)-1)
+    i=min(bisect_left(ends,at),len(spans)-1) if span_index is None else span_index
     x,z,dx,dz,start,lanes,_=spans[i]
     if lanes>0:
         # Align offsets with the mapped right edge as the carriageway changes width.
@@ -582,7 +582,15 @@ def prepare_window(path,extent):
     sections=[]
     for direction,route in sorted(network.items()):
         indices={i for cell in near.intersection(route[2]) for i in route[2][cell]}
-        if indices:sections.append((direction,route,indices))
+        if indices:
+            # Adjacent visible spans share a station. Enumerate their arrivals
+            # once per continuous interval, even on a finely surveyed curve.
+            runs=[]
+            for i in sorted(indices):
+                start,end=route[0][i][4],route[1][i]
+                if runs and runs[-1][1]==start:start=runs.pop()[0]
+                runs.append((start,end))
+            sections.append((direction,route,runs))
     return network,by_cell,sections,frozenset(network)
 
 
@@ -848,11 +856,14 @@ class Traffic:
         def driving_point(direction,route,at,offset):
             # Keep the original sample for support on the mapped deck.
             i=min(bisect_left(route[1],at),len(route[0])-1)
-            u,v,yaw=point(route,at,offset,taper(route[0][i]))
+            u,v,yaw=point(route,at,offset,taper(route[0][i]),span_index=i)
             shift,turn=self.carriageway_shift(direction,at,route[1][-1]-at)
             if self.control.shoulder and self.control.route==direction and offset>1.8:
                 shift+=offset-1.8
-            return u+shift*math.cos(yaw),v-shift*math.sin(yaw),yaw+turn,u,v
+            deck=route[0][i][6]
+            if not shift and not turn:return u,v,yaw,deck,u,v
+            x,z=u+shift*math.cos(yaw),v-shift*math.sin(yaw)
+            return (x,z,yaw+turn,deck,x,z) if deck==-1 else (x,z,yaw+turn,deck,u,v)
 
         def lane_point(direction,route,at,offset,lane):
             if route[1][-1]-at<=200:
@@ -866,9 +877,9 @@ class Traffic:
                         # on the approach sweeps its tail into oncoming traffic.
                         t=(at-station+length)/length
                         q=1.-t
-                        a,b,h,_,_=driving_point(direction,route,station-length,offset)
+                        a,b,h,_,_,_=driving_point(direction,route,station-length,offset)
                         exit_offset=lane_offset(exit_lane(receiving,entry+length,target_lane))
-                        c,d,k,_,_=driving_point(outgoing,receiving,entry+length,exit_offset)
+                        c,d,k,_,_,_=driving_point(outgoing,receiving,entry+length,exit_offset)
                         arm=length*2/3
                         e,f=a+arm*math.sin(h),b+arm*math.cos(h)
                         g,j=c-arm*math.sin(k),d-arm*math.cos(k)
@@ -882,13 +893,10 @@ class Traffic:
                         support,station_at,lateral=(route,station-length+2*t*length,offset) if t<.5 else (
                             receiving,entry+(2*t-1)*length,exit_offset)
                         span=min(bisect_left(support[1],station_at),len(support[0])-1)
-                        ax,az,_=point(support,station_at,lateral,taper(support[0][span]))
+                        ax,az,_=point(support,station_at,lateral,taper(support[0][span]),span_index=span)
                         deck=support[0][span][6]
                         return (u,v,yaw,deck,u,v) if deck==-1 else (u,v,yaw,deck,ax,az)
-            u,v,yaw,ax,az=driving_point(direction,route,at,offset)
-            span=min(bisect_left(route[1],at),len(route[0])-1)
-            deck=route[0][span][6]
-            return (u,v,yaw,deck,u,v) if deck==-1 else (u,v,yaw,deck,ax,az)
+            return driving_point(direction,route,at,offset)
         for key,(at,speed,blocked) in tuple(self.cars.items()):
             direction,lane,n=key
             route=network.get(direction)
@@ -1178,18 +1186,22 @@ class Traffic:
         rejoining=self.rejoining_lane(driver)
         car_ids={}
         for direction,lane,n in self.cars:car_ids.setdefault((direction,lane),[]).append(n)
-        for direction,route,indices in self.sections:
+        for direction,route,station_ranges in self.sections:
             spans,ends,cells=route
             fast=direction<2 or getattr(route,"motorway",False)
             pace=7. if route.local else 12.
             paces=(24.,29.) if fast else (pace,pace) if route.multilane else (pace,)
+            admits_traffic=ends[-1]>=50. and not hasattr(route,'circle_exit')
             for lane,pace in enumerate(paces):
                 gap=(69.+lane*11)*.5 if fast else 390. if route.local else 156.
                 if route.multilane and not fast:gap*=2  # Share existing demand between lanes.
                 shift=age*pace+(direction%4096)*32+lane*48
-                ids={n for i in indices for n in range(math.ceil((spans[i][4]-shift)/gap),
-                                                         math.floor((ends[i]-shift)/gap)+1)}
-                ids.update(car_ids.get((direction,lane),()))
+                ids=set(car_ids.get((direction,lane),()))
+                # Short streets and roundabouts only receive traffic from
+                # connecting roads. Skip enumerating virtual arrivals on them.
+                if admits_traffic:
+                    for start,end in station_ranges:
+                        ids.update(range(math.ceil((start-shift)/gap),math.floor((end-shift)/gap)+1))
                 for n in sorted(ids,key=lambda n:self.cars.get((direction,lane,n),(n*gap+shift,))[0],reverse=True):
                     key=(direction,lane,n)
                     if key in self.wrecks or key in self.taken:continue
@@ -1205,16 +1217,11 @@ class Traffic:
                     home=lane_offset(current_lane)
                     lateral=self.offsets.get(key,home)
                     initial_offset=lateral
-                    length=half_length(n+direction)
-                    cruise=(25. if fast else pace)*cruise_factor(n+direction)
-                    if control.arrived and direction==control.route and at<=control.at+18.:
-                        # Brake progressively to a working speed past the crew.
-                        cruise=min(cruise,math.sqrt(8.**2+5.*max(0.,control.at-at-30.)))
                     px,pz,angle,deck,ax,az=lane_point(direction,route,at,lateral,current_lane)
                     distance=math.hypot(x-px,z-pz)
                     if distance>radius+30:continue
                     if key not in previous:
-                        if ends[-1]<50 or hasattr(route,'circle_exit'):continue
+                        if not admits_traffic or (not first_frame and distance<radius):continue
                         if route.local and vehicle_type(n+direction)==12:continue
                         if ends[-1]-at<2*radius:
                             station,turn,_=departure(direction,route,current_lane)
@@ -1228,9 +1235,12 @@ class Traffic:
                             # Admit incoming trips when they cross the outer simulation
                             # boundary. Retrying every virtual car throughout the ring
                             # creates new traffic alongside queues and at route ends.
-                            if distance<radius:continue
                             prior=lane_point(direction,route,max(0.,at-dt*pace),lateral,current_lane)
                             if math.dist(prior[:2],old_center)<=radius+30:continue
+                    length=half_length(n+direction)
+                    cruise=(25. if fast else pace)*cruise_factor(n+direction)
+                    if control.arrived and direction==control.route and at<=control.at+18.:
+                        cruise=min(cruise,math.sqrt(8.**2+5.*max(0.,control.at-at-30.)))
                     front,front_speed,_,_=occupied.gaps(key,current_lane,at,length)
                     stop,detour=control.movement(key,at,length,current_lane)
                     clearance=max(0.,stop)
