@@ -1866,8 +1866,21 @@ class Traffic:
                     width=aligned*body.radius+sideways*body.length
                     # A motorcycle anywhere in our lane is a leader, even
                     # before its wheels intersect the predicted tire tracks.
-                    if abs(ux*dz-uz*dx)>max(1.8,1.+width):continue
+                    side=ux*dz-uz*dx
                     pace=max(0.,body.vx*dx+body.vz*dz)
+                    if abs(side)>max(1.8,1.+width):
+                        # A shallow ramp can bring a slow vehicle alongside
+                        # before either centerline crosses. Check whether its
+                        # footprint enters our lane while we would pass it.
+                        closing=road.speed-pace
+                        drift=body.vx*dz-body.vz*dx
+                        if (not moving or sn*dx+cs*dz<.9 or closing<=0. or
+                                side*drift>=0. or abs(drift)<.15):continue
+                        extent=length+aligned*body.length+sideways*body.radius
+                        enter=(abs(side)-1.-width)/abs(drift)
+                        leave=(abs(side)+1.+width)/abs(drift)
+                        if (enter>min(3.,(start+along+extent)/closing) or
+                                leave<(start+along-extent)/closing):continue
                     buffer=9. if pace<1. and pilot.pass_section else 4.
                     gap=start+along-length-(aligned*body.length+sideways*body.radius)-buffer
                     # Match a moving leader. Open a short following gap gradually

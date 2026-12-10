@@ -240,6 +240,33 @@ class TrafficDriveTests(unittest.TestCase):
             self.assertGreater(lead.z-road.z,4.7)
         self.assertLess(road.speed,.1)
 
+    def test_autopilot_matches_a_shallow_cut_in_before_the_bumpers_touch(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        road=StreetRide('sports-car',planned=True)
+        road.shop_route=road.route=((0.,0.),(0.,250.),(0.,400.))
+        road.x,road.z,road.heading,road.speed=1.4,20.,0.,24.
+        road.toggle_autopilot()
+        sim=traffic.Traffic()
+        peer=Body(6.6,44.,0.,0.,11.,0.,1500.,2.4,.95)
+        sim.bodies={(2,0,1):peer}
+        # A parallel vehicle or one moving away can continue beside us.
+        for angle in (0.,.15):
+            peer.heading=angle
+            peer.vx,peer.vz=11.*math.sin(angle),11.*math.cos(angle)
+            self.assertGreater(sim.driving_speed_limit(road,0.,()),road.speed)
+        peer.heading=-.15
+        peer.vx,peer.vz=11.*math.sin(peer.heading),11.*math.cos(peer.heading)
+        self.assertLess(sim.driving_speed_limit(road,0.,()),road.speed)
+        for tick in range(140):
+            road.advance(.05,(0.,0.),sim.driving_speed_limit(road,0.,()))
+            peer.x=max(1.4,peer.x+peer.vx*.05)
+            peer.z+=peer.vz*.05
+            if peer.x==1.4:peer.heading=peer.vx=0.
+            player=Body(road.x,road.z,road.heading,0.,0.,0.,1500.,2.2,.95)
+            self.assertIsNone(contact(player,peer))
+        self.assertGreater(road.z,80.)
+
     def test_autopilot_waits_for_fast_passer_then_overtakes_and_returns(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body
