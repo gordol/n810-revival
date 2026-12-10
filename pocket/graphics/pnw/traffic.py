@@ -763,6 +763,19 @@ class Traffic:
                         return lane,center-math.copysign(margin,side)
         return None
 
+    @staticmethod
+    def rejoining_lane(driver):
+        """Target lane normal and position when a slow driver is across the centerline."""
+        pilot=getattr(driver,'autopilot',None)
+        if not pilot or abs(driver.speed)>4. or pilot.leg is None or pilot.pickup:return None
+        a,b=pilot.route[pilot.leg:pilot.leg+2]
+        span=math.dist(a,b)
+        if not span:return None
+        nx,nz=(b[1]-a[1])/span,(a[0]-b[0])/span
+        side=(driver.x-a[0])*nx+(driver.z-a[1])*nz
+        if side>=0. or pilot.lane_target<=0. or nx*math.cos(driver.heading)-nz*math.sin(driver.heading)<.7:return None
+        return nx,nz,a[0]+nx*pilot.lane_target,a[1]+nz*pilot.lane_target
+
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,recovery_roads=None,recovery_walls=()):
         parked=tuple(parked)
         self.signals=signals
@@ -1157,6 +1170,7 @@ class Traffic:
             u,v,h,_,deck=sample(network[reverse],mid-53.)
             level=lane_height(u,v,h,deck) if lane_height else control.level
             self.signals=[*incident_signals,(u,v,h,'meter',level)]
+        rejoining=self.rejoining_lane(driver)
         car_ids={}
         for direction,lane,n in self.cars:car_ids.setdefault((direction,lane),[]).append(n)
         for direction,route,indices in self.sections:
@@ -1407,6 +1421,22 @@ class Traffic:
                     at=min(turn_end,at+travel-.5*max(0.,travel-approach))
                     stopped=clearance<5
                     if obstacle and stopped and not blocked and distance<14:self.horn=True
+                    # Make room for an opposing driver returning to its own lane
+                    # after an impact. Back only on this two-way road segment.
+                    giving_room=False
+                    if (rejoining and obstacle_on_level and key in previous and spans[span_index][5]==0
+                            and self.cars[key][1]<.35 and 0.<along<15. and abs(across)<2.1
+                            and math.cos(driver.heading-angle)<-.8 and not pulling_over and not siren_near):
+                        nx,nz,tx,tz=rejoining
+                        if (tx-px)*nx+(tz-pz)*nz>2.5:
+                            station=self.cars[key][0]
+                            _,_,rear,rear_speed=occupied.gaps(key,current_lane,station,length)
+                            rear_buffer=2.+max(0.,rear_speed)*1.5+rear_speed**2/10.
+                            room=along-length-BODY_SIZE.get(driver.actor_kind,(2.2,1.45))[0]
+                            retreat=max(0.,min(dt,7.-room,rear-rear_buffer,station-spans[span_index][4]))
+                            at=station-retreat
+                            speed=-retreat/dt if dt else 0.
+                            giving_room=stopped=True
                     active[key]=(at,speed,stopped)
                     px,pz,angle,deck,ax,az=lane_point(direction,route,min(at,ends[-1]),lateral,current_lane)
                     identity=n+direction
@@ -1419,7 +1449,7 @@ class Traffic:
                     obstruction=next(((k,other,hit) for u in range(cx-1,cx+2) for v in range(cz-1,cz+2)
                         for k,other in space.get((u,v),{}).items() if k!=key and abs(body.elevation-other.elevation)<2.7
                         and (hit:=contact(body,other))),None)
-                    if merge_space and player and blocks_pull(previous[key],body,player):
+                    if (merge_space or giving_room) and player and blocks_pull(previous[key],body,player):
                         obstruction=('player',player,contact(body,player))
                     if obstruction:
                         if key not in previous:

@@ -80,6 +80,40 @@ class TrafficDriveTests(unittest.TestCase):
                     if not ride.autopilot:break
                 self.assertTrue(pilot.arrived)
 
+    def test_stopped_oncoming_vehicle_gives_room_to_return_to_the_right_lane(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        direction=10000040
+        route=traffic.make_route([(0.,200.),(0.,-200.)])
+        lead=(direction,0,7)
+        tail=(direction,0,8)
+        for queued in (True,False):
+            with self.subTest(rear_occupied=queued):
+                ride=StreetRide('sports-car',planned=True)
+                ride.shop_route=((0.,-200.),(0.,200.))
+                ride.x,ride.z,ride.heading,ride.speed=-2.6,0.,.28,0.
+                ride.toggle_autopilot()
+                sim=traffic.Traffic()
+                for key,z in ((lead,5.7),(tail,12.2)) if queued else ((lead,5.7),):
+                    sim.cars[key]=(200.-z,0.,True)
+                    sim.bodies[key]=Body(-1.8,z,math.pi,0.,0.,0.,1500.,
+                                         traffic.half_length(direction+key[2]),.95)
+                sim.last=0.
+                with (patch.object(traffic,'traffic_tile',return_value=[(direction,route)]),
+                      patch.object(traffic,'road_cells',return_value={}),
+                      patch.object(traffic,'demand',return_value=0)):
+                    for tick in range(1,181):
+                        sim.update(ride.x,ride.z,tick*.05,120.,driver=ride,driver_height=0.)
+                        ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,()))
+                        player=Body(ride.x,ride.z,ride.heading,0.,0.,0.,1500.,2.25,.95)
+                        self.assertIsNone(contact(player,sim.bodies[lead]))
+                        if queued:self.assertIsNone(contact(sim.bodies[lead],sim.bodies[tail]))
+                if queued:
+                    self.assertLess(sim.bodies[lead].z,6.7)
+                else:
+                    self.assertGreater(ride.z,20.)
+                    self.assertGreater(ride.x,.8)
+
     def test_stopped_through_car_makes_room_inside_its_lane_at_a_ramp(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body
