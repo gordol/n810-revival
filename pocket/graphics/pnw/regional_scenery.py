@@ -1241,7 +1241,7 @@ class Neighborhood:
         def blocked(px,pz,radius):
             if any(l-radius<=px<=r+radius and b-radius<=pz<=t+radius for l,r,b,t in
                    buildings.get((math.floor(px/128),math.floor(pz/128)),())):return True
-            segments=nearby_driving_segments(math.floor(px/32),math.floor(pz/32),1,False)
+            segments=nearby_driving_segments(math.floor(px/32),math.floor(pz/32),1,False,path)
             for ax,az,dx,dz,l2,w in segments:
                 f=max(0.,min(1.,((px-ax)*dx+(pz-az)*dz)/l2))
                 if math.hypot(px-ax-f*dx,pz-az-f*dz)<radius+w:return True

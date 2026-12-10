@@ -34,6 +34,21 @@ class IncidentTests(unittest.TestCase):
                                   0. if north else math.pi,0,0,0,1500.,traffic.half_length(direction+number),.95)
         return key
 
+    def test_stationary_obstruction_tracks_road_level_and_changes_of_pose(self):
+        obstacle=Body(1.8,440.,0.,0.,0.,0.,1500.,2.2,.95)
+        with patch.object(self.sim.control,'update') as observe:
+            def closures(age,level,bodies):
+                self.sim.update(0.,450.,age,550.,parked=bodies,lane_height=lambda *args:level)
+                return observe.call_args.args[3]
+            lane=(self.north,0)
+            self.assertEqual(closures(0.,0.,[obstacle])[lane],[440.])
+            self.assertNotIn(lane,closures(.1,6.,[obstacle]))
+            self.assertEqual(closures(.2,0.,[obstacle])[lane],[440.])
+            obstacle.x=40.
+            self.assertNotIn(lane,closures(.3,0.,[obstacle]))
+            self.assertEqual(closures(.4,0.,[]),{})
+            self.assertFalse(self.sim.parked_projections)
+
     def test_dispatch_alternates_directions_and_releases_scene(self):
         obstacle=Body(1.8,440,0,0,0,0,1500.,2.2,.95)
         self.parked=[obstacle]

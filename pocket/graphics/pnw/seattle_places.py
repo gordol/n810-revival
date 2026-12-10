@@ -167,10 +167,10 @@ def _driving_lanes(corridor_only):
     return cells
 
 @lru_cache(maxsize=8)
-def nearby_driving_segments(cx,cz,reach,corridor_only):
+def nearby_driving_segments(cx,cz,reach,corridor_only,path=None):
     cells=driving_lanes(corridor_only)
     from pnw.regional_roads import nearby
-    region=() if corridor_only else nearby((cx+.5)*32,(cz+.5)*32,reach*32+32)
+    region=() if corridor_only else nearby((cx+.5)*32,(cz+.5)*32,reach*32+32,path)
     return tuple(set(region)|{segment for i in range(cx-reach,cx+reach+1) for j in range(cz-reach,cz+reach+1)
                   for segment in cells.get((i,j),())})
 
@@ -1823,6 +1823,8 @@ class BridgeRoads:
 
 def bridge_mesh(height,quad,box,spans=None,detail_cells=None,roads=None):
     from itertools import groupby
+    from pnw.regional_scenery import database_path
+    road_path=database_path().resolve()
     height=lru_cache(maxsize=16384)(height)
     if spans is None:spans=list(bridge_spans(height,False))
     if roads is not None:
@@ -1842,10 +1844,10 @@ def bridge_mesh(height,quad,box,spans=None,detail_cells=None,roads=None):
         connected=[]
         for span in parts:
             if connected and span[3]!=connected[-1][4]:
-                bridge_sections(connected,height,quad,box,neighbors,detail_cells,roads)
+                bridge_sections(connected,height,quad,box,neighbors,detail_cells,roads,road_path)
                 connected=[]
             connected.append(span)
-        bridge_sections(connected,height,quad,box,neighbors,detail_cells,roads)
+        bridge_sections(connected,height,quad,box,neighbors,detail_cells,roads,road_path)
 
 
 @lru_cache(maxsize=1)
@@ -1951,7 +1953,7 @@ def passage_lane_tapers(roads, bridge, lanes, backward, reverse):
     return tapers
 
 
-def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None):
+def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None,road_path=None):
     def normal(span):
         a,b,length=span[3:6]
         return (b[1]-a[1])/length,(a[0]-b[0])/length
@@ -2235,7 +2237,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                         break
                 from pnw.regional_roads import nearby
                 if not crossing:
-                    for ax,az,u,v,l2,w in nearby(px,pz,1.):
+                    for ax,az,u,v,l2,w in nearby(px,pz,1.,road_path):
                         t=max(0.,min(1.,((px-ax)*u+(pz-az)*v)/l2))
                         if math.hypot(px-ax-u*t,pz-az-v*t)<w+1.8:
                             crossing=True

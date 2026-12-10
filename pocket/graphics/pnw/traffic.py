@@ -690,6 +690,8 @@ class Traffic:
         self.bodies={}
         self.wrecks={}
         self.pickup_space=()
+        self.parked_projections={}
+        self.projection_roads=None
         self.tows={}
         self.taken={}
         self.impact=0.
@@ -707,6 +709,7 @@ class Traffic:
         self.yielding=set()
 
     def install_window(self,window,prepared):
+        self.parked_projections.clear()
         self.network,self.by_cell,self.sections,keys=prepared
         if keys!=self.network_keys:
             self.turns.clear()
@@ -1135,12 +1138,11 @@ class Traffic:
         # it in both the approach gap and the gap checked before a lane change.
         closures={}
         crashes={}
-        for index,body in enumerate((*parked,*self.wrecks.values())):
-            if body.mass<200:continue
+        def project_parked(body):
+            hits=[]
             tile=math.floor(body.x/256),math.floor(body.z/256)
             for direction in self.by_cell.get(tile,()):
                 route=network[direction]
-                nearest={}
                 for j in route[2][tile]:
                     ax,az,dx,dz,start,_,deck=route[0][j]
                     at=start+(body.x-ax)*dx+(body.z-az)*dz
@@ -1151,16 +1153,34 @@ class Traffic:
                         delta=h-body.heading
                         width=abs(math.cos(delta))*body.radius+abs(math.sin(delta))*body.length
                         if gap>width+1.:continue
-                        level=lane_height(sx,sz,h,surface) if lane_height else 0.
-                        if abs(level-body.elevation)>2.7:continue
                         extent=abs(math.cos(delta))*body.length+abs(math.sin(delta))*body.radius
-                        nearest[lane]=min(nearest.get(lane,(math.inf,0.,0.)),(gap,at,extent))
-                for lane,(_,at,extent) in nearest.items():
-                    entry=(at,(direction,-1,index),0.,extent)
-                    insort(occupied.lanes.setdefault((direction,lane),[]),entry)
-                    closures.setdefault((direction,lane),[]).append(at)
-                    if index>=len(parked) and not getattr(body,'recovered',False):
-                        crashes.setdefault((direction,lane),[]).append((at,index,body))
+                        hits.append((direction,lane,gap,at,extent,sx,sz,h,surface))
+            return hits
+
+        # Keep only horizontal matches for bodies present in this update.
+        # A streamed survey can change their road level even while parked.
+        cached=self.parked_projections if recovery_roads is self.projection_roads else {}
+        projections={}
+        for index,body in enumerate((*parked,*self.wrecks.values())):
+            if body.mass<200:continue
+            pose=body.x,body.z,body.heading,body.radius,body.length
+            hits=cached.get(pose)
+            if hits is None:hits=project_parked(body)
+            projections[pose]=hits
+            nearest={}
+            for direction,lane,gap,at,extent,sx,sz,h,surface in hits:
+                level=lane_height(sx,sz,h,surface) if lane_height else 0.
+                if abs(level-body.elevation)>2.7:continue
+                road_lane=direction,lane
+                nearest[road_lane]=min(nearest.get(road_lane,(math.inf,0.,0.)),(gap,at,extent))
+            for road_lane,(_,at,extent) in nearest.items():
+                entry=(at,(road_lane[0],-1,index),0.,extent)
+                insort(occupied.lanes.setdefault(road_lane,[]),entry)
+                closures.setdefault(road_lane,[]).append(at)
+                if index>=len(parked) and not getattr(body,'recovered',False):
+                    crashes.setdefault(road_lane,[]).append((at,index,body))
+        self.parked_projections=projections
+        self.projection_roads=recovery_roads
         control=self.control
         control.update(self,age,dt,closures,crashes,driver,driver_height,lane_height)
         control.check_shoulder(self,age,closures,crashes,recovery_roads,recovery_walls)

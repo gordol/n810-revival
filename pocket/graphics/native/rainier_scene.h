@@ -526,29 +526,31 @@ static void river_bounds_build(struct river_bounds **output,const float *vertice
  }
 }
 
-struct river_frustum {float normal[5][3],offset[5];};
+struct river_frustum {float normal[6][3],offset[6];};
 static struct river_frustum river_frustum_build(float x,float y,float z,float yaw,float pitch,
-                                                float cb,float sb,float tx,float ty){
+                                                float cb,float sb,float tx,float ty,float far_clip){
  float sy=sinf(yaw),cy=cosf(yaw),sp=sinf(pitch),cp=cosf(pitch);
  float forward[]={cp*sy,-sp,cp*cy},side[]={cy,0,-sy},up[]={sp*sy,cp,sp*cy};
  struct river_frustum view;
  for(int axis=0;axis<3;axis++){
   float right=cb*side[axis]-sb*up[axis],top=sb*side[axis]+cb*up[axis];
   view.normal[0][axis]=forward[axis];
+  view.normal[5][axis]=-forward[axis];
   view.normal[1][axis]=tx*forward[axis]+right;
   view.normal[2][axis]=tx*forward[axis]-right;
   view.normal[3][axis]=ty*forward[axis]+top;
   view.normal[4][axis]=ty*forward[axis]-top;
  }
- for(int i=0;i<5;i++){
+ for(int i=0;i<6;i++){
   const float *n=view.normal[i];
   view.offset[i]=-n[0]*x-n[1]*y-n[2]*z-(i==0?.2f:0.f);
  }
+ view.offset[5]+=far_clip;
  return view;
 }
 
 static int river_outside_view(const struct river_frustum *view,const struct river_bounds *b,float padding){
- for(int i=0;i<5;i++){
+ for(int i=0;i<6;i++){
   const float *n=view->normal[i];
   float support=view->offset[i];
   for(int axis=0;axis<3;axis++)
@@ -1693,7 +1695,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
  /* 58 degree vertical FOV; target texture row zero is the upper screen row. */
  double half=.2*.5543/fmaxf(1.f,focal),wide=half*w/h;
- glFrustum(-wide,wide,half,-half,.2,lens<0?330000.:85000.);
+ float far_clip=lens<0?330000.f:85000.f;
+ glFrustum(-wide,wide,half,-half,.2,far_clip);
  glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
  glRotatef(roll,0,0,1);glScalef(1,1,-1);glRotatef(-pitch*57.29578f,1,0,0);glRotatef(-yaw*57.29578f,0,1,0);
  glTranslatef(-east,-eye,-north);
@@ -1783,7 +1786,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glUniform3fv(glGetUniformLocation(s->rainier_program,"fineWindow"),1,s->survey_window[1]);
   glUniform1i(fit_baked,s->survey_window[0][2]>0 || s->survey_window[1][2]>0);
  }
- struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,(float)(wide/.2),(float)(half/.2));
+ struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,(float)(wide/.2),(float)(half/.2),far_clip);
  float padding=fmaxf(s->survey_extent[0],s->survey_extent[1]);
  /* An enclosed bore supplies its own complete road and lining mesh. */
  int exterior=lens!=-2 || omit_first || omit_end!=terrain_count;
