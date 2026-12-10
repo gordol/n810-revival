@@ -1984,6 +1984,12 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
         return tuple(other for other in neighbors(cell) or ()
                      if other[0]!=deck_id and (kind=='footway')==(other[1]=='footway')
                      and (not passage or not roads or other[0] in roads.connected_decks[deck_id]))
+    @lru_cache(maxsize=128)
+    def widest_driving_width(other):
+        # Passage widths interpolate between the ends. A fork shoulder takes
+        # the wider of two linear tapers, so its maximum is at an end too.
+        return max(roads.driving_width(other,at,side) for at in (0.,other[5]) for side in (-1,1))
+
     roof=roads.tunnel_roofs.get(deck_id,DEFAULT_TUNNEL_ROOF) if roads and kind=='tunnel' else DEFAULT_TUNNEL_ROOF
     guides=()
     if kind=='tunnel' and roads:
@@ -2151,6 +2157,32 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 barrier=((edge,-.8,edge,.75,(.48,.48,.45)),
                          (edge,.75,edge-side*.24,.75,(.63,.63,.59)),
                          (edge-side*.24,.75,edge-side*.24,0,(.54,.54,.51)))
+            ox,oz=side*dz*.24,-side*dx*.24
+            x0,z0=start[0]+ox,start[2]+oz
+            x1,z1=end[0]+ox,end[2]+oz
+            left,right=sorted((x0,x1))
+            bottom,top=sorted((z0,z1))
+            edge_dx,edge_dz=x1-x0,z1-z0
+            edge_length=math.hypot(edge_dx,edge_dz)
+
+            @lru_cache(maxsize=16)
+            def edge_candidates(cell):
+                # A neighbor must reach the sampled edge, even if both share a tile.
+                hits=[]
+                for other in merge_candidates(cell):
+                    (u,v),(bu,bv)=other[3:5]
+                    w=other[2]
+                    if roads and (other[1] in ('cut','tunnel') or other[0] in roads.fork_shoulders):
+                        w=widest_driving_width(other)
+                    w+=(0. if passage else .12)+1e-6
+                    if (max(u,bu)+w<left or min(u,bu)-w>right or
+                        max(v,bv)+w<bottom or min(v,bv)-w>top):continue
+                    g0=(u-x0)*edge_dz-(v-z0)*edge_dx
+                    g1=(bu-x0)*edge_dz-(bv-z0)*edge_dx
+                    limit=w*edge_length
+                    if min(g0,g1)>limit or max(g0,g1)<-limit:continue
+                    hits.append(other)
+                return hits
             def in_merge(f):
                 mx,my,mz=(u+(v-u)*f for u,v in zip(start,end))
                 # A side opens only when there is pavement beyond it. Testing
@@ -2158,7 +2190,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 mx+=side*dz*.24
                 mz-=side*dx*.24
                 state='edge'
-                for other in merge_candidates((math.floor(mx/32),math.floor(mz/32))):
+                for other in edge_candidates((math.floor(mx/32),math.floor(mz/32))):
                     _,other_kind,w,(u,v),(bu,bv),dist,bottom,slope=other
                     t=((mx-u)*(bu-u)+(mz-v)*(bv-v))/dist
                     if not 0<=t<=dist:continue
@@ -2181,10 +2213,9 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             steps=max(1,math.ceil(length))
             # Most edges never meet another deck. Check the containing cells
             # before doing a metre-by-metre search for an opening.
-            ox,oz=side*dz*.24,-side*dx*.24
-            ix,jx=sorted((math.floor((start[0]+ox)/32),math.floor((end[0]+ox)/32)))
-            iz,jz=sorted((math.floor((start[2]+oz)/32),math.floor((end[2]+oz)/32)))
-            check=(jx-ix+1)*(jz-iz+1)>steps or any(merge_candidates((u,v))
+            ix,jx=math.floor(left/32),math.floor(right/32)
+            iz,jz=math.floor(bottom/32),math.floor(top/32)
+            check=(jx-ix+1)*(jz-iz+1)>steps or any(edge_candidates((u,v))
                     for u in range(ix,jx+1) for v in range(iz,jz+1))
             def draw_edge(left,right,state):
                 if state=='edge':

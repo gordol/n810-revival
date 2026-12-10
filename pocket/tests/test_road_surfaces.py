@@ -728,6 +728,22 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertEqual(median_sections((15.,0.),(15.,16.),index),[(0.,.25,True),(.25,1.,False)])
         self.assertEqual(median_sections((24.,-16.),(24.,0.),index),[(0.,1.,False)])
 
+    def test_widened_ramp_reaches_past_its_nominal_edge(self):
+        from pnw.seattle_places import bridge_sections
+        main=(4,'motorway',4.,(0.,0.),(0.,32.),32.,6.,0.)
+        ramp=(5,'motorway_link',2.,(8.5,0.),(8.5,32.),32.,6.,0.)
+        with patch('pnw.seattle_places.bridge_spans',return_value=[main,ramp]):
+            roads=BridgeRoads(lambda x,z:0.)
+        roads.fork_shoulders[5]={(ramp[3],-1):(4.,32.)}
+        mesh=[]
+        bridge_sections([main],roads.height,lambda pts,color,*_:mesh.append((pts,color)),
+                        lambda *args,**kwargs:None,roads.cells.get,roads=roads)
+        rails=[(pts[0][2],pts[1][2]) for pts,color in mesh if color==(.48,.48,.45) and pts[0][0]==4.]
+        self.assertEqual(len(rails),1)
+        start,end=rails[0]
+        self.assertTrue(0.<start<32.)
+        self.assertEqual(end,32.)
+
     def test_parallel_bridge_merge_marks_only_the_open_side_on_both_hands(self):
         from pnw.seattle_places import bridge_mesh
         for side in (-1,1):

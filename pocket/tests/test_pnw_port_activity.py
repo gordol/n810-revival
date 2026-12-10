@@ -61,6 +61,15 @@ class PortActivityTests(unittest.TestCase):
             self.assertLess(quiet,loud)
         self.assertEqual(freight.nearby(1e8,0.,1e8,0.,lambda *_:0.),([],0.))
 
+    def test_spawning_ring_overlaps_rush_hour_before_its_center_does(self):
+        from unittest.mock import patch
+        with patch.object(traffic,'commute_centers',return_value=[(0.,0.,100.)]):
+            self.assertEqual(traffic.demand(120.,0.,17.),1.)
+            peak=traffic.demand(120.,0.,17.,30.)
+            self.assertEqual(peak,traffic.demand(90.,0.,17.))
+            self.assertGreater(peak,1.)
+            self.assertEqual(traffic.demand(140.,0.,17.,30.),1.)
+
     def test_commute_peaks_are_local_and_overnight_is_quieter(self):
         for x,z,_ in traffic.commute_centers():
             noon=traffic.demand(x,z,12.)

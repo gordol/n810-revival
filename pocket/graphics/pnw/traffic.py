@@ -337,8 +337,9 @@ def commute_centers():
         (47.445,-122.296,2600)))
 
 
-def demand(x,z,hour):
-    urban=max(max(0.,1.-math.hypot(x-cx,z-cz)/radius) for cx,cz,radius in commute_centers())
+def demand(x,z,hour,reach=0.):
+    """Demand at a point, or its upper bound within a circular spawning area."""
+    urban=max(max(0.,1.-max(0.,math.hypot(x-cx,z-cz)-reach)/radius) for cx,cz,radius in commute_centers())
     peak=max(0.,1.-abs(hour-8.)/2.5,1.-abs(hour-17.)/3.)
     overnight=max(0.,1.-min(abs(hour-2.),24.-abs(hour-2.))/4.)
     return (1.-.65*overnight)*(1.+urban*peak)
@@ -1210,6 +1211,10 @@ class Traffic:
             level=lane_height(u,v,h,deck) if lane_height else control.level
             self.signals=[*incident_signals,(u,v,h,'meter',level)]
         rejoining=self.rejoining_lane(driver)
+        max_density=demand(x,z,hour,radius+30.)
+        # Odd arrivals only enter at demand above one. Existing trips still
+        # move when rush hour ends or the view moves.
+        arrival_stride=1 if max_density>1. else 2
         car_ids={}
         for direction,lane,n in self.cars:car_ids.setdefault((direction,lane),[]).append(n)
         for direction,route,station_ranges in self.sections:
@@ -1225,9 +1230,12 @@ class Traffic:
                 ids=set(car_ids.get((direction,lane),()))
                 # Short streets and roundabouts only receive traffic from
                 # connecting roads. Skip enumerating virtual arrivals on them.
-                if admits_traffic:
+                if admits_traffic and max_density>0.:
                     for start,end in station_ranges:
-                        ids.update(range(math.ceil((start-shift)/gap),math.floor((end-shift)/gap)+1))
+                        first=math.ceil((start-shift)/gap)
+                        if arrival_stride==2:first+=first%2
+                        last=math.floor((end-shift)/gap)
+                        ids.update(range(first,last+1,arrival_stride))
                 for n in sorted(ids,key=lambda n:self.cars.get((direction,lane,n),(n*gap+shift,))[0],reverse=True):
                     key=(direction,lane,n)
                     if key in self.wrecks or key in self.taken:continue
