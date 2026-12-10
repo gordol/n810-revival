@@ -17,6 +17,31 @@ from pnw.vehicle_impact import Body
 
 
 class TripTests(unittest.TestCase):
+    def test_sports_car_rounds_long_road_junction_in_its_receiving_lane(self):
+        import math
+        from pnw.road_autopilot import RouteDriver
+        from pnw.vehicle_impact import contact
+        for degrees in (70,90,105):
+            with self.subTest(degrees=degrees):
+                angle=math.radians(degrees)
+                sn,cs=math.sin(angle),math.cos(angle)
+                route=[(0.,-150.),(0.,0.),(120.*sn,120.*cs)]
+                car=StreetRide('sports-car',planned=True)
+                car.x,car.z,car.heading,car.speed=1.4,-130.,0.,27.
+                car.shop_route=car.route=route
+                pilot=RouteDriver(route,car.x,car.z,car.heading,31.)
+                pilot.steering_geometry=car.steering_geometry
+                car.autopilot=pilot
+                # A car waiting in the opposing lane just beyond the junction.
+                waiting=Body(10.*sn-1.75*cs,10.*cs+1.75*sn,angle+math.pi,
+                             0.,0.,0.,1500.,2.3,.95)
+                for _ in range(1000):
+                    car.advance(.05,(0.,0.))
+                    pose=Body(car.x,car.z,car.heading,0.,0.,0.,1500.,2.25,.95)
+                    self.assertIsNone(contact(pose,waiting))
+                    if not car.autopilot:break
+                self.assertTrue(pilot.arrived)
+
     def test_empty_osmium_export_is_an_empty_layer(self):
         from geojson_sequence import geojson_features
         self.assertEqual(list(geojson_features([b'\n'])),[])

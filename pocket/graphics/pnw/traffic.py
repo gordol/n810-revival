@@ -652,7 +652,10 @@ def crossing_speed(segment,body,sn,cs,speed,length,yield_at=math.inf):
     free=max(0.,distance-half)
     # Compare occupancy intervals, allowing time to start from rest.
     speed=max(0.,speed)
-    arrival=2.*free/(speed+math.sqrt(speed*speed+5.*free)) if free else 0.
+    # Compare with the start of the turn-in arc. At low speed the car
+    # can swing into the other lane well before reaching its centerline.
+    entry=max(0.,min(free,yield_at))
+    arrival=2.*entry/(speed+math.sqrt(speed*speed+5.*entry)) if entry else 0.
     if (cross+other_half)/pace+.6<arrival:return math.inf
     clearing_speed=min(speed,5.) if math.isfinite(yield_at) else speed
     if clearing_speed>.5 and (distance+half)/clearing_speed+.6<(cross-other_half)/pace:return math.inf
@@ -988,14 +991,15 @@ class Traffic:
                 staging=tow.truck is None
                 # Work a pileup from one end. Two trucks reversing into
                 # overlapping pickup areas otherwise block each other's hook.
-                occupied_pickup=staging and any(other.truck and not other.driver and not other.hauling and abs(other.truck.elevation-body.elevation)<2.7
+                occupied_pickup=staging and any(other.truck and not other.driver and (not other.hauling or other.blocked_time<5.)
+                    and abs(other.truck.elevation-body.elevation)<2.7
                     and math.hypot(other.truck.x-body.x,other.truck.z-body.z)<tow.hitch+30.
                     for other in self.tows.values())
                 finished=False
                 if recovery_roads and not tow.driver and (tow.winch_anchor or tow.blocked_time>=8. or
                         (staging and age-getattr(body,'parked_at',age)>=30.)):
                     from pnw.road_recovery import roadside_winch
-                    finished=roadside_winch(tow,body,age,dt,recovery_roads.live_height,recovery_walls,blocked)
+                    finished=roadside_winch(tow,body,age,dt,recovery_roads.live_height,recovery_walls,blocked,lane_height=lane_height)
                 if not tow.winch_anchor and not occupied_pickup:
                     finished=tow.step(body,dt,lane_height,blocked)
                 if staging and tow.truck and recovery_roads:
@@ -1816,10 +1820,17 @@ class Traffic:
         bearing=math.sin(road.heading),math.cos(road.heading)
         turn_at=math.inf
         approach=[]
+        hold_back=max(5.,length+3.)
+        if pilot.bends[pilot.leg]:
+            a,b=pilot.route[pilot.leg:pilot.leg+2]
+            from pnw.road_autopilot import projection
+            _,_,left=projection(a,b,road.x,road.z)
+            _,look=pilot.turn_lookahead(left,road.speed)
+            hold_back=max(hold_back,look)
         for segment in lane:
             _,_,dx,dz,_,start=segment
             if bearing[0]*dx+bearing[1]*dz<.8:
-                turn_at=min(turn_at,start-max(5.,length+3.))
+                turn_at=min(turn_at,start-hold_back)
             approach.append((segment,turn_at))
         for moving,group in ((True,self.bodies.values()),(False,self.wrecks.values()),(False,parked)):
             for body in group:

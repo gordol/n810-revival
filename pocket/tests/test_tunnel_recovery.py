@@ -531,6 +531,30 @@ class TunnelTests(unittest.TestCase):
         self.assertTrue(keys.issubset(sim.taken))
         self.assertFalse(sim.wrecks or sim.tows)
 
+    def test_second_wrecker_waits_for_a_moving_haul_to_clear(self):
+        from pnw.traffic import Traffic
+        sim=Traffic()
+        route=make_route([(0.,0.),(0.,220.)],lane_count=2,decks={})
+        network={50:route}
+        by_cell={(0,0):[50]}
+        for lane,x in enumerate((1.8,-1.8)):
+            key=(50,lane,9)
+            body=Body(x,60.,0.,0.,0.,0.,1500.,2.,.95)
+            body.deck,body.parked_at,body.crash_station=-1,0.,(60.,lane)
+            sim.wrecks[key]=body
+            sim.tows[key]=Tow(route,60.,lane,50,network,by_cell,body)
+        first,second=sim.tows.values()
+        prepared=(network,by_cell,[],frozenset(network))
+        with patch('pnw.traffic.prepare_window',return_value=prepared):
+            for tick in range(400):
+                sim.update(0.,60.,15.+tick*.1,300,lane_height=lambda *_:0.)
+                if first.hauling and first.truck.z<85.:
+                    self.assertIsNone(second.truck)
+                if second.truck:break
+            self.assertTrue(first.hauling)
+            self.assertIsNotNone(second.truck)
+            self.assertGreater(first.truck.z,90.)
+
     def test_cross_traffic_yields_until_the_tow_has_backed_through_its_gap(self):
         from pnw.outings import StreetRide
         from pnw.traffic import Traffic
@@ -578,17 +602,23 @@ class TunnelTests(unittest.TestCase):
             wreck.deck=1
             self.assertFalse(roadside_winch(tow,wreck,15.,.1,ground,[wall],lambda *_:False))
             self.assertIsNone(tow.winch_anchor)
-            wreck.deck=-1
+            # A mapped ramp with an elevated outer wheel still cannot use
+            # the ground beside it. A flush abutment can use that same verge.
+            def raised_edge(x,z,h,deck):return .8 if x>.8 else 0.
+            self.assertFalse(roadside_winch(tow,wreck,19.,.1,ground,[wall],lambda *_:False,
+                                            lane_height=raised_edge))
+            self.assertIsNone(tow.winch_anchor)
             for tick in range(200):
                 before=wreck.x,wreck.z
                 # A late pedestrian can interrupt an active pull.
                 held=50<tick<75
-                done=roadside_winch(tow,wreck,20.+tick*.1,.1,ground,[wall],lambda *_:held)
+                done=roadside_winch(tow,wreck,24.+tick*.1,.1,ground,[wall],lambda *_:held,lane_height=ground)
                 self.assertLessEqual(math.dist(before,(wreck.x,wreck.z)),.086)
                 if held:self.assertEqual(before,(wreck.x,wreck.z))
                 if done:break
             self.assertTrue(done)
             self.assertGreater(abs(wreck.x)-wreck.radius,3.)
+            self.assertEqual(wreck.deck,-1)
             self.assertEqual((tow.truck.x,tow.truck.z),(0.,71.))
 
     def test_winch_pulls_diagonally_away_from_existing_bumper_contact(self):

@@ -55,6 +55,7 @@ class RouteDriver:
         # Propagate braking distance across short segments before a slower road.
         self.exit_speeds=[0.]*len(self.limits)
         self.corner_exits=[0.]*len(self.limits)
+        self.bends=[0.]*len(self.limits)
         self.pickup=None
         self.lane_offset=self.home_offset
         self.lane_target=self.home_offset
@@ -70,8 +71,15 @@ class RouteDriver:
             self.remaining[i]=self.remaining[i+1]+length
             if i:
                 a,b,c=route[i-1:i+2]
-                turn=abs(math.remainder(math.atan2(c[0]-b[0],c[1]-b[1])-math.atan2(b[0]-a[0],b[1]-a[1]),math.tau))
+                incoming=math.atan2(b[0]-a[0],b[1]-a[1])
+                outgoing=math.atan2(c[0]-b[0],c[1]-b[1])
+                signed_turn=math.remainder(outgoing-incoming,math.tau)
+                turn=abs(signed_turn)
                 radius=min(length,math.dist(a,b))/max(.001,2.*math.sin(turn*.5))
+                # Two long straight ways can meet at a tight junction. Bound
+                # the turn by how far an arc can cut inside the mapped lanes.
+                radius=min(radius,1.4/max(.0001,1.-math.cos(turn*.5)))
+                self.bends[i-1]=math.tan(signed_turn*.5)
                 self.corner_exits[i-1]=min(math.sqrt(3.*radius),math.sqrt(self.corner_exits[i]**2+5.*length))
                 self.exit_speeds[i-1]=min(self.limits[i],math.sqrt(self.exit_speeds[i]**2+5.*length))
         # Join a nearby segment in the direction the car is facing. Once
@@ -115,6 +123,16 @@ class RouteDriver:
         self.lane_check-=dt
         step=dt*self.lateral_speed(speed)
         self.lane_offset+=max(-step,min(step,self.lane_target-self.lane_offset))
+
+    def turn_lookahead(self,left,speed):
+        look=steering_lookahead(speed)
+        bend=self.bends[self.leg]
+        if not self.steering_geometry or not bend:return 0.,look
+        wheelbase,lock=self.steering_geometry(self.corner_exits[self.leg])
+        tangent=min(15.,abs(bend)*wheelbase/math.tan(lock))
+        # Aim far enough into the receiving lane to round the corner.
+        next_length=self.remaining[self.leg+1]-self.remaining[self.leg+2]
+        return tangent,max(look,min(30.,left+next_length,2.*(tangent+bend*self.lane_offset)))
 
     def lane_ahead(self,x,z,reach,speed=0.):
         """Lane segments ahead, with distance measured from the center of the car."""
@@ -170,13 +188,23 @@ class RouteDriver:
             if run:
                 nx,nz=(b[1]-a[1])/run,(a[0]-b[0])/run
                 if math.hypot(x-u-self.lane_offset*nx,z-v-self.lane_offset*nz)>10:return None
-            if left>1.6 or self.leg==len(route)-2:break
+            if self.leg==len(route)-2:break
+            if left>1.6:
+                if left>30. or not run:break
+                c=route[self.leg+2]
+                onward=math.dist(b,c)
+                if not onward:break
+                # An inside lane rounds the junction before reaching its node.
+                # Hand off where the outgoing leg becomes the closer one.
+                fx=(b[0]-a[0])/run+(c[0]-b[0])/onward
+                fz=(b[1]-a[1])/run+(c[1]-b[1])/onward
+                if (x-b[0])*fx+(z-b[1])*fz<=0.:break
             self.leg+=1
         remaining=left+self.remaining[self.leg+1]
-        limit=math.sqrt(self.corner_exits[self.leg]**2+5.*left)
+        tangent,look=self.turn_lookahead(left,speed)
+        limit=math.sqrt(self.corner_exits[self.leg]**2+5.*max(0.,left-tangent))
         if not self.vehicle_max:
             limit=min(limit,self.limits[self.leg],math.sqrt(self.exit_speeds[self.leg]**2+5.*left))
-        look=steering_lookahead(speed)
         ahead=look
         i=self.leg
         tx,tz=u,v

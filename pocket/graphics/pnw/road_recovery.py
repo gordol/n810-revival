@@ -268,19 +268,32 @@ def verge_clear(body,ground,walls):
     return True
 
 
-def roadside_winch(tow,wreck,age,dt,ground,walls,blocked):
+def roadside_winch(tow,wreck,age,dt,ground,walls,blocked,*,lane_height=None):
     """A shoulder wrecker pulls a blocked load clear, with the first rig still present."""
     from pnw.regional_roads import nearby
     from copy import copy
-    if tow.driver or not walls or getattr(wreck,'deck',None) not in (None,-1):return False
+    if tow.driver or not walls:return False
+    deck=getattr(wreck,'deck',None)
+    def grounded(probe):
+        if deck in (None,-1):return True
+        # The end of a mapped approach can already be at grade. Require
+        # support under the entire load before pulling it onto the verge.
+        if lane_height is None:return False
+        nx,nz=math.cos(probe.heading)*probe.radius,-math.sin(probe.heading)*probe.radius
+        heading=getattr(wreck,'lane_heading',wreck.heading)
+        for x,z in probe.discs():
+            for side in (-1,1):
+                u,v=x+side*nx,z+side*nz
+                if abs(lane_height(u,v,heading,deck)-ground(u,v))>.4:return False
+        return True
     def clear(probe,previous_pose=None):
         return (not blocked(probe,previous_pose) and not (tow.truck and blocks_pull(previous_pose,probe,tow.truck))
-                and verge_clear(probe,ground,walls))
+                and grounded(probe) and verge_clear(probe,ground,walls))
     if tow.winch_anchor is None:
         if age<tow.next_winch_check:return False
         tow.next_winch_check=age+4.
         x,z=wreck.x,wreck.z
-        if abs(wreck.elevation-ground(x,z))>.4:return False
+        if abs(wreck.elevation-ground(x,z))>.4 or not grounded(wreck):return False
         h=getattr(wreck,'lane_heading',wreck.heading)
         nx,nz=math.cos(h),-math.sin(h)
         edges=[]
@@ -352,6 +365,7 @@ def roadside_winch(tow,wreck,age,dt,ground,walls,blocked):
     wreck.x,wreck.z,wreck.elevation=probe.x,probe.z,probe.elevation
     wreck.vx=wreck.vz=wreck.spin=0.
     wreck.support_position=wreck.x,wreck.z
+    if step>=gap:wreck.deck=-1
     return step>=gap
 
 
