@@ -80,6 +80,42 @@ class TrafficDriveTests(unittest.TestCase):
                     if not ride.autopilot:break
                 self.assertTrue(pilot.arrived)
 
+    def test_committed_turn_clears_when_stopped_driver_has_room_behind(self):
+        from pnw.vehicle_impact import Body
+        node=(0.,0.)
+        through=traffic.make_route([(100.,-100.),node,(-29.5,27.4),(-400.,398.)])
+        side=traffic.make_route([(80.,6.5),(16.2,6.5),(8.2,4.8),node])
+        main,turn=(100,0,0),(220,0,2)
+        roads=[(main[0],through),(turn[0],side)]
+        def place(sim,key,route,at):
+            x,z,h=traffic.point(route,at,1.8)
+            sim.cars[key]=at,0.,True
+            sim.bodies[key]=Body(x,z,h,0.,0.,0.,1500.,traffic.half_length(key[0]+key[2]),.95)
+        with (patch.object(traffic,'traffic_tile',return_value=roads),patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=0)):
+            for rear_blocked in (False,True):
+                with self.subTest(rear_blocked=rear_blocked):
+                    sim=traffic.Traffic()
+                    place(sim,turn,side,side[1][-1]-4.)
+                    sim.crossings[node]=(turn[0]+turn[2],turn[1])
+                    sim.update(0.,0.,0.,140.)
+                    station=through[1][0]+1.7
+                    place(sim,main,through,station)
+                    body=sim.bodies[main]
+                    tail=body.length+2.6
+                    rear=Body(body.x-tail*math.sin(body.heading),body.z-tail*math.cos(body.heading),
+                              body.heading,0.,0.,0.,1500.,2.3,.95)
+                    minimum=station
+                    for i in range(1,121):
+                        sim.update(0.,0.,i*.05,140.,parked=[rear] if rear_blocked else ())
+                        minimum=min(minimum,sim.cars[main][0])
+                        if turn in sim.bodies:self.assertIsNone(contact(sim.bodies[main],sim.bodies[turn]))
+                        if rear_blocked:self.assertIsNone(contact(sim.bodies[main],rear))
+                    if rear_blocked:self.assertEqual(minimum,station)
+                    else:
+                        self.assertLess(minimum,station-.1)
+                        self.assertGreater(sim.cars[main][0],station+10.)
+
     def test_stopped_oncoming_vehicle_gives_room_to_return_to_the_right_lane(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

@@ -698,6 +698,7 @@ class Traffic:
         self.merge_signs=()
         self.approaches={}
         self.crossings={}
+        self.turn_blockers={}
         self.circle_wait={}
         from pnw.incident_control import PoliceControl
         self.control=PoliceControl()
@@ -1113,6 +1114,8 @@ class Traffic:
             gates.pop(key,None)
         self.circle_wait=circle_wait
         self.crossings=crossings
+        owners=set(crossings.values())
+        self.turn_blockers={k:who for k,who in self.turn_blockers.items() if k in previous and who in owners}
         merging={}
         for key,(at,speed,_) in self.cars.items():
             route=network.get(key[0])
@@ -1439,22 +1442,30 @@ class Traffic:
                     at=min(turn_end,at+travel-.5*max(0.,travel-approach))
                     stopped=clearance<5
                     if obstacle and stopped and not blocked and distance<14:self.horn=True
-                    # Make room for an opposing driver returning to its own lane
-                    # after an impact. Back only on this two-way road segment.
-                    giving_room=False
+                    room_needed=0.
+                    owner=live.get(self.turn_blockers.get(key))
+                    if (owner and key in previous and self.cars[key][1]<.35 and
+                            abs(initial_offset-lane_offset(current_lane))<.3 and lateral==initial_offset):
+                        # The tail of a committed turn can swing across a
+                        # stopped car's nose. Make room on its current lane.
+                        ahead=(owner.x-px)*math.sin(angle)+(owner.z-pz)*math.cos(angle)
+                        if ahead>0.:room_needed=length+owner.length+2.-ahead
                     if (rejoining and obstacle_on_level and key in previous and spans[span_index][5]==0
                             and self.cars[key][1]<.35 and 0.<along<15. and abs(across)<2.1
                             and math.cos(driver.heading-angle)<-.8 and not pulling_over and not siren_near):
                         nx,nz,tx,tz=rejoining
                         if (tx-px)*nx+(tz-pz)*nz>2.5:
-                            station=self.cars[key][0]
-                            _,_,rear,rear_speed=occupied.gaps(key,current_lane,station,length)
-                            rear_buffer=2.+max(0.,rear_speed)*1.5+rear_speed**2/10.
                             room=along-length-BODY_SIZE.get(driver.actor_kind,(2.2,1.45))[0]
-                            retreat=max(0.,min(dt,7.-room,rear-rear_buffer,station-spans[span_index][4]))
-                            at=station-retreat
-                            speed=-retreat/dt if dt else 0.
-                            giving_room=stopped=True
+                            room_needed=max(room_needed,7.-room)
+                    giving_room=room_needed>0.
+                    if giving_room:
+                        station=self.cars[key][0]
+                        _,_,rear,rear_speed=occupied.gaps(key,current_lane,station,length)
+                        rear_buffer=2.+max(0.,rear_speed)*1.5+rear_speed**2/10.
+                        retreat=max(0.,min(dt,room_needed,rear-rear_buffer,station-spans[span_index][4]))
+                        at=station-retreat
+                        speed=-retreat/dt if dt else 0.
+                        stopped=True
                     active[key]=(at,speed,stopped)
                     px,pz,angle,deck,ax,az=lane_point(direction,route,min(at,ends[-1]),lateral,current_lane)
                     identity=n+direction
@@ -1489,6 +1500,9 @@ class Traffic:
                                 space.get(old_cell,{}).pop(who,None)
                                 reserve(who,damaged)
                             continue
+                        who=n+direction,lane
+                        if who in owners and peer in self.cars and peer[0]!=direction and abs(self.cars[peer][1])<.35:
+                            self.turn_blockers[peer]=who
                         body=previous[key]
                         px,pz,angle=body.x,body.z,body.heading
                         last=self.cars[key][0]

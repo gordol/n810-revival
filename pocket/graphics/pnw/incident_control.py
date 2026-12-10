@@ -136,7 +136,8 @@ class PoliceControl:
         if self.reverse and self.reverse[0] not in traffic.network:
             self.reverse=None
             self.borrowers.clear()
-        if age>=self.next_scan:
+        scan_due=age>=self.next_scan
+        if scan_due:
             self.next_scan=age+1.
             choice=self.scan(traffic,closures,crashes)
             if self.route is None:
@@ -151,6 +152,15 @@ class PoliceControl:
                   any(abs(p-self.at)<35 for p in closures.get((self.route,self.lane),()))):
                 self.last_demand=age
         if self.route is None:return
+        blocked=any(abs(station-self.at)<35. for station in closures.get((self.route,self.lane),()))
+        if self.reverse and not self.borrowers and not blocked:
+            # A queue at a busy junction can clear in its own lane. Holding
+            # its first driver to drain the oncoming lane can block the exit.
+            self.reverse=None
+            if self.arrived:self.phase='directing'
+        elif scan_due and blocked and not (self.reverse or self.junction or self.shoulder) and self.phase!='leaving':
+            self.reverse=opposite_lane(traffic.network,traffic.by_cell,self.route,self.at)
+            if self.reverse and self.arrived:self.phase,self.since='drain opposing',age
         if self.phase=='leaving':
             self.car_at+=dt*12.
             if self.car_at>=min(self.parking+90.,traffic.network[self.route][1][-1]):

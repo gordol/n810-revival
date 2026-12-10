@@ -64,6 +64,21 @@ class IncidentTests(unittest.TestCase):
         for _ in range(450):self.step()
         self.assertIsNone(control.route)
 
+    def test_officer_keeps_both_directions_open_until_an_actual_lane_closure(self):
+        self.step()
+        control=self.sim.control
+        control.dispatch(self.sim,self.north,0,440.,0.,None)
+        control.car_at=control.parking
+        control.update(self.sim,1.,.1,{}, {},None,None,None)
+        self.assertTrue(control.arrived)
+        self.assertIsNone(control.reverse)
+        self.assertEqual(control.phase,'directing')
+        control.update(self.sim,2.,.1,{(self.north,0):[440.]},{},None,None,None)
+        self.assertEqual(control.reverse[0],self.south)
+        control.update(self.sim,3.,.1,{}, {},None,None,None)
+        self.assertIsNone(control.reverse)
+        self.assertEqual(control.phase,'directing')
+
     def test_wreck_cluster_dispatches_without_queue_or_delay(self):
         for n in (1,2):
             self.sim.wrecks[self.north,0,n]=Body(1.8,440+9*n,0,0,0,0,1500.,2.2,.95)
