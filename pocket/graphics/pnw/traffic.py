@@ -755,10 +755,11 @@ class Traffic:
                     dx,dz=other.x-body.x,other.z-body.z
                     ahead,side=dx*sn+dz*cs,dx*cs-dz*sn
                     if not (abs(ahead)<body.length+other.length+1.5 and 1.<abs(side)<3.3):continue
-                    if ahead<-.2 and side*(lane_offset(intended)-offset)>0.:
-                        # The front car can pull clear with the wheel straight.
-                        # Keep both lanes reserved while it straddles the stripe.
-                        return intended,offset
+                    if ahead<=.2:
+                        # Finish returning to the occupied lane before a bend
+                        # can swing the tail through the merging vehicle.
+                        if side*(center-offset)<=0.:return lane,center
+                        if side*(lane_offset(intended)-offset)>0.:return intended,offset
                     if ahead>.2 and abs(offset-center)<=margin+.1:
                         return lane,center-math.copysign(margin,side)
         return None
@@ -1284,7 +1285,7 @@ class Traffic:
                                 (-80<along<12 or (along>=0 and math.cos(driver.heading-angle)<-.7)))
                     horizon=max(35.,speed*2.5)
                     merge_space=None
-                    if (speed<2. and (blocked or lateral!=home) and lane_count>=2 and key in previous and
+                    if (speed<2. and lane_count>=2 and key in previous and
                             detour is None and not (pulling_over or siren_near or key in self.yielding)):
                         merge_space=self.merge_room(space,key,previous[key],lateral,lane_count,current_lane)
                     if merge_space:

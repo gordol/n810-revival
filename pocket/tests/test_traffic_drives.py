@@ -171,6 +171,28 @@ class TrafficDriveTests(unittest.TestCase):
                 self.assertIsNone(contact(*sim.bodies.values()))
             self.assertTrue(all(key[0]==main_id and at>210. for key,(at,_,_) in sim.cars.items()))
 
+    def test_bus_cancels_a_lane_change_when_a_motorcycle_merges_at_its_rear(self):
+        from pnw.vehicle_impact import Body
+        main_id,ramp_id=10000010,10000012
+        main=traffic.make_route([(0.,0.),(0.,200.),(-50.,570.)],lane_count=2,motorway=True)
+        ramp=traffic.make_route([(25.,0.),(0.,200.)],lane_count=1)
+        sim=traffic.Traffic()
+        bus,bike=(main_id,1,1),(ramp_id,0,12)
+        for key,path,station,offset,radius in ((bus,main,200.,-.75,1.2),
+                                               (bike,ramp,ramp[1][-1]-8.3,1.8,.36)):
+            x,z,h=traffic.point(path,station,offset)
+            sim.cars[key]=station,0.,True
+            sim.lanes[key]=0
+            sim.offsets[key]=offset
+            sim.bodies[key]=Body(x,z,h,0.,0.,0.,1500.,traffic.half_length(key[0]+key[2]),radius)
+        with (patch.object(traffic,'traffic_tile',return_value=((main_id,main),(ramp_id,ramp))),
+              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
+            for tick in range(101):
+                sim.update(0.,200.,tick*.1,300.)
+                self.assertEqual(len(sim.bodies),2)
+                self.assertIsNone(contact(*sim.bodies.values()))
+            self.assertTrue(all(key[0]==main_id and car[0]>210. for key,car in sim.cars.items()))
+
     def test_destination_autopilot_stops_for_red_then_turns_and_parks(self):
         from pnw.outings import StreetRide
         from pnw.road_signals import GREEN,RED
