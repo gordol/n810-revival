@@ -120,7 +120,7 @@ def paved_material(material):
 class StreetObstacles:
     """Index upright faces of the same local meshes used for rendering."""
     def __init__(self, mesh, vertices):
-        from pnw.homes import ROOF_MATERIAL
+        from pnw.homes import ROOF_MATERIAL, SNOW_ROOF_MATERIAL
         self.cells = {}
         self.wall_tops = {}
         self.roofs = {}
@@ -142,7 +142,8 @@ class StreetObstacles:
             low, high = min(ay, by, cy), max(ay, by, cy)
             # Flat hard surfaces include roof decks on both authored and paged meshes.
             paved=paved_material(material)
-            if paved or (high-low < .005 and material==0) or abs(material-ROOF_MATERIAL)<1e-7:
+            if (paved or (high-low < .005 and material==0) or
+                    abs(material-ROOF_MATERIAL)<1e-7 or abs(material-SNOW_ROOF_MATERIAL)<1e-7):
                 dx,dz=bx-ax,bz-az
                 ex,ez=cx-ax,cz-az
                 det=dx*ez-dz*ex

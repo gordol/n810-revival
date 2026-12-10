@@ -36,6 +36,25 @@ class OutingTests(unittest.TestCase):
                 self.assertTrue(tile(hood.scenery_path, *cell))
                 self.assertTrue(hood.db.execute("SELECT 1 FROM features WHERE tx=? AND tz=? AND model='building' LIMIT 1",cell).fetchone())
 
+    def test_front_street_gazebo_and_shops_use_the_mapped_walk(self):
+        from pnw import front_street, town_walk
+        from pnw.regional_scenery import Neighborhood
+        from pnw.vehicle_impact import StreetObstacles
+
+        field = town_walk.world('leavenworth')[0]
+        hood = Neighborhood(source=field.scenery_path)
+        self.addCleanup(hood.close)
+        gx, gz = front_street.GAZEBO
+        mesh = hood.update(gx, gz, lambda x,z: 356., field=field, on_foot=True)
+        materials = {round(value, 3) for value in mesh[6::7]}
+        self.assertTrue({front_street.SNOW_ROOF_MATERIAL, front_street.LIGHT, front_street.WINDOW} <= materials)
+        # The old generic shell had no platform at the centre of the bandstand.
+        walls = StreetObstacles(mesh, len(mesh)//7)
+        self.assertAlmostEqual(walls.roof_height(gx, gz, ceiling=358.), 356.14, places=2)
+        self.assertGreater(walls.roof_height(gx, gz), 362.)
+        self.assertFalse(front_street.on_shop_row(gx, gz))
+        self.assertFalse(front_street.in_park(gx+500, gz))
+
     def test_termux_decodes_images_and_caches_real_cockpits_natively(self):
         from io import BytesIO
         import os

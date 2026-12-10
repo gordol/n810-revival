@@ -12,3 +12,5 @@ To rebuild from the repository root with GDAL, osmium-tool and the scenery build
 PYTHONPATH=pocket/graphics:pocket/shell:pocket/shell/apps/landscape-lab \
   python3 pocket/tools/bake_town_walk.py leavenworth washington.osm.pbf N47W121.hgt
 ```
+
+The Front Street Park gazebo follows its mapped octagonal footprint. The shopping row uses timbered gables and warm plaster inspired by photographs of the square. Winter adds snow and holiday lights to the gazebo, rooflines and park trees. Choose **Winter** and **Dusk** or **Night** in the outing's environment controls to see the lighting. [Leavenworth Chamber of Commerce Christmas Village photos](https://leavenworth.org/christmastown/)

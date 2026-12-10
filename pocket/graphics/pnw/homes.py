@@ -5,6 +5,7 @@ from pnw.building_exteriors import mapped_color
 
 # Dedicated material identifies a load-bearing pitched roof to the collision index.
 ROOF_MATERIAL=.001
+SNOW_ROOF_MATERIAL=.292
 
 # Cedar, sage, slate blue, cream, deep green, and painted timber finishes.
 SIDING=((.60,.40,.26),(.50,.58,.47),(.38,.48,.56),(.84,.80,.67),

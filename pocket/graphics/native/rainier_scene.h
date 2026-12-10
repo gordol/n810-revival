@@ -336,6 +336,11 @@ static GLuint rainier_program(void){
   "float churn=exp(-crosswake*.42)*exp(-max(astern,0.)*.08);"
   "float foam=trail*(.40*exp(-ridge*ridge)+.53*churn)*wakeGain;"
   "col=mix(col,vec3(.76,.85,.83),foam*(.45+.55*noise(pos.xz*.85+waterTime*.65)));}}"
+  /* Front Street holiday bulbs, snow-catching roofs and the town walking-area ground. */
+  "if(regional==2 && animal==0 && abs(tint.a-.291)<.0001){if(season!=2)discard;"
+  "float fog=1.-exp(-distanceToEye*hazeDensity);gl_FragColor=vec4(mix(tint.rgb*(1.-.22*daylight),horizon(),fog),1.);return;}"
+  "if(regional==2 && animal==0 && season==2 && !waterSurface && (abs(tint.a-.292)<.0001 || abs(tint.a-.198)<.0001))"
+  "col=mix(vec3(.78,.83,.87),vec3(.96,.97,1.),noise(pos.xz*.33));"
   // World-space clusters, shoots and needle tips. Fade subpixel octaves
   // toward their mean so distant foliage holds together during camera motion.
   "if(animal==0 && tint.a>=.499 && tint.a<.516){"
@@ -444,6 +449,7 @@ static GLuint rainier_program(void){
   "float stall=exp(-2.*length(max(vec2(bay-1.65,abs(local.z-5.25)-.75),0.)));"
   "if(local.x> -2. && local.x<6.)stall=0.;lit*=1.-.38*stall-.24*base;}"
   "if(abs(tint.a-.256)<.0001||abs(tint.a-.244)<.0001||abs(tint.a-.259)<.0001)lit+=vec3(.67,.49,.30)*spec;}}"
+  "if(regional==2 && animal==0 && abs(tint.a-.293)<.0001)lit=mix(vec3(1.,.65,.28),lit,smoothstep(.05,.8,daylight));"
   "if(regional==2 && abs(tint.a-.247)<.0001)lit=tint.rgb;lit+=marketSpec;if(streetLampCount>0)lit+=streetLight(col);if(headlampCount>0)lit+=roadLight(col);if(marketNear!=0)lit+=lampGlow(normalize(pos-waterEye),distanceToEye);gl_FragColor=vec4(mix(mix(lit,reflected,reflection),horizon(),haze),alpha);}";
  GLuint vert=wildlife_shader(GL_VERTEX_SHADER,vs);if(!vert)return 0;
  GLuint frag=wildlife_shader(GL_FRAGMENT_SHADER,fs);if(!frag){glDeleteShader(vert);return 0;}

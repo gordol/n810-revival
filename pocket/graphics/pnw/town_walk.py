@@ -14,13 +14,15 @@ class WalkArea:
     name: str
     latitude: float
     longitude: float
+    grid_center: tuple[float, float]
     heading: float
     samples: int
     spacing: float
 
 
-# Start on the mapped path at Front Street Park, facing along its next segment.
-TOWNS = {'leavenworth': WalkArea('Leavenworth', 47.5954666, -120.6618283, .90839, 129, 32.)}
+# Start on the mapped path at Front Street Park, looking across the gazebo toward the shopping street.
+TOWNS = {'leavenworth': WalkArea('Leavenworth', 47.5957803, -120.6619778,
+                               (47.5954666, -120.6618283), 3.12, 129, 32.)}
 ASSETS = Path(__file__).resolve().parents[1] / 'assets'
 
 
@@ -33,7 +35,7 @@ class TownTerrain(HeightField):
 def grid(key):
     area = TOWNS[key]
     size, spacing = area.samples, area.spacing
-    x, z = location('sound', area.latitude, area.longitude)
+    x, z = location('sound', *area.grid_center)
     half = (size - 1) * spacing / 2
     return size, spacing, x - half, z - half
 

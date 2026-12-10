@@ -16,6 +16,7 @@ from typing import NamedTuple
 import time
 import zlib
 from pnw.terrain import location
+from pnw import front_street
 
 ASSETS=Path(__file__).resolve().parents[1]/'assets/seattle'
 
@@ -1012,6 +1013,7 @@ class Neighborhood:
                     face((a,b,c,a,c,d),(.27,.28,.28),.249)
         woods=[point for key in nearby for point in woodland.get(key,())]
         trees=[];buildings={}
+        village = math.dist((x,z), front_street.GAZEBO) < 650.
         def features():
             for tx,tz in nearby:
                 for rowid,kind,blob in self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('tree','building','garage','house','signal','garden','street_lamp','farm_site') ORDER BY rowid",(tx,tz)):
@@ -1078,6 +1080,8 @@ class Neighborhood:
                     flight_tree(row,ground,face,shape)
                     continue
                 y=ground(px,pz)
+                if village and front_street.in_park(px,pz):
+                    front_street.tree_lights(face,px,y,pz,shape)
                 green=(.21,.36+seed/1800,.17) if broad else (.14,.25+seed/1800,.16)
                 bark=(.32,.24,.18)
                 for i in range(6):
@@ -1106,6 +1110,9 @@ class Neighborhood:
             px,pz=cx/10,cz/10
             if len(ring)>250:continue
             points=[(px+a/10,pz+b/10) for a,b in ring]
+            if village and len(points)==8 and math.dist((px,pz),front_street.GAZEBO)<1.:
+                front_street.gazebo(points,px,pz,ground,face)
+                continue
             from pnw.pike_market import occupies_arcade
             from pnw.seattle_places import arcade_origin
             if occupies_arcade(points,arcade_origin()):continue
@@ -1168,6 +1175,10 @@ class Neighborhood:
                         self.parking[cx,cz,j]=(u,v)
                 continue
             palette=((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60))
+            alpine = village and roof and kind=='building' and height>=5 and front_street.on_shop_row(px,pz)
+            if alpine:
+                palette=front_street.PLASTER
+                front_street.shopfront(points,top,height,cx+cz,face)
             tone=mapped_color(tags.get('wall_color')) or palette[(cx+cz)%4]
             for a,b in zip(points,points[1:]+points[:1]):
                 av=(a[0],ground(*a)-1,a[1]);bv=(b[0],ground(*b)-1,b[1])
@@ -1204,7 +1215,7 @@ class Neighborhood:
                     from pnw.city_climbs import escape
                     ladder=escape(points,ground,top,face)
                     if ladder:self.escapes.append(ladder)
-                for tri in roof_faces(points):face([(u,top,v) for u,v in tri],mapped_color(tags.get('roof_color')) or (.42,.43,.42),0.)
+                for tri in roof_faces(points):face([(u,top,v) for u,v in tri],mapped_color(tags.get('roof_color')) or (.42,.43,.42),front_street.SNOW_ROOF_MATERIAL if alpine else 0.)
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
             local=(tx,tz) in nearby

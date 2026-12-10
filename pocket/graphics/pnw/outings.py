@@ -413,6 +413,7 @@ def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False,
     mesh=buffer_type('f')
     child=getattr(field,'survey',None) or (getattr(field,'inset',None) if hasattr(field,'covered') else None)
     if child:left,bottom,right,top=field.covered
+    land_material = {'hoh':.974, 'leavenworth':.198}.get(region,.197)
     rows=[]
     for j in range(nz):
         row=[]
@@ -423,7 +424,7 @@ def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False,
             dz=(field.values[min(nz-1,j+1)*nx+i]-field.values[max(0,j-1)*nx+i])/(2*field.dz)
             shade=max(.45,min(1.2,.88+.52*(dx-dz)))
             color=_WATER_COLOR if raw[k]<=0 else _SNOW_COLOR if y>2400 else _LAND_COLOR
-            material = .20 if raw[k]<=0 else .216 if aerial is not None else .974 if region=='hoh' else .197
+            material = .20 if raw[k]<=0 else .216 if aerial is not None else land_material
             if photo:material=.219
             r,g,b = color
             row.append(_VERTEX.pack(field.origin.x+i*d,y,field.origin.z+j*field.dz,
