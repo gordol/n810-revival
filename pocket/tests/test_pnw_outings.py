@@ -14,6 +14,28 @@ from pnw.outings import ExploreMenu,SoundVehicle
 
 
 class OutingTests(unittest.TestCase):
+    def test_bundled_town_walk_arrives_on_its_own_mapped_ground(self):
+        from pnw import market_visit, town_walk
+        from pnw.hiking import bounds
+        from pnw.regional_roads import tile
+        from pnw.regional_scenery import Neighborhood
+        for key, area in town_walk.TOWNS.items():
+            with self.subTest(key=key):
+                self.assertIn(area.name, ExploreMenu.groups['On foot'])
+                self.assertFalse(pnw.is_road_ride(key))
+                field = pnw.build_world(key)[0]
+                x, z, heading, _ = market_visit.arrival(key, field.scenery_path)
+                self.assertEqual(heading, area.heading)
+                self.assertLess(math.dist((x,z), pnw_terrain.location('sound',area.latitude,area.longitude)), 10.)
+                west,east,south,north = bounds(field)
+                self.assertTrue(west < x < east and south < z < north)
+                self.assertGreater(max(field.values), min(field.values))
+                hood = Neighborhood(source=field.scenery_path)
+                self.addCleanup(hood.close)
+                cell = math.floor(x/512), math.floor(z/512)
+                self.assertTrue(tile(hood.scenery_path, *cell))
+                self.assertTrue(hood.db.execute("SELECT 1 FROM features WHERE tx=? AND tz=? AND model='building' LIMIT 1",cell).fetchone())
+
     def test_termux_decodes_images_and_caches_real_cockpits_natively(self):
         from io import BytesIO
         import os

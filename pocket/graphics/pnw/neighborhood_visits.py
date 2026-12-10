@@ -2,6 +2,8 @@
 from functools import lru_cache
 import math
 
+from pnw.town_walk import TOWNS
+
 # OSM places from the regional scenery pack, plus public outdoor arrival points.
 VISITS={
     'uw':('UW Quad',47.65732,-122.30780),
@@ -17,6 +19,8 @@ VISITS={
     'oyster-saloon':('Hama Hama Oyster Saloon',47.542571,-123.040671),
     'golf':('Jefferson Park practice golf',47.57070,-122.3070),
 }
+
+VISITS.update({key: (area.name, area.latitude, area.longitude) for key, area in TOWNS.items()})
 
 @lru_cache(maxsize=1)
 def lock_leaves():

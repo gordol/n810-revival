@@ -198,6 +198,16 @@ compositor uses OpenGL; availability of individual compute effects depends on
 their backend. Software GL on Linux exercises the window and rendering pipeline.
 Physical Fairphone acceleration and radio reception still need device evidence.
 
+### Explore Leavenworth on foot
+
+Run this in Termux on `feat/ohanapecosh-wildlife`.
+
+```sh
+make mobile-update GUI_OUTING=leavenworth
+```
+
+You start on the walking path in Front Street Park, facing along Front Street. Tap the ground to walk. The town's streets, buildings and elevation are bundled for offline exploration. To return from another outing, open **Explore → On foot → Leavenworth**. After updating, `make mobile GUI_OUTING=leavenworth` opens the walk again.
+
 ### Phone notifications on a Garmin watch
 
 For a first display test, enable Termux notifications in Android and allow

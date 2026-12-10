@@ -105,7 +105,8 @@ class HousingTests(unittest.TestCase):
     def test_flight_reuses_cells_and_tracks_samples_beyond_cell_edges(self):
         from unittest.mock import patch
         from pnw.regional_scenery import FlightTileCache,Neighborhood
-        region=Neighborhood.__new__(Neighborhood)
+        region=Neighborhood()
+        self.addCleanup(region.close)
         cache=FlightTileCache()
         cache.limit=0  # Even an empty spare cache must retain the active cells.
         built=[]

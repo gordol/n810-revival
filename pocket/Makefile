@@ -50,8 +50,9 @@ scenery scenic-highways: $(MAC_GUI_BOOTSTRAP)
 regional-scenery:
 	$(PYTHON) tools/prepare_region.py
 
+BUNDLED_WALK = $(wildcard graphics/assets/$(GUI_OUTING)/heights.i16.zlib)
 SCENIC_OUTING = $(filter olympic-drive mountain-drive oyster-saloon,$(GUI_OUTING) $(EXTRA))
-ifeq ($(filter --terrain-pack --terrain-pack=%,$(EXTRA)),)
+ifeq ($(strip $(BUNDLED_WALK) $(filter --terrain-pack --terrain-pack=%,$(EXTRA))),)
 ifneq ($(REGIONAL_SCENERY),bundled)
 gui explore jet uw-terrain terrain-stream terrain-download terrain-base terrain-on-demand terrain-live mobile termux-gui: regional-scenery-launch
 regional-scenery-launch: $(if $(SCENIC_OUTING),$(MAC_GUI_BOOTSTRAP))
@@ -197,7 +198,7 @@ TERMUX_GRAPHICS = set -e; \
 	POCKET_TERMUX=1 POCKET_PHONE_RADIO="$(PHONE_RADIO)" SDL_VIDEODRIVER=x11
 
 termux-gui mobile:
-	@$(TERMUX_GRAPHICS) $(PYTHON) graphics/gui.py $(if $(strip $(ADDRESS)),--connection-address "$(ADDRESS)") $(if $(strip $(SSH_KEY)),--connection-key "$(SSH_KEY)") $(EXTRA)
+	@$(TERMUX_GRAPHICS) $(PYTHON) graphics/gui.py $(if $(GUI_OUTING),--outing "$(GUI_OUTING)") $(if $(strip $(ADDRESS)),--connection-address "$(ADDRESS)") $(if $(strip $(SSH_KEY)),--connection-key "$(SSH_KEY)") $(EXTRA)
 
 .PHONY: mobile
 mobile: override EXTRA += --mobile-shell
@@ -222,7 +223,9 @@ mobile-update:
 	  feat/offline-field-companion|feat/ohanapecosh-wildlife) git pull --ff-only origin "$$branch" ;; \
 	  *) echo "Switch to a Pocket mobile feature branch to update this build." >&2; exit 1 ;; \
 	esac
+ifeq ($(BUNDLED_WALK),)
 	$(MAKE) mobile-prepare-terrain || echo "Terrain preparation incomplete. Retry with make mobile-prepare-terrain." >&2
+endif
 	$(MAKE) mobile
 
 # Regional source rasters are persistent user data. Only the install target fetches.

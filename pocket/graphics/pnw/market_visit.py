@@ -13,6 +13,7 @@ SITES={'belltown':(47.6140337,-122.3456787),'colman':(47.6028952,-122.3398411),'
        'stadiums':(47.5952,-122.3321),'ballpark':(47.5914,-122.3325),'bakery':(47.60993,-122.34246)}
 
 from pnw.neighborhood_visits import VISITS
+from pnw.town_walk import TOWNS
 DESTINATIONS.update({name:key for key,(name,lat,lon) in VISITS.items()})
 SITES.update({key:(lat,lon) for key,(_,lat,lon) in VISITS.items()})
 
@@ -43,11 +44,11 @@ def deck_height(ground,x,z):
         return base-max(0.,math.floor((cz-z)/.90))*.13
     return ground(x,z)
 
-def arrival(key):
+def arrival(key, scenery=None):
     pose=preferred_arrival(key)
     if key not in VISITS:return pose
     from pnw.regional_scenery import database_path,outdoor_position
-    x,z=outdoor_position(database_path().resolve(),*pose[:2])
+    x,z=outdoor_position((scenery or database_path()).resolve(),*pose[:2])
     if (x,z)==pose[:2]:return pose
     tx,tz=site(key)
     return x,z,math.atan2(tx-x,tz-z),pose[3]
@@ -55,6 +56,7 @@ def arrival(key):
 def preferred_arrival(key):
     if key in FLOORS:return -3.75,-7.,.04,0.
     x,z=site(key)
+    if key in TOWNS:return x,z,TOWNS[key].heading,0.
     if key=='uw':return -9726.,47642.,.703,-.07
     if key=='fremont-troll':return x,z-15.,0.,-.07
     if key in VISITS:return x,z-10.,0.,0.

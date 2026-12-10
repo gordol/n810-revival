@@ -52,7 +52,9 @@ def destination_paths(path,tx,tz):
         places=db.execute("SELECT data FROM features WHERE tx BETWEEN ? AND ? AND tz BETWEEN ? AND ? AND model='place'",
                           (tx-1,tx+1,tz-1,tz+1))
         for blob, in places:
-            x,z,_,category,*_=json.loads(zlib.decompress(blob))
+            x,z,_,*tags=json.loads(zlib.decompress(blob))
+            if not tags:continue
+            category=tags[0]
             terminal=category in ('amenity=ferry_terminal','amenity=bus_station','public_transport=station')
             if not terminal and not (category.startswith('shop=') or category in (
                     'public_transport=platform','amenity=cafe','amenity=restaurant','amenity=marketplace',

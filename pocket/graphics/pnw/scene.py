@@ -19,7 +19,7 @@ from pnw.river_camp import CAMP, OVERLOOK, SUPPLIES, camp_materials, campsite, r
 from pnw.river_detail import RiverQuality, shade_tree
 from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spruce_sprays, trail_cover
 from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understory
-from pnw import fremont_troll, market_visit
+from pnw import fremont_troll, market_visit, town_walk
 from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,MAX_DRIVE_STEP,traffic_step,vehicle_type,vehicle_paint
 from pnw.locomotion import FootGait
 from pnw.winter_gear import WinterGear
@@ -2361,8 +2361,8 @@ class RainierView:
         self.pending_outing=outing
         self.pending_tow_test=tow_test
         self.travel_error=''
-        if not trip and not autopilot and self.outing and self.outing not in ('hoh','scuba','terrain-pack') and outing not in ('hoh','scuba','terrain-pack') and self.world and not (
-                self.outing in market_visit.FLOORS or outing in market_visit.FLOORS):
+        separate_worlds=('hoh','scuba','terrain-pack',*town_walk.TOWNS,*market_visit.FLOORS)
+        if not trip and not autopilot and self.world and self.outing and self.outing not in separate_worlds and outing not in separate_worlds:
             self.travel_job=Future()
             self.travel_job.set_result((self.world,self.traffic_bridges,self.street_walls,None,None))
             return
@@ -2759,7 +2759,7 @@ class RainierView:
                             owner.x,owner.z=offset(arcade_origin(),2.78,.5)
                             owner.yaw,owner.pitch=HEADING,.06
                     elif self.outing in market_visit.DESTINATIONS.values():
-                        owner.x,owner.z,owner.yaw,owner.pitch=market_visit.arrival(self.outing)
+                        owner.x,owner.z,owner.yaw,owner.pitch=market_visit.arrival(self.outing, getattr(world[0],'scenery_path',None))
                     elif self.outing=='needle':
                         from pnw.seattle_places import places
                         nx,nz=places()['Space Needle']
@@ -3468,7 +3468,7 @@ class RainierView:
         deep=False
         if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
             from pnw.regional_scenery import BORE_PORTAL_RANGE,Neighborhood
-            if self.neighborhood is None:self.neighborhood=Neighborhood()
+            if self.neighborhood is None:self.neighborhood=Neighborhood(source=getattr(field,'scenery_path',None))
             from pnw.vehicle_impact import StreetObstacles
             if self.street_walls is None:self.street_walls=StreetObstacles(data,base_count)
             airborne=(self.outing in AIRCRAFT or self.outing in ('helicopter','skydive','balloon')) and bool(self.glider)
@@ -4198,7 +4198,7 @@ class RainierView:
                 ink.label(1,h-7 if self.outing in ('market','fishshop') else h-5,label,0xFFF6DD)
             if self.on_city_foot() or self.road:
                 from pnw.street_map import coordinates,neighborhood
-                area=neighborhood(math.floor(x/32),math.floor(z/32))
+                area=getattr(field,'area_name','') or neighborhood(math.floor(x/32),math.floor(z/32))
                 lat,lon=coordinates(x,z)
                 ink.label(1,4,f'{area}  {lat:.4f}, {lon:.4f}'[:w-4],0xEEE8CC)
             if sound_region and patrol and patrol.patrol and patrol.pursuit in ('following','Traffic stop'):

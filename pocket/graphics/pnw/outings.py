@@ -9,7 +9,7 @@ from collections import deque
 import random
 from struct import Struct
 
-from pnw import coastal_sites, ferries, market_visit, rail
+from pnw import coastal_sites, ferries, market_visit, rail, town_walk
 from pnw.terrain import GRIDS,elevations,layout,location,sound_aerial
 from pnw.hiking import HangGlider,HikeMenu,pedal_phase,pedal_sway,rider_bank
 
@@ -169,6 +169,7 @@ def dive_world():
 def build_world(outing,*,require_cache=False,prepare=False):
     from geometry import Vec
     from pnw.summit_detail import RegionalTerrain
+    if outing in town_walk.TOWNS:return town_walk.world(outing)
     if outing=='scuba':return dive_world()
     region='hoh' if outing=='hoh' else 'sound'
     if outing in market_visit.FLOORS:return market_visit.indoor(outing,prepare=prepare)
@@ -1039,9 +1040,9 @@ class ExploreMenu(HikeMenu):
             'Trail and leisure rides':tuple(TRAIL_RIDES),
             'On the water':('Agua Verde kayak rental',*WATER_RIDES,'Kayak on Commencement Bay','Canoe on Commencement Bay','Boat on Commencement Bay','Bainbridge ferry','Puget Sound kelp dive'),
             'Market and waterfront':('Pike Place Market',*(n for n,k in market_visit.DESTINATIONS.items() if k not in market_visit.VISITS)),
-            'Neighborhood visits':tuple(row[0] for row in market_visit.VISITS.values()),
+            'Neighborhood visits':tuple(row[0] for key,row in market_visit.VISITS.items() if key not in town_walk.TOWNS),
             'Seattle':('Pike Place Market','Fish counter','Seattle Great Wheel','Space Needle'),
-            'On foot':('Hoh Rain Forest walk','Local trails and activities')}
+            'On foot':(*(area.name for area in town_walk.TOWNS.values()),'Hoh Rain Forest walk','Local trails and activities')}
 
     def __init__(self,view):
         super().__init__(view)

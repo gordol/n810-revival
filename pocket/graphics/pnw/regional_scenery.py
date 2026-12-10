@@ -464,11 +464,12 @@ BORE_PORTAL_RANGE=300.
 
 
 class Neighborhood:
-    def __init__(self,first_drive=None):
+    def __init__(self,first_drive=None,*,source=None):
         self.first_drive=first_drive
         self.bore_key=self.bore_job=None
         self.bore_active=None
-        self.db=sqlite3.connect(f'{database_path().resolve().as_uri()}?mode=ro',uri=True)
+        self.scenery_path=(source or database_path()).resolve()
+        self.db=sqlite3.connect(f'{self.scenery_path.as_uri()}?mode=ro',uri=True)
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.loader=self.pending=self.pending_cell=None
         self.walking_detail=False
@@ -484,8 +485,7 @@ class Neighborhood:
         self.optic_tiles=OrderedDict()
         self.optic_job=None
         self.optic_view=None
-        self.optic_source=database_path().resolve()
-        self.optic_revision=self.optic_source.stat().st_mtime_ns
+        self.optic_revision=self.scenery_path.stat().st_mtime_ns
         self.cell=None
         self.escapes=[]
         self.doors=[]
@@ -511,7 +511,7 @@ class Neighborhood:
         from concurrent.futures import ThreadPoolExecutor
         cx,cz=self.cell[:2]
         cells=sightline_cells(cx,cz,round(yaw/math.tau*64)%64,zoom,round(aspect,1))
-        path,revision=self.optic_source,self.optic_revision
+        path,revision=self.scenery_path,self.optic_revision
         if self.optic_view!=(cells,ground):
             detail=getattr(ground,'cell_detail',None)
             self.optic_keys=[(tx,tz,detail(tx,tz,768)[1] if detail else ground) for tx,tz in cells]
@@ -537,7 +537,7 @@ class Neighborhood:
     def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None,tile_meshes=None,flight_radius=3,retained_detail=()):
         from pnw.street_furniture import fence_colliders
         from pnw.vehicle_impact import StreetObstacles
-        staging=Neighborhood()
+        staging=Neighborhood(source=getattr(field,'scenery_path',None))
         try:
             if airborne and tile_meshes is not None:
                 mesh=staging.flight_cells(x,z,ground,field,bridges,obsolete,tile_meshes,flight_radius,retained_detail)
@@ -546,7 +546,7 @@ class Neighborhood:
             if mesh is None or (obsolete and obsolete.is_set()):return None
             if airborne and tile_meshes is not None:
                 from pnw import foot_traffic
-                staging.foot_routes=foot_traffic.neighborhood_routes(database_path().resolve(),*staging.cell[:2])
+                staging.foot_routes=foot_traffic.neighborhood_routes(staging.scenery_path,*staging.cell[:2])
             walls=StreetObstacles(mesh,len(mesh)//7)
             fence_colliders(x,z,ground,walls)
             for tile in staging.render_tiles:
@@ -704,7 +704,7 @@ class Neighborhood:
 
     def flight_cells(self,x,z,ground,field,bridges,obsolete,cache,rings=3,retained_detail=()):
         cx,cz=math.floor(x/512),math.floor(z/512)
-        path=database_path().resolve()
+        path=self.scenery_path
         revision=path.stat().st_mtime_ns
         def signature(tx,tz,radius):
             return ground.cell_detail(tx,tz,radius)[1] if hasattr(ground,'cell_detail') else ()
@@ -836,7 +836,7 @@ class Neighborhood:
         # Fill omissions after drawing detail, so each building has one mesh.
         drawn=set()
         detail_limit=12000 if flight_local is not None else (180000 if airborne else 219000)
-        path=database_path().resolve()
+        path=self.scenery_path
         # Give every nearby street priority over buildings and distant pavement.
         revision=path.stat().st_mtime_ns
         drawn_junctions=set()

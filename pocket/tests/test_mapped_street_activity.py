@@ -118,7 +118,8 @@ class StreetActivityTests(unittest.TestCase):
             path=Path(folder)/'map.sqlite'
             with sqlite3.connect(path) as db:
                 db.execute('CREATE TABLE features(tx,tz,model,data)')
-                db.execute("INSERT INTO features VALUES(0,0,'place',?)",(pack([120,100,'Cafe','amenity=cafe']),))
+                for place in ([120,100,'Cafe','amenity=cafe'], [3100,1000,'Legacy place']):
+                    db.execute("INSERT INTO features VALUES(0,0,'place',?)",(pack(place),))
             ways=[(1,'sidewalk',((5,10),(30,10))),(2,'rail',((2,10),(28,10))),
                   (3,'crossing',((5,10),(30,10))),(4,'footway',((300,100),(330,100)))]
             with patch('pnw.foot_traffic.tile',return_value=ways):
