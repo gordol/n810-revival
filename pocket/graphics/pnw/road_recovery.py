@@ -296,14 +296,17 @@ def roadside_winch(tow,wreck,age,dt,ground,walls,blocked,*,lane_height=None):
         if abs(wreck.elevation-ground(x,z))>.4 or not grounded(wreck):return False
         h=getattr(wreck,'lane_heading',wreck.heading)
         nx,nz=math.cos(h),-math.sin(h)
+        reach=abs(math.sin(wreck.heading-h))*wreck.length+abs(math.cos(wreck.heading-h))*wreck.radius
         edges=[]
-        for ax,az,dx,dz,l2,width in nearby(x,z,1.):
+        for ax,az,dx,dz,l2,width in nearby(x,z,reach):
             if l2==0:continue
             scale=math.sqrt(l2)
             along=((x-ax)*dx+(z-az)*dz)/l2
             if not 0<=along<=1:continue
             side=(x-ax-along*dx)*nx+(z-az-along*dz)*nz
-            if abs(side)>width:continue
+            # A crash can push the center over the edge while a bumper
+            # still occupies the road. Recover the whole footprint.
+            if abs(side)>width+reach:continue
             # Estimate the verge from the occupied road. A crossing road
             # can still leave a reachable corner; check its pavement at the
             # actual parking and anchor positions below.
@@ -312,7 +315,6 @@ def roadside_winch(tow,wreck,age,dt,ground,walls,blocked,*,lane_height=None):
         if not edges:return False
         # Choose the closer edge first. Both the parked wreck and the anchor
         # must fit clear of every mapped carriageway, including parallel roads.
-        reach=abs(math.sin(wreck.heading-h))*wreck.length+abs(math.cos(wreck.heading-h))*wreck.radius
         left,right=max(b for a,b in edges),max(a for a,b in edges)
         offsets=[right+reach+.6]
         if tow.legs and tow.legs[0][1][0][0][5]>0:offsets.append(-left-reach-.6)

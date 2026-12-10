@@ -621,6 +621,26 @@ class TunnelTests(unittest.TestCase):
             self.assertEqual(wreck.deck,-1)
             self.assertEqual((tow.truck.x,tow.truck.z),(0.,71.))
 
+    def test_winch_recovers_a_diagonal_wreck_straddling_the_edge_line(self):
+        from pnw.road_recovery import point_on_road,roadside_winch
+        from pnw.vehicle_impact import StreetObstacles
+        route=make_route([(0.,0.),(0.,200.)],lane_count=1,decks={})
+        road=(0.,0.,0.,200.,40000.,3.)
+        with (patch('pnw.regional_roads.nearby',return_value=[road]),
+              patch('pnw.inland_water.wet',return_value=False)):
+            for side in (-1,1):
+                with self.subTest(side=side):
+                    wreck=Body(side*3.7,65.,.65,0.,0.,0.,1500.,2.6,.95)
+                    wreck.lane_heading=0.
+                    self.assertTrue(any(point_on_road(x,z,wreck.radius) for x,z in wreck.discs()))
+                    tow=Tow(route,65.,0,50,{50:route},{(0,0):[50]},wreck)
+                    walls=[StreetObstacles([],0)]
+                    for tick in range(150):
+                        if roadside_winch(tow,wreck,tick*.1,.1,lambda *_:0.,walls,lambda *_:False):break
+                    else:self.fail("the road-edge wreck was never cleared")
+                    self.assertGreater(wreck.x*side,3.7)
+                    self.assertFalse(any(point_on_road(x,z,wreck.radius) for x,z in wreck.discs()))
+
     def test_winch_pulls_diagonally_away_from_existing_bumper_contact(self):
         from pnw.road_recovery import roadside_winch
         from pnw.vehicle_impact import StreetObstacles,blocks_pull,contact
