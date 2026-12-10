@@ -3664,9 +3664,9 @@ class RainierView:
                 cars,lane_height,signals_and_tows,recovery_decks,recovery_wheels,crossing_walkers=frame
                 vehicle_decks.update(recovery_decks)
                 poses.extend(signals_and_tows)
-                for (sx,sz),cx,cz,h,deck,symbol in self.traffic.merge_signs:
+                for (sx,sz),cx,cz,sign_heading,deck,symbol in self.traffic.merge_signs:
                     if math.hypot(sx-x,sz-z)<radius and (not deep or deck==viewer_deck):
-                        poses.append((69,sx,lane_height(cx,cz,h,deck),sz,math.degrees(h),symbol,0))
+                        poses.append((69,sx,lane_height(cx,cz,sign_heading,deck),sz,math.degrees(sign_heading),symbol,0))
                 wheel_owners.update(recovery_wheels)
                 crossing_walkers=list(crossing_walkers)
                 for bodies in (self.traffic.bodies,self.traffic.wrecks):
