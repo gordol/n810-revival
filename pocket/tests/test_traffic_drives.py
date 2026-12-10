@@ -149,27 +149,32 @@ class TrafficDriveTests(unittest.TestCase):
         from pnw.vehicle_impact import Body
         main_id,ramp_id=10000010,10000012
         main=traffic.make_route([(0.,0.),(0.,200.),(0.,600.)],lane_count=2,motorway=True)
-        ramp=traffic.make_route([(30.,0.),(0.,200.)],lane_count=1)
-        sim=traffic.Traffic()
-        joining,through=(ramp_id,0,7),(main_id,1,5)
-        at=ramp[1][-1]-7.4
-        x,z,h=traffic.point(ramp,at,1.8)
-        sim.cars[joining]=at,0.,True
-        sim.bodies[joining]=Body(x,z,h,0.,0.,0.,1500.,traffic.half_length(ramp_id+7),.95)
-        with (patch.object(traffic,'traffic_tile',return_value=((main_id,main),(ramp_id,ramp))),
-              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
-            sim.update(0.,200.,0.,200.)
-            peer=sim.bodies[joining]
-            x,z=peer.x-2.1,peer.z+3.25
-            sim.cars[through]=z,0.,True
-            sim.lanes[through]=0
-            sim.offsets[through]=x
-            sim.bodies[through]=Body(x,z,0.,0.,0.,0.,1500.,traffic.half_length(main_id+5),.95)
-            for tick in range(1,101):
-                sim.update(0.,200.,tick*.1,200.)
-                self.assertEqual(len(sim.bodies),2)
-                self.assertIsNone(contact(*sim.bodies.values()))
-            self.assertTrue(all(key[0]==main_id and at>210. for key,(at,_,_) in sim.cars.items()))
+        # Exercise a through driver edging into the receiving lane both
+        # ahead of and behind the joining vehicle.
+        for start, remaining, side, lead in ((30.,7.4,2.1,3.25),
+                                             (33.,9.,1.95,-2.), (33.,8.,2.,-4.)):
+            with self.subTest(lead=lead):
+                ramp=traffic.make_route([(start,0.),(0.,200.)],lane_count=1)
+                sim=traffic.Traffic()
+                joining,through=(ramp_id,0,7),(main_id,1,5)
+                at=ramp[1][-1]-remaining
+                x,z,h=traffic.point(ramp,at,1.8)
+                sim.cars[joining]=at,0.,True
+                sim.bodies[joining]=Body(x,z,h,0.,0.,0.,1500.,traffic.half_length(ramp_id+7),.95)
+                with (patch.object(traffic,'traffic_tile',return_value=((main_id,main),(ramp_id,ramp))),
+                      patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
+                    sim.update(0.,200.,0.,200.)
+                    peer=sim.bodies[joining]
+                    x,z=peer.x-side,peer.z+lead
+                    sim.cars[through]=z,0.,True
+                    sim.lanes[through]=0
+                    sim.offsets[through]=x
+                    sim.bodies[through]=Body(x,z,0.,0.,0.,0.,1500.,traffic.half_length(main_id+5),.95)
+                    for tick in range(1,201):
+                        sim.update(0.,200.,tick*.05,200.)
+                        self.assertEqual(len(sim.bodies),2)
+                        self.assertIsNone(contact(*sim.bodies.values()))
+                    self.assertTrue(all(key[0]==main_id and at>210. for key,(at,_,_) in sim.cars.items()))
 
     def test_bus_cancels_a_lane_change_when_a_motorcycle_merges_at_its_rear(self):
         from pnw.vehicle_impact import Body

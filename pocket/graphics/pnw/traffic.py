@@ -771,7 +771,10 @@ class Traffic:
                         # can swing the tail through the merging vehicle.
                         if side*(center-offset)<=0.:return lane,center
                         if side*(lane_offset(intended)-offset)>0.:return intended,offset
-                    if ahead>.2 and abs(offset-center)<=margin+.1:
+                    # An interrupted lane change can leave the driver on the
+                    # stripe. Retreat into the occupied lane when that opens
+                    # the gap, even when far from its center.
+                    if ahead>.2 and (abs(offset-center)<=margin+.1 or side*(center-offset)<0.):
                         return lane,center-math.copysign(margin,side)
         return None
 
