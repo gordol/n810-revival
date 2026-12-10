@@ -403,6 +403,22 @@ class RoadSurfaceTests(unittest.TestCase):
         for z in range(21):y=roads.sample(0,z,0.,True)
         self.assertAlmostEqual(y,.7)
 
+    def test_unattended_drive_detects_a_missed_deck_and_allows_an_underpass(self):
+        from integration.road_trip import wrong_road_level
+        from pnw.road_autopilot import RouteDriver
+        ground=lambda *_:0.
+        span=(5,'motorway',6.,(0.,0.),(0.,60.),60.,5.8,0.)
+        with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
+            roads=BridgeRoads(ground)
+        car=SimpleNamespace(x=1.4,z=30.,heading=0.,actor_kind=14,bridge_roads=roads)
+        car.autopilot=RouteDriver([span[3],span[4]],car.x,car.z,0.,20.)
+        self.assertEqual(wrong_road_level(car,ground,ground)['height_error_m'],-5.8)
+        roads.deck=5
+        self.assertIsNone(wrong_road_level(car,ground,lambda *_:5.8))
+        roads.deck=None
+        car.autopilot=RouteDriver([(-30.,30.),(30.,30.)],car.x,car.z,math.pi/2,20.)
+        self.assertIsNone(wrong_road_level(car,ground,ground))
+
     def test_single_step_can_cross_a_grounded_bridge_seam_in_an_outer_lane(self):
         # The seam is reachable at the tire track. A full highway-speed step
         # lands beyond it, already more than a metre above the ground below.

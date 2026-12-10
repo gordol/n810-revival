@@ -75,8 +75,9 @@ make road-trip FROM="400 Broad Street, Seattle" VIA="Snoqualmie Pass" TO="Easton
 
 Add `VERIFY=1` to run an unattended drive with a temporary save. It prints a JSON
 result with the final position, damage and longest stop. The command exits
-successfully on arrival and fails if autopilot disengages, the car is disabled,
-or the car stays within four metres for 180 simulated seconds.
+successfully on arrival. It fails on disengagement, disablement, a stop within
+four metres for 180 simulated seconds, or travel on the wrong level of a
+mapped bridge or tunnel. A level failure includes the deck IDs and vertical error.
 
 The first trip needs network access for missing tools and extracts. Subsequent
 trips reuse the local graph. For international or multi-state routes, pass
