@@ -178,6 +178,22 @@ class TripTests(unittest.TestCase):
         with patch('pnw.seattle_places.bridge_spans',return_value=[bridge,(9,*bridge[1:-2],16.,0.)]):
             self.assertIsNone(BridgeRoads(flat).departure_deck((0.,50.),(0.,80.)))
 
+    def test_normal_rate_uses_the_whole_slow_frame_in_short_collision_steps(self):
+        view=RainierView(None)
+        view.world=(None,)
+        view.regional=view.trip_roaming=True
+        view.outing='sports-car'
+        view.road=StreetRide(view.outing,planned=True)
+        view.road.start_trip(PlannedTrip('Town',[(0,0,0),(10,0,100)],1.))
+        view.last_tick=0.
+        owner=SimpleNamespace(x=0.,z=0.,yaw=0.,pitch=0.,clock=lambda:.24,started=0.,paused_total=0.)
+        steps=[]
+        view.advance_driver=lambda owner,dt:steps.append(dt)
+        view.poll(owner)
+        self.assertAlmostEqual(sum(steps),.24)
+        self.assertLessEqual(max(steps),.05)
+        self.assertAlmostEqual(view.age,.24)
+
     def test_hud_reports_elapsed_simulation_time_including_slow_frames(self):
         road=StreetRide('car')
         road.start_trip(PlannedTrip('Park',[(0,0,0),(20,0,150)],30.))

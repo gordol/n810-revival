@@ -2866,7 +2866,8 @@ class RainierView:
                 stepped_trip=True
                 if arrived:real_dt=0.
                 start_age=now-owner.started-owner.paused_total+self.world_time_offset-real_dt
-                dt=self.advance_trip(owner,min(MAX_DRIVE_STEP,real_dt),start_age)
+                # Trip physics already divides the elapsed frame into collision steps.
+                dt=self.advance_trip(owner,real_dt,start_age)
                 road.measure_rate(real_dt,dt)
                 self.world_time_offset+=dt-real_dt
             else:self.advance_driver(owner,dt)
