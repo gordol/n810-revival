@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 from unittest.mock import patch
 
@@ -44,11 +45,11 @@ def main():
     from pnw.street_map import coordinates
 
     poll = RainierView.poll
-    anchor = started = last_progress = None
+    anchor = started = wall_started = last_progress = None
     longest_stop = 0.
 
     def observe(view, owner):
-        nonlocal anchor, started, last_progress, longest_stop
+        nonlocal anchor, started, wall_started, last_progress, longest_stop
         try:
             poll(view, owner)
         except Exception:
@@ -61,6 +62,7 @@ def main():
             return
         position = road.x, road.z
         if started is None:
+            wall_started = time.monotonic()
             started = last_progress = view.age
             anchor = position
         if math.dist(anchor, position) > 4.:
@@ -78,10 +80,14 @@ def main():
             result = "stalled"
         else:
             return
+        elapsed = time.monotonic() - wall_started
+        simulated = view.age - started
         print(json.dumps(dict(result=result, destination=road.trip.name,
                               position=coordinates(*position),
                               distance_to_destination_m=round(math.dist(position, road.trip.route[-1]), 1),
-                              simulated_seconds=round(view.age-started, 1),
+                              requested_rate=road.trip.rate, wall_seconds=round(elapsed, 2),
+                              achieved_rate=round(simulated / elapsed, 2) if elapsed > 0 else None,
+                              simulated_seconds=round(simulated, 1),
                               longest_stop_seconds=round(longest_stop, 1),
                               damage=round(road.damage, 4), **(level_error or {}))), flush=True)
         raise SystemExit(0 if result == "arrived" else 1)
