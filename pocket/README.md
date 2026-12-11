@@ -68,10 +68,9 @@ Seattle landmarks, building footprints, and the delivery route use map data
 In the game, open **Explore → Credits**. The [Seattle asset notes](graphics/assets/seattle/README.md)
 identify the source features and how the extracts were prepared.
 
-Road-trip preparation uses GDAL to cache tree-cover samples along the route.
-The renderer uses these samples in cells with no mapped OSM woodland.
-The samples are derived from [ESA WorldCover 2021 v200](https://doi.org/10.5281/zenodo.7254221),
-© ESA WorldCover project, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Road-trip preparation uses GDAL to cache US EPA Level III ecoregions and satellite land cover before driving. Ecoregions select the regional tree mix in the Pacific Northwest and southeastern US. Cover classes select forest understory, shrubs and flowering grass, and nearby water or wetland selects streamside vegetation. Tree locations come from mapped OSM woodland where available and satellite tree cover elsewhere. An explicitly mapped leaf type takes precedence. Species mixes are illustrative.
+
+The EPA lookup uses the 2015 contiguous US boundaries sampled at 0.01°. Land cover comes from the 10 m ESA WorldCover 2021 v200 product, resampled into the game’s cached map blocks and then sampled on a 64 m habitat grid. Small watercourses and narrow verges can fall between samples. © ESA WorldCover project, licensed under CC BY 4.0. [EPA Level III ecoregions](https://www.epa.gov/eco-research/level-iii-and-iv-ecoregions-continental-united-states) · [ESA WorldCover 2021 v200](https://doi.org/10.5281/zenodo.7254221) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
 ### Family launcher on Termux or a laptop
 

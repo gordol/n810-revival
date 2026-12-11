@@ -47,3 +47,17 @@ def trees(folder,tx,tz):
                         u,v=location('sound',(y+.5)/density,(x+.5)/density)
                         points.append((round(u),round(v)))
     return points
+
+
+def cover_and_bank(folder, lat, lon):
+    """Read land cover and identify land within one sample of water or wetland."""
+    scale = BLOCKS_PER_DEGREE*PIXELS
+    col, row = math.floor(lon*scale), math.floor(lat*scale)
+    def read(x,y):
+        data = raster(folder,x//PIXELS,y//PIXELS)
+        return data[(PIXELS-1-y%PIXELS)*PIXELS+x%PIXELS] if data else 0
+    cover = read(col,row)
+    bank = cover == 90 or cover in (10,20,30) and any(
+        read(col+dx,row+dy) in (80,90) for dx,dy in
+        ((-1,0),(1,0),(0,-1),(0,1),(-1,-1),(1,-1),(-1,1),(1,1)))
+    return cover,bank

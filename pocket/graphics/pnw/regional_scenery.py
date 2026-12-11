@@ -298,11 +298,12 @@ def sightline_tile(path,revision,tx,tz,ground):
     return FlightTile(memoryview(mesh))
 
 
-def mapped_tree_shape(row):
+def mapped_tree_shape(row, site=0):
+    from pnw import habitats
     seed=(row[0]*73+row[1]*19)&255
     leaf=row[3] if len(row)>3 else ''
     cycle=row[4] if len(row)>4 else ''
-    broad=leaf=='broadleaved' or (not leaf and seed%4!=0)
+    broad=leaf=='broadleaved' or (not leaf and (habitats.hardwood(site,seed) if site else seed%4!=0))
     deciduous=cycle=='deciduous' or (broad and cycle!='evergreen')
     return seed,broad,deciduous,(1.7+seed/110.)*(1.25 if broad else 1.),5.8+seed/28.
 
@@ -471,6 +472,7 @@ class Neighborhood:
         self.bore_active=None
         self.scenery_path=(source or database_path()).resolve()
         self.db=sqlite3.connect(f'{self.scenery_path.as_uri()}?mode=ro',uri=True)
+        self.planting=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='planting'").fetchone()
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.loader=self.pending=self.pending_cell=None
         self.walking_detail=False
@@ -941,14 +943,23 @@ class Neighborhood:
             street_name_signs(nearby,x,z,ground,face,min(16000,240000-vertex_count()))
         # Reserve crowns in each occupied tile before close-up detail can
         # exhaust the mesh. A dense stand should thin across its whole area.
-        from pnw import worldcover
+        from pnw import habitats, worldcover
         canopy_folder=worldcover.directory()
         woodland={}
+        planting={}
+        region_file=habitats.region_path()
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
+            packed=self.db.execute("SELECT tile FROM planting WHERE tx=? AND tz=?",(tx,tz)).fetchone() if self.planting else None
+            tile=packed[0] if packed else habitats.sample_tile(canopy_folder,region_file,tx,tz)
+            planting[tx,tz]=tile
             rows=self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='woodland'",(tx,tz))
             points=[point for (blob,) in rows for point in json.loads(zlib.decompress(blob))]
-            if not points:points=worldcover.trees(canopy_folder,tx,tz)
+            if not points:
+                if packed:
+                    points=[(tx*512+(i%8)*64+32,tz*512+(i//8)*64+32) for i in range(64) if tile[2*i+1]==10]
+                else:
+                    points=worldcover.trees(canopy_folder,tx,tz)
             if points:woodland[tx,tz]=points
         weights={cell_key:4 if cell_key in nearby else 1 for cell_key in woodland}
         total=sum(weights.values())
@@ -956,29 +967,24 @@ class Neighborhood:
         if flight_local is not None:forest_budget=1700 if flight_local else 600
         for key,points in woodland.items():
             budget=forest_budget*weights[key]//total
-            # Each low canopy costs twelve vertices. Divide the tile into
-            # evenly sampled slices, leaving a share for trunks and boughs.
+            # Refine evenly across the stand while its crowns fit the tile budget.
             count=min(len(points),budget//(24 if key in nearby else 12))
             for n,(px,pz) in enumerate(woodland_samples(points,count)):
                 distance=math.hypot(px-x,pz-z)
-                seed=(px*73 ^ pz*19)&255
-                h=12.+seed/12.
-                r=2.+h*.14
+                seed=((px*73856093 ^ pz*19349663)>>9)&255
+                site,cover=habitats.at(planting[key],px,pz)
+                if cover==80:continue
+                shape=habitats.crown(site,seed)
+                _,h,r=shape
                 if carriageways.canopy_over_road(px,pz,r,h,path,ground,bridges):continue
+                if budget < (24 if shape[0] else 12):break
                 y=ground(px,pz)
                 detailed_tree=distance<240 and budget>=12*(count-n)+48
-                layers=((.13,1.,.66),(.39,.80,.83),(.62,.54,1.)) if detailed_tree else ((.13,1.,1.),)
-                for base,width,tip in layers:
-                    ring=[(px+r*width*math.cos(seed+base+k*math.pi/2),y+h*base,
-                           pz+r*width*math.sin(seed+base+k*math.pi/2)) for k in range(4)]
-                    for k,vertex in enumerate(ring):
-                        face((vertex,ring[(k+1)%4],(px,y+h*tip,pz)),
-                             (.105+.008*k,.205+.013*k+seed/3200.,.135+.006*k),.512)
-                    budget-=12
-                if detailed_tree:
-                    for dx,dz in ((.25,0.),(0.,.25)):
-                        face(((px-dx,y-.25,pz-dz),(px+dx,y-.25,pz+dz),(px,y+h*.42,pz)),(.28,.22,.16),0.)
-                    budget-=6
+                budget-=habitats.draw_crown(site,seed,px,y,pz,shape,detailed_tree,face)
+        def tree_shape(row):
+            px,pz=row[0]/10,row[1]/10
+            tile=planting.get((math.floor(px/512),math.floor(pz/512)))
+            return mapped_tree_shape(row,habitats.at(tile,px,pz)[0] if tile else 0)
         from pnw.storefronts import Frontages
         frontages=Frontages()
         storefront_vertices=0
@@ -1073,7 +1079,7 @@ class Neighborhood:
                 from pnw.quad import TREE_KEYS
                 if (row[0],row[1]) in TREE_KEYS:continue
                 px,pz=row[0]/10,row[1]/10
-                shape=mapped_tree_shape(row)
+                shape=tree_shape(row)
                 seed,broad,deciduous,r,h=shape
                 if carriageways.canopy_over_road(px,pz,r,h,path,ground,bridges):continue
                 if airborne:
@@ -1216,6 +1222,23 @@ class Neighborhood:
                     ladder=escape(points,ground,top,face)
                     if ladder:self.escapes.append(ladder)
                 for tri in roof_faces(points):face([(u,top,v) for u,v in tri],mapped_color(tags.get('roof_color')) or (.42,.43,.42),front_street.SNOW_ROOF_MATERIAL if alpine else 0.)
+        from pnw.seattle_places import nearby_driving_segments
+        def blocked(px,pz,radius):
+            if any(l-radius<=px<=r+radius and b-radius<=pz<=t+radius for l,r,b,t in
+                   buildings.get((math.floor(px/128),math.floor(pz/128)),())):return True
+            segments=nearby_driving_segments(math.floor(px/32),math.floor(pz/32),1,False,path)
+            for ax,az,dx,dz,l2,w in segments:
+                f=max(0.,min(1.,((px-ax)*dx+(pz-az)*dz)/l2))
+                if math.hypot(px-ax-f*dx,pz-az-f*dz)<radius+w:return True
+            return False
+        if not airborne:
+            plant_limit=min(detail_limit+7200,vertex_count()+7200)
+            local_clumps=(clump for tx,tz in nearby for clump in habitats.ground_plants(planting[tx,tz],tx,tz)
+                          if math.hypot(clump[0]-x,clump[1]-z)<220)
+            for px,pz,site,cover,seed in sorted(local_clumps,key=lambda c:math.hypot(c[0]-x,c[1]-z)):
+                if vertex_count()+54>plant_limit:break
+                if not blocked(px,pz,1.2):
+                    habitats.draw_ground_plant(px,ground(px,pz),pz,site,cover,seed,face)
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
             local=(tx,tz) in nearby
@@ -1228,7 +1251,7 @@ class Neighborhood:
                 if kind=='tree':
                     from pnw.quad import TREE_KEYS
                     if budget<18 or (row[0],row[1]) in TREE_KEYS:continue
-                    shape=mapped_tree_shape(row)
+                    shape=tree_shape(row)
                     _,_,_,radius,height=shape
                     if carriageways.canopy_over_road(row[0]/10,row[1]/10,radius,height,path,ground,bridges):continue
                     flight_tree(row,ground,face,shape)
@@ -1248,15 +1271,6 @@ class Neighborhood:
             from pnw.street_furniture import flight_yard
             for tx,tz in cells:flight_yard(tx,tz,ground,face)
         from pnw.park_wildlife import habitat_sites
-        from pnw.seattle_places import nearby_driving_segments
-        def blocked(px,pz,radius):
-            if any(l-radius<=px<=r+radius and b-radius<=pz<=t+radius for l,r,b,t in
-                   buildings.get((math.floor(px/128),math.floor(pz/128)),())):return True
-            segments=nearby_driving_segments(math.floor(px/32),math.floor(pz/32),1,False,path)
-            for ax,az,dx,dz,l2,w in segments:
-                f=max(0.,min(1.,((px-ax)*dx+(pz-az)*dz)/l2))
-                if math.hypot(px-ax-f*dx,pz-az-f*dz)<radius+w:return True
-            return False
         from pnw.roadside_places import venue
         occupied_sites=[]
         for px,pz,name,category,brand in sorted(roadside_sites,key=lambda site:(site[3]!='highway=services',site)):

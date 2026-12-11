@@ -2,6 +2,7 @@
 import argparse
 import math
 from pathlib import Path
+import sqlite3
 import struct
 import subprocess
 import tempfile
@@ -15,6 +16,27 @@ from prepare_region import install
 def mercator(lat, lon):
     radius = 6378137.
     return radius * math.radians(lon), radius * math.asinh(math.tan(math.radians(lat)))
+
+
+def bake_planting(key, database):
+    from pnw import habitats, worldcover
+    from prepare_ecoregions import prepare
+    from trip_canopy import prepare_canopy, route_blocks
+    size, spacing, x, z = grid(key)
+    east, north = x+(size-1)*spacing, z+(size-1)*spacing
+    perimeter = [(x,z),(east,z),(east,north),(x,north),(x,z)]
+    if not prepare():
+        raise RuntimeError('Missing EPA region data for town vegetation')
+    prepare_canopy(perimeter)
+    folder = worldcover.directory()
+    if any(not worldcover.raster(folder,i,j) for i,j in route_blocks(perimeter)):
+        raise RuntimeError('Incomplete satellite land cover for town vegetation')
+    with sqlite3.connect(database) as db:
+        db.execute('CREATE TABLE IF NOT EXISTS planting(tx INTEGER,tz INTEGER,tile BLOB,PRIMARY KEY(tx,tz)) WITHOUT ROWID')
+        for tz in range(math.floor(z/512),math.floor(north/512)+1):
+            for tx in range(math.floor(x/512),math.floor(east/512)+1):
+                tile = habitats.sample_tile(folder,habitats.region_path(),tx,tz)
+                db.execute('INSERT OR REPLACE INTO planting VALUES (?,?,?)',(tx,tz,tile))
 
 
 def bake(key, source, dem, output):
@@ -39,6 +61,7 @@ def bake(key, source, dem, output):
         subprocess.run(['osmium', 'extract', '-b', f'{west},{south},{east},{north}',
                         source, '-o', region], check=True)
         install(work / 'scenery.sqlite', region=region)
+        bake_planting(key, work / 'scenery.sqlite')
         (work / 'heights.i16.zlib').write_bytes(zlib.compress(data, 9))
         for name in ('heights.i16.zlib', 'scenery.sqlite'):
             (work / name).replace(output / name)
