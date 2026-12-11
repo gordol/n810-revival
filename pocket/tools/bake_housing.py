@@ -1,12 +1,13 @@
 """Assign small unclassified footprints to mapped residential areas at build time."""
 from collections import defaultdict
 import math
+import json
+import zlib
 
 
-class ResidentialAreas:
-    def __init__(self,db):
+class AreaMask:
+    def __init__(self):
         self.cells=defaultdict(int)
-        db.execute('CREATE TEMP TABLE possible_homes(id INTEGER,x INTEGER,z INTEGER)')
 
     def add(self,polygon,project):
         # Sample at 16 m, enough to distinguish neighborhood blocks. Use the
@@ -23,8 +24,32 @@ class ResidentialAreas:
                 for i in range(math.ceil((l-80)/160),math.ceil((r-80)/160)):
                     self.cells[i//32,j//32]|=1<<((j%32)*32+i%32)
 
+    def contains(self,x,z):
+        i,j=x//160,z//160
+        return bool(self.cells.get((i//32,j//32),0) & (1<<((j%32)*32+i%32)))
+
+
+class ResidentialAreas(AreaMask):
+    def __init__(self,db):
+        super().__init__()
+        db.execute('CREATE TEMP TABLE possible_homes(id INTEGER,x INTEGER,z INTEGER)')
+
     def finish(self,db):
         for rowid,x,z in db.execute('SELECT id,x,z FROM possible_homes'):
-            i,j=x//160,z//160
-            if self.cells.get((i//32,j//32),0) & (1<<((j%32)*32+i%32)):
+            if self.contains(x,z):
                 db.execute("UPDATE features SET model='house' WHERE rowid=?",(rowid,))
+
+
+def classify_workplaces(db,masks):
+    """Only infer a use on anonymous footprints inside unambiguous mapped land use."""
+    if not any(mask.cells for mask in masks.values()):return
+    for rowid,x,z,area in db.execute('SELECT id,x,z,area FROM possible_workplaces'):
+        uses=[use for use,mask in masks.items() if mask.contains(x,z)]
+        if len(uses)!=1 or (uses[0]=='industrial' and area<320):continue
+        feature=db.execute("SELECT data FROM features WHERE rowid=? AND model='building'",(rowid,)).fetchone()
+        if feature is None:continue
+        row=json.loads(zlib.decompress(feature[0]))
+        if len(row)==5:row.append({})
+        row[5]['use']=uses[0]
+        db.execute('UPDATE features SET data=? WHERE rowid=?',
+                   (zlib.compress(json.dumps(row,separators=(',',':')).encode(),1),rowid))

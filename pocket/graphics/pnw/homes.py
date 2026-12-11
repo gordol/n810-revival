@@ -1,6 +1,7 @@
 """Seeded residential exteriors on surveyed footprints."""
 import math
-from pnw.building_exteriors import mapped_color
+from pnw import building_styles
+from pnw.roof_form import RoofForm
 
 
 # Dedicated material identifies a load-bearing pitched roof to the collision index.
@@ -24,7 +25,6 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
     values=list(map(across,points))
     half=(max(values)-min(values))/2
     if half<.15:return
-    mid=min(values)+half
     base=ground(sum(x for x,z in points)/len(points),sum(z for x,z in points)/len(points))
     shape=tags.get('roof','')
     year=str(tags.get('year',''))[:4]
@@ -33,23 +33,16 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
     # contemporary timber. Surveyed roof shapes take precedence.
     style=(0 if tags.get('home')=='bungalow' or 1890<=year<1945 else
            1 if 1945<=year<=1975 else 2 if year>=1990 else seed%3)
+    if not year and not tags.get('home') and length/(2*half)>2.1 and height<=8:
+        style=1
     if not shape and style==2 and seed%5==0:shape='skillion'
-    rise=0 if shape=='flat' else min(half*(.56,.29,.43)[style],height*.4)
-    eave=base+height-rise
+    form=RoofForm(points,shape,base+height,height,(.56,.29,.43)[style])
+    eave=form.eave
     entry_ground=ground((a[0]+b[0])*.5,(a[1]+b[1])*.5)
     floor=min(entry_ground+(.65,.40,.55)[style],max(base,eave-2.7))
-    def along(p):return (p[0]-a[0])*dx+(p[1]-a[1])*dz
-    ends=list(map(along,points))
-    start,end=min(ends),max(ends)
-    planes=[lambda p:(across(p)-mid)/half+1,lambda p:1-(across(p)-mid)/half]
-    if not rise:planes=[lambda p:0.]
-    elif shape in ('skillion','shed'):planes=[lambda p:(across(p)-mid+half)/(2*half)]
-    elif shape in ('hipped','pyramidal'):
-        run=(end-start)/2 if shape=='pyramidal' else min(half,(end-start)/2)
-        planes.extend((lambda p:(along(p)-start)/run,lambda p:(end-along(p))/run))
-    def top(p):return eave+rise*min(plane(p) for plane in planes)
-    siding=mapped_color(tags.get('wall_color')) or SIDING[(seed//7)%len(SIDING)]
-    roof=mapped_color(tags.get('roof_color')) or ROOF[(seed//47)%len(ROOF)]
+    top=form.top
+    siding=building_styles.wall_color(tags,SIDING[(seed//7)%len(SIDING)])
+    roof=building_styles.roof_color(tags,ROOF[(seed//47)%len(ROOF)])
     trim=(.85,.83,.74) if style!=2 else (.34,.33,.29)
     for p,q in edges:
         lo=(p[0],min(floor,ground(*p)-1),p[1]);ro=(q[0],min(floor,ground(*q)-1),q[1])
@@ -58,34 +51,14 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
     for l,r in edges:
         material=.284
         if style==2:material=.285 if abs(r[0]-l[0])>=abs(r[1]-l[1]) else .286
-        breaks={0.,1.}
-        for i,plane in enumerate(planes):
-            for other in planes[i+1:]:
-                u,v=plane(l)-other(l),plane(r)-other(r)
-                if u*v<0:
-                    t=u/(u-v)
-                    p=(l[0]+t*(r[0]-l[0]),l[1]+t*(r[1]-l[1]))
-                    if plane(p)<=min(f(p) for f in planes)+1e-8:breaks.add(t)
-        chain=[(l[0]+t*(r[0]-l[0]),l[1]+t*(r[1]-l[1])) for t in sorted(breaks)]
+        if tags.get('wall_material') in ('brick','concrete','stone','stucco','plaster'):material=0.
+        elif tags.get('wall_material')=='metal':material=.283
+        chain=form.edge(l,r)
         for p,q in zip(chain,chain[1:]):
             lo=(p[0],floor,p[1]);ro=(q[0],floor,q[1])
             lt=(p[0],top(p),p[1]);rt=(q[0],top(q),q[1])
             face((lo,ro,rt,lo,rt,lt),siding,material)
-    for tri in triangles:
-        for plane in planes:
-            polygon=list(tri)
-            for other in planes:
-                if other is plane:continue
-                clipped=[]
-                for p,q in zip(polygon,polygon[1:]+polygon[:1]):
-                    u,v=other(p)-plane(p),other(q)-plane(q)
-                    if u>=0:clipped.append(p)
-                    if u*v<0:
-                        t=u/(u-v)
-                        clipped.append((p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])))
-                polygon=clipped
-            vertices=[(p[0],top(p),p[1]) for p in polygon]
-            for i in range(1,len(vertices)-1):face((vertices[0],vertices[i],vertices[i+1]),roof,ROOF_MATERIAL)
+    form.surface(triangles,face,roof,ROOF_MATERIAL)
     if not detail:return
     winding=1 if sum(p[0]*q[1]-p[1]*q[0] for p,q in edges)>0 else -1
     for p,q in edges:

@@ -12,7 +12,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
 from geojson_sequence import geojson_features
 from pnw.terrain import layout, pixel
 from bake_parking import Parking
-from bake_housing import ResidentialAreas
+from bake_housing import AreaMask, ResidentialAreas, classify_workplaces
 from bake_walkways import sidewalk_quads,row_trees
 
 def place_type(props):
@@ -78,6 +78,8 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
     db=sqlite3.connect(target)
     db.execute('CREATE TABLE features (tx INTEGER,tz INTEGER,model TEXT,data BLOB)')
     housing=ResidentialAreas(db)
+    workplaces={use:AreaMask() for use in ('retail','industrial')}
+    db.execute('CREATE TEMP TABLE possible_workplaces(id INTEGER,x INTEGER,z INTEGER,area REAL)')
     from curb_inventory import CurbInventory
     parking=Parking(CurbInventory(project,municipal_curbs) if municipal_curbs else None)
     counts=Counter()
@@ -112,7 +114,8 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                         if cover=='flowerbed' or props.get('garden:type')=='flower_garden':farm='flowers'
                         if farm:
                             for x,z in farm_sites(polygon,project,farm):store(x,z,'farm_site',[x,z,farm])
-                        if props.get('landuse')=='residential':housing.add(polygon,project)
+                        if cover=='residential':housing.add(polygon,project)
+                        if cover in workplaces:workplaces[cover].add(polygon,project)
                         if props.get('leisure')=='garden' and len(polygon)==1:
                             ring=[project(*p[:2]) for p in polygon[0][:-1]]
                             if 3<=len(ring)<=80:
@@ -178,22 +181,30 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                         row=[round(height,1),[[px-x,pz-z] for px,pz in ring],x,z,len(polygon)==1]
                         use=props.get('building:use') or props.get('building') or props.get('class') or ''
                         tags={key:props[source] for key,source in (('wall_color','building:colour'),
-                              ('roof_color','roof:colour'),('roof','roof:shape')) if props.get(source)}
+                              ('roof_color','roof:colour'),('roof','roof:shape'),('wall_material','building:material'),
+                              ('roof_material','roof:material'),('year','start_date')) if props.get(source)}
+                        if use and use not in ('yes','building'):
+                            tags['use']=use
+                        elif props.get('shop'):
+                            tags['use']='retail'
                         if use in ('warehouse','industrial','manufacture','hangar'):
                             tags['use']='industrial'
                         if use in ('house','detached','bungalow','semidetached_house','terrace','cabin'):
                             tags.update(home=use,year=props.get('start_date',''))
                         if tags:row.append(tags)
                         record=store(x,z,model,row)
-                        if use=='yes' and props.get('building')=='yes' and not category and height<=10 and len(polygon)==1:
+                        if use=='yes' and props.get('building')=='yes' and not category and model=='building' and height<=18 and len(polygon)==1:
                             # Exclude sheds, large buildings and long industrial footprints.
                             area=abs(sum(a*d-b*c for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1])))/200
                             xs,zs=zip(*ring)
-                            if 55<=area<=240 and max(max(xs)-min(xs),max(zs)-min(zs))<=260:
+                            if area>=65:
+                                db.execute('INSERT INTO possible_workplaces VALUES(?,?,?,?)',(record.lastrowid,x,z,area))
+                            if height<=10 and 55<=area<=240 and max(max(xs)-min(xs),max(zs)-min(zs))<=260:
                                 db.execute('INSERT INTO possible_homes VALUES(?,?,?)',(record.lastrowid,x,z))
     flush_walkways()
     parking.finish(store)
     housing.finish(db)
+    classify_workplaces(db,workplaces)
     db.execute('CREATE INDEX tiles ON features(tx,tz)')
     db.commit();db.close()
     return counts

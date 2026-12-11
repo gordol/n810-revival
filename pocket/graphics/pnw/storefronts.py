@@ -39,8 +39,12 @@ def style(category):
 
 
 class Frontages:
-    def __init__(self):
+    def __init__(self,occupied=None):
         self.cells=defaultdict(list)
+        self.occupied=occupied
+
+    def accessible(self,x,z,nx,nz):
+        return not self.occupied or not any(self.occupied(x+nx*d,z+nz*d) for d in (.45,1.5))
 
     def add(self,x,z,name,category,cuisine='',brand=''):
         kind=style(category)
@@ -49,6 +53,7 @@ class Frontages:
     def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False):
         walls=list(zip(points,points[1:]+points[:1]))
         xs,zs=zip(*points)
+        direction=1 if sum(a*d-c*b for (a,b),(c,d) in walls)>0 else -1
         tenants=defaultdict(set)
         for i in range(math.floor(min(xs)/64),math.floor(max(xs)/64)+1):
             for j in range(math.floor(min(zs)/64),math.floor(max(zs)/64)+1):
@@ -62,10 +67,14 @@ class Frontages:
                         dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
                         t=max(0.,min(length,(x-a[0])*dx+(z-a[1])*dz))
                         choices.append((math.hypot(x-a[0]-t*dx,z-a[1]-t*dz),a,b,t))
-                    if choices:
-                        _,a,b,t=min(choices)
-                        tenants[a,b].add((t,name,kind,cuisine,brand))
-        direction=1 if sum(a[0]*b[1]-a[1]*b[0] for a,b in walls)>0 else -1
+                    for _,a,b,t in sorted(choices):
+                        length=math.dist(a,b)
+                        dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+                        margin=min(4.8,length*.46)
+                        center=max(margin,min(t,length-margin))
+                        if self.accessible(a[0]+dx*center,a[1]+dz*center,direction*dz,-direction*dx):
+                            tenants[a,b].add((t,name,kind,cuisine,brand))
+                            break
         for (a,b),shops in tenants.items():
             length=math.dist(a,b)
             dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
@@ -85,7 +94,7 @@ class Frontages:
                         u,v=x+ux*offset,z+uz*offset
                         pts.append((u+nx*depth,door_level+h,v+nz*depth))
                     face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),color,0.)
-                if doors is not None and width>=1.65 and kind!='worship':
+                if doors is not None and width>=1.65 and kind!='worship' and self.accessible(x,z,nx,nz):
                     from pnw.shop_rooms import Room
                     room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine,brand)
                     if room.fits(points):

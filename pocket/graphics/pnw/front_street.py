@@ -2,6 +2,7 @@
 import math
 
 from pnw.homes import SNOW_ROOF_MATERIAL
+from pnw import building_styles
 from pnw.terrain import location
 
 GAZEBO = location('sound', 47.5955835, -120.66196345)
@@ -11,7 +12,6 @@ TIMBER = (.23, .105, .052)
 GOLD = (1., .76, .39)
 LIGHT = .291
 WINDOW = .293
-PLASTER = ((.94, .84, .65), (.90, .73, .52), (.88, .89, .78), (.88, .69, .62))
 
 
 def street_coordinates(x, z):
@@ -20,8 +20,7 @@ def street_coordinates(x, z):
 
 
 def on_shop_row(x, z):
-    along, across = street_coordinates(x, z)
-    return -155 < along < 175 and 22 < across < 76
+    return building_styles.district(x,z)=='alpine'
 
 
 def in_park(x, z):
@@ -81,7 +80,7 @@ def gazebo(points, x, z, ground, face):
         face((shade(a,.46,3.82),shade(b,.46,3.82),(x,floor+4.15,z)),TIMBER,0.)
 
 
-def shopfront(points, top, height, seed, face):
+def shopfront(points, top, height, seed, face, tags):
     """Fit a projecting, half-timbered gable to the edge facing Front Street."""
     walls = list(zip(points, points[1:]+points[:1]))
     direction = 1 if sum(a*d-c*b for (a,b),(c,d) in walls)>0 else -1
@@ -112,10 +111,10 @@ def shopfront(points, top, height, seed, face):
     mid = length/2
     left, right = mid-width/2, mid+width/2
     rise = width*(.28+.035*(seed%4))
-    face((pt(left,0),pt(right,0),pt(mid,rise)), PLASTER[seed%4], 0.)
+    face((pt(left,0),pt(right,0),pt(mid,rise)), building_styles.wall_color(tags,building_styles.PALETTES['alpine'][seed%4]), 0.)
     for end in (left,right):
         quad(face, pt(end,.08,.36), pt(mid,rise+.08,.36),
-             pt(mid,rise+.08,-2.), pt(end,.08,-2.), (.43,.23,.15), SNOW_ROOF_MATERIAL)
+             pt(mid,rise+.08,-2.), pt(end,.08,-2.), building_styles.roof_color(tags,(.43,.23,.15)), SNOW_ROOF_MATERIAL)
         band(end,0,mid,rise,.23)
         bulbs(face, pt(end,-.03,.4), pt(mid,rise-.03,.4))
         quarter = (end+mid)/2

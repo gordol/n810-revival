@@ -1,32 +1,30 @@
 """Exterior finishes for mapped buildings. Coordinates are world metres."""
-from functools import lru_cache
+from pnw import building_styles
 import math
-
-
-@lru_cache(maxsize=256)
-def mapped_color(value):
-    if not isinstance(value,str) or not value:return None
-    from PIL import ImageColor
-    try:
-        rgb=ImageColor.getrgb(value.strip().replace('_','').replace(' ',''))
-    except ValueError:return None
-    return tuple(c/255 for c in rgb[:3])
+from pnw.roof_form import mapped_roof,roof_cap
+from pnw.homes import ROOF_MATERIAL
 
 
 def warehouse(ring,triangles,ground,face,height,seed,tags,detail):
     cx=sum(x for x,z in ring)/len(ring)
     cz=sum(z for x,z in ring)/len(ring)
     top=ground(cx,cz)+height
-    color=mapped_color(tags.get('wall_color')) or ((.64,.65,.61),(.62,.52,.43),(.42,.52,.55))[seed%3]
-    roof=mapped_color(tags.get('roof_color')) or (.55,.57,.56)
+    form=mapped_roof(ring,tags,top,height,bool(triangles))
+    if form:top=form.eave
+    color=building_styles.wall_color(tags,((.64,.65,.61),(.62,.52,.43),(.42,.52,.55))[seed%3])
+    roof=building_styles.roof_color(tags,(.55,.57,.56))
     edges=list(zip(ring,ring[1:]+ring[:1]))
     dock=max(edges,key=lambda edge:math.dist(*edge))
     winding=1 if sum(x*v-z*u for (x,z),(u,v) in edges)>0 else -1
+    material = tags.get('wall_material')
+    finish = .284 if material in ('wood','timber') else .283
+    if material in ('brick','stone','concrete','stucco','plaster'):
+        finish = 0.
     for a,b in edges:
         ax,az=a;bx,bz=b
         ay=ground(ax,az);by=ground(bx,bz)
         lo=(ax,ay-1,az);end=(bx,by-1,bz);hi=(ax,top,az);far=(bx,top,bz)
-        face((lo,end,far,lo,far,hi),color,.283)
+        face((lo,end,far,lo,far,hi),color,building_styles.wall_material(tags,'plain',height,a,b) if material=='glass' else finish)
         span=math.dist(a,b)
         if not detail or (a,b)!=dock or span<10 or height<4:continue
         ux,uz=(bx-ax)/span,(bz-az)/span
@@ -44,4 +42,7 @@ def warehouse(ring,triangles,ground,face,height,seed,tags,detail):
             panel(center-1.9,center+1.9,.15,3.7,.05,(.20,.23,.23))
             panel(center-1.6,center+1.6,.35,3.5,.08,(.47,.50,.49))
             panel(center-1.6,center+1.6,2.5,2.83,.10,(.25,.31,.32))
-    for tri in triangles:face([(x,top,z) for x,z in tri],roof,0.)
+    if form:
+        roof_cap(form,ring,triangles,face,color,roof,ROOF_MATERIAL)
+    else:
+        for tri in triangles:face([(x,top,z) for x,z in tri],roof,0.)

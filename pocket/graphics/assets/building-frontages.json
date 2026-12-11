@@ -1,0 +1,6 @@
+[
+  {"street":"Front Street, Leavenworth","start":[47.594391,-120.663186],"end":[47.596195,-120.659737],"half_width_m":27,"style":"alpine"},
+  {"street":"Pacific Avenue, Tacoma","start":[47.24770,-122.43655],"end":[47.25441,-122.43887],"half_width_m":40,"style":"warehouse_row"},
+  {"street":"Main Street SW, Lakewood Towne Center","start":[47.16198,-122.51658],"end":[47.16195,-122.51491],"half_width_m":55,"style":"retail"},
+  {"street":"Morris Avenue, Birmingham","start":[33.51485,-86.80309],"end":[33.51654,-86.79955],"half_width_m":37,"style":"merchant"}
+]

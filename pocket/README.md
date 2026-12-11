@@ -72,6 +72,8 @@ Road-trip preparation uses GDAL to cache US EPA Level III ecoregions and satelli
 
 The EPA lookup uses the 2015 contiguous US boundaries sampled at 0.01°. Land cover comes from the 10 m ESA WorldCover 2021 v200 product, resampled into the game’s cached map blocks and then sampled on a 64 m habitat grid. Small watercourses and narrow verges can fall between samples. © ESA WorldCover project, licensed under CC BY 4.0. [EPA Level III ecoregions](https://www.epa.gov/eco-research/level-iii-and-iv-ecoregions-continental-united-states) · [ESA WorldCover 2021 v200](https://doi.org/10.5281/zenodo.7254221) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
+Regional building scenery uses OpenStreetMap footprints, mapped use, construction date, wall and roof materials, colors, and supported roof shapes. Anonymous low-rise footprints can inherit a use from a mapped retail or industrial area. Short stretches of Front Street in Leavenworth, Main Street SW in Lakewood Towne Center, Pacific Avenue in Tacoma, and Morris Avenue in Birmingham carry illustrative frontage styles where building details are sparse. Outside those stretches, the renderer uses the building tags and local land use. Mapped homes, schools, and service buildings keep their own uses. The extent and treatment of each frontage are editable in the [frontage data](graphics/assets/building-frontages.json). [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+
 ### Family launcher on Termux or a laptop
 
 From the repository root run `make family`. Use `make family EXTRA="--offline"` to

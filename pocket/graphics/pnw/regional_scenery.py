@@ -16,7 +16,9 @@ from typing import NamedTuple
 import time
 import zlib
 from pnw.terrain import location
-from pnw import front_street
+from pnw import front_street,building_styles
+from pnw.roof_form import mapped_roof,roof_cap
+from pnw.homes import ROOF_MATERIAL
 
 ASSETS=Path(__file__).resolve().parents[1]/'assets/seattle'
 
@@ -165,6 +167,8 @@ def shell_cost(kind,row):
     tags=row[5] if len(row)>5 else {}
     if (len(row)<5 or row[4]) and (kind=='house' or tags.get('home')):
         return n*(51 if tags.get('roof') in ('hipped','pyramidal') else 27)
+    if len(row)>4 and row[4] and tags.get('roof') in ('gabled','hipped','pyramidal','skillion','shed'):
+        return n*(51 if tags['roof'] in ('hipped','pyramidal') else 27)
     return 9*n-6
 
 
@@ -240,7 +244,7 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
 
 
 def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True):
-    from pnw.building_exteriors import mapped_color,warehouse
+    from pnw.building_exteriors import warehouse
     tags=tags or {}
     if (kind=='house' or tags.get('home')) and solid_roof:
         from pnw.homes import house
@@ -251,21 +255,21 @@ def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True):
         warehouse(ring,triangles,ground,face,h,cx+cz,tags,False)
         return
     top=ground(cx/10,cz/10)+h
-    tone=((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60))[(cx+cz)%4]
-    roof_color=(.42,.43,.42)
-    if kind=='house':
-        tone=((.44,.53,.49),(.63,.58,.48),(.43,.49,.54),(.69,.66,.56))[(cx*73+cz*19)%4]
-        roof_color=(.30,.28,.26)
-    tone=mapped_color(tags.get('wall_color')) or tone
-    roof_color=mapped_color(tags.get('roof_color')) or roof_color
+    form=mapped_roof(ring,tags,top,h,solid_roof)
+    if form:top=form.eave
+    style=building_styles.frontage(tags,cx/10,cz/10,h,kind)
+    palette=building_styles.PALETTES[style]
+    tone=building_styles.wall_color(tags,palette[(cx+cz)%4])
+    roof_color=building_styles.roof_color(tags,(.42,.43,.42))
     for a,b in zip(ring,ring[1:]+ring[:1]):
         lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
         roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
-        material=.229 if h>28 else .228
-        if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
+        material=building_styles.wall_material(tags,style,h,a,b)
         face((lo,hi,roof_b,lo,roof_b,roof_a),tone,0. if kind=='house' else material)
-    for tri in triangles:
-        face([(u,top,v) for u,v in tri],roof_color,0.)
+    if form:
+        roof_cap(form,ring,triangles,face,tone,roof_color,ROOF_MATERIAL)
+    else:
+        for tri in triangles:face([(u,top,v) for u,v in tri],roof_color,0.)
 
 
 @lru_cache(maxsize=64)
@@ -379,21 +383,44 @@ def airport_road_quads(tx,tz):
 
 
 @lru_cache(maxsize=64)
+def building_outlines(path,revision,tx,tz):
+    from contextlib import closing
+    rings=[]
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+        for blob, in db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model IN ('house','building','garage')",(tx,tz)):
+            _,ring,cx,cz,*_=json.loads(zlib.decompress(blob))
+            points=[((cx+u)/10,(cz+v)/10) for u,v in ring]
+            if not points:continue
+            xs,zs=zip(*points)
+            rings.append((min(xs),max(xs),min(zs),max(zs),points))
+    return rings
+
+
+@lru_cache(maxsize=512)
+def nearby_outlines(path,revision,i,j):
+    # Footprints are filed by centroid. Include neighbours across scene seams.
+    left,bottom=i*64,j*64
+    tx,tz=i//8,j//8
+    return tuple((l,r,b,t,ring) for u in range(tx-1,tx+2) for v in range(tz-1,tz+2)
+                 for l,r,b,t,ring in building_outlines(path,revision,u,v)
+                 if l<=left+64 and r>=left and b<=bottom+64 and t>=bottom)
+
+
+def inside_building(path,revision,x,z):
+    for l,r,b,t,ring in nearby_outlines(path,revision,math.floor(x/64),math.floor(z/64)):
+        if l<=x<=r and b<=z<=t and sum((v>z)!=(d>z) and x<a+(c-a)*(z-v)/(d-v)
+                for (a,v),(c,d) in zip(ring,ring[1:]+ring[:1]))%2:return True
+    return False
+
+
+@lru_cache(maxsize=64)
 def outdoor_position(path,x,z):
     """Find the nearest clear frontage when a visit coordinate lies indoors."""
-    rings=[]
-    with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True) as db:
-        for tx in range(math.floor(x/512)-1,math.floor(x/512)+2):
-            for tz in range(math.floor(z/512)-1,math.floor(z/512)+2):
-                for blob, in db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model IN ('house','building','garage')",(tx,tz)):
-                    _,ring,cx,cz,*_=json.loads(zlib.decompress(blob))
-                    points=[((cx+u)/10,(cz+v)/10) for u,v in ring]
-                    if not points:continue
-                    xs,zs=zip(*points)
-                    if min(xs)-80<x<max(xs)+80 and min(zs)-80<z<max(zs)+80:rings.append(points)
-    def occupied(px,pz):
-        return any(sum((b>pz)!=(d>pz) and px<a+(c-a)*(pz-b)/(d-b)
-                       for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1]))%2 for ring in rings)
+    revision=path.stat().st_mtime_ns
+    def occupied(px,pz):return inside_building(path,revision,px,pz)
+    rings=[ring for u in range(math.floor(x/512)-1,math.floor(x/512)+2)
+           for v in range(math.floor(z/512)-1,math.floor(z/512)+2)
+           for l,r,b,t,ring in building_outlines(path,revision,u,v) if l-80<x<r+80 and b-80<z<t+80]
     if not occupied(x,z):return x,z
     candidates=[]
     for ring in rings:
@@ -986,7 +1013,7 @@ class Neighborhood:
             tile=planting.get((math.floor(px/512),math.floor(pz/512)))
             return mapped_tree_shape(row,habitats.at(tile,px,pz)[0] if tile else 0)
         from pnw.storefronts import Frontages
-        frontages=Frontages()
+        frontages=Frontages(lambda u,v:inside_building(path,revision,u,v))
         storefront_vertices=0
         frontage_cells=set()
         roadside_sites=set()
@@ -1148,7 +1175,7 @@ class Neighborhood:
                 house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0] if metadata else {},
                       not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and vertex_count()<240000)
                 continue
-            from pnw.building_exteriors import mapped_color,warehouse
+            from pnw.building_exteriors import warehouse
             tags=metadata[0] if metadata else {}
             if tags.get('use')=='industrial' and not doors:
                 warehouse(points,roof_faces(points) if roof else (),ground,face,height,cx+cz,tags,
@@ -1180,12 +1207,17 @@ class Neighborhood:
                     if all(inside(u+i,v+k) for i in (-1.3,1.3) for k in (-2.8,2.8)):
                         self.parking[cx,cz,j]=(u,v)
                 continue
-            palette=((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60))
-            alpine = village and roof and kind=='building' and height>=5 and front_street.on_shop_row(px,pz)
+            form=mapped_roof(points,tags,top,height,roof)
+            if form:top=form.eave
+            style=building_styles.frontage(tags,px,pz,height,kind)
+            palette=building_styles.PALETTES[style]
+            alpine=style=='alpine' and roof and not tags.get('roof')
             if alpine:
-                palette=front_street.PLASTER
-                front_street.shopfront(points,top,height,cx+cz,face)
-            tone=mapped_color(tags.get('wall_color')) or palette[(cx+cz)%4]
+                front_street.shopfront(points,top,height,cx+cz,face,tags)
+            tone=building_styles.wall_color(tags,palette[(cx+cz)%4])
+            courses=building_styles.COURSES.get(style,())
+            if airborne or math.hypot(px-x,pz-z)>220 or vertex_count()+24*len(points)>detail_limit:
+                courses=()
             for a,b in zip(points,points[1:]+points[:1]):
                 av=(a[0],ground(*a)-1,a[1]);bv=(b[0],ground(*b)-1,b[1])
                 at=(a[0],top,a[1]);bt=(b[0],top,b[1])
@@ -1194,9 +1226,7 @@ class Neighborhood:
                         for polygon in pavement_faces(piece,field,patches):
                             vs=[(u,ground(u,v)+.122,v) for u,v in polygon]
                             for i in range(1,len(vs)-1):face((vs[0],vs[i],vs[i+1]),(.67,.65,.60),.260)
-                material=.229 if height>28 else .228
-                if abs(a[1]-b[1])>abs(a[0]-b[0]):material-=.002
-                if tags.get('use')=='industrial':material=.283
+                material=building_styles.wall_material(tags,style,height,a,b)
                 if self.room and doors and self.room in doors and self.room.edge==(a,b):
                     length=math.dist(a,b)
                     t=self.room.along
@@ -1206,8 +1236,9 @@ class Neighborhood:
                         sill=3.28 if i==1 else -1.
                         low=(u[0],ground(*u)+sill,u[1]);end=(v[0],ground(*v)+sill,v[1])
                         hi=(u[0],top,u[1]);far=(v[0],top,v[1])
-                        face((low,end,far,low,far,hi),tone,material)
-                else:face((av,bv,bt,av,bt,at),tone,material)
+                        if i==1 and top<=max(low[1],end[1]):continue
+                        building_styles.wall_face(low,end,hi,far,tone,material,courses,face)
+                else:building_styles.wall_face(av,bv,at,bt,tone,material,courses,face)
             # Attach the bay to the footprint that actually contains the POI.
             for shop,curb in services:
                 sx,sz=shop
@@ -1221,7 +1252,12 @@ class Neighborhood:
                     from pnw.city_climbs import escape
                     ladder=escape(points,ground,top,face)
                     if ladder:self.escapes.append(ladder)
-                for tri in roof_faces(points):face([(u,top,v) for u,v in tri],mapped_color(tags.get('roof_color')) or (.42,.43,.42),front_street.SNOW_ROOF_MATERIAL if alpine else 0.)
+                triangles=roof_faces(points)
+                color=building_styles.roof_color(tags,(.42,.43,.42))
+                if form:
+                    roof_cap(form,points,triangles,face,tone,color,ROOF_MATERIAL)
+                else:
+                    for tri in triangles:face([(u,top,v) for u,v in tri],color,front_street.SNOW_ROOF_MATERIAL if alpine else 0.)
         from pnw.seattle_places import nearby_driving_segments
         def blocked(px,pz,radius):
             if any(l-radius<=px<=r+radius and b-radius<=pz<=t+radius for l,r,b,t in
