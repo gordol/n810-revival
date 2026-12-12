@@ -3900,9 +3900,10 @@ class RainierView:
                 eye=min(eye,target+3.7)
             pitch=math.atan2(eye-target-height*.48,pullback+length*.65)
         elif self.road and self.road.has_cabin:
-            camera_x,eye,camera_z,yaw=self.road.cabin_camera(x,eye,z,yaw)
-            equipment=(C.c_float*5)(21 if self.road.rear_view else 20,self.road.steer,
-                                    self.road.speed,self.road.actor_kind,self.road.paint)
+            glance=self.road.cabin_direction(*self.pad_sticks[2:])
+            camera_x,eye,camera_z,yaw=self.road.cabin_camera(x,eye,z,yaw,glance)
+            mode={0:20,2:21,-1:22,1:23}[glance]
+            equipment=(C.c_float*5)(mode,self.road.steer,self.road.speed,self.road.actor_kind,self.road.paint)
         if self.regional and self.outing is None and self.parked_bike:
             bx,bz,bh,_=self.parked_bike.advance(0.,ground)
             if math.hypot(x-bx,z-bz)<140:

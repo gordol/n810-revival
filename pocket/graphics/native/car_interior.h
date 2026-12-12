@@ -29,14 +29,21 @@ static void cabin_panel(float x,float y,float w,float h,float r){
 }
 
 static void car_glass(struct gpu_scene *s,int side,float aspect,int tall,const float *paint,float light){
- float x=side?.877f*side:.11f,y=side?-.182f:.853f;
- float a=side?.103f:.19f,b=side?(tall?.136f:.087f):.082f;
- float du=side?.164f:.201f,u=.5f-.295f*side;
+ float x=side?.895f*side:.11f,y=side?-.126f:.853f;
+ float a=side?.083f:.19f,b=side?(tall?.113f:.067f):.082f;
+ /* Looking aft puts the driver's left on the right of the raw image.
+  * Reflect the sampled image once, with overlap into the centre view. */
+ float du=side?.174f:.201f,u=.5f-.212f*side;
  /* Adjust the crop to the display aspect so a following car stays in proportion. */
  float dv=4.f*du*b/(a*aspect);
  if(dv>.5f){du*=.5f/dv;dv=.5f;}
  glColor3f(.034f,.039f,.044f);
- if(side)glRectf(x,-.25f,side,-.31f);
+ if(side){
+  glBegin(GL_QUADS);
+  glVertex2f(.777f*side,-.36f);glVertex2f(.774f*side,-.28f);
+  glVertex2f(.874f*side,y-.01f);glVertex2f(.923f*side,y-.055f);
+  glEnd();
+ }
  else glRectf(x-.019f,.89f,x+.019f,1);
  if(side){
   glColor3f(paint[0]*light,paint[1]*light,paint[2]*light);
@@ -149,8 +156,15 @@ static void car_wheel(float steer,float light,int sport,int tall,const float *pa
  glPopMatrix();
 }
 
-static void car_dash(const float *ride,const float *color,float aspect,int tall,int sport,float light,int w,int h,int weather,float age){
- float edge=tall?-.64f:sport?-.525f:-.58f;
+static float car_hood_edge(int tall,int sport){return tall?-.64f:sport?-.525f:-.58f;}
+
+static float car_visible_height(const float *ride){
+ int kind=(int)ride[3],tall=kind==5||kind==11||kind==12||kind==62;
+ return .5f*(1.f-car_hood_edge(tall,kind==10)+.096f);
+}
+
+static void car_hood(const float *color,int tall,int sport,float light){
+ float edge=car_hood_edge(tall,sport);
  /* Curved hood with raised fenders, and a stitched two-piece dash. */
  glBegin(GL_QUAD_STRIP);
  for(int i=-50;i<=50;i++){
@@ -160,7 +174,10 @@ static void car_dash(const float *ride,const float *color,float aspect,int tall,
   glVertex2f(x,y);glColor3f(.28f*color[0],.28f*color[1],.28f*color[2]);glVertex2f(x,y-.11f);
  }
  glEnd();
- wet_windshield(w,h,weather,age);
+}
+
+static void car_dash(const float *ride,const float *color,float aspect,int tall,int sport,float light){
+ float edge=car_hood_edge(tall,sport);
  for(int j=0;j<5;j++){
   glBegin(GL_QUAD_STRIP);
   for(int i=-50;i<=50;i++){
@@ -228,6 +245,35 @@ static void car_dash(const float *ride,const float *color,float aspect,int tall,
  glPopMatrix();
 }
 
+/* The short posts end at the upholstered shoulder, above the parcel shelf. */
+static void rear_bench(float sill,float aspect,float light){
+ float shoulder=sill-.095f;
+ glBegin(GL_QUADS);
+ glColor3f(.16f*light,.18f*light,.20f*light);glVertex2f(-1,shoulder);glVertex2f(1,shoulder);
+ glColor3f(.044f,.049f,.056f);glVertex2f(1,-1);glVertex2f(-1,-1);
+ glEnd();
+ for(int side=-1;side<=1;side+=2){
+  glPushMatrix();glTranslatef(side*.536f,shoulder,0);
+  float width=fminf(.185f,.235f/aspect);
+  glColor3f(.30f*light,.33f*light,.36f*light);
+  for(int i=-1;i<=1;i+=2)glRectf(i*.41f*width-.006f,0,i*.41f*width+.006f,.065f);
+  glColor3f(.047f,.052f,.059f);cabin_panel(-width,.034f,2*width,.184f,.055f);
+  glColor3f(.21f*light,.23f*light,.25f*light);cabin_panel(.01f-width,.047f,2*width-.02f,.16f,.049f);
+  glColor3f(.115f*light,.126f*light,.14f*light);cabin_panel(.016f-width,.043f,2*width-.032f,.153f,.045f);
+  glColor3f(.064f*light,.071f*light,.077f*light);cabin_panel(-.44f,-.76f,.88f,.78f,.11f);
+  glColor3f(.21f*light,.23f*light,.25f*light);cabin_panel(-.427f,-.76f,.854f,.77f,.10f);
+  glColor3f(.12f*light,.135f*light,.15f*light);cabin_panel(-.423f,-.78f,.846f,.777f,.1f);
+  glBegin(GL_QUAD_STRIP);
+  for(int j=-12;j<=12;j++){
+   float x=j/12.f,v=light*(.075f+.08f*x*x);
+   glColor3f(v,v*1.10f,v*1.22f);glVertex2f(x*.27f,-.07f-.05f*x*x);
+   glColor3f(v*.55f,v*.61f,v*.69f);glVertex2f(x*.32f,-.75f);
+  }
+  glEnd();
+  glPopMatrix();
+ }
+}
+
 static void car_interior(struct gpu_scene *s,const float *ride,int w,int h,int weather,float age,float daylight){
  int kind=(int)ride[3],paint=(int)ride[4]%32;
  int sport=kind==10,tall=kind==5||kind==11||kind==12||kind==62,rear=ride[0]==21.f;
@@ -237,16 +283,47 @@ static void car_interior(struct gpu_scene *s,const float *ride,int w,int h,int w
  glMatrixMode(GL_MODELVIEW);glLoadIdentity();glUseProgram(0);
  glActiveTexture(GL_TEXTURE0);glDisable(GL_TEXTURE_2D);glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);
  glLineWidth(1.f);
+ float light=.38f+.62f*daylight;
  if(rear && tall)return; /* external reversing camera */
- float rake=rear?(sport?.55f:.73f):sport?.745f:tall?.94f:.835f;
+ if(ride[0]==22.f || ride[0]==23.f){
+  /* Through the door glass. The B pillar is aft on either side. */
+  float aft=ride[0]==22.f?-1.f:1.f;
+  float edge=sport?-.45f:tall?-.68f:-.57f;
+  glColor3f(.055f,.062f,.075f);
+  glRectf(-1,.86f,1,1);
+  glRectf(-1,-1,1,edge);
+  glBegin(GL_QUADS);
+  glVertex2f(aft*.76f,1);glVertex2f(aft*.94f,1);
+  glVertex2f(aft*.82f,edge);glVertex2f(aft*.65f,edge);
+  glEnd();
+  glColor3f(.17f*light,.19f*light,.21f*light);
+  glRectf(-1,edge-.065f,1,edge);
+  glColor3f(.32f*light,.35f*light,.37f*light);
+  cabin_panel(-aft*.46f-.13f,edge-.21f,.26f,.053f,.02f);
+  return;
+ }
+ float rake=rear?(sport?.55f:.73f):sport?.535f:tall?.66f:.59f;
  float sill=rear?(sport?-.42f:-.59f):-.68f;
+ if(!rear){
+  car_hood(color,tall,sport,light);
+  /* Limit the blades to the windscreen, behind its pillars and trim. */
+  if(weather==2 || weather==5 || weather==6){
+   glPushAttrib(GL_SCISSOR_BIT);
+   GLint clip[4];glGetIntegerv(GL_SCISSOR_BOX,clip);
+   int inset=(int)(.13f*w);
+   glScissor(clip[0]+inset,clip[1],w-2*inset,h);
+   wet_windshield(w,h,weather,age);
+   glPopAttrib();
+  }
+ }
  glColor3f(.048f,.054f,.064f);glRectf(-1,rear?.8f:.951f,1,1);
  for(int side=-1;side<=1;side+=2){
   glBegin(GL_QUAD_STRIP);
   for(int i=0;i<=4;i++){
    float t=.25f*i,shade=.065f+.15f*sinf(t*3.14159f);
    glColor3f(.86f*shade,.93f*shade,shade);
-   glVertex2f(side*(rake+t*.135f),1);glVertex2f(side*(1.02f+t*.08f),sill);
+   glVertex2f(side*(rake+t*(rear?.135f:.083f)),1);
+   glVertex2f(side*((rear?1.02f:.756f)+t*(rear?.08f:.061f)),sill);
   }
   glEnd();
  }
@@ -262,15 +339,17 @@ static void car_interior(struct gpu_scene *s,const float *ride,int w,int h,int w
   glColor3fv(color);glRectf(-1,-1,1,sill);
   glColor3f(.13f,.15f,.17f);glRectf(-1,-1,1,sill-.025f);
   glColor3f(.052f,.062f,.07f);glRectf(-1,-1,1,sill-.16f);
-  for(int side=-1;side<=1;side+=2){
-   float x=side*.63f;
-   glColor3f(.28f,.30f,.32f);
-   for(int i=-1;i<=1;i+=2)glRectf(x+i*.07f,-1,x+i*.07f+.014f,sill);
-   glColor3f(.04f,.047f,.056f);cabin_panel(x-.21f,sill-.09f,.42f,.32f,.073f);
-   glColor3f(.095f,.111f,.126f);cabin_panel(x-.19f,sill-.07f,.38f,.28f,.06f);
-  }
+  rear_bench(sill,aspect,.36f+.64f*daylight);
   return;
  }
- car_dash(ride,color,aspect,tall,sport,.38f+.62f*daylight,w,h,weather,age);
- if(s->mirror_w)for(int i=-1;i<=1;i++)car_glass(s,i,aspect,tall,color,.36f+.58f*daylight);
+ /* Door tops and mirror mounts lie beyond the windscreen pillars. */
+ for(int side=-1;side<=1;side+=2){
+  if(s->mirror_w)car_glass(s,side,aspect,tall,color,.36f+.58f*daylight);
+  glBegin(GL_QUADS);
+  glColor3f(.18f,.19f,.205f);glVertex2f(.753f*side,-.272f);glVertex2f(side,-.374f);
+  glColor3f(.048f,.054f,.064f);glVertex2f(side,-1);glVertex2f(.74f*side,-1);
+  glEnd();
+ }
+ car_dash(ride,color,aspect,tall,sport,light);
+ if(s->mirror_w)car_glass(s,0,aspect,tall,color,.36f+.58f*daylight);
 }

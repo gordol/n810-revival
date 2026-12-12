@@ -966,6 +966,32 @@ static void distant_car(int kind,unsigned paint,int lamps,float day){
  glEnd();
 }
 
+/* Vans and heavy vehicles can be only a few pixels wide, especially in
+ * a mirror. Keep their full-length silhouettes, glazing and lamp positions. */
+static void distant_commercial(int kind,unsigned paint,int lamps,float day){
+ int van=kind==5,bus=kind==11;
+ const float *color=fleet_paint[paint%32%10];
+ float light=.26f+.74f*day;
+ float width=van?1.f:1.24f,tail=van?2.8f:bus?5.8f:7.8f,nose=kind==12?7.45f:tail;
+ glBegin(GL_QUADS);
+ panel_faces(0,.04f,0,width*.88f,.42f,tail*.86f,.042f,.045f,.05f);
+ if(kind==12){
+  panel_faces(0,.46f,5.7f,width,2.9f,1.75f,color[0]*light,color[1]*light,color[2]*light);
+  panel_faces(0,.94f,-2.12f,1.28f,3.13f,5.68f,.74f*light,.75f*light,.72f*light);
+ }else{
+  panel_faces(0,.38f,0,width,van?2.12f:2.68f,tail,color[0]*light,color[1]*light,color[2]*light);
+  if(bus)panel_faces(0,1.62f,0,width+.02f,1.12f,5.45f,.15f*light,.24f*light,.27f*light);
+ }
+ panel_faces(0,van?1.25f:1.59f,nose+.01f,width*.88f,van?.94f:1.2f,.025f,.13f*light,.20f*light,.23f*light);
+ for(int side=-1;side<=1;side+=2){
+  int flash=lamps&(side<0?4:8);
+  float front=flash||(lamps&2)?1.f:.55f;
+  panel_faces(side*width*.77f,.79f,nose+.04f,.19f,.14f,.025f,front,flash?.55f:front*.94f,flash?.02f:front*.80f);
+  panel_faces(side*width*.77f,.98f,-tail-.03f,.17f,.14f,.025f,flash||(lamps&1)?1.f:.6f,flash?.55f:.035f,.025f);
+ }
+ glEnd();
+}
+
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float focal_pixels,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  float leash_hand[3]={0.f,0.f,0.f};
@@ -1122,9 +1148,12 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glUseProgram(s->fleet_program);glUniform1f(s->trailer_grade,fmaxf(-.45f,fminf(.45f,p[8])));glUseProgram(0);
    }
    int sedan=kind==10 || kind==14 || kind==15 || kind==17 || kind==18 || (kind>=22 && kind<=25) || kind==61;
-   if(sedan && !active && !disabled && !((int)pose&16) &&
-      hypotf(p[1]-eye_x,p[3]-eye_z)>2.f*focal_pixels/(rich_light?9.f:17.f))
-    distant_car(kind,paint,(int)pose,day);
+   int commercial=kind==5 || kind==11 || kind==12;
+   if((sedan || commercial) && !active && !disabled && !((int)pose&16) &&
+      hypotf(p[1]-eye_x,p[3]-eye_z)>(commercial?2.6f:2.f)*focal_pixels/(rich_light?9.f:17.f)){
+    if(commercial)distant_commercial(kind,paint,(int)pose,day);
+    else distant_car(kind,paint,(int)pose,day);
+   }
    else if((disabled || paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door,travel);
    else if(kind==11 || kind==12)heavy_vehicle(kind,(int)pose,travel);
    else street_vehicle(kind==5,paint%32,(int)pose,travel);

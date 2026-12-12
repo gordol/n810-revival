@@ -1457,7 +1457,7 @@ static void street_cockpit(const float *ride,int w,int h,int weather,float age){
 }
 static void flight_equipment(struct gpu_scene *s,const float *flight,int w,int h,int weather,float age,float daylight){
  if(flight[0]==15.f)return;
- if(flight[0]==20.f || flight[0]==21.f){car_interior(s,flight,w,h,weather,age,daylight);return;}
+ if(flight[0]>=20.f && flight[0]<=23.f){car_interior(s,flight,w,h,weather,age,daylight);return;}
  if((flight[0]>=12.f && flight[0]<=14.f) || flight[0]==16.f){street_cockpit(flight,w,h,weather,age);return;}
  if(flight[0]==9.f){research_cockpit(s,flight,w,h);instrument_panel(s,flight,w,h);return;}
  int powered=flight[0]>.5f;
@@ -1793,6 +1793,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glViewport(x,y,rw,rh);glEnable(GL_SCISSOR_TEST);glScissor(x,y,w,h);
  const GLfloat sky[]={.54f,.69f,.79f,1.f};
  glClearColor(sky[0],sky[1],sky[2],1);glClearDepth(1.);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+ /* The opaque hood and dashboard cover the bottom of the forward view.
+  * Leave a filter margin above the cut for resampling. The rear texture,
+  * photographs and full-resolution effects still use their entire target. */
+ int crop=front && !mirror && !rich_light && rh>=200;
+ if(crop)glScissor(x,y,rw,(int)ceilf(rh*car_visible_height(aircraft))+3);
  glDisable(GL_FOG);
  glUseProgram(s->rainier_program);
  if(!s->empty_map){
@@ -2198,6 +2203,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glEnd();
  }
  int effects=rich_light && (high||lens<0);
+ if(crop)glScissor(x,y,w,h);
  if(effects || rw!=w)river_finish(s,x,y,w,h,rw,rh,effects);
  if(photo){
   GLuint samples=0;

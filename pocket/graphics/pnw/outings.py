@@ -862,15 +862,22 @@ class StreetRide:
     def has_cabin(self):
         return self.has_car_camera and self.actor_kind not in (19,39,40,41,42,43)
 
-    def cabin_camera(self,x,eye,z,yaw):
+    def cabin_direction(self,side,down):
+        """Quarter turns from forward. A held glance overrides the mirror toggle."""
+        if down>.45 and down>=abs(side):return 2
+        if abs(side)>.45:return 1 if side>0 else -1
+        return 2 if self.rear_view else 0
+
+    def cabin_camera(self,x,eye,z,yaw,direction=None):
         """Only offset the viewing position. Navigation stays at the axles."""
         from pnw.traffic import BODY_SIZE
         length,roof=BODY_SIZE.get(self.actor_kind,(2.2,1.45))
         sn,cs=math.sin(yaw),math.cos(yaw)
         forward,left=self.door_station,.36
         height={5:1.83,11:2.05,12:2.48}.get(self.actor_kind,roof-.23)
-        if self.rear_view:
-            yaw+=math.pi
+        if direction is None:direction=self.cabin_direction(0.,0.)
+        yaw+=direction*math.pi/2
+        if direction==2:
             if self.actor_kind in (5,11,12,62):
                 # No clear sightline through a cargo body or towing equipment.
                 forward,left,height=-length,0.,min(roof-.12,2.35)

@@ -1242,6 +1242,19 @@ class OutingTests(unittest.TestCase):
         ride.actor_kind=19
         self.assertFalse(view.toggle_rear_view())
 
+    def test_driver_stick_glances_return_to_selected_view(self):
+        ride=pnw.StreetRide('sports-car')
+        front=ride.cabin_camera(1.,1.25,2.,.37)
+        for side,down,turn in ((-.9,.1,-1),(.9,.2,1),(.25,.85,2),(.1,.1,0),(0.,-1.,0)):
+            direction=ride.cabin_direction(side,down)
+            view=ride.cabin_camera(1.,1.25,2.,.37,direction)
+            self.assertEqual(view[:3],front[:3])
+            self.assertAlmostEqual(view[3],.37+turn*math.pi/2)
+            self.assertFalse(ride.rear_view)
+        ride.rear_view=True
+        self.assertEqual(ride.cabin_direction(1.,0.),1)
+        self.assertEqual(ride.cabin_direction(0.,0.),2)
+
     def test_driver_eye_and_rear_glass_follow_the_body(self):
         ride=pnw.StreetRide('sports-car')
         front=ride.cabin_camera(0.,1.25,0.,0.)

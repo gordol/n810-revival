@@ -689,7 +689,11 @@ streets around Pike Place or downtown Tacoma. Arrow keys or WASD drive and steer
 On touch, drag forward or backward for speed and sideways to steer. On a
 controller use the left stick. Go or A/Cross toggles cruise, and Exit or B/Circle
 continues on foot. In either car, press **0**, tap **View**, or click the right stick
-to switch between the driver’s seat and a chase camera behind the car. Follow the amber
+to switch between the driver’s seat and a chase camera behind the car.
+In the driver’s seat, hold the right stick left or right to check a side window
+or pull it down to look behind. Release it to return to the previous view.
+Press **R**, tap the center mirror or press the left bumper to toggle the rear view.
+Follow the amber
 route from First Avenue to I-5. Once you merge, the minimap gives the distance
 along the freeway to the Tacoma exit. With Aerial selected, driving requests a
 512-meter USGS photo tile at 0.25 meters per pixel and a surrounding
