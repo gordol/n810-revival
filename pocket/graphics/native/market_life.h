@@ -1088,6 +1088,64 @@ static void distant_commercial(struct traffic_batch *batch,int kind,unsigned pai
  if(!batch)glEnd();
 }
 
+/* Open-faced hood in scalp coordinates. Use the same animated crown vertex
+ * as hats, leaving the eyes clear beneath the short brim. */
+static void rain_shell(const float *head,const float *dye,int poncho,float pose,float day){
+ static const float hood[][4]={
+  /* height, width, depth, half-angle of face opening */
+  {.044f,0,0,0},{.022f,.082f,.113f,0},{-.035f,.113f,.170f,0},
+  {-.109f,.124f,.162f,.81f},{-.219f,.122f,.175f,.69f},
+  {-.256f,.133f,.176f,0},{-.310f,.165f,.183f,0}
+ };
+ glPushMatrix();glTranslatef(head[0],head[1],head[2]-.026f);
+ glBegin(GL_QUADS);
+ float last[7][3];
+ for(int i=0;i<=16;i++){
+  float a=i*.125f-1.f,shade=.63f-.12f*sinf(a*3.141593f);
+  float ring[7][3];
+  for(int j=0;j<7;j++){
+   const float *row=hood[j];
+   float t=3.141593f+a*(3.141593f-row[3]);
+   ring[j][0]=row[1]*sinf(t);
+   ring[j][1]=row[0];
+   ring[j][2]=row[2]*cosf(t);
+   if(i && j){
+    float light=(shade+(j<=2?.23f:j==6?-.14f:0.f))*(.35f+.65f*day);
+    glColor3f(dye[0]*light,dye[1]*light,dye[2]*light);
+    glVertex3fv(last[j-1]);glVertex3fv(last[j]);glVertex3fv(ring[j]);glVertex3fv(ring[j-1]);
+   }
+  }
+  memcpy(last,ring,sizeof ring);
+ }
+ glEnd();
+ glPopMatrix();
+ if(!poncho)return;
+ /* Widen from shoulders to a fluted hem with a contrasting taped edge.
+  * The lower edge trails the stride instead of turning with the head. */
+ static const float cape[][3]={{.23f,.10f,.11f},{.35f,.30f,.21f},
+                               {.79f,.40f,.28f},{.816f,.405f,.283f},{.87f,.41f,.29f}};
+ float swing=pose<12.f?.034f*sinf(pose*.523599f):0.f;
+ glBegin(GL_QUADS);
+ for(int i=0;i<=24;i++){
+  float t=i*.2617994f,u=sinf(t),v=cosf(t),fold=cosf(8*t);
+  float ring[5][3];
+  for(int j=0;j<5;j++){
+   float drape=j>1?1.f:0.f;
+   ring[j][0]=head[0]*(1.f-.75f*drape)+u*(cape[j][1]+.012f*fold*drape);
+   ring[j][1]=head[1]-cape[j][0]+drape*(.075f*u*u+u*swing);
+   ring[j][2]=head[2]+v*(cape[j][2]+.018f*fold*drape);
+   if(i && j){
+    float light=(.64f+.14f*u+.09f*fold+(j==1?.20f:0.f))*(.35f+.65f*day);
+    if(j==3)glColor3f(.79f*light,.82f*light,.78f*light);
+    else glColor3f(dye[0]*light,dye[1]*light,dye[2]*light);
+    glVertex3fv(last[j-1]);glVertex3fv(last[j]);glVertex3fv(ring[j]);glVertex3fv(ring[j-1]);
+   }
+  }
+  memcpy(last,ring,sizeof ring);
+ }
+ glEnd();
+}
+
 /* A shallow eight-rib canopy. The shaft follows the baked left-hand grip,
  * while the canopy stays above the head through the walk cycle. */
 static void rain_umbrella(unsigned seed,float anchors[2][3],float day){
@@ -1182,13 +1240,17 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glPushMatrix();glTranslatef(0,kind==42?-.15f:-.03f,-.16f);
     glScalef(.89f+.022f*market_choice(seed,11,9),.87f,.87f);
     market_person_draw(&s->people[0],0,kind==57?12.5f:kind==13 && active?41.f+8.f*s->pedal_phase:40.f,market_dyes[market_choice(seed,2,20)],
-                       ((int)((seed>>2)&15u)-7)*.009f,seed,anchors,NULL,NULL);
+                       ((int)((seed>>2)&15u)-7)*.009f,seed,anchors,NULL,NULL,0);
     glPopMatrix();
    }
   }
   if(kind<=1){
    unsigned identity=(unsigned)p[6],seed=identity&32767u;
-   const float *coat=market_dyes[market_choice(seed,2,20)];
+   /* Rainwear is packed above the outdoor marker by pnw.foot_traffic. */
+   unsigned gear=kind==0 && pose<14.f && (identity&(1u<<17))?identity>>18:0;
+   int shell=gear==2 || gear==3;
+   static const unsigned shell_dyes[]={0,5,6,8,9,10,13,14,15,16};
+   const float *coat=market_dyes[shell?shell_dyes[market_choice(seed,24,10)]:market_choice(seed,2,20)];
    float size=kind==1?.96f+.025f*seed:.87f+.016f*((seed>>7)&15u);
    float width=kind==1?1.02f:.89f+.022f*market_choice(seed,11,9);
    const float *rig=pose>=100.f && pose<196.f?&s->casualty[(int)pose-100][0][0]:NULL;
@@ -1201,22 +1263,23 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    float anchors[2][3]={{0}};
    market_person_draw(&s->people[kind==0 && (seed&1)],kind,pose,kind==1?coats[3+seed]:coat,
-                      kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,(identity&65536u)?s->avatar_motion:NULL,rig);
+                      kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,(identity&65536u)?s->avatar_motion:NULL,rig,shell);
    if(i+1<count && (int)actors[9*(i+1)]==7){
     float yaw=p[4]*.017453293f,gx=width*anchors[0][0],gz=size*anchors[0][2];
     float dx=gx*cosf(yaw)+gz*sinf(yaw),dz=gz*cosf(yaw)-gx*sinf(yaw);
     leash_hand[0]=p[1]+dx;leash_hand[1]=p[2]+size*anchors[0][1]+p[7]*dx+p[8]*dz;leash_hand[2]=p[3]+dz;
    }
    if(kind==1 && !rig)fishmonger_apron();
-   if(kind==0 && (identity&(1u<<17)) && (weather==2 || weather==5) &&
-      !rig && pose<14.f && s->people[seed&1].program &&
-      market_choice(seed,22,4)<(weather==5?3u:2u))rain_umbrella(seed,anchors,day);
+   if(gear && s->people[seed&1].program){
+    if(shell)rain_shell(anchors[1],coat,gear==3,pose,day);
+    else rain_umbrella(seed,anchors,day);
+   }
    if(!rig && kind==0 && (identity&32768u)){
     glPushMatrix();glTranslatef(anchors[0][0]+.19f,anchors[0][1]-1.06f,anchors[0][2]-.15f);
     market_flowers();glPopMatrix();
    }
    unsigned hair=market_choice(seed,8,MARKET_HEAD_LOOKS);
-   if(!rig && kind==0 && hair && s->people[seed&1].program){
+   if(!rig && !shell && kind==0 && hair && s->people[seed&1].program){
     static const unsigned cap_dyes[]={0,1,5,6,8,9,15,16};
     const float *locks=market_hair_swatch(seed);
     float face=((int)((seed>>2)&15u)-7)*.009f;
@@ -1696,7 +1759,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   }else if(kind==67){
    const float vest[]={.80f,.90f,.12f};
    float hands[2][3]={{0}};
-   market_person_draw(&s->people[0],0,12.f,vest,0.f,0,hands,NULL,NULL);
+   market_person_draw(&s->people[0],0,12.f,vest,0.f,0,hands,NULL,NULL,0);
    market_panel(0,1.73f,0,.105f,.035f,.11f,.08f,.12f,.18f);
    market_panel(0,1.70f,.08f,.10f,.012f,.08f,.08f,.12f,.18f);
    glPushMatrix();

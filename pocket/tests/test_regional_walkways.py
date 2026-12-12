@@ -65,6 +65,32 @@ class RegionalWalkwayTests(unittest.TestCase):
                 self.assertTrue(walkers)
                 self.assertTrue(all(p[6]&OUTDOOR_WALKER for p in walkers))
 
+    def test_rainwear_is_regional_and_stays_with_the_walker(self):
+        from collections import Counter
+        from pnw.foot_traffic import OUTDOOR_WALKER,UMBRELLA,RAINCOAT,PONCHO,rainwear
+        from pnw.terrain import location
+        def gear(lat,lon,weather):
+            x,z=location('sound',lat,lon)
+            return [rainwear(i|OUTDOOR_WALKER,x,z,WEATHER.index(weather))^(i|OUTDOOR_WALKER)
+                    for i in range(1000)]
+        light=gear(47.25,-122.44,'Showers')
+        heavy=gear(47.25,-122.44,'Downpour')
+        self.assertEqual(light,gear(45.52,-122.68,'Showers'))
+        self.assertEqual(heavy,gear(47.60,-120.66,'Downpour'))
+        for group in (light,heavy):
+            totals=Counter(group)
+            self.assertGreater(totals[RAINCOAT],500)
+            self.assertGreater(totals[PONCHO],100)
+            self.assertTrue(0<totals[UMBRELLA]<100)
+        self.assertTrue(all(not a or a==b for a,b in zip(light,heavy)))
+        for weather,expected in [('Showers',500),('Downpour',750)]:
+            other=Counter(gear(33.52,-86.81,weather))
+            self.assertAlmostEqual(other[UMBRELLA],expected,delta=10)
+            self.assertEqual(set(other),{0,UMBRELLA})
+        for weather in ('Clear','Mist','Snow flurries'):
+            self.assertFalse(any(gear(47.25,-122.44,weather)))
+        self.assertEqual(rainwear(42,0.,0.,WEATHER.index('Downpour')),42)
+
     def test_sidewalk_turn_keeps_the_walker_on_a_continuous_path(self):
         from pnw.foot_traffic import actors
         route=(0,((0,0),(23,0)),(0.,23.))

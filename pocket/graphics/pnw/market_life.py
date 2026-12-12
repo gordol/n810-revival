@@ -3,6 +3,7 @@ from functools import lru_cache
 import math
 import os
 import hashlib
+from pnw.foot_traffic import OUTDOOR_WALKER
 from pnw.pike_market import HEADING,offset
 from pnw.seattle_places import arcade_origin
 
@@ -33,7 +34,7 @@ def plaza_walkers(age,ground):
     for i in range(4):
         _,along,heading,gait,identity=stroll('Seattle Center',i,age,34.+4*i)
         x,z=cx-5.+3.2*i,cz-183+along
-        rows.append((0,x,ground(x,z),z,math.degrees(heading),gait,identity))
+        rows.append((0,x,ground(x,z),z,math.degrees(heading),gait,identity|OUTDOOR_WALKER))
         if i==0:rows.append(leashed_dog(rows[-1],heading,age*6,ground))
     return rows
 
@@ -69,7 +70,7 @@ def street_walkers(age,ground,x,z,wet_time=0.):
                 px,pz=storefront_point(-1+dz,-4.6+lane+dx)
                 _,_,c,s=storefront_frame()
                 heading=math.atan2(c,s)-heading
-            rows.append((0,px,ground(px,pz),pz,math.degrees(heading),gait,identity))
+            rows.append((0,px,ground(px,pz),pz,math.degrees(heading),gait,identity|OUTDOOR_WALKER))
             if key=='overlook' and i==1:
                 rows.append(leashed_dog(rows[-1],heading,age*6,ground))
     return rows

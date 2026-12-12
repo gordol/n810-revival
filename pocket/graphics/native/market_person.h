@@ -121,12 +121,12 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "if(gl_MultiTexCoord0.z>1.5&&gl_MultiTexCoord0.z<2.5){float leg=1.-smoothstep(.49,.78,body.y);"
   "if(pantCut==2||pantCut==4)pos+=n*(.010*leg*smoothstep(.10,.19,body.y));}"
   "if(gl_MultiTexCoord0.z>.5&&gl_MultiTexCoord0.z<1.5){"
-  "if(outfit==3||outfit==6)pos+=n*.013;"
+  "if(outfit==3||outfit==6||outfit==12)pos+=n*.013;"
   "if(outfit==8||outfit==9)pos+=n*(outfit==8?.012:.018);"
   "if(outfit==10)pos+=n*(.021+.008*cos(body.y*78.));"
   "if(outfit==4)pos+=n*.024*(1.-smoothstep(.15,.22,abs(body.x)));}"
   "float tile=floor(gl_MultiTexCoord0.x*4.)+4.*floor(gl_MultiTexCoord0.y*4.);"
-  "if(outfit>=8 && outfit<=10 && tile==skinTile && body.y>.82 && body.y<1.40 && abs(body.x)>.105)pos+=n*.009;"
+  "if(((outfit>=8 && outfit<=10)||outfit==12) && tile==skinTile && body.y>.82 && body.y<1.40 && abs(body.x)>.105)pos+=n*.009;"
   "light=.89+.62*max(0.,dot(normalize(gl_NormalMatrix*n),normalize(gl_LightSource[0].position.xyz)))+.14*n.y;"
   "if(fallen!=0){vec2 p=pos.yz;int k=body.x>0.?5:3;int e=body.x>0.?9:7;"
   "vec2 leg=mix(bone(p,k,k+1,.47,.02,.09,0.),bone(p,0,k,.90,0.,.47,.02),smoothstep(.41,.53,body.y));"
@@ -161,7 +161,11 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "if(outfit==10){float wave=.5+.5*cos(78.*y+2.5*x);paint*=.74+.31*wave;"
   "paint=mix(paint,vec3(.70,.66,.61),front*(1.-smoothstep(.002,.005+seam,x)));}"
   "if(outfit==11){float bib=(1.-smoothstep(.116,.127,x))*(1.-smoothstep(1.25,1.27,y));"
-  "float straps=1.-smoothstep(.013,.022,abs(x-.091));paint=mix(paint,c.r*vec3(.27,.39,.48),max(bib,straps));}}"
+  "float straps=1.-smoothstep(.013,.022,abs(x-.091));paint=mix(paint,c.r*vec3(.27,.39,.48),max(bib,straps));}"
+  "if(outfit==12){float zipper=front*(1.-smoothstep(.004,.006+seam,x));"
+  "float tape=1.-smoothstep(.006,.009+seam,abs(y-1.24-.28*x));"
+  "paint=mix(coat*(.82+.14*smoothstep(1.24,1.27,y-.28*x)),vec3(.69,.72,.70),.72*tape);"
+  "paint=mix(paint,vec3(.09,.12,.13),zipper);}}"
   "if(uv.z>1.5 && uv.z<2.5){float y=body.y,x=abs(body.x);"
   "if(pantCut==1)paint=mix(paint,vec3(.66,.66,.63)*c.r,.32*exp(-52.*(y-.49)*(y-.49)));"
   "if(pantCut==2){float pocket=smoothstep(.15,.17,x)*smoothstep(.52,.53,y)*(1.-smoothstep(.69,.70,y));paint*=1.-.32*pocket;}"
@@ -183,7 +187,7 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "paint=c.rgb*(target/reference);}"
   // Maya's base top leaves her arms bare. Extend the outer garment onto the
   // animated arm surface down to the wrist, keeping hands, face and neck free.
-  "if(tile==skinTile && outfit>=8 && outfit<=10 && abs(body.x)>.105 && body.y>.82 && body.y<1.40){"
+  "if(tile==skinTile && ((outfit>=8 && outfit<=10)||outfit==12) && abs(body.x)>.105 && body.y>.82 && body.y<1.40){"
   "float cuff=smoothstep(.82,.835,body.y);vec3 sleeve=coat*(.78+.15*smoothstep(.855,.871,body.y));"
   "if(outfit==10)sleeve*=.82+.18*cos(78.*body.y);if(outfit==9)sleeve=mix(sleeve,vec3(.78,.72,.60),.78*smoothstep(1.26,1.28,body.y));"
   "paint=mix(paint,sleeve,cuff);}"
@@ -230,7 +234,7 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
  return 0;
 }
 
-static void market_person_draw(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion,const float *rig){
+static void market_person_draw(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion,const float *rig,int shell){
  if(!model->program)return;
  /* Strides wrap. The standing keys share planted feet. A throw or
     catch starts from its own resting stance; pose 18 settles from a stride. */
@@ -324,9 +328,9 @@ static void market_person_draw(struct posed_person *model,int kind,float pose,co
   glUniform3fv(glGetUniformLocation(model->program,"ankle[0]"),2,&ankles[0][0]);
  }
  glUniform1f(glGetUniformLocation(model->program,"blend"),weight);
- glUniform1i(glGetUniformLocation(model->program,"outfit"),kind==1?0:market_choice(identity,1,12));
+ glUniform1i(glGetUniformLocation(model->program,"outfit"),shell?12:kind==1?0:market_choice(identity,1,12));
  glUniform1f(glGetUniformLocation(model->program,"complexion"),market_choice(identity,7,16)/15.f);
- glUniform1i(glGetUniformLocation(model->program,"hair"),kind==0 && anchors?market_choice(identity,8,MARKET_HEAD_LOOKS):0);
+ glUniform1i(glGetUniformLocation(model->program,"hair"),shell?1:kind==0 && anchors?market_choice(identity,8,MARKET_HEAD_LOOKS):0);
  glUniform1f(glGetUniformLocation(model->program,"skinTile"),(float)model->skin_tile);
  glUniform3fv(glGetUniformLocation(model->program,"hairColor"),1,market_hair_swatch(identity));
  int shopper=kind==0 && anchors;
@@ -338,8 +342,8 @@ static void market_person_draw(struct posed_person *model,int kind,float pose,co
              shopper?((int)market_choice(identity,15,101)-31)/62.f:0.f,
              shopper?((int)market_choice(identity,16,101)-46)/96.f:0.f);
  glUniform1i(glGetUniformLocation(model->program,"glasses"),shopper?market_choice(identity,17,6):0);
- glUniform1i(glGetUniformLocation(model->program,"wristwatch"),shopper && market_choice(identity,19,4)==0);
- glUniform1i(glGetUniformLocation(model->program,"necklace"),shopper?market_choice(identity,18,5)%3:0);
+ glUniform1i(glGetUniformLocation(model->program,"wristwatch"),shopper && !shell && market_choice(identity,19,4)==0);
+ glUniform1i(glGetUniformLocation(model->program,"necklace"),shopper && !shell?market_choice(identity,18,5)%3:0);
  glUniform1f(glGetUniformLocation(model->program,"face"),face);
  glUniform1i(glGetUniformLocation(model->program,"pantCut"),market_choice(identity,3,6));
  glUniform1i(glGetUniformLocation(model->program,"shoeCut"),market_choice(identity,5,6));

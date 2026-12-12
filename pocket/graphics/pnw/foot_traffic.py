@@ -103,6 +103,32 @@ def destination_paths(path,tx,tz):
 OUTDOOR_WALKER=1<<17
 WALK_RANGE=135.
 
+# Bits 18-19 are render-only. Leave the simulated contact identity intact.
+UMBRELLA,RAINCOAT,PONCHO=1<<18,2<<18,3<<18
+
+
+@lru_cache(maxsize=1)
+def northwest_bounds():
+    from pnw.terrain import location
+    # Approximate the Pacific Northwest in the shared regional projection.
+    return location('sound',42.,-128.),location('sound',51.,-116.)
+
+
+def rainwear(identity,x,z,weather):
+    """Choose gear from the walker seed, independent of camera and gait."""
+    if weather not in (2,5) or not identity & OUTDOOR_WALKER:return identity
+    (west,south),(east,north)=northwest_bounds()
+    roll=(((identity & 32767)*40503+17311)&65535)/65536.
+    heavy=weather==5
+    if west<=x<=east and south<=z<=north:
+        # Keep existing umbrellas open and keep coats on as rain intensifies.
+        if roll<(.08 if heavy else .04):return identity|UMBRELLA
+        if roll<.08:return identity
+        if roll<.25:return identity|PONCHO
+        if heavy or roll<.86:return identity|RAINCOAT
+    elif roll<(.75 if heavy else .50):return identity|UMBRELLA
+    return identity
+
 
 class WalkingRoutes(tuple):
     """Build on the scenery worker. A frame only visits routes near its cell."""

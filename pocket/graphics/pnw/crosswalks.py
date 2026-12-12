@@ -1,6 +1,7 @@
 """Pedestrian trips across the same zebra stripes drawn by the street mesh."""
 from functools import lru_cache
 import math
+from pnw.foot_traffic import OUTDOOR_WALKER
 from pnw.market_life import shopper
 from pnw.seattle_places import street_lines
 
@@ -103,7 +104,7 @@ def pedestrian_trip(row,age,signals,ground,fixtures=None,raining=False):
         returning=remaining*speed<=distance
         yaw=math.degrees(bearing)+(180 if returning else 0)
         pose=(distance*(-1 if returning else 1)*12/1.1)%12 if distance<17.+identity%9 else 12.5
-    walker=(0,px,ground(px,pz)+.13,pz,yaw,pose,identity)
+    walker=(0,px,ground(px,pz)+.13,pz,yaw,pose,identity|OUTDOOR_WALKER)
     # Reserve the crossing while a pedestrian waits and walks. Approaching
     # traffic on this street can brake before the first step off the curb.
     stop=(x,z,bearing,None,level) if t<start+duration else None

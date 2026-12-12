@@ -23,6 +23,7 @@ from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understo
 from pnw import fremont_troll, market_visit, town_walk
 from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,MAX_DRIVE_STEP,traffic_step,vehicle_type,vehicle_paint,mirror_alerts,spray_flags
 from pnw.locomotion import FootGait
+from pnw.foot_traffic import rainwear
 from pnw.winter_gear import WinterGear
 from pnw import coastal_sites, ferries, rail
 from pnw.outings import AIRCRAFT,AIR_SPORTS,start_sport,HANGAR,BAYS,ExploreMenu,PauseMenu,regional_vehicle
@@ -4201,6 +4202,8 @@ class RainierView:
                     slopes=(.22*self.gait.weight*math.sin(self.gait.phase*math.tau/12),0.)
                 if pose[0]==8 and self.outing in ferries.SERVICES:
                     slopes=(ferries.SERVICES[self.outing].wake(self.ride_time),0.)
+                if pose[0]==0 and pose[5]<14 and self.weather in (2,5):
+                    pose=(*pose[:6],rainwear(int(pose[6]),pose[1],pose[3],self.weather))
                 packed.extend((*pose,*slopes))
             market=(C.c_float*len(packed))(*packed)
         if sound_region and not deep and spans and self.neighborhood and self.outing not in market_visit.FLOORS:
