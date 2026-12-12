@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 pocket = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(pocket/'graphics'), str(pocket/'shell'), str(pocket/'tools')]
+sys.path[:0] = [str(pocket/'tests'), str(pocket/'graphics'), str(pocket/'shell'), str(pocket/'tools')]
 from pnw.outings import StreetRide
 from pnw.planned_trip import PlannedTrip
 from pnw.scene import RainierView
@@ -17,6 +17,22 @@ from pnw.vehicle_impact import Body
 
 
 class TripTests(unittest.TestCase):
+    def test_frame_sample_reports_the_work_in_the_longest_interval(self):
+        from integration.road_trip import FrameSample
+        frames=FrameSample()
+        frames.record(.8,1.,(800,480))
+        self.assertEqual(frames.report(),{'intervals':0})
+        frames.poll_time=.025
+        frames.record(1.03,1.06,(800,480))
+        frames.record(1.061,1.10,(800,480))
+        result=frames.report()
+        self.assertEqual(result['over_50_ms'],1)
+        self.assertEqual(result['interval_ms']['p99'],60.)
+        self.assertEqual(result['longest_frame_present_ms'],30.)
+        self.assertEqual(result['longest_frame_poll_ms'],25.)
+        self.assertEqual(result['present_ms']['max'],39.)
+
+
     def test_sports_car_rounds_long_road_junction_in_its_receiving_lane(self):
         import math
         from pnw.road_autopilot import RouteDriver

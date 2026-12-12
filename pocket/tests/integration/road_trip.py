@@ -1,5 +1,8 @@
 """Run a prepared road trip unattended and report arrival, a stall or a disabled car."""
 import argparse
+from array import array
+from contextlib import ExitStack
+import gc
 import json
 import math
 from pathlib import Path
@@ -37,6 +40,53 @@ def wrong_road_level(road, terrain, wheel_height):
     return None
 
 
+class FrameSample:
+    """Time completed presentations during a trip, including streaming stalls."""
+    def __init__(self):
+        self.last = self.collection_start = None
+        self.frame = array("d")
+        self.present = array("d")
+        self.update = array("d")
+        self.poll_time = 0.
+        self.gc_max = {}
+        self.size = None
+
+    def collection(self, phase, info):
+        if self.last is None:
+            return
+        if phase == "start":
+            self.collection_start = time.monotonic()
+        elif self.collection_start is not None:
+            elapsed = 1000 * (time.monotonic() - self.collection_start)
+            generation = info["generation"]
+            self.gc_max[generation] = max(self.gc_max.get(generation, 0.), round(elapsed, 2))
+            self.collection_start = None
+
+    def record(self, before, after, size):
+        if self.last is not None:
+            self.frame.append(1000 * (after - self.last))
+            self.present.append(1000 * (after - before))
+            self.update.append(1000 * self.poll_time)
+        self.size = size
+        self.last = after
+        self.poll_time = 0.
+
+    def report(self):
+        if not self.frame:
+            return {"intervals": 0}
+        def summary(values):
+            data = sorted(values)
+            return {name: round(data[math.ceil(len(data) * p) - 1], 2)
+                    for name, p in (("p50", .5), ("p95", .95), ("p99", .99), ("max", 1.))}
+        peak = self.frame.index(max(self.frame))
+        return dict(intervals=len(self.frame), seconds=round(sum(self.frame)/1000, 3),
+                    last_canvas_px=self.size, interval_ms=summary(self.frame),
+                    present_ms=summary(self.present), poll_ms=summary(self.update),
+                    longest_frame_poll_ms=round(self.update[peak], 2),
+                    longest_frame_present_ms=round(self.present[peak], 2),
+                    gc_max_ms=self.gc_max, over_50_ms=sum(ms>50 for ms in self.frame))
+
+
 def main():
     graphics = Path(__file__).resolve().parents[2] / "graphics"
     subprocess.run([sys.executable, str(graphics / "build.py"), "--runtime-only"], check=True)
@@ -48,7 +98,10 @@ def main():
     options = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     options.add_argument("--verify-lighting", choices=("Low", "Auto", "High"))
     options.add_argument("--verify-night", action="store_true")
+    options.add_argument("--verify-frames", action="store_true",
+                         help="report presentation intervals, update time and longest GC pauses in ms")
     settings, rest = options.parse_known_args()
+    frames = FrameSample() if settings.verify_frames else None
     sys.argv[1:] = rest
     poll = RainierView.poll
     anchor = started = wall_started = last_progress = None
@@ -61,7 +114,11 @@ def main():
         if settings.verify_night:
             view.time_mode = 2
         try:
+            if frames:
+                before = time.monotonic()
             poll(view, owner)
+            if frames:
+                frames.poll_time += time.monotonic() - before
         except Exception:
             traceback.print_exc()
             raise SystemExit("Road trip failed during the scene update")
@@ -100,10 +157,23 @@ def main():
                               achieved_rate=round(simulated / elapsed, 2) if elapsed > 0 else None,
                               simulated_seconds=round(simulated, 1),
                               longest_stop_seconds=round(longest_stop, 1),
-                              damage=round(road.damage, 4), **(level_error or {}))), flush=True)
+                              damage=round(road.damage, 4), **(level_error or {}),
+                              **({"frames": frames.report()} if frames else {}))), flush=True)
         raise SystemExit(0 if result == "arrived" else 1)
 
-    with tempfile.TemporaryDirectory() as state, patch.object(RainierView, "poll", observe):
+    with tempfile.TemporaryDirectory() as state, patch.object(RainierView, "poll", observe), ExitStack() as stack:
+        if frames:
+            present = run.shared.Platform.present
+            def timed_present(platform, complete):
+                before = time.monotonic()
+                rendered = present(platform, complete)
+                if rendered and started is not None:
+                    columns, rows = platform.renderer.size
+                    frames.record(before, time.monotonic(), (columns*8, rows*16))
+                return rendered
+            stack.enter_context(patch.object(run.shared.Platform, "present", timed_present))
+            gc.callbacks.append(frames.collection)
+            stack.callback(gc.callbacks.remove, frames.collection)
         sys.argv.extend(["--state", state])
         run.main()
     raise SystemExit("Road trip closed before arrival")
