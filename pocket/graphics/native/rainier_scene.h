@@ -549,8 +549,16 @@ static GLuint river_bloom_program(void){
   "vec3 glint(vec3 p,vec3 normal){vec3 ray=reflect(normalize(p),normal);"
   "float t=.40;for(int i=0;i<7;i++){vec3 q=p+t*ray;if(q.z>=-.2)break;"
   "vec2 hit=project(q)-jitter.xy;if(any(lessThan(hit,vec2(.001)))||any(greaterThan(hit,vec2(.999))))break;"
-  "float gap=-q.z-depthAt(hit);if(gap>=0.){if(gap<.24+t*.38){vec3 c=texture2D(scene,hit).rgb;"
-  "return c*smoothstep(.18,.75,max(c.r,max(c.g,c.b)))*(1.-smoothstep(8.,32.,t));}break;}t*=2.;}return vec3(0.);}"
+  "float gap=-q.z-depthAt(hit);if(gap>=0.){float limit=.24+t*.38;if(gap<limit){"
+  // Rough asphalt spreads a reflected lamp most along the road. Jitter the
+  // hit within a narrow vertical cone, keeping the seven-step depth budget.
+  "vec2 cell=floor(gl_FragCoord.xy);"
+  "float grain=fract(52.982*fract(dot(cell,vec2(.06711,.005837))))-.5;"
+  "vec2 spread=vec2(.004,.024)*clamp(t/max(1.,-q.z),.15,1.);"
+  "vec2 center=hit+grain*spread;"
+  "vec3 c=.5*texture2D(scene,center).rgb+.25*(texture2D(scene,center+spread).rgb+texture2D(scene,center-spread).rgb);"
+  "float fade=(1.-smoothstep(.55*limit,limit,gap))*(1.-smoothstep(8.,32.,t));"
+  "return c*smoothstep(.18,.75,max(c.r,max(c.g,c.b)))*fade;}break;}t*=2.;}return vec3(0.);}"
   "vec3 bright(vec3 c){return c*smoothstep(.70,.99,max(c.r,max(c.g,c.b)));}"
   "void main(){vec2 px=stepUV;vec3 center=texture2D(scene,uv).rgb;"
   "vec3 left=texture2D(scene,uv-vec2(px.x,0.)).rgb,right=texture2D(scene,uv+vec2(px.x,0.)).rgb;"
