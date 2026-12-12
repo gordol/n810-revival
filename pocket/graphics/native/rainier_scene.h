@@ -2095,7 +2095,13 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  /* Discard batches behind the dashboard before vertex processing.
   * Retain a generous guard band for subpixel jitter and post-filtering. */
  float bottom=crop?fminf(1.f,2.f*(drawn_rows+4)/rh-1.f):1.f;
- struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,(float)(wide/.2),(float)(half/.2),bottom,far_clip);
+ /* Dense fog uses the same horizon colour for the sky and distant
+  * surfaces. Beyond seven optical depths less than 0.1% remains.
+  * Only cull whole batches. Keep projection and history depth unchanged. */
+ float draw_distance=far_clip;
+ if(weather==4 && lens==-2 && !photo && !(aircraft && aircraft[0]==15.f))
+  draw_distance=fminf(far_clip,7.f/density);
+ struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,(float)(wide/.2),(float)(half/.2),bottom,draw_distance);
  float padding=fmaxf(s->survey_extent[0],s->survey_extent[1]);
  /* An enclosed bore supplies its own complete road and lining mesh. */
  int exterior=lens!=-2 || omit_first || omit_end!=terrain_count;
