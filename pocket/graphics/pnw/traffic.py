@@ -534,7 +534,7 @@ def motorway_warnings(network,by_cell,approaches):
         receiving=network[outgoing]
         if not receiving.motorway:continue
         old=route[0][-1]
-        new=receiving[0][bisect_left(receiving[1],entry)]
+        new=receiving[0][min(len(receiving[0])-1,bisect_left(receiving[1],entry))]
         if old[2]*new[2]+old[3]*new[3]<.7:continue
         if not entry:
             feeders.setdefault(outgoing,[]).append(direction)
@@ -630,6 +630,27 @@ def prepare_window(path,extent):
                 runs.append((start,end))
             sections.append((direction,route,runs))
     return network,by_cell,sections,frozenset(network)
+
+
+def window_with_junctions(path,extent,*,previous_keys):
+    # Run the fork searches and warning-sign placement on the same worker
+    # that read the road tiles. Only one window request is in flight.
+    prepared=prepare_window(path,extent)
+    network,by_cell,_,keys=prepared
+    if keys==previous_keys:return prepared,None
+    entrances=fork_entrances(network,by_cell)
+    approaches=merge_approaches(network,by_cell)
+    return prepared,(entrances,approaches,motorway_warnings(network,by_cell,approaches))
+
+
+def merge_clearance(speed,leader,follower):
+    # Check the projected bumper gaps through one lane of lateral travel.
+    # A fast car closing on a slow queue needs room to brake after joining.
+    duration=3.6/2.2
+    closing=max(0.,speed-leader)
+    front=max(9.,speed*1.1,3.+closing*duration+closing**2/12.)
+    rear=max(8.,follower*1.2+(follower-speed)*duration)
+    return front,rear
 
 
 def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,clearance):
@@ -747,14 +768,13 @@ class Traffic:
         self.window=None
         self.yielding=set()
 
-    def install_window(self,window,prepared):
+    def install_window(self,window,result):
+        prepared,junctions=result
         self.parked_projections.clear()
         self.network,self.by_cell,self.sections,keys=prepared
-        if keys!=self.network_keys:
+        if junctions is not None:
             self.turns.clear()
-            self.entrances=fork_entrances(self.network,self.by_cell)
-            self.approaches=merge_approaches(self.network,self.by_cell)
-            self.merge_signs=motorway_warnings(self.network,self.by_cell,self.approaches)
+            self.entrances,self.approaches,self.merge_signs=junctions
         self.network_keys=keys
         self.window=window
 
@@ -855,7 +875,8 @@ class Traffic:
         window=path,extent
         if window!=self.window:
             if self.submit is None:
-                self.install_window(window,prepare_window(*window))
+                keys=self.network_keys if self.window and self.window[0]==path else None
+                self.install_window(window,window_with_junctions(*window,previous_keys=keys))
             else:
                 if self.pending and self.pending.done():
                     prepared=self.pending.result()
@@ -866,7 +887,9 @@ class Traffic:
                         self.install_window(self.requested,prepared)
                 if self.pending is None and self.window!=window:
                     self.requested=window
-                    self.pending=self.submit(prepare_window,*window)
+                    # Reuse derived geometry only within a single map pack.
+                    keys=self.network_keys if self.window and self.window[0]==path else None
+                    self.pending=self.submit(partial(window_with_junctions,previous_keys=keys),*window)
         network=self.network
         def departure(direction,route,lane):
             if direction not in self.turns:
@@ -1429,7 +1452,7 @@ class Traffic:
                                 if turn and turn_at==ends[-1] and not self.turns[direction][2]:
                                     receiving,entry=turn
                                     other=network[receiving]
-                                    first=other[0][bisect_left(other[1],entry)]
+                                    first=other[0][min(len(other[0])-1,bisect_left(other[1],entry))]
                                     if (0<through_count(first)<lane_count and entry==0.
                                             and spans[-1][2]*first[2]+spans[-1][3]*first[3]>.94):
                                         available=min(available,through_count(first))
@@ -1447,15 +1470,15 @@ class Traffic:
                                 if at<=turn_at<=at+horizon:allowed=False
                             if allowed and control_clearance>horizon:
                                 other_gap,other_speed,rear,rear_speed=occupied.gaps(key,other_lane,at,length)
-                                rear_room=max(8.,rear_speed*1.2+(rear_speed-speed)*1.5)
-                                room=other_gap>max(9.,speed*1.1) and rear>rear_room
+                                front_room,rear_room=merge_clearance(speed,other_speed,rear_speed)
+                                room=other_gap>front_room and rear>rear_room
                                 if passing:
                                     useful=directed or other_gap>front+5. or other_speed>front_speed+1. or player_ahead
                                 else:
                                     useful=merging_right or (front>horizon and other_gap>max(horizon,(cruise-other_speed)*5.))
                                 if obstacle_on_level and abs(across-(lane_offset(other_lane)-lateral))<2.1:
                                     room=room and abs(along)>horizon
-                                if merging_right and other_gap>max(9.,speed*1.1) and rear<=rear_room:
+                                if merging_right and other_gap>front_room and rear<=rear_room:
                                     occupied.request_gap(direction,other_lane,at,length,speed)
                                 if room and useful:
                                     current_lane=other_lane

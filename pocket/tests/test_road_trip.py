@@ -220,6 +220,18 @@ class TripTests(unittest.TestCase):
         road.toggle_autopilot()
         self.assertAlmostEqual(view.advance_trip(None,.1,0.),.1)
 
+    def test_fast_forward_yields_to_input_when_traffic_exhausts_the_budget(self):
+        view=RainierView(None)
+        view.road=road=StreetRide('car',planned=True)
+        road.start_trip(PlannedTrip('Town',[(0,0,0),(10,0,100)],12.))
+        ticks=[]
+        view.advance_driver=lambda owner,dt:ticks.append(dt)
+        with patch('pnw.scene.time.monotonic',side_effect=(0.,.042)):
+            elapsed=view.advance_trip(None,.125,0.)
+        self.assertEqual(len(ticks),2)
+        self.assertAlmostEqual(elapsed,.1)
+        self.assertAlmostEqual(view.trip_backlog[1],1.4)
+
     def test_hud_reports_elapsed_simulation_time_including_slow_frames(self):
         road=StreetRide('car')
         road.start_trip(PlannedTrip('Park',[(0,0,0),(20,0,150)],30.))

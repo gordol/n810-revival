@@ -2657,13 +2657,16 @@ class RainierView:
         requested=min(MAX_TRIP_FRAME_SECONDS,elapsed*road.simulation_rate)
         # Repay a hitch one collision step at a time as spare capacity returns.
         duration=min(MAX_TRIP_FRAME_SECONDS,requested+min(owed,requested,TRIP_COLLISION_STEP))
+        # Under load yield accelerated playback to rendering and input
+        # sooner. Keep the same substeps, queue, and real-time catch-up.
+        minimum_steps=2 if road.simulation_rate>1. else 8
         deadline=time.monotonic()+.03
         steps=max(1,math.ceil(duration/TRIP_COLLISION_STEP))
         dt=duration/steps
         previous_age=self.age
         driven=0.
         for step in range(steps):
-            if step>=8 and time.monotonic()>=deadline:break
+            if step>=minimum_steps and time.monotonic()>=deadline:break
             driven+=dt
             self.age=start_age+driven
             x,z=road.x,road.z

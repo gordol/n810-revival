@@ -948,6 +948,29 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertIsNone(truck.autopilot)
         self.assertGreater(truck.steer, 0.)
 
+    def test_merge_clearance_accounts_for_closing_speed(self):
+        normal=traffic.merge_clearance(25.,25.,25.)
+        self.assertGreater(traffic.merge_clearance(25.,2.,25.)[0],normal[0]+25.)
+        self.assertGreater(traffic.merge_clearance(25.,25.,32.)[1],normal[1]+10.)
+        self.assertEqual(traffic.merge_clearance(0.,math.inf,0.),(9.,8.))
+
+    def test_worker_prepares_junctions_and_only_reuses_same_map(self):
+        from concurrent.futures import Future
+        jobs=[]
+        def submit(fn,*args):
+            future=Future()
+            jobs.append(lambda:future.set_result(fn(*args)))
+            return future
+        sim=traffic.Traffic(submit)
+        with patch.object(traffic,'prepare_window',return_value=({}, {}, [], frozenset())), \
+             patch.object(traffic,'motorway_warnings',return_value=()) as signs:
+            for x,path,count in ((0.,'a',1),(256.,'a',1),(256.,'b',2)):
+                sim.update(x,0.,0.,100.,scenery_path=path)
+                jobs.pop()()
+                self.assertEqual(signs.call_count,count)
+                sim.update(x,0.,.05,100.,scenery_path=path)
+                self.assertEqual(signs.call_count,count)
+
     def test_streaming_keeps_last_window_and_discards_obsolete_requests(self):
         from concurrent.futures import Future
         requests=[]
@@ -956,7 +979,7 @@ class TrafficDriveTests(unittest.TestCase):
             requests.append((extent,job))
             return job
         sim=traffic.Traffic(submit)
-        empty=({}, {}, [], frozenset())
+        empty=({}, {}, [], frozenset()),({}, {}, ())
         sim.update(0,0,0,100)
         sim.update(0,0,.1,100)
         self.assertEqual(len(requests),1)
