@@ -5,6 +5,7 @@ import json
 import math
 import sqlite3
 import zlib
+from typing import NamedTuple
 
 
 @lru_cache(maxsize=48)
@@ -42,6 +43,42 @@ def journey(path,way,points):
     return route,distances
 
 
+class Visit(NamedTuple):
+    x: float
+    z: float
+    wait: float
+
+
+def approach(line,k,place):
+    """Follow the mapped path away from the entrance, including its bends."""
+    a,b=line[k:k+2]
+    if math.dist(a,place)>math.dist(b,place):
+        points=range(k+1,-1,-1)
+    else:
+        points=range(k,len(line))
+    # Start opposite the destination, even on a long straight segment.
+    # Keep enough of the approach for a short walk and the return turn.
+    a,b=line[points[0]],line[points[1]]
+    dx,dz=b[0]-a[0],b[1]-a[1]
+    length=math.hypot(dx,dz)
+    along=((place[0]-a[0])*dx+(place[1]-a[1])*dz)/length
+    t=max(0.,min(length-15.,along))/length
+    route=[(a[0]+dx*t,a[1]+dz*t)]
+    ends=[0.]
+    for i in points[1:]:
+        step=math.dist(route[-1],line[i])
+        if step<.01:continue
+        if len(route)>1 and math.dist(line[i],place)<math.dist(route[0],place):break
+        if ends[-1]+step>=120:
+            t=(120-ends[-1])/step
+            route.append(tuple(a+t*(b-a) for a,b in zip(route[-1],line[i])))
+            ends.append(120.)
+            break
+        route.append(line[i])
+        ends.append(ends[-1]+step)
+    return tuple(route),tuple(ends)
+
+
 @lru_cache(maxsize=48)
 def destination_paths(path,tx,tz):
     """Short public walking routes near mapped entrances, owned by one tile."""
@@ -63,7 +100,7 @@ def destination_paths(path,tx,tz):
             radius=110 if terminal else 45
             for i in range(math.floor((x-radius)/96),math.floor((x+radius)/96)+1):
                 for j in range(math.floor((z-radius)/96),math.floor((z+radius)/96)+1):
-                    sites[i,j].append((x,z,radius,terminal))
+                    sites[i,j].append((x,z,radius,terminal,category))
     if not sites:return ()
     blocks={}
     for way,kind,line in tile(path,tx,tz):
@@ -73,28 +110,34 @@ def destination_paths(path,tx,tz):
             if length<15:continue
             x,z=(a[0]+b[0])/2,(a[1]+b[1])/2
             if (math.floor(x/512),math.floor(z/512))!=(tx,tz):continue
-            close=[(terminal,math.dist((u,v),(x,z)),u,v) for u,v,r,terminal in
+            close=[(terminal,math.dist((u,v),(x,z)),u,v,category) for u,v,r,terminal,category in
                    sites.get((math.floor(x/96),math.floor(z/96)),()) if math.dist((u,v),(x,z))<=r]
             if not close:continue
-            terminal,distance,u,v=min(close,key=lambda item:(not item[0],item[1]))
-            if math.dist(a,(u,v))>math.dist(b,(u,v)):a,b=b,a
+            close.sort(key=lambda item:(not item[0],item[1]))
+            terminal,distance=close[0][:2]
             block=math.floor(x/64),math.floor(z/64)
             rank=(not terminal,-min(5,len(close)),distance,-length,way,k)
             if block not in blocks or rank<blocks[block][0]:
-                blocks[block]=(rank,way,k,a,b,length,terminal,3 if terminal else min(3,len(close)))
+                blocks[block]=(rank,way,k,line,close)
     routes=[]
-    for _,way,k,a,b,length,terminal,count in blocks.values():
-        wave=()
+    for _,way,k,line,close in blocks.values():
+        terminal=close[0][0]
         if terminal:
             from pnw.ferries import SERVICES
-            services=tuple((key,end) for key,service in SERVICES.items() for end in (0,1)
-                           if math.dist(a,service.landside(end)[:2])<190)
-            wave=(services,)
-        for i in range(count):
+            u,v=close[0][2:4]
+            points,ends=approach(line,k,(u,v))
+            stop=tuple((key,end) for key,service in SERVICES.items() for end in (0,1)
+                       if math.dist(points[0],service.landside(end)[:2])<190)
+        for i in range(3 if terminal else min(3,len(close))):
+            if not terminal:
+                _,_,u,v,category=close[i]
+                points,ends=approach(line,k,(u,v))
+                wait=35 if category in ('amenity=restaurant','tourism=museum','amenity=theatre') else 12
+                stop=Visit(u,v,wait)
             # Pair the way and segment without colliding with ordinary positive way IDs.
             pair=way+k
             identity=-1-4*(pair*(pair+1)//2+k)-i
-            routes.append((identity,(a,b),(0.,length),*wave))
+            routes.append((identity,points,ends,stop))
     return tuple(routes)
 
 
@@ -178,17 +221,29 @@ def actors(x,z,age,ground,path=None,routes=None,sailing=None):
     if routes is None:routes=neighborhood_routes(path,math.floor(x/512),math.floor(z/512))
     if isinstance(routes,WalkingRoutes):routes=routes.nearby(x,z)
     walkers=[]
-    for way,line,ends,*wave in routes:
-        if way<0 and (max(line[0][0],line[-1][0])<x-136 or min(line[0][0],line[-1][0])>x+136
-                      or max(line[0][1],line[-1][1])<z-136 or min(line[0][1],line[-1][1])>z+136):continue
+    for route in routes:
+        way,line,ends=route[:3]
+        if way<0 and len(line)==2 and (
+                max(line[0][0],line[-1][0])<x-136 or min(line[0][0],line[-1][0])>x+136
+                or max(line[0][1],line[-1][1])<z-136 or min(line[0][1],line[-1][1])>z+136):continue
+        extra=route[3] if len(route)>3 else None
+        visit=extra if isinstance(extra,Visit) else None
+        wave=None if visit else extra
         length=ends[-1]
         if length<14:continue
         speed=1.15+(way%19)*.025
-        walking=length/speed
+        # Shoppers sharing an approach need separate places to stand at both
+        # ends. Shorten their walk so the feet stop when they reach the spot.
+        inset=((-1-way)%4)*1.35 if visit else 0.
+        travel=length-2*inset
+        walking=travel/speed
         dwell=6+way%13
         half=walking+dwell
-        clock=(age+(way*2654435761)%65521)%(2*half)
-        if wave:
+        # Wait longer at a destination than at the far end. The cycle can
+        # be sampled directly even when the player returns from another tile.
+        stop=visit.wait if visit else 0.
+        clock=(age+(way*2654435761)%65521)%(2*half+stop)
+        if wave is not None:
             # Travellers wait at the terminal end, then walk out in small groups.
             # An active sailing uses its arrival clock at the matching port.
             member=(-1-way)%4
@@ -196,16 +251,17 @@ def actors(x,z,age,ground,path=None,routes=None,sailing=None):
             clock=(age+group%31-member*1.5)%(2*half)
             if sailing:
                 from pnw.ferries import SERVICES,DOCK_TIME
-                for key,end in wave[0]:
+                for key,end in wave:
                     if key==sailing[0]:
                         leg=SERVICES[key].crossing+DOCK_TIME
                         elapsed=(sailing[1]-end*leg)%(2*leg)
                         clock=min(2*half-1e-6,max(0.,elapsed-member*1.5))
                         break
         direction=1 if clock<half else -1
-        progress=min(length,(clock%half)*speed)
-        at=progress if direction==1 else length-progress
-        if wave:
+        phase=clock if direction==1 else clock-half
+        progress=min(travel,phase*speed)
+        at=inset+progress if direction==1 else length-inset-progress
+        if wave is not None:
             # Keep waiting passengers apart on a narrow approach at both ends.
             at=max(member*1.35,min(length-member*1.35,at))
         k=min(len(line)-2,bisect_right(ends,at)-1)
@@ -213,17 +269,40 @@ def actors(x,z,age,ground,path=None,routes=None,sailing=None):
         span=math.hypot(dx,dz)
         if span<.01:continue
         dx/=span;dz/=span
+        cx,cz=u+dx*(at-ends[k]),v+dz*(at-ends[k])
+        if abs(cx-x)>WALK_RANGE+1 or abs(cz-z)>WALK_RANGE+1:continue
         # Turn on the spot before setting out in the opposite direction.
         # Ease across the path during the turn instead of jumping 64 cm.
-        turn=max(0.,min(1.,(clock%half-half+1.2)/1.2))
+        duration=half if direction==1 else half+stop
+        turn=max(0.,min(1.,(phase-duration+1.2)/1.2))
         turn=turn*turn*(3.-2.*turn)
+        # Blend the walking direction across corners. The centre stays on
+        # the mapped path and the lateral offset follows the turn continuously.
+        angle=math.atan2(dx,dz)
+        bend=min(1.,span*.5)
+        if k and at-ends[k]<bend:
+            other=math.atan2(u-line[k-1][0],v-line[k-1][1])
+            blend=.5*(1.-(at-ends[k])/bend)
+            angle-=((angle-other+math.pi)%math.tau-math.pi)*blend
+        elif k+2<len(line) and ends[k+1]-at<bend:
+            other=math.atan2(line[k+2][0]-line[k+1][0],line[k+2][1]-line[k+1][1])
+            blend=.5*(1.-(ends[k+1]-at)/bend)
+            angle+=((other-angle+math.pi)%math.tau-math.pi)*blend
         offset=direction*(1.-2.*turn)*.32
-        u+=dx*(at-ends[k])+offset*dz
-        v+=dz*(at-ends[k])-offset*dx
+        u=cx+offset*math.cos(angle)
+        v=cz-offset*math.sin(angle)
         distance=math.hypot(u-x,v-z)
         if distance>WALK_RANGE:continue
-        pose=12.5 if progress>=length else progress*12/1.35%12
-        heading=math.degrees(math.atan2(direction*dx,direction*dz))+180*turn
+        pose=12.5 if progress>=travel else progress*12/1.35%12
+        heading=math.degrees(angle)+(180 if direction<0 else 0)
+        if visit and direction<0 and phase>walking:
+            # Look towards the storefront while stopped, then finish turning
+            # back onto the sidewalk. Interpolate along the shorter arc.
+            look=math.degrees(math.atan2(visit.x-cx,visit.z-cz))
+            delta=(look-heading+180)%360-180
+            heading+=delta*min(1.,(phase-walking)/.8)*(1.-turn)+math.copysign(180.,delta)*turn
+        else:heading+=180*turn
+        heading=(heading+180)%360-180
         walkers.append((distance,way,u,v,heading,pose))
     return [(0,u,ground(u,v),v,heading,pose,OUTDOOR_WALKER|shopper('footway',way))
             for _,way,u,v,heading,pose in sorted(walkers)[:28]]

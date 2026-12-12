@@ -120,13 +120,14 @@ class StreetActivityTests(unittest.TestCase):
                 db.execute('CREATE TABLE features(tx,tz,model,data)')
                 for place in ([120,100,'Cafe','amenity=cafe'], [3100,1000,'Legacy place']):
                     db.execute("INSERT INTO features VALUES(0,0,'place',?)",(pack(place),))
-            ways=[(1,'sidewalk',((5,10),(30,10))),(2,'rail',((2,10),(28,10))),
+            ways=[(1,'sidewalk',((5,10),(30,10),(32,15))),(2,'rail',((2,10),(28,10))),
                   (3,'crossing',((5,10),(30,10))),(4,'footway',((300,100),(330,100)))]
             with patch('pnw.foot_traffic.tile',return_value=ways):
                 trips=destination_paths(path,0,0)
                 self.assertFalse(destination_paths(path,5,5))
             self.assertEqual(len(trips),1)
-            self.assertEqual(set(trips[0][1]),{(5,10),(30,10)})
+            self.assertEqual(trips[0][1],((12,10),(30,10),(32,15)))
+            self.assertEqual(trips[0][3],(12.,10.,12))
 
     def test_baker_preserves_industrial_use_and_surveyed_colors(self):
         feature={'geometry':{'type':'Polygon','coordinates':[square(-122,47,.0005,.0003)]},

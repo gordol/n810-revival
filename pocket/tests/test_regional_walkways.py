@@ -100,6 +100,40 @@ class RegionalWalkwayTests(unittest.TestCase):
         self.assertAlmostEqual((before[4]-after[4]+180)%360-180,0.,delta=1.)
 
 
+    def test_approach_to_entrance_on_long_segment_stays_local(self):
+        from pnw.foot_traffic import approach
+        for line in (((0,0),(400,0)),((400,0),(0,0))):
+            points,ends=approach(line,0,(80,10))
+            self.assertEqual(points,((80,0),(200,0)))
+            self.assertEqual(ends,(0.,120.))
+
+    def test_pedestrian_turns_through_a_bend_without_jumping_sideways(self):
+        from math import dist
+        from pnw.foot_traffic import actors
+        route=(0,((0,0),(0,23),(25,23)),(0.,23.,48.))
+        def walk(t):return actors(0,0,t,lambda *_:0.,routes=[route])[0]
+        before,after=walk(19.99),walk(20.01)
+        self.assertLess(dist(before[1:4],after[1:4]),.05)
+        self.assertAlmostEqual(before[4],45.,delta=1.)
+        self.assertAlmostEqual(after[4],45.,delta=1.)
+
+    def test_shoppers_wait_apart_look_toward_the_store_and_leave(self):
+        from pnw.foot_traffic import Visit,actors
+        for member in range(3):
+            way=-1-member
+            inset=member*1.35
+            route=(way,((0.,0.),(0.,90.)),(0.,90.),Visit(8.,inset,35.))
+            half=(90.-2*inset)/(1.15+(way%19)*.025)+6+way%13
+            age=1000*(2*half+35)+2*half-(way*2654435761)%65521
+            def walk(t):return actors(0,0,age+t,lambda *_:0.,routes=[route])[0]
+            waiting,leaving=walk(20),walk(37)
+            self.assertAlmostEqual(waiting[3],inset)
+            self.assertAlmostEqual(waiting[4],90.)
+            self.assertEqual(waiting[5],12.5)
+            self.assertEqual(waiting[6],leaving[6])
+            self.assertGreater(leaving[3],waiting[3])
+            self.assertAlmostEqual(leaving[4],0.)
+
     def test_walker_between_two_neighbors_clears_both(self):
         from pnw.foot_contacts import separate
         from math import hypot
