@@ -13,6 +13,24 @@ from pnw.vehicle_impact import StreetObstacles
 
 
 class HousingTests(unittest.TestCase):
+    def test_crown_instances_preserve_tree_shape_and_leave_trunks_in_collision_mesh(self):
+        from pnw import habitats
+        from pnw.regional_scenery import StreetMesh,mesh_writer
+        for site,seed in [(1,1),(2,1),(2,3)]:
+            shape=habitats.crown(site,seed)
+            plain=array('f')
+            habitats.draw_crown(site,seed,123.,5.,35.,shape,False,mesh_writer(plain))
+            mesh=StreetMesh()
+            count=mesh.add_crown(site,seed,123.,5.,35.,shape,mesh_writer(mesh))
+            self.assertEqual(len(mesh),21 if shape[0] else 0)
+            self.assertEqual(sum(map(len,mesh.crowns)),8)
+            mesh.expand_crowns()
+            self.assertEqual(len(mesh),count*7)
+            # Only the ordering of the separate trunk pass differs.
+            expected=plain[-21:]+plain[:-21] if shape[0] else plain
+            for a,b in zip(expected,mesh):self.assertAlmostEqual(a,b,delta=.00002)
+
+
     def test_woodland_refinement_keeps_existing_tree_positions(self):
         from pnw.regional_scenery import woodland_samples
         points=list(range(127))

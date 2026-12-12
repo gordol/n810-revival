@@ -890,6 +890,42 @@ class FlightHorizon:
     def close(self):
         self.pool.shutdown(wait=False,cancel_futures=True)
 
+class PhotoPyramid:
+    """Build the texture levels on the imagery worker, including the 1px tip."""
+    def __init__(self,rgb,size):
+        from PIL import Image
+        self.size=size
+        self.levels=[rgb]
+        image=Image.frombytes('RGB',(size,size),rgb)
+        while image.width>1:
+            image=image.reduce(2)
+            self.levels.append(image.tobytes())
+        self.level=self.row=0
+
+    def transfer(self,upload,budget=2*1024*1024):
+        while self.level<len(self.levels):
+            side=self.size>>self.level
+            stride=side*3
+            rows=min(side-self.row,budget//stride)
+            if not rows:return False
+            upload(self.level,side,self.row,rows,self.levels[self.level])
+            budget-=rows*stride
+            self.row+=rows
+            if self.row==side:
+                self.level+=1
+                self.row=0
+        return True
+
+
+def driving_surface(*args):
+    rgb,relief=load_surface(*args)
+    size=math.isqrt(len(rgb)//3)
+    if size in (512,1024,2048) and len(rgb)==size*size*3:
+        try:rgb=PhotoPyramid(rgb,size)
+        except (ImportError,MemoryError):pass
+    return rgb,relief
+
+
 class FlightImagery:
     def __init__(self):
         self.pool=ThreadPoolExecutor(max_workers=2)
@@ -947,7 +983,7 @@ class FlightImagery:
             for key in sorted(wanted,key=lambda k:(k!=(cx,cz),(k[0]*PATCH_STEP-tx)**2+(k[1]*PATCH_STEP-tz)**2)):
                 item=(key,*wanted[key])
                 if loaded(key) or item in self.jobs or item in self.retry:continue
-                self.jobs[item]=self.pool.submit(load_surface,key,field,*wanted[key])
+                self.jobs[item]=self.pool.submit(driving_surface if driving else load_surface,key,field,*wanted[key])
                 if len(self.jobs)==workers:break
         if not self.jobs and not self.retry:self.complete=neighborhood
         return result

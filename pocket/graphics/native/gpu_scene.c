@@ -44,11 +44,12 @@ struct gpu_scene {
  struct river_bounds {float center[3],extent[3]; unsigned char ground_only,covered;} *river_blocks,*grove_blocks,flight_bounds[111];
  SDL_Texture *river_print;int print_w,print_h;
  struct posed_person {GLuint program,mesh,atlas;unsigned nv,ni,skin_tile;unsigned frames;float sole[37][2][3],attachments[37][2][3];} people[2];
- GLuint grid_indices[FLIGHT_GRID_MAX+1],empty_map,survey_delta[2];GLfloat survey_window[2][3],survey_extent[2];
+ GLuint grid_indices[FLIGHT_GRID_MAX+1],empty_map,empty_photo,survey_delta[2];GLfloat survey_window[2][3],survey_extent[2];
  GLuint roadbed_buffer;unsigned roadbed_count;GLfloat roadbed_area[3];
  struct river_bounds roadbed_bounds,*roadbed_blocks;
  GLfloat opening_frames[48][4],opening_sections[48][4],opening_widths[48][4],opening_bounds[4];int opening_count;
  GLfloat runway_frames[8][4],runway_sizes[8][2];int runway_count;
+ GLuint photo_staging;unsigned photo_size,photo_level,photo_row;
  GLuint flight_photo[111],flight_mesh[111];GLsizei flight_count[111];unsigned char flight_columns[111],flight_rows[111];GLfloat flight_areas[111][3];
  struct flight_grid_cut {
   float x[FLIGHT_GRID_MAX],z[FLIGHT_GRID_MAX];
@@ -83,6 +84,10 @@ struct gpu_scene {
  GLuint land_indices,survey_anchors;unsigned land_saved;
  struct city_tile {GLuint buffer;unsigned count;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
  unsigned short city_draw_slots[CITY_TILE_CAPACITY];unsigned city_draw_count;
+ struct crown_batch {GLuint buffer;unsigned vertices,count;} crowns[2];
+ void (APIENTRY *draw_instances)(GLenum,GLint,GLsizei,GLsizei);
+ void (APIENTRY *attribute_divisor)(GLuint,GLuint);
+ uint64_t crown_draws;
  GLuint rainier_grove,rainier_buffer,rainier_indices,rainier_depth,rainier_program;unsigned rainier_w,rainier_h,rainier_grove_count;
 #endif
 };
@@ -614,10 +619,14 @@ void pocket_scene_rainier_release(void *ptr){
  pocket_scene_river_sound(s,0,0,0,0,0);s->river_audio_failed=0;
  if(s->river_print){SDL_DestroyTexture(s->river_print);s->river_print=NULL;}
  for(int i=0;i<2;i++)market_person_release(&s->people[i]);
+ for(int i=0;i<2;i++)glDeleteBuffers(1,&s->crowns[i].buffer);
+ memset(s->crowns,0,sizeof s->crowns);
  glDeleteBuffers(FLIGHT_GRID_MAX+1,s->grid_indices);memset(s->grid_indices,0,sizeof s->grid_indices);
+ glDeleteTextures(1,&s->empty_photo);s->empty_photo=0;
  glDeleteTextures(1,&s->empty_map);s->empty_map=0;
  glDeleteTextures(2,s->survey_delta);memset(s->survey_delta,0,sizeof s->survey_delta);
  memset(s->survey_window,0,sizeof s->survey_window);memset(s->survey_extent,0,sizeof s->survey_extent);
+ glDeleteTextures(1,&s->photo_staging);s->photo_staging=0;
  glDeleteTextures(111,s->flight_photo);memset(s->flight_photo,0,sizeof s->flight_photo);
  for(unsigned i=0;i<111;i++){
   glDeleteBuffers(1,&s->flight_cuts[i].indices);free(s->flight_cuts[i].blocks);

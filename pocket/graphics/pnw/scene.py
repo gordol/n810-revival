@@ -850,6 +850,7 @@ class RainierView:
         self.valley_pose=self.map_position=None
         self._elevation=None
         self.pending_relief=None
+        self.photo_transfer=None
         self.flight_imagery=None
         self.flight_horizon=None
         self.travel_job=self.travel_pool=None
@@ -907,6 +908,7 @@ class RainierView:
         self.city_tile_buffers={}
         self.neighborhood=None
         self.signal_surface=self.signal_path=self.signal_mount=None
+        self.lane_surface=self.lane_bridges=self.lane_sample=None
         self.notebook=None
         self.lens=self.binoculars=False
         self.zoom=1.
@@ -2143,12 +2145,14 @@ class RainierView:
         self.traffic=Traffic(self.submit_asset)
         self.street_walls=self.nearby_walls=self.traffic_bridges=None
         self.signal_surface=self.signal_path=self.signal_mount=None
+        self.lane_surface=self.lane_bridges=self.lane_sample=None
         self.wheel_surface=None
         self.wheel_poses={}
         self.wheel_travel={}
         if self.neighborhood:self.neighborhood.close();self.neighborhood=None
         self._elevation=None
         self.pending_relief=None
+        self.photo_transfer=None
         if self.flight_imagery:self.flight_imagery.close();self.flight_imagery=None
         if self.flight_horizon:self.flight_horizon.close();self.flight_horizon=None
         self.road=self.bike=self.glider=self.climb=None
@@ -2548,8 +2552,14 @@ class RainierView:
         vehicle_decks={}
         wheel_owners={}
         crossing_walkers=[]
-        def lane_height(u,v,heading,deck=None):
-            return self.traffic_bridges.lane_height(u,v,heading,None,deck,survey=terrain)
+        # The previous tick's final lane pose is this tick's first sample.
+        # Keep exact positions and deck IDs, and expire with either survey.
+        bridges=self.traffic_bridges
+        if self.lane_sample is None or terrain is not self.lane_surface or bridges is not self.lane_bridges:
+            self.lane_surface,self.lane_bridges=terrain,bridges
+            self.lane_sample=lru_cache(maxsize=512)(
+                lambda u,v,heading,deck=None:bridges.lane_height(u,v,heading,None,deck,survey=terrain))
+        lane_height=self.lane_sample
         from pnw.vehicle_impact import Body
         # Traffic and pavement must use the same loaded survey snapshot.
         stationary=list(self.foot_contacts.people.values())
@@ -3105,7 +3115,7 @@ class RainierView:
             self._elevation=Elevation(field)
         return self._elevation
 
-    def prepare_flight_elevation(self,x,z,altitude):
+    def prepare_flight_elevation(self,x,z,altitude,ctx=None):
         if self.pending_relief:return self.pending_relief[0]
         field=self.world[0]
         from pnw.terrain import FlightHorizon,FlightImagery,LANDMARKS,PATCH_STEP
@@ -3115,6 +3125,7 @@ class RainierView:
             if refresh_live_pack():
                 for manager in (self.flight_imagery,self.flight_horizon):
                     if manager:manager.close()
+                self.photo_transfer=None
                 self.flight_imagery=self.flight_horizon=None
         if self.flight_imagery is None:self.flight_imagery=FlightImagery()
         mover=self.road or self.glider
@@ -3123,7 +3134,20 @@ class RainierView:
         side=getattr(mover,'side_speed',0.)
         velocity=(forward*math.sin(heading)+side*math.cos(heading),
                   forward*math.cos(heading)-side*math.sin(heading))
-        patch=self.flight_imagery.update(x,z,field,self.ground_source,velocity,driving=bool(self.road))
+        from pnw.terrain import PhotoPyramid
+        patch=self.photo_transfer or self.flight_imagery.update(x,z,field,self.ground_source,velocity,driving=bool(self.road))
+        if patch and isinstance(patch[2],PhotoPyramid):
+            image=patch[2]
+            upload=getattr(ctx.lib,'pocket_scene_photo_rows',None) if ctx else None
+            if not upload:
+                patch=(*patch[:2],image.levels[0],patch[3])
+            else:
+                upload.argtypes=[C.c_void_p,C.c_uint,C.c_uint,C.c_uint,C.c_uint,C.c_char_p]
+                def transfer(*args):ctx.check(upload(ctx.handle,*args))
+                if not image.transfer(transfer):
+                    self.photo_transfer=patch
+                    patch=None
+                else:self.photo_transfer=None
         if self.flight_horizon is None:self.flight_horizon=FlightHorizon()
         long_range=self.outing in AIRCRAFT or self.outing=='helicopter'
         airborne_flight=long_range or self.outing in ('skydive','balloon')
@@ -3166,6 +3190,20 @@ class RainierView:
             candidate=candidate.with_tiles(patches.items())
             self.pending_relief=candidate,changes
         return candidate
+
+    @staticmethod
+    def present_crowns(ctx,stand):
+        upload=getattr(ctx.lib,'pocket_scene_crowns',None)
+        groups=getattr(stand,'crowns',())
+        if upload:
+            from pnw.regional_scenery import crown_templates
+            upload.argtypes=[C.c_void_p]+[C.c_void_p,C.c_uint,C.c_void_p,C.c_uint]*2
+            args=[]
+            for i,shape in enumerate(crown_templates()):
+                rows=groups[i] if groups else ()
+                args.extend((shape.buffer_info()[0],len(shape)//7,rows.buffer_info()[0] if rows else None,len(rows)//8))
+            if upload(ctx.handle,*args)==0:return
+        if groups:stand.expand_crowns()
 
     def present_city_tiles(self,ctx,tiles):
         wanted={tile.serial:tile for tile in tiles}
@@ -3228,7 +3266,10 @@ class RainierView:
             upload=ctx.lib.pocket_scene_flight_photo
             upload.argtypes=[C.c_void_p,C.c_uint,C.c_uint,C.c_char_p,C.c_float,C.c_float,C.c_float,C.c_void_p,C.c_uint,C.c_uint,C.c_uint]
             columns=grid.nx if getattr(grid,'offsets',None) else getattr(mesh,'columns',0)
-            ctx.check(upload(ctx.handle,slot,math.isqrt(len(rgb)//3),rgb,cx,cz,width,mesh.buffer_info()[0],len(mesh)//7,columns,grid.nz if columns else 0))
+            from pnw.terrain import PhotoPyramid
+            staged=isinstance(rgb,PhotoPyramid)
+            size=rgb.size if staged else math.isqrt(len(rgb)//3)
+            ctx.check(upload(ctx.handle,slot,size,None if staged else rgb,cx,cz,width,mesh.buffer_info()[0],len(mesh)//7,columns,grid.nz if columns else 0))
             if slot>=109:
                 delta=ctx.lib.pocket_scene_survey_delta
                 delta.argtypes=[C.c_void_p,C.c_uint,C.c_char_p]
@@ -3518,7 +3559,7 @@ class RainierView:
                 self.traffic_bridges=BridgeRoads(lambda u,v:surface(field,u,v),self.terrain_height)
             end_distance=occupied_roads.end_distance(viewer_deck,x,z) if in_tunnel else 0.
             enclosed=end_distance>=BORE_PORTAL_RANGE
-            terrain=self.elevation if enclosed else self.prepare_flight_elevation(x,z,eye+origin.y)
+            terrain=self.elevation if enclosed else self.prepare_flight_elevation(x,z,eye+origin.y,ctx)
             interior=None
             if end_distance>=BORE_PORTAL_RANGE/2 and occupied_roads.lengths[viewer_deck]>2*BORE_PORTAL_RANGE:
                 interior=self.neighborhood.tunnel_interior(x,z,viewer_deck,self.elevation,self.traffic_bridges,enclosed)
@@ -3567,6 +3608,7 @@ class RainierView:
                 if not airborne and prepared_walls is None:
                     from pnw.street_furniture import fence_colliders
                     fence_colliders(x,z,terrain,self.nearby_walls)
+                self.present_crowns(ctx,stand)
                 stand_ptr=stand.buffer_info()[0];self.stand_count=len(stand)//7
         if sound_region:center=((field.nx-1)*field.dx,(field.nz-1)*field.dz)
         if self.regional and self.outing in (None,'hoh'):
@@ -3933,9 +3975,9 @@ class RainierView:
             camera_x,eye,camera_z,yaw=self.road.cabin_camera(x,eye,z,yaw,glance)
             pilot=self.road.autopilot
             indicator=pilot.lane_target-pilot.lane_offset if pilot else 0.
-            equipment=(C.c_float*9)(21 if glance==2 else 20,self.road.steer,self.road.speed,
+            equipment=(C.c_float*10)(21 if glance==2 else 20,self.road.steer,self.road.speed,
                                     self.road.actor_kind,self.road.paint,glance*math.pi/2,
-                                    self.road.rpm,self.road.gear,indicator)
+                                    self.road.rpm,self.road.gear,indicator,min(1.,abs(self.road.brake_pressure)))
         if self.regional and self.outing is None and self.parked_bike:
             bx,bz,bh,_=self.parked_bike.advance(0.,ground)
             if math.hypot(x-bx,z-bz)<140:

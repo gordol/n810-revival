@@ -1008,6 +1008,12 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    struct river_bounds vehicle={.center={p[1],p[2],p[3]},.extent={radius,radius,radius}};
    if(river_outside_view(view,&vehicle,0)){s->offscreen_vehicles++;continue;}
   }
+  /* Keep the handler even if only the dog is visible. Casualty rigs
+   * can extend beyond an ordinary walking pose. */
+  if(!active && kind==0 && pose<100.f && !(i+1<count && (int)actors[9*(i+1)]==7)){
+   struct river_bounds walker={.center={p[1],p[2]+1.f,p[3]},.extent={2.f,2.f,2.f}};
+   if(river_outside_view(view,&walker,0))continue;
+  }
   float fork=active?s->fork_angle:0,door=active?s->door_angle:0;
   glPushMatrix();glTranslatef(p[1]-eye_x,p[2]-eye_y,p[3]-eye_z);
   if(kind<=1 && pose!=40.f && pose<100.f){
@@ -1162,8 +1168,15 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    int sedan=kind==10 || kind==14 || kind==15 || kind==17 || kind==18 || (kind>=22 && kind<=25) || kind==61;
    int commercial=kind==5 || kind==11 || kind==12;
+   /* Include the wheelbase when a long vehicle is nearly side-on. */
+   float range=hypotf(p[1]-eye_x,p[3]-eye_z);
+   float pixels=(commercial?2.6f:2.f)*focal_pixels;
+   if(commercial && range>1.f){
+    float across=fabsf((p[1]-eye_x)*cosf(p[4]*.017453293f)-(p[3]-eye_z)*sinf(p[4]*.017453293f));
+    pixels+=focal_pixels*(kind==12?4.f:kind==11?3.f:1.f)*across/range;
+   }
    if((sedan || commercial) && !active && !disabled && !((int)pose&16) &&
-      hypotf(p[1]-eye_x,p[3]-eye_z)>(commercial?2.6f:2.f)*focal_pixels/(rich_light?9.f:17.f)){
+      range*(rich_light?13.f:22.f)>pixels){
     if(commercial)distant_commercial(kind,paint,(int)pose,day);
     else distant_car(kind,paint,(int)pose,day);
    }

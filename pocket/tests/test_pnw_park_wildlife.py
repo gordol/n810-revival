@@ -32,6 +32,20 @@ class ParkWildlifeTests(unittest.TestCase):
                 sightings=Encounters(rng).approach([(cover,0,0,123)],0,0,light)
                 self.assertEqual(any(kind==0 for kind,*_ in sightings),expect_deer)
 
+    def test_small_mammals_retreat_on_their_own_level(self):
+        from pnw.park_wildlife import animals
+        for kind in (1,2):
+            alerts={}
+            ground=Mock(return_value=0.)
+            def draw(y):
+                animals([(kind,0,0,1)],[(0,1,2,0,1)]*4,0.,0,0,ground,alerts,[(1,y,0)]*40)
+            draw(7.)
+            self.assertFalse(alerts)
+            self.assertEqual(ground.call_count,2)
+            draw(0.)
+            self.assertIn((0,0),alerts)
+
+
     def test_sparse_and_obstructed_canopy_is_excluded(self):
         points=[(i,20) for i in range(20)]
         clear=lambda *_:False

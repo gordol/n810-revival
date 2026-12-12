@@ -1401,7 +1401,17 @@ class Traffic:
                                 closing=max(0.,relative if along>=0 else -relative)
                                 room=length+reach*abs(math.cos(yaw))+.95*abs(math.sin(yaw))
                                 if abs(along)<room+1.+.65*closing+closing**2/12.:continue
-                        if abs(across)<2.1 and along>=0:clearance=min(clearance,along-half_length(n+direction)-2.6)
+                        if along>=0 and abs(across)<10.:
+                            # A bus can overhang the stop line by several metres.
+                            # Project the player's footprint onto our lane, including
+                            # a vehicle waiting diagonally across a merge.
+                            width,reach=2.1,2.6
+                            if player:
+                                yaw=player.heading-angle
+                                sn,cs=abs(math.sin(yaw)),abs(math.cos(yaw))
+                                width=1.2+player.radius*cs+player.length*sn
+                                reach=player.length*cs+player.radius*sn+.35
+                            if abs(across)<width:clearance=min(clearance,along-length-reach)
                         player_ahead=(driver and abs(across)<2.1 and 10.<along<max(38.,speed*2.5)
                                       and getattr(driver,'speed',0.)+1.<cruise)
                     pulling_over=driver is not None and getattr(driver,'stop_target',None)==key
@@ -1594,7 +1604,11 @@ class Traffic:
                         obstruction=next(((k,other,hit) for u in range(cx-1,cx+2) for v in range(cz-1,cz+2)
                             for k,other in space.get((u,v),{}).items() if k!=key and abs(body.elevation-other.elevation)<2.7
                             and (hit:=contact(body,other))),None)
-                    if (merge_space or giving_room) and player and blocks_pull(previous[key],body,player):
+                    # A turn or lane change can sweep into a stationary player
+                    # even if they were outside the previous lane projection.
+                    if (player and abs(px-player.x)<length+player.length+body.radius+player.radius
+                            and abs(pz-player.z)<length+player.length+body.radius+player.radius
+                            and blocks_pull(previous.get(key),body,player)):
                         obstruction=('player',player,contact(body,player))
                     if obstruction:
                         if key not in previous:

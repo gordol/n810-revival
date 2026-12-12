@@ -135,6 +135,20 @@ class IncidentTests(unittest.TestCase):
         for _ in range(12):self.step()
         self.assertEqual(self.sim.control.route,self.north)
 
+    def test_lone_player_waiting_behind_a_wreck_counts_for_dispatch(self):
+        from types import SimpleNamespace
+        self.step()
+        driver=SimpleNamespace(x=1.8,z=424.,speed=0.,heading=0.)
+        body=Body(1.8,445.,0.,0.,0.,0.,1500.,2.,.95)
+        def scan(height):
+            lane=self.north,0
+            return self.sim.control.scan(self.sim,{lane:[445.]},{lane:[(445.,1,body)]},driver,height)
+        self.assertIsNone(scan(6.))
+        self.assertIsNotNone(scan(0.))
+        driver.heading=math.pi
+        self.assertIsNone(scan(0.))
+
+
     def test_parked_cars_alone_do_not_call_police(self):
         self.parked=[Body(1.8,z,0,0,0,0,1500.,2.2,.95) for z in (440,455)]
         for _ in range(310):self.step()

@@ -150,12 +150,17 @@ def actors(x,z,age,ground,path=None,routes=None,sailing=None):
         span=math.hypot(dx,dz)
         if span<.01:continue
         dx/=span;dz/=span
-        u+=dx*(at-ends[k])+direction*dz*.32
-        v+=dz*(at-ends[k])-direction*dx*.32
+        # Turn on the spot before setting out in the opposite direction.
+        # Ease across the path during the turn instead of jumping 64 cm.
+        turn=max(0.,min(1.,(clock%half-half+1.2)/1.2))
+        turn=turn*turn*(3.-2.*turn)
+        offset=direction*(1.-2.*turn)*.32
+        u+=dx*(at-ends[k])+offset*dz
+        v+=dz*(at-ends[k])-offset*dx
         distance=math.hypot(u-x,v-z)
         if distance>135:continue
         pose=12.5 if progress>=length else progress*12/1.35%12
-        heading=math.degrees(math.atan2(direction*dx,direction*dz))
+        heading=math.degrees(math.atan2(direction*dx,direction*dz))+180*turn
         walkers.append((distance,way,u,v,heading,pose))
     return [(0,u,ground(u,v),v,heading,pose,shopper('footway',way))
             for _,way,u,v,heading,pose in sorted(walkers)[:28]]

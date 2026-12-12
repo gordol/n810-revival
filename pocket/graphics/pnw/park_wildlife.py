@@ -87,18 +87,22 @@ def animals(sites,spans,age,x,z,ground,alerts=None,vehicles=()):
         pz=cz+2.1*math.cos(phase)
         yaw=math.degrees(math.atan2(2.1*math.sin(phase),3.4*math.cos(phase)))
         lift=0.
-        if alerts is not None and kind in (0,3):
+        if alerts is not None:
             key=(cx,cz)
+            # Evaluate terrain once per animal, never once per car. Nearby
+            # traffic on a different deck should not trigger a retreat.
+            level=ground(cx,cz) if vehicles else 0.
             threat=min(((math.hypot(vx-cx,vz-cz),vx,vz) for vx,vy,vz in vehicles
-                        if abs(vy-ground(cx,cz))<4),default=(math.inf,0,0))
+                        if abs(vx-cx)<33 and abs(vz-cz)<33 and abs(vy-level)<4),default=(math.inf,0,0))
             gap,vx,vz=threat
-            if key not in alerts and gap<(24 if kind==0 else 14):
+            if key not in alerts and gap<(24.,12.,9.,14.)[kind]:
                 alerts[key]=(age,px,pz,(cx-vx)/max(.01,gap),(cz-vz)/max(.01,gap))
             if key in alerts:
                 start,ox,oz,dx,dz=alerts[key][:5]
                 elapsed=age-start
-                pause=1.2 if kind==0 else .08
-                advance=max(0.,min(1.,(elapsed-pause)/1.6))
+                pause=(1.2,.28,.14,.08)[kind]
+                advance=max(0.,min(1.,(elapsed-pause)/(1.6,1.3,.85,1.6)[kind]))
+                advance=advance*advance*(3.-2.*advance)
                 # Remain inside the checked habitat envelope while on the ground.
                 end_x,end_z=cx+3.9*dx,cz+3.9*dz
                 px,pz=ox+(end_x-ox)*advance,oz+(end_z-oz)*advance
@@ -115,7 +119,7 @@ def animals(sites,spans,age,x,z,ground,alerts=None,vehicles=()):
                 elif len(alerts[key])>5:alerts[key]=alerts[key][:5]
         first,stride,frames,index,count=spans[kind]
         cycle=(age*(2.4 if kind==0 else 4.2)+seed%frames)%frames
-        if alerts and (cx,cz) in alerts and kind==0 and (elapsed<pause or advance>=1):cycle=0.
+        if alerts and (cx,cz) in alerts and kind!=3 and (elapsed<pause or advance>=1):cycle=0.
         f=int(cycle)
         visible.append((distance,AnimalDraw(first+f*stride,first+(f+1)%frames*stride,index,count,stride,
                         cycle-f,px,ground(px,pz)+lift,pz,yaw,.32,0.,0.)))

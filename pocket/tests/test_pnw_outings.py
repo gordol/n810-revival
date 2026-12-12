@@ -474,6 +474,49 @@ class OutingTests(unittest.TestCase):
             self.assertIs(first[3],again[3])
             self.assertEqual(build.call_count,2)
 
+    def test_driving_photo_transfer_keeps_rows_and_level_order_within_budget(self):
+        from pnw.terrain import PhotoPyramid
+        import importlib.util
+        if not importlib.util.find_spec('PIL'):self.skipTest('Pillow unavailable')
+        rgb=bytes(range(192))
+        pyramid=PhotoPyramid(rgb,8)
+        restored=[bytearray() for _ in pyramid.levels]
+        def upload(level,side,row,count,image):
+            self.assertEqual(side,8>>level)
+            self.assertEqual(len(restored[level]),row*side*3)
+            restored[level].extend(image[row*side*3:(row+count)*side*3])
+        for i in range(12):
+            old=sum(map(len,restored))
+            done=pyramid.transfer(upload,48)
+            self.assertLessEqual(sum(map(len,restored))-old,48)
+            if done:break
+        self.assertTrue(done)
+        self.assertEqual(restored,pyramid.levels)
+        self.assertEqual([len(data) for data in restored],[192,48,12,3])
+
+    def test_drive_jump_replaces_obsolete_prefetch_off_thread(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock,patch
+        from pnw.regional_scenery import Neighborhood
+        with patch('pnw.regional_scenery.sqlite3.connect'):
+            area=Neighborhood()
+        area.cell=(0,0,False)
+        area.loaded_key=(area.cell,())
+        area.loader=Mock()
+        area.loader.submit.side_effect=lambda *args:Future()
+        area.update=Mock(side_effect=AssertionError('render thread rebuilt streets'))
+        def drive(x):return area.drive(x,20,math.pi/2,25,None,None,None)
+        drive(450)
+        old=area.pending
+        self.assertEqual(drive(1700),(None,None))
+        self.assertTrue(old.cancelled())
+        self.assertEqual(area.cell,(0,0,False))
+        self.assertEqual(area.pending_cell,(3,0,False))
+        area.pending.set_result(('mesh','walls',{'cell':area.pending_cell}))
+        self.assertEqual(drive(1700),('mesh','walls'))
+        self.assertEqual(area.cell,(3,0,False))
+
+
     def test_airborne_neighborhood_prefetch_revisit_and_ground_change(self):
         from concurrent.futures import Future
         from unittest.mock import Mock,patch

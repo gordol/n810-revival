@@ -59,6 +59,29 @@ class TrafficDriveTests(unittest.TestCase):
             self.assertEqual([c.args[0] for c in prepare.call_args_list],[first,second])
             self.assertEqual([c.args[0] for c in mount.call_args_list],[first,second])
 
+    def test_lane_cache_tracks_deck_survey_and_bridge_changes(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from pnw.scene import RainierView
+        view=RainierView(SimpleNamespace())
+        view.traffic=Mock()
+        view.traffic.last=0.
+        view.traffic_bridges=bridges=Mock()
+        bridges.lane_height.side_effect=lambda u,v,h,g,d,survey:survey(u,v)+d
+        terrain=lambda u,v:0.
+        def height(survey,deck):
+            sample=view.step_traffic(0.,0.,0.,0.,400.,survey,100.,False,None)[1]
+            return sample(3.,4.,0.,deck)
+        self.assertEqual(height(terrain,7),7.)
+        self.assertEqual(height(terrain,7),7.)
+        self.assertEqual(bridges.lane_height.call_count,1)
+        self.assertEqual(height(terrain,3),3.)
+        raised=lambda u,v:5.
+        self.assertEqual(height(raised,3),8.)
+        view.traffic_bridges=Mock()
+        view.traffic_bridges.lane_height.return_value=14.
+        self.assertEqual(height(raised,3),14.)
+
     def test_releasing_world_drops_old_traffic_while_new_roads_stream(self):
         from types import SimpleNamespace
         from pnw.scene import RainierView
@@ -1088,6 +1111,28 @@ class TrafficDriveTests(unittest.TestCase):
                     self.assertGreater(z,-8.)
         self.assertEqual(key[0],outgoing)
         self.assertGreater(z,45.)
+
+    def test_approaching_traffic_respects_long_and_angled_player_bodies(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        route=traffic.make_route([(0.,0.),(0.,800.)],lane_count=1,motorway=True)
+        key=(10000040,0,7)
+        with (patch.object(traffic,'traffic_tile',return_value=[(key[0],route)]),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=0.)):
+            for kind,heading,x,height in ((12,0.,0.,0.),(10,math.pi/2,2.2,0.),(12,0.,0.,7.)):
+                driver=StreetRide('sports-car',planned=True)
+                driver.x,driver.z,driver.heading,driver.actor_kind=x,200.,heading,kind
+                player=Body(x,200.,heading,0.,0.,0.,1500.,traffic.BODY_SIZE[kind][0],.95)
+                sim=traffic.Traffic()
+                sim.last=0.
+                sim.cars[key]=155.,16.,False
+                sim.bodies[key]=Body(0.,155.,0.,0.,16.,0.,1500.,traffic.half_length(key[0]+key[2]),.95)
+                for tick in range(1,111):
+                    sim.update(driver.x,driver.z,tick*.05,120.,driver=driver,driver_height=height)
+                    if not height:self.assertIsNone(contact(sim.bodies[key],player))
+                if height:self.assertGreater(sim.bodies[key].z,215.)
+                else:self.assertAlmostEqual(sim.cars[key][1],0.,delta=.1)
 
     def test_departure_traffic_spawns_clear_of_the_player_on_the_same_level(self):
         from pnw.outings import StreetRide

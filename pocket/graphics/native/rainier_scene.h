@@ -33,8 +33,12 @@ static GLuint rainier_program(void){
   "if(f.x+f.y<=1.){float a=texture2D(grid,xy).r;return a+(b-a)*f.x+(c-a)*f.y;}"
   "float d=texture2D(grid,xy+step).r;return d+(c-d)*(1.-f.x)+(b-d)*(1.-f.y);}"
   "uniform float waterTime;uniform int richLight;uniform int weatherKind;"
+  "attribute vec4 treeBase,treeShape;uniform int crownPass;"
   "uniform vec3 waterEye;uniform float poseBlend;uniform int skyPass;uniform int animal;"
   "void main(){if(skyPass!=0){pos=gl_Vertex.xyz;relativePos=pos;distanceToEye=0.;tint=vec4(1.);gl_Position=gl_Vertex;return;}pos=mix(gl_Vertex.xyz,gl_MultiTexCoord0.xyz,poseBlend);tint=gl_Color;"
+  "if(crownPass!=0){vec3 q=gl_Vertex.xyz;"
+  "pos=treeBase.xyz+vec3(q.x*treeShape.x-q.z*treeShape.y,"
+  "(q.y==0.?treeShape.z:q.y)*treeBase.w,q.x*treeShape.y+q.z*treeShape.x);tint.g=treeShape.w;}"
   "if(roadbedPass==1)tint.a=.216;"
   "vec2 site=gl_MultiTexCoord1.x<=-32768.?pos.xz:floor(pos.xz/512.)*512.+gl_MultiTexCoord1.xy*.125;"
   "if(fitBaked!=0 && !(roadbedArea.z>0. && all(lessThanEqual(abs(site-roadbedArea.xy),vec2(roadbedArea.z)))) && abs(tint.a-.193)>.0001 && (tint.a<.1969 || tint.a>.2191)){vec2 f=site-fineWindow.xy,m=site-mediumWindow.xy;"
@@ -76,7 +80,7 @@ static GLuint rainier_program(void){
   "vec3 sunlight=mix(vec3(1.,.57,.29),vec3(1.,.91,.72),smoothstep(.38,.94,daylight));"
   "col+=sunlight*sunUp*(.19*pow(alignment,16.)+.78*smoothstep(.99990,.99998,alignment));"
   "col=mix(col,mix(vec3(.13,.16,.22),vec3(.87,.88,.86),daylight),cloud);return mix(col,horizon()*(.77+.14*n),.85*overcast*overcast);}"
-  "uniform int streetLampCount;uniform vec4 streetLamps[8];"
+  "uniform int streetLampCount;uniform vec4 streetLamps[8];uniform vec4 beacon;"
   // An elongated reflection on a rough water film. Resolve cross-track
   // error separately so a grazing view stretches the glint toward the eye.
   "float streak(vec3 d,vec3 ray){float t=dot(d,ray);if(t<=0.)return 0.;"
@@ -303,7 +307,12 @@ static GLuint rainier_program(void){
   "roadMirror=reflect(incident,n);vec3 sky=horizon();"
   "if(richLight!=0 && distanceToEye<125.){"
   "float ripple=noise(pavingUV*4.+vec2(waterTime*.63,0.))-.5;"
-  "roadMirror.y+=ripple*.075;wet=rain*(.35+.65*film)*(.85+.55*ripple);"
+  "vec2 grain=fract(pavingUV*1.7)-.5;float phase=fract(waterTime*1.9+film*7.);"
+  "float ring=(1.-phase)*(1.-smoothstep(.015,.056,abs(length(grain)-phase*.48)));"
+  "float nearFilm=film*(1.-smoothstep(5.,24.,distanceToEye));"
+  "roadMirror.xz+=grain*(.11*ring*nearFilm);roadMirror.y+=ripple*.075+ring*.06*nearFilm;"
+  "wet=rain*(.35+.65*film)*(.85+.55*ripple);"
+  "sky+=vec3(.14,.16,.19)*nearFilm*ring;"
   "sky=mix(sky,vec3(.13,.17,.24)+daylight*.48,smoothstep(.01,.52,roadMirror.y));}"
   // Reflected skylight is already lit. Do not attenuate it a second time at night.
   "float sheen=(.14+.47*film)*grazing*rain;"
@@ -508,12 +517,17 @@ static GLuint rainier_program(void){
   "if(abs(tint.a-.256)<.0001||abs(tint.a-.244)<.0001||abs(tint.a-.259)<.0001)lit+=vec3(.67,.49,.30)*spec;}}"
   "if(regional==2 && animal==0 && abs(tint.a-.293)<.0001)lit=mix(vec3(1.,.65,.28),lit,smoothstep(.05,.8,daylight));"
   "if(regional==2 && abs(tint.a-.247)<.0001)lit=tint.rgb;lit+=marketSpec+emission;"
+  "if(beacon.w!=0. && distanceToEye<100.){vec3 d=beacon.xyz-relativePos;"
+  "float falloff=1.-smoothstep(.5,9.,length(d*vec3(1.,1.75,1.)));"
+  "vec3 flash=beacon.w>0.?vec3(1.,.035,.018):vec3(.035,.19,1.);"
+  "lit+=flash*abs(beacon.w)*(col*falloff+.82*wet*streak(d,roadMirror));}"
   "if(streetLampCount>0 && distanceToEye<140.)lit+=streetLight(col,roadMirror,wet);"
   "if(headlampCount>0 && distanceToEye<220.)lit+=roadLight(col,roadMirror,wet);"
   "if(marketNear!=0)lit+=lampGlow(normalize(pos-waterEye),distanceToEye);gl_FragColor=vec4(mix(mix(lit,reflected,reflection),horizon(),haze),alpha);}";
  GLuint vert=wildlife_shader(GL_VERTEX_SHADER,vs);if(!vert)return 0;
  GLuint frag=wildlife_shader(GL_FRAGMENT_SHADER,fs);if(!frag){glDeleteShader(vert);return 0;}
  GLuint program=glCreateProgram();glAttachShader(program,vert);glAttachShader(program,frag);
+ glBindAttribLocation(program,6,"treeBase");glBindAttribLocation(program,7,"treeShape");
  glLinkProgram(program);glDeleteShader(frag);glDeleteShader(vert);
  GLint ok;glGetProgramiv(program,GL_LINK_STATUS,&ok);
  if(!ok){SDL_SetError("Rainier terrain shader link failed");glDeleteProgram(program);return 0;}
@@ -945,6 +959,70 @@ static void flight_sail_vertex(int powered,float u,float chord,float puff,float 
  glVertex3f(3.65f*u,height,-depth+chord*length);
 }
 
+/* Two crown prototypes. The instance stream follows each template in
+ * the same buffer, with position/height and rotated radius/skirt/colour. */
+uint64_t pocket_scene_crown_draws(void *ptr){return ((struct gpu_scene *)ptr)->crown_draws;}
+
+int pocket_scene_crowns(void *ptr,const float *pine,unsigned np,const float *pines,unsigned a,
+                        const float *leaf,unsigned nl,const float *leaves,unsigned b){
+ struct gpu_scene *s=ptr;
+ s->crowns[0].count=s->crowns[1].count=0;
+ if(!a && !b)return 0;
+ if(!s->draw_instances || !s->attribute_divisor){
+  if(!SDL_GL_ExtensionSupported("GL_ARB_instanced_arrays"))return 1;
+  s->draw_instances=SDL_GL_GetProcAddress("glDrawArraysInstanced");
+  if(!s->draw_instances)s->draw_instances=SDL_GL_GetProcAddress("glDrawArraysInstancedARB");
+  s->attribute_divisor=SDL_GL_GetProcAddress("glVertexAttribDivisor");
+  if(!s->attribute_divisor)s->attribute_divisor=SDL_GL_GetProcAddress("glVertexAttribDivisorARB");
+  if(!s->draw_instances || !s->attribute_divisor)return 1;
+ }
+ GLint saved;glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&saved);
+ for(int i=0;i<2;i++){
+  struct crown_batch *batch=&s->crowns[i];
+  unsigned n=i?b:a,v=i?nl:np;
+  if(!n)continue;
+  if(n>100000 || !v || v>192 || v%3 || !(i?leaf:pine) || !(i?leaves:pines))goto fallback;
+  if(!batch->buffer)glGenBuffers(1,&batch->buffer);
+  glBindBuffer(GL_ARRAY_BUFFER,batch->buffer);
+  GLint offset=7*v*sizeof(float),bytes=offset+8*n*sizeof(float),allocated=0;
+  glBufferData(GL_ARRAY_BUFFER,bytes,NULL,GL_STATIC_DRAW);
+  glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&allocated);
+  if(allocated!=bytes)goto fallback;
+  glBufferSubData(GL_ARRAY_BUFFER,0,offset,i?leaf:pine);
+  glBufferSubData(GL_ARRAY_BUFFER,offset,bytes-offset,i?leaves:pines);
+  batch->vertices=v;
+ }
+ glBindBuffer(GL_ARRAY_BUFFER,saved);
+ s->crowns[0].count=a;s->crowns[1].count=b;
+ return 0;
+fallback:
+ glBindBuffer(GL_ARRAY_BUFFER,saved);
+ return 1;
+}
+
+static void draw_crowns(struct gpu_scene *s){
+ if(!s->crowns[0].count && !s->crowns[1].count)return;
+ GLint pass=glGetUniformLocation(s->rainier_program,"crownPass");
+ glUniform1i(pass,1);
+ for(int j=6;j<=7;j++){glEnableVertexAttribArray(j);s->attribute_divisor(j,1);}
+ for(int i=0;i<2;i++){
+  const struct crown_batch *batch=&s->crowns[i];
+  if(!batch->count)continue;
+  glBindBuffer(GL_ARRAY_BUFFER,batch->buffer);
+  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
+  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
+  for(int j=0;j<2;j++){
+   size_t offset=(7*batch->vertices+j*4)*sizeof(float);
+   glVertexAttribPointer(6+j,4,GL_FLOAT,GL_FALSE,8*sizeof(float),(const void *)offset);
+  }
+  s->draw_instances(GL_TRIANGLES,0,batch->vertices,batch->count);
+  s->crown_draws++;
+ }
+ for(int j=6;j<=7;j++){s->attribute_divisor(j,0);glDisableVertexAttribArray(j);}
+ glUniform1i(pass,0);
+ glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
+}
+
 /* Publish the changed slots once per neighborhood swap. All other VBOs and
  * their culling bounds remain resident. A zero count evicts a slot. */
 int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,const float *const *meshes,const unsigned *counts,const unsigned char *visible,unsigned capacity){
@@ -1085,6 +1163,44 @@ int pocket_scene_drop_flight_photo(void *ptr,unsigned slot){
  if(slot>=109){s->survey_window[slot-109][2]=0;s->survey_extent[slot-109]=0;}
  return 0;
 }
+static void flight_filter(void){
+ glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+ glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+#ifdef GL_TEXTURE_MAX_ANISOTROPY_EXT
+ if(SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic")){
+  GLfloat limit;glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT,&limit);
+  glTexParameterf(GL_TEXTURE_2D,GL_TEXTURE_MAX_ANISOTROPY_EXT,fminf(8.f,limit));
+ }
+#endif
+ glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+}
+
+/* Upload a bounded slice on the context thread. The occupied terrain keeps
+ * its complete texture until the mesh and CPU survey can change together. */
+int pocket_scene_photo_rows(void *ptr,unsigned level,unsigned side,unsigned first,unsigned rows,const unsigned char *rgb){
+ struct gpu_scene *s=ptr;
+ if(!s || !rgb || !side || side>2048 || !rows || first>=side || rows>side-first || level>11)
+  return SDL_SetError("Invalid terrain image slice");
+ if(scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
+ if(!level && !first){
+  glDeleteTextures(1,&s->photo_staging);glGenTextures(1,&s->photo_staging);
+  s->photo_size=side;s->photo_level=s->photo_row=0;
+ }
+ if(!s->photo_staging || level!=s->photo_level || first!=s->photo_row || side!=(s->photo_size>>level))
+  return SDL_SetError("Out of order terrain image slice");
+ glPushAttrib(GL_TEXTURE_BIT);glActiveTexture(GL_TEXTURE1);
+ glBindTexture(GL_TEXTURE_2D,s->photo_staging);
+ glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+ glPixelStorei(GL_UNPACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+ glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
+ if(!first)glTexImage2D(GL_TEXTURE_2D,level,GL_RGB,side,side,0,GL_RGB,GL_UNSIGNED_BYTE,NULL);
+ glTexSubImage2D(GL_TEXTURE_2D,level,0,first,side,rows,GL_RGB,GL_UNSIGNED_BYTE,rgb+first*side*3);
+ glPopClientAttrib();glPopAttrib();
+ s->photo_row+=rows;
+ if(s->photo_row==side){s->photo_row=0;s->photo_level++;}
+ return 0;
+}
+
 int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsigned char *rgb,float x,float z,float width,const float *mesh,unsigned count,unsigned columns,unsigned rows){
  struct gpu_scene *s=ptr;
  /* An adaptive photo can contain the indexed lowland TIN expanded into
@@ -1092,7 +1208,8 @@ int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsi
   * triangulation has fewer than two faces per source vertex (16-bit indices). */
  unsigned grid_limit=(128*128+4*128)*6;
  unsigned limit=columns?grid_limit:grid_limit+6u*(UINT16_MAX+1u);
- if(!s||slot>=111||!mesh||!rgb||!count||count>limit||
+ if(!s||slot>=111||!mesh||!count||count>limit||
+    (!rgb && (!s->photo_staging || s->photo_size!=pixels || (pixels>>s->photo_level)))||
     (pixels!=512 && pixels!=1024 && pixels!=2048))
   return SDL_SetError("Invalid flight photo tile %u (%u pixels, %u vertices)",slot,pixels,count);
  if(columns || rows){
@@ -1131,18 +1248,14 @@ int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsi
  glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
  glPixelStorei(GL_UNPACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
  glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
+ if(!rgb){
+  glDeleteTextures(1,&s->flight_photo[slot]);
+  s->flight_photo[slot]=s->photo_staging;s->photo_staging=0;
+ }
  if(!s->flight_photo[slot])glGenTextures(1,&s->flight_photo[slot]);
  glBindTexture(GL_TEXTURE_2D,s->flight_photo[slot]);
- glTexImage2D(GL_TEXTURE_2D,0,GL_RGB,pixels,pixels,0,GL_RGB,GL_UNSIGNED_BYTE,rgb);glGenerateMipmap(GL_TEXTURE_2D);
- glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
- glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-#ifdef GL_TEXTURE_MAX_ANISOTROPY_EXT
- if(SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic")){
-  GLfloat limit;glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT,&limit);
-  glTexParameterf(GL_TEXTURE_2D,GL_TEXTURE_MAX_ANISOTROPY_EXT,fminf(8.f,limit));
- }
-#endif
- glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+ if(rgb){glTexImage2D(GL_TEXTURE_2D,0,GL_RGB,pixels,pixels,0,GL_RGB,GL_UNSIGNED_BYTE,rgb);glGenerateMipmap(GL_TEXTURE_2D);}
+ flight_filter();
  glPopClientAttrib();glPopAttrib();
  GLint previous;glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&previous);
  if(!s->flight_mesh[slot])glGenBuffers(1,&s->flight_mesh[slot]);
@@ -1920,6 +2033,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  /* High rotates one rear pass between the windscreen and two doors.
   * Move the eye to the glass before culling, including on a head turn. */
  int slot=mirror && advanced?s->mirror_next:0;
+ /* Resolve the door the driver turns toward on the next refresh. */
+ if(mirror && advanced && s->mirror_w[0] && fabsf(aircraft[5])>.28f){
+  int facing=aircraft[5]<0?1:2;
+  if(!s->mirror_w[facing] || slot!=0)slot=facing;
+ }
  int side=slot==1?-1:slot==2?1:0;
  w=mirror?(int)fminf(main_w,side?192:main_light?448:256):main_w;
  h=mirror?(int)fmaxf(1,fminf(main_h,w/(side?2:4))):main_h;
@@ -1962,6 +2080,32 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  for(int unit=0;unit<8;unit++){
   glActiveTexture(GL_TEXTURE0+unit);glBindTexture(GL_TEXTURE_2D,s->empty_map);
  }
+ /* Keep sampler formats, filtering and mip state stable from the first
+  * regional draw. Some GL drivers specialize shaders for sampler state. */
+ if(lens==-2){
+  glActiveTexture(GL_TEXTURE1);
+  if(!s->empty_photo){
+   const unsigned char blank[12]={0};
+   glGenTextures(1,&s->empty_photo);glBindTexture(GL_TEXTURE_2D,s->empty_photo);
+   glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+   glPixelStorei(GL_UNPACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+   glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
+   glTexImage2D(GL_TEXTURE_2D,0,GL_RGB,2,2,0,GL_RGB,GL_UNSIGNED_BYTE,blank);
+   glTexImage2D(GL_TEXTURE_2D,1,GL_RGB,1,1,0,GL_RGB,GL_UNSIGNED_BYTE,blank);
+   flight_filter();
+   if(SDL_GL_ExtensionSupported("GL_ARB_texture_float")){
+    const float zero[9]={0};
+    for(int i=0;i<2;i++)if(!s->survey_delta[i]){
+     glActiveTexture(GL_TEXTURE6+i);
+     glGenTextures(1,&s->survey_delta[i]);glBindTexture(GL_TEXTURE_2D,s->survey_delta[i]);
+     glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE32F_ARB,3,3,0,GL_LUMINANCE,GL_FLOAT,zero);
+     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    }
+   }
+   glPopClientAttrib();
+  }else glBindTexture(GL_TEXTURE_2D,s->empty_photo);
+ }
  glActiveTexture(GL_TEXTURE0);
  GLint sky_pass=glGetUniformLocation(s->rainier_program,"skyPass");
  float roll=aircraft && (aircraft[0]==2.f || aircraft[0]==9.f)?55.f*aircraft[1]:0.f;
@@ -1970,7 +2114,20 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  float cb=cosf(roll*.017453293f),sb=sinf(roll*.017453293f);
  glUniform2f(glGetUniformLocation(s->rainier_program,"bankCS"),cb,sb);
  glUniform1i(glGetUniformLocation(s->rainier_program,"underwater"),aircraft && aircraft[0]==15.f);
- glUniform1i(glGetUniformLocation(s->rainier_program,"streetLampCount"),s->street_lamp_count);
+ /* Light from the nearest active police light bar. The pose also
+  * drives the lens colour on the vehicle. Keep flashes on this level. */
+ float beacon[4]={0},nearest=90.f;
+ if(rich_light && lens==-2)for(unsigned i=0;i<market_count;i++){
+  const float *car=market+i*9;
+  if(car[0]!=9.f || car[5]<0.f || fabsf(car[2]-eye)>4.f)continue;
+  float range=hypotf(car[1]-east,car[3]-north);
+  if(range>=nearest)continue;
+  nearest=range;
+  beacon[0]=car[1]-east;beacon[1]=car[2]+1.6f-eye;beacon[2]=car[3]-north;
+  beacon[3]=(car[5]<.5f?1.f:-1.f)*(1.f-.65f*daylight)*fminf(1.f,(90.f-range)/20.f);
+ }
+ glUniform4fv(glGetUniformLocation(s->rainier_program,"beacon"),1,beacon);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"streetLampCount"),daylight>=.64f?0:s->street_lamp_count);
  if(s->street_lamp_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"streetLamps[0]"),s->street_lamp_count,&s->street_lamps[0][0]);
  glUniform1i(glGetUniformLocation(s->rainier_program,"headlampCount"),s->headlamp_count);
  if(s->headlamp_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"headlights[0]"),2*s->headlamp_count,&s->headlamps[0][0]);
@@ -2193,6 +2350,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
  }
+ if(exterior && lens==-2)draw_crowns(s);
  if(grove_count && grove_count==s->rainier_grove_count){
   glBindBuffer(GL_ARRAY_BUFFER,s->rainier_grove);
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
@@ -2291,7 +2449,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glPopAttrib();
  if(mirror){
   car_capture_mirror(s,x,y,w,h,slot,now);
-  if(advanced)s->mirror_next=(slot+1)%3;
+  if(advanced)s->mirror_next=fabsf(aircraft[5])>.28f && slot?0:(slot+1)%3;
   glMatrixMode(GL_MODELVIEW);glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();
   shadows=NULL; /* already uploaded for this frame */
   continue;

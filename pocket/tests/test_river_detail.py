@@ -175,6 +175,24 @@ class RiverDetailTests(unittest.TestCase):
         for i in range(63):moving.frame(.48+i*.022,driving=True)
         self.assertEqual(moving.render_step('Auto'),0)
 
+    def test_intermittent_driving_overload_ignores_isolated_stalls(self):
+        with patch.dict(os.environ,POCKET_RIVER_QUALITY='auto'), patch('os.sysconf',return_value=65536):
+            quality=RiverQuality()
+        t=0.
+        quality.frame(t,True)
+        for dt in (.25,.021,.022,.021,2.)*6:
+            t+=dt
+            quality.frame(t,True)
+        self.assertEqual(quality.render_step('Auto'),0)
+        for dt in (.070,.071,.068,.023)*17:
+            t+=dt
+            quality.frame(t,True)
+        self.assertEqual(quality.render_step('Auto'),3)
+        self.assertEqual(quality.render_step('High'),0)
+        self.assertEqual(quality.render_step('Low'),2)
+        for i in range(250):quality.frame(t+.022*(i+1),True)
+        self.assertEqual(quality.render_step('Auto'),0)
+
     def test_emergency_driving_scale_recovers_without_overriding_memory_limit(self):
         with patch.dict(os.environ,POCKET_RIVER_QUALITY='auto'):
             quality=RiverQuality()

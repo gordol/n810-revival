@@ -105,7 +105,7 @@ class PoliceControl:
                 self.reverse=None
                 break
 
-    def scan(self,traffic,closures,crashes):
+    def scan(self,traffic,closures,crashes,driver=None,driver_height=None):
         groups=defaultdict(list)
         for key,(at,speed,_) in traffic.cars.items():
             if speed<.7:groups[key[0],traffic.lanes.get(key,key[1])].append(at)
@@ -122,6 +122,17 @@ class PoliceControl:
                 crashed=[body for at,_,body in crashes.get(road_lane,()) if abs(at-head)<1.]
                 obstacles=max((sum(math.hypot(b.x-c.x,b.z-c.z)<42 and abs(b.elevation-c.elevation)<2.7
                                    for b in wrecks.values()) for c in crashed),default=0)
+                # The player is absent from traffic.cars. Count a stopped
+                # driver behind a wreck on this road, including a solo trip.
+                if (crashed and not queue and driver and abs(driver.speed)<.7
+                        and math.cos(driver.heading-sample(traffic.network[direction],head)[2])>.7):
+                    sn,cs=math.sin(driver.heading),math.cos(driver.heading)
+                    for body in crashed:
+                        if driver_height is not None and abs(body.elevation-driver_height)>=2.7:continue
+                        dx,dz=body.x-driver.x,body.z-driver.z
+                        if 0.<dx*sn+dz*cs<55. and abs(dx*cs-dz*sn)<2.3:
+                            queue=1
+                            break
                 needs_response=obstacles>=2 or bool(crashed and queue)
                 if queue<5 and not needs_response:continue
                 score=(needs_response,queue,obstacles,head in blocks,head)
@@ -139,7 +150,7 @@ class PoliceControl:
         scan_due=age>=self.next_scan
         if scan_due:
             self.next_scan=age+1.
-            choice=self.scan(traffic,closures,crashes)
+            choice=self.scan(traffic,closures,crashes,driver,driver_height)
             if self.route is None:
                 if not choice:self.waiting=None
                 else:

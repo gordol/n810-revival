@@ -326,6 +326,53 @@ def flight_tree(row,ground,face,shape=None):
         face(((x-dx,y-.18,z-dz),(x+dx,y-.18,z+dz),(x,skirt+.4,z)),(.32,.24,.18),0.)
 
 
+class StreetMesh(array):
+    """Near trees and collidable trunks stay in the street mesh."""
+    def __new__(cls):
+        mesh=super().__new__(cls,'f')
+        mesh.crowns=array('f'),array('f')
+        mesh.crown_vertices=0
+        return mesh
+
+    def add_crown(self,site,seed,x,y,z,shape,face):
+        from pnw import habitats
+        broad,h,r=shape
+        skirt=.40 if broad else .49 if site in (habitats.SOUTHERN,habitats.RIPARIAN_SOUTH) else .13
+        self.crown_vertices+=21 if broad else 12
+        self.crowns[int(broad)].extend((x,y,z,h,r*math.cos(seed),r*math.sin(seed),skirt,
+                                       .36+seed/2800. if broad else .23+seed/3200.))
+        if broad:
+            face(((x-.32,y,z),(x+.32,y,z),(x,y+h*.53,z)),(.30,.23,.17),0.)
+        return 24 if broad else 12
+
+    def expand_crowns(self):
+        # GL 2.1 without instanced arrays. Reuse the same templates and transforms.
+        face=mesh_writer(self)
+        for group,vertices in zip(self.crowns,crown_templates()):
+            for x,y,z,h,c,s,skirt,green in Struct('=8f').iter_unpack(group):
+                for i in range(0,len(vertices),21):
+                    points=[]
+                    for j in (i,i+7,i+14):
+                        u,v,w=vertices[j:j+3]
+                        points.append((x+c*u-s*w,y+h*(skirt if v==0 else v),z+s*u+c*w))
+                    face(points,(vertices[i+3],green,vertices[i+5]),vertices[i+6])
+            del group[:]
+        self.crown_vertices=0
+
+
+@lru_cache(maxsize=1)
+def crown_templates():
+    from pnw import habitats
+    shapes=array('f'),array('f')
+    for broad,shape in enumerate(shapes):
+        emit=mesh_writer(shape)
+        def leaves(points,color,material):
+            if material:
+                emit([(x,0. if y<.5 else y,z) for x,y,z in points],color,material)
+        habitats.draw_crown(habitats.CASCADE,0,0,0,0,(broad,1.,1.),False,leaves)
+    return shapes
+
+
 def woodland_samples(points,count):
     # Refinement adds trees between existing samples. Changing the surrounding
     # tiles' budgets must not move the trees already visible in this stand.
@@ -613,8 +660,13 @@ class Neighborhood:
             mesh,walls,state=first
             self.__dict__.update(state)
             result=mesh,walls
-        elif not airborne and (not self.cell or max(abs(a-b) for a,b in zip(here[:2],self.cell[:2]))>1):
+        elif not airborne and not self.cell:
+            # Only the initial spawn can lack a complete snapshot. After a jump
+            # cancel the obsolete prefetch and build the new cell off-thread.
             result=self.update(x,z,ground,field=field,bridges=bridges),None
+        if self.pending and not airborne and self.pending_cell!=here and self.cell!=here:
+            self.obsolete.set()
+            if self.pending.cancel():self.pending=None
         if self.pending and self.pending_key!=mesh_key(self.pending_cell):
             self.obsolete.set()
             if self.pending.cancel():self.pending=None
@@ -813,7 +865,7 @@ class Neighborhood:
         self.doors=[]
         self.cell=cell
         self.render_tiles=[]
-        mesh=array('f');self.places=[];self.signals=[];self.lamps=[];self.parking={}
+        mesh=StreetMesh();self.places=[];self.signals=[];self.lamps=[];self.parking={}
         face=mesh_writer(mesh)
         if flight_local is None:
             services=regional_landmarks(x,z,cell,field,ground,face,mesh,bridges)
@@ -946,7 +998,7 @@ class Neighborhood:
             for corners in road_quads:pavement.add(corners,0,road_patches)
             pavement.flush()
         def vertex_count():
-            return len(mesh)//7
+            return len(mesh)//7+mesh.crown_vertices
         sidewalk_limit=min(10000,vertex_count()+6000) if flight_local is not None else min(148000,vertex_count()+54000)
         for tx,tz in nearby:
             if obsolete and obsolete.is_set():return None
@@ -1006,7 +1058,10 @@ class Neighborhood:
                 if budget < (24 if shape[0] else 12):break
                 y=ground(px,pz)
                 detailed_tree=distance<240 and budget>=12*(count-n)+48
-                budget-=habitats.draw_crown(site,seed,px,y,pz,shape,detailed_tree,face)
+                if not detailed_tree and not airborne and flight_local is None:
+                    budget-=mesh.add_crown(site,seed,px,y,pz,shape,face)
+                else:
+                    budget-=habitats.draw_crown(site,seed,px,y,pz,shape,detailed_tree,face)
         def tree_shape(row):
             px,pz=row[0]/10,row[1]/10
             tile=planting.get((math.floor(px/512),math.floor(pz/512)))

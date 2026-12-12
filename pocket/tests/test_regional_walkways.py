@@ -48,6 +48,15 @@ class RegionalWalkwayTests(unittest.TestCase):
         journey.cache_clear()
         neighborhood_routes.cache_clear()
 
+    def test_sidewalk_turn_keeps_the_walker_on_a_continuous_path(self):
+        from pnw.foot_traffic import actors
+        route=(0,((0,0),(23,0)),(0.,23.))
+        def walk(t):return actors(0,0,t,lambda *_:0.,routes=[route])[0]
+        before,after=walk(25.99),walk(26.01)
+        self.assertAlmostEqual(before[3],after[3],delta=.01)
+        self.assertAlmostEqual((before[4]-after[4]+180)%360-180,0.,delta=1.)
+
+
     def test_walker_between_two_neighbors_clears_both(self):
         from pnw.foot_contacts import separate
         from math import hypot

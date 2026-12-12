@@ -28,7 +28,8 @@ map and background effects by default. The 3D scene uses OpenGL.
 
 In Rainier Walk, **Explore → Scene lighting** controls the 3D view.
 **Auto** lowers the render size in steps when frames stay slow and restores it
-after sustained headroom. During sustained driving overload it can drop to
+after sustained headroom. While driving, one quick frame offsets one slow
+frame so occasional spikes leave quality alone. Sustained overload can drop to
 56% on each axis while keeping the instruments and menus sharp. **Low** draws
 at 70% on each axis in views at least 480 × 300, keeping headlight pools
 and wet asphalt but skipping the extra effects. **High** uses full resolution, edge smoothing, light bloom, wet-road
@@ -42,15 +43,18 @@ Text, controls and in-game camera photos keep their original resolution. Try **D
 In a car, use **0** or **View** to switch between the cabin and chase camera.
 Press **R**, use the controller's **left bumper**, or tap the centre mirror
 to look back. Repeat the control or tap **Front** to face forward. Vehicles
-with obstructed rear glass use a reversing camera. The three mirrors share
-a wide-angle rear view with separate crops. Low lighting updates it at most
-once every 110 ms and High at most once every 50 ms. The full rear view
+with obstructed rear glass use a reversing camera. Low uses separate crops of a
+single wide rear view, refreshed at most once every 110 ms. High on supported
+devices rotates through the three mirror positions, updating one per refresh.
+Looking sideways prioritizes that door mirror and the centre mirror. The full rear view
 updates every frame. Move the right stick partway to glance through a side
 window. Pull diagonally back for a shoulder check or straight down to look
 behind. Release to return to the selected view. Looking around leaves
 steering and navigation unchanged.
 
-The rev strip, gear display and engine note share one automatic gearbox.
+The instruments and engine note share one automatic gearbox. The classic
+car has a round speedometer, pickups have twin gauges, electric cars show
+motor speed and brake demand, and sports cars have shift lights.
 Wet pavement, snow and loose verges reduce traction. Passing traffic changes
 pitch with relative motion, and tunnels add a short echo.
 
@@ -61,7 +65,14 @@ plus the median time inside composition and presentation. For the longest
 frame, the report splits the time before composition (including simulation
 and idle waits) from composition and presentation (including driver waits).
 Compare continuous movement at the same window size and setting after the
-scene loads.
+scene loads. For unattended runs add `--verify-frames` to
+`tests/integration/road_trip.py` to include frame intervals and collection pauses.
+
+While driving with Pillow installed, the scenery worker prepares texture
+levels and the renderer transfers up to 2 MiB of local aerial imagery per
+frame. The previous tile stays visible until the replacement is ready.
+Compatible GL drivers reuse two meshes for distant hardwood and conifer
+crowns. Older drivers expand the same shapes into ordinary triangles.
 
 To drive the Seattle SR 99 tunnel with the installed Puget Sound scenery, run
 `make gui EXTRA="--outing sr99-southbound"`. Use `sr99-northbound` to start on

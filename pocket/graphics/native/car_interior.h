@@ -211,7 +211,24 @@ static void car_hood(const float *color,int tall,int sport,float light){
  glEnd();
 }
 
-static void car_dash(const float *ride,const float *color,float aspect,int tall,int sport,float light){
+static void cabin_dial(float x,float radius,float ratio,int warm){
+ glPushMatrix();glTranslatef(x,-.018f,0);glScalef(radius,radius,1);
+ glColor3f(.35f,.34f,.31f);cabin_panel(-1,-1,2,2,1);
+ glColor3f(.03f,.041f,.05f);cabin_panel(-.94f,-.94f,1.88f,1.88f,.94f);
+ glColor3f(.88f,warm?.69f:.95f,warm?.38f:1.f);
+ glBegin(GL_LINES);
+ for(int i=0;i<=20;i++){
+  float a=3.82f-i*.225f,r=i%4?.75f:.60f;
+  glVertex2f(r*cosf(a),r*sinf(a));glVertex2f(.87f*cosf(a),.87f*sinf(a));
+ }
+ glEnd();
+ glRotatef(219.f-258.f*fminf(1.f,ratio),0,0,1);
+ glColor3f(1.f,.24f,.06f);glRectf(-.19f,-.048f,.79f,.048f);
+ glColor3f(.55f,.55f,.52f);cabin_panel(-.12f,-.12f,.24f,.24f,.12f);
+ glPopMatrix();
+}
+
+static void car_dash(const float *ride,const float *color,float aspect,int tall,int sport,float light,float age){
  float edge=car_hood_edge(tall,sport);
  for(int j=0;j<5;j++){
   glBegin(GL_QUAD_STRIP);
@@ -267,15 +284,29 @@ static void car_dash(const float *ride,const float *color,float aspect,int tall,
  int ev=ride[3]==18;
  /* The rev strip follows the wheel opening. */
  float ratio=fminf(1,ride[6]/(ev?14500.f:7000.f));
- for(int i=0;i<36;i++){
+ if(ride[3]==61){
+  cabin_dial(0,.138f,fabsf(ride[2])/44.704f,1);
+ }else if(tall || ride[3]==17){
+  cabin_dial(-.249f,.102f,ride[6]/(tall?4200.f:6500.f),0);
+  cabin_dial(.224f,.102f,fabsf(ride[2])/53.6448f,0);
+ }else if(ev){
+  /* Blue motor speed and green braking demand share a central zero. */
+  glColor3f(.09f,.20f,.24f);glRectf(-.19f,.052f,.19f,.074f);
+  glColor3f(.19f,.95f,.82f);glRectf(-.05f,.052f,-.05f-.14f*ride[9],.074f);
+  glColor3f(.23f,.69f,1.f);glRectf(-.05f,.052f,-.05f+.24f*ratio,.074f);
+ }else for(int i=0;i<36;i++){
   float x=(i-18)*.012f,y=.060f-1.17f*x*x-(tall?.008f:0);
   if(i>=32)glColor3f(.87f,.108f,.047f);
   else if(i<ratio*36)glColor3f(ev?.14f:.78f,.92f,1);
   else glColor3f(.135f,.182f,.22f);
   glRectf(x,y,x+.009f,y+(i%4?.011f:.019f));
  }
- car_speed(ride[2],ev,(int)ride[7]);
- if(fabsf(ride[8])>.18f){
+ if(ride[3]!=61)car_speed(ride[2],ev,(int)ride[7]);
+ if(sport && ratio>.82f){
+  glColor3f(1.f,.30f,.06f);
+  for(int i=0;i<5 && ratio>.82f+i*.035f;i++)glRectf(i*.023f-.055f,.087f,i*.023f-.038f,.101f);
+ }
+ if(fabsf(ride[8])>.18f && fmodf(age,.78f)<.39f){
   glColor3f(.13f,1.f,.38f);float side=copysignf(1.f,ride[8]);
   glBegin(GL_TRIANGLES);glVertex2f(.26f*side,0);glVertex2f(.212f*side,.026f);glVertex2f(.212f*side,-.026f);glEnd();
  }
@@ -412,6 +443,6 @@ static void car_interior(struct gpu_scene *s,const float *ride,int w,int h,int w
   glColor3f(.048f,.054f,.064f);glVertex2f(side,-1);glVertex2f(.74f*side,-1);
   glEnd();
  }
- car_dash(ride,color,aspect,tall,sport,light);
+ car_dash(ride,color,aspect,tall,sport,light,age);
  if(s->mirror_w[0])car_glass(s,0,aspect,tall,color,.36f+.58f*daylight);
 }
