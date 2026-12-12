@@ -36,6 +36,10 @@ def main():
     identity={'version':1,'platform':platform.system(),'machine':platform.machine(),'python':sys.implementation.cache_tag,'compiler':cc,'compiler_version':subprocess.check_output([*cc,'--version'],text=True).splitlines()[0],'sdl':sdl,'sdl_version':sdl_version,'native':native['identity'],'inputs':{str(p.relative_to(POCKET)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}}
     stamp=OUT/'BUILD.json';config_path=OUT/'frontend.json'
     outputs=['reference.so','renderer.so','window.so','room-pixels.so','console-font.psf','frontend.json','room_mesh.h']+(['_gpueffects.abi3.so','console-font.glyphs','console-font.smooth'] if mac else [])
+    python_headers=Path(sysconfig.get_path('include'))
+    traffic=sys.implementation.name=='cpython' and (python_headers/'Python.h').is_file()
+    identity['traffic_extension']=traffic
+    if traffic:outputs.append('_traffic_space.so')
     if stamp.exists() and json.loads(stamp.read_text())==identity and all((OUT/n).is_file() for n in outputs):
         print('Graphical frontend is up to date.')
         return cc,sdl
@@ -49,6 +53,10 @@ def main():
     (OUT/'renderer.c').write_text(combined)
     subprocess.run([*cc,*flags,'-DPOCKET_DESKTOP_GL','-DPOCKET_NATIVE_GAME','-I'+str(HERE/'native'),'-I'+str(OUT),str(OUT/'renderer.c'),*sdl,*gl,'-lm','-o',str(OUT/'renderer.so')],check=True)
     subprocess.run([*cc,*flags,'-I'+str(HERE/'native'),str(HERE/'native/desktop_input.c'),str(HERE/'native/terrain_mesh.c'),*([str(HERE/'native/native_text.m'),'-framework','CoreText','-framework','CoreGraphics','-framework','CoreFoundation'] if mac else []),*sdl,*gl,'-lm','-o',str(OUT/'window.so')],check=True)
+    if traffic:
+        subprocess.run([*cc,*flags,'-ffp-contract=off','-I'+str(python_headers),str(HERE/'native/traffic_space.c'),
+                        *(['-undefined','dynamic_lookup'] if mac else []),'-lm','-o',str(OUT/'_traffic_space.so')],check=True)
+    else:(OUT/'_traffic_space.so').unlink(missing_ok=True)
     room=OUT/'room-pixels.so'
     if room.is_symlink():room.unlink()
     elif room.exists():room.unlink()

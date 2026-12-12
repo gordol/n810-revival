@@ -37,7 +37,7 @@ class Body:
             yield self.x + offset * math.sin(self.heading), self.z + offset * math.cos(self.heading)
 
 
-def contact(a,b):
+def _python_contact(a,b):
     dx,dz=b.x-a.x,b.z-a.z
     if math.hypot(dx,dz)>a.length+b.length+a.radius+b.radius:return None
     axes=[(math.sin(v.heading),math.cos(v.heading)) for v in (a,b)]
@@ -52,6 +52,26 @@ def contact(a,b):
             depth=overlap
             nx,nz=(ux,uz) if offset>=0 else (-ux,-uz)
     return depth,nx,nz
+
+
+def _load_traffic():
+    import importlib.util
+    import os
+    from pathlib import Path
+    if os.environ.get('POCKET_NATIVE_TRAFFIC')=='0':return None
+    path=Path(__file__).resolve().parents[2]/'build/graphics/_traffic_space.so'
+    if not path.is_file():return None
+    spec=importlib.util.spec_from_file_location('_traffic_space',path)
+    if not spec:return None
+    try:
+        module=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except ImportError:return None
+    return module
+
+
+native_space=_load_traffic()
+contact=native_space.contact if native_space else _python_contact
 
 
 def blocks_pull(current, proposed, other):
@@ -255,6 +275,8 @@ class StreetObstacles:
             top=self.wall_tops[cell]=max(edge[5] for edge in walls)
         rigid=self.height_offset and self.survey_sites
         if not rigid and local_y>top+.1:return None
+        if native_space and not rigid and isinstance(walls,tuple):
+            return native_space.wall_contact(walls,x,z,local_y,radius)
         for edge in walls:
             ax,az,dx,dz,low,high=edge[:6]
             site=self.survey_sites.get(edge) if rigid else None

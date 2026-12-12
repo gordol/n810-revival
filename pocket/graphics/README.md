@@ -154,6 +154,14 @@ the Python path. To compare the two on the same route and settings, prefix
 the launch command with `POCKET_NATIVE_GEOMETRY=0`. This setting requires
 no rebuild and leaves the OpenGL renderer enabled.
 
+On CPython with matching development headers, the frontend also builds a
+native traffic grid, crossing and vehicle contact queries, and wall probes
+for finished scenery bins. Movement checks filter cars and wrecks once per
+sweep before testing individual steps. Mutable walls and individually
+terrain-adjusted edges still use Python. Set `POCKET_NATIVE_TRAFFIC=0` to
+compare with the Python implementation. It also runs when the extension is
+unavailable. Neither path changes the process garbage collection settings.
+
 For a repeatable surface comparison across builds, run the following on the same machine with the same scenery pack and window size. The replay moves one metre per frame along the Market delivery route, skips the first 25 frame intervals and measures the next 120. Run several passes to see how much the streaming timings vary.
 
 ```sh

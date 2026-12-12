@@ -1,12 +1,13 @@
 """Local traffic on the mapped northbound and southbound Seattle–Tacoma routes."""
 from bisect import bisect_left, insort
-from functools import lru_cache
+from functools import lru_cache, partial
+from itertools import chain
 import math
 from pnw.seattle_places import corridor_path, freeway_data, freeway_lines, street_lines, overpasses
 from pnw.regional_scenery import database_path
 from pnw.terrain import location
 from pnw.road_signals import GREEN,AMBER
-from pnw.vehicle_impact import Body, blocks_pull, collide, contact
+from pnw.vehicle_impact import Body, blocks_pull, collide, contact, native_space
 
 MAX_DRIVE_STEP=.1
 ROUTE_MATCH_METERS=.5
@@ -139,6 +140,9 @@ def make_route(points,highways=False,lane_count=0,decks=None,motorway=False,loca
             for j in range(math.floor(min(a[1],b[1])/256),math.floor(max(a[1],b[1])/256)+1):
                 cells.setdefault((i,j),[]).append(len(spans)-1)
         start+=length;ends.append(start)
+    # Routes are shared across streamed windows. Freeze their numeric bins
+    # so CPython can leave them out of subsequent cyclic GC traversals.
+    for key,indices in cells.items():cells[key]=tuple(indices)
     return Route(spans,ends,cells,motorway,local)
 
 
@@ -963,10 +967,16 @@ class Traffic:
             self.lanes[new]=receiving_lane
             if self.horn_target==key:self.horn_target=new
             if driver and getattr(driver,'stop_target',None)==key:driver.stop_target=new
-        space={}
         def cell(body):return math.floor(body.x/20),math.floor(body.z/20)
-        def reserve(key,body):space.setdefault(cell(body),{})[key]=body
-        for key,body in previous.items():reserve(key,body)
+        if native_space:
+            space=native_space.index_bodies(previous)
+            reserve=partial(native_space.reserve,space)
+            crossing_clearance=native_space.clearance
+        else:
+            space={}
+            def reserve(key,body):space.setdefault(cell(body),{})[key]=body
+            for key,body in previous.items():reserve(key,body)
+            crossing_clearance=self.crossing_clearance
         if pedestrian:reserve("walker",pedestrian)
         for index,body in enumerate(parked):reserve(('parked',index),body)
         self.bodies={}
@@ -1314,7 +1324,7 @@ class Traffic:
                                 clearance=min(clearance,station-at-18)
                     obstacle=driver or pedestrian
                     py=lane_height(ax,az,angle,deck) if lane_height else 0.
-                    clearance=self.crossing_clearance(space,key,px,pz,py,angle,speed,length,clearance)
+                    clearance=crossing_clearance(space,key,px,pz,py,angle,speed,length,clearance)
                     clearance=min(clearance,gates.get(key,math.inf))
                     for (u,v),who in crossings.items():
                         owner=live[who]
@@ -1521,12 +1531,15 @@ class Traffic:
                     kind=vehicle_type(identity)
                     body=Body(px,pz,angle,speed*math.sin(angle),speed*math.cos(angle),0.,
                               {11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.}.get(kind,1500.),half_length(identity),.36 if kind==19 else 1.2 if kind in (11,12) else .95)
-                    cx,cz=cell(body)
                     body.deck,body.lane_heading=deck,angle
                     body.elevation=lane_height(ax,az,angle,deck) if lane_height else py
-                    obstruction=next(((k,other,hit) for u in range(cx-1,cx+2) for v in range(cz-1,cz+2)
-                        for k,other in space.get((u,v),{}).items() if k!=key and abs(body.elevation-other.elevation)<2.7
-                        and (hit:=contact(body,other))),None)
+                    if native_space:
+                        obstruction=native_space.obstruction(space,key,body)
+                    else:
+                        cx,cz=cell(body)
+                        obstruction=next(((k,other,hit) for u in range(cx-1,cx+2) for v in range(cz-1,cz+2)
+                            for k,other in space.get((u,v),{}).items() if k!=key and abs(body.elevation-other.elevation)<2.7
+                            and (hit:=contact(body,other))),None)
                     if (merge_space or giving_room) and player and blocks_pull(previous[key],body,player):
                         obstruction=('player',player,contact(body,player))
                     if obstruction:
@@ -2005,6 +2018,18 @@ class Traffic:
                     BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0],.36 if road.actor_kind in (13,19,57) else .95,road.damage)
         dx,dz=road.x-player.x,road.z-player.z
         steps=max(1,math.ceil(math.hypot(dx,dz)/.7))
+        # Traffic is stationary throughout this sweep. Preserve insertion
+        # order and test only bodies that can reach the swept rectangle.
+        if native_space:
+            candidates=native_space.sweep(player,road.x,road.z,self.bodies,self.wrecks)
+        else:
+            left,right=sorted((player.x,road.x))
+            low,high=sorted((player.z,road.z))
+            candidates=[]
+            for key,body in chain(self.bodies.items(),self.wrecks.items()):
+                reach=player.length+body.length+player.radius+body.radius
+                if left-reach<=body.x<=right+reach and low-reach<=body.z<=high+reach:
+                    candidates.append((key,body))
         for _ in range(steps):
             player.x+=dx/steps
             player.z+=dz/steps
@@ -2031,7 +2056,7 @@ class Traffic:
                 road.spin=player.spin
                 if damage:road.damage=player.damage
                 return
-            for key,body in (*self.bodies.items(),*self.wrecks.items()):
+            for key,body in candidates:
                 tow=self.tows.get(key)
                 if tow and tow.driver is road:continue
                 if elevation is not None and abs(elevation-body.elevation)>2.7:continue
