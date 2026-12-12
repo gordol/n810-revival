@@ -955,6 +955,11 @@ class RainierView:
         self.context=None
         self.error=''
 
+    @property
+    def streaming_scene(self):
+        return (self.regional and self.world is not None and not self.error and
+                not self.notebook and not self.album and not self.travel_job)
+
     def lines(self):
         if self.error:return ('Rainier terrain could not open.',self.error)
         if self.world is None and self.pending_outing:return ('Preparing '+self.pending_outing.replace('-',' ')+'…',)

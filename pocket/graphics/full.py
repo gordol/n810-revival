@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Run the real desktop model with a native pixel platform; no desktop PTY."""
 from pathlib import Path
-import argparse,ctypes as C,importlib.util,json,os,sys,time
+import argparse,ctypes as C,gc,importlib.util,json,os,sys,time
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE));sys.path.insert(0,str(HERE.parent/'shell'))
 from terminal import Geometry
@@ -11,9 +11,33 @@ from cells import style
 from window import Window
 DEVELOPMENT = True  # Removed by the release exporter.
 
+class FrameCollections:
+ """Keep short-lived cycles collectible during continuous scenery streaming."""
+ def __init__(self):
+  self.saved=None
+  self.streaming=None
+
+ def update(self,active):
+  # Scene workers share the interpreter. A full scan on a worker blocks
+  # the render thread too. Keep both younger generations on their usual
+  # cadence, with a finite old-generation limit for uninterrupted trips.
+  if active:
+   if self.saved is not None or not gc.isenabled():return
+   thresholds=gc.get_threshold()
+   if min(thresholds)<=0 or thresholds[2]>=2048:return
+   self.saved=thresholds
+   self.streaming=(*thresholds[:2],2048)
+   gc.set_threshold(*self.streaming)
+  elif self.saved is not None:
+   saved,self.saved=self.saved,None
+   if gc.get_threshold()!=self.streaming:return  # another owner changed it
+   gc.set_threshold(*saved)
+   if gc.isenabled() and gc.get_count()[2]>saved[2]:gc.collect(2)
+
 class Platform:
  if DEVELOPMENT:history_capacity=128
  def __init__(self,font,library,display=None,*,frames=0,output=None,actions=(),require_gpu=True,font_mode="console",cell_renderer="gpu",diagnostics=False,ui_scale=1,mobile=False):
+  self.collections=FrameCollections()
   self.diagnostics=DEVELOPMENT and diagnostics
   if DEVELOPMENT:
    self.frame_samples=[] if os.environ.get("POCKET_FRAME_STATS")=="1" else None
@@ -176,6 +200,7 @@ class Platform:
    if prepare and not prepare(self.gpu_context):transitions_ready=False
   if not transitions_ready:return False
   visible=[app for app in self.pixel_apps if not getattr(app,"closed",False) and not getattr(self.host.app_forms.get(app.name),"error",None) and self.host.shown(self.host.window(app.name)) and not self.host.window(app.name).rolled]
+  self.collections.update(any(getattr(app,'streaming_scene',False) and self.host.focus==app.name for app in visible))
   if not complete or not (self.dirty or any(app.pixel_dirty for app in visible)):return False
   if DEVELOPMENT and self.frame_samples is not None:start=time.perf_counter()
   from presentation_text import supported
@@ -244,6 +269,7 @@ class Platform:
     del history[0];self.report['history_dropped']=self.report.get('history_dropped',0)+1
  def wait_timeout(self,timeout):return .016 if timeout is None else min(timeout,.016)
  def close(self):
+  self.collections.update(False)
   context=self.gpu_context
   if context:context.close();self.gpu_context=None
   if self.compositor:self.compositor.close();self.compositor=None

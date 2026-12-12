@@ -260,7 +260,132 @@ static PyObject *wall_contact(PyObject *module,PyObject *args) {
 
 static PyObject *obstruction(PyObject *m,PyObject *a) {return query(m,a,0);}
 static PyObject *clearance(PyObject *m,PyObject *a) {return query(m,a,1);}
+/* Streamed meshes have no per-building survey anchors. Build the same
+ * wall and surface bins as StreetObstacles while the simulation runs.
+ * Keep records packed until a query actually visits a cell. */
+typedef struct {
+    int x,z,layer,order;
+    double row[11]; /* number of fields, followed by up to ten coordinates */
+} Face;
+typedef struct { Face *rows; int count,capacity; } FaceList;
+
+static int compare_faces(const void *a,const void *b) {
+    const Face *p=a,*q=b;
+    if (p->layer!=q->layer) return p->layer-q->layer;
+    if (p->x!=q->x) return p->x-q->x;
+    if (p->z!=q->z) return p->z-q->z;
+    return p->order-q->order;
+}
+
+static int insert_face(FaceList *list,int layer,const double *values,int n,
+                       double x0,double z0,double x1,double z1) {
+    double pad=layer?0.:1.4,step=layer?32.:16.;
+    int left=(int)floor((x0-pad)/step),right=(int)floor((x1+pad)/step);
+    int bottom=(int)floor((z0-pad)/step),top=(int)floor((z1+pad)/step);
+    /* Unusually large faces use the general path. */
+    if (right-left>128 || top-bottom>128) return 0;
+    for (int x=left;x<=right;x++) for (int z=bottom;z<=top;z++) {
+        if (list->count==list->capacity) {
+            if (list->capacity>=524288) return 0;
+            int size=list->capacity?list->capacity*2:4096;
+            Face *next=realloc(list->rows,(size_t)size*sizeof(Face));
+            if (!next) return 0;
+            list->capacity=size;list->rows=next;
+        }
+        Face *f=list->rows+list->count;
+        *f=(Face){.x=x,.z=z,.layer=layer,.order=list->count++};
+        f->row[0]=n;
+        memcpy(f->row+1,values,n*sizeof(double));
+    }
+    return 1;
+}
+
+static int insert_wall(FaceList *list,const double *wall,int n) {
+    double a=wall[0],b=wall[1],c=wall[2],d=wall[3];
+    double edge[]={a,b,c-a,d-b,wall[4],wall[5],wall[6],wall[7],wall[8]};
+    return insert_face(list,0,edge,n,fmin(a,c),fmin(b,d),fmax(a,c),fmax(b,d));
+}
+
+static int mesh_faces(FaceList *list,const char *mesh,Py_ssize_t bytes,double roof,double snow) {
+    double last[9];
+    int pending=0;
+    float p[21];
+    for (Py_ssize_t i=0;i<bytes;i+=sizeof(p)) {
+        memcpy(p,mesh+i,sizeof(p));
+        for (int j=0;j<21;j+=7) for (int k=0;k<3;k++)
+            if (!(fabs(p[j+k])<1e8)) return 0;
+        double a=p[0],ay=p[1],b=p[2],m=p[6],c=p[7],by=p[8],d=p[9],e=p[14],cy=p[15],f=p[16];
+        double low=fmin(ay,fmin(by,cy)),high=fmax(ay,fmax(by,cy));
+        /* For binary32 materials these open intervals match round(m,3). */
+        int paved=fabs(m-.249)<.0005 || fabs(m-.260)<.0005 || fabs(m-.521)<.0005;
+        if (paved || (high-low<.005 && m==0.) || fabs(m-roof)<1e-7 || fabs(m-snow)<1e-7) {
+            double dx=c-a,dz=d-b,ex=e-a,ez=f-b,det=dx*ez-dz*ex;
+            if (fabs(det)>.01 && fmax(fmax(fabs(dx),fabs(dz)),fmax(fabs(ex),fabs(ez)))<1000.) {
+                double row[]={a,b,dx,dz,ex,ez,det,ay,by-ay,cy-ay};
+                if (!insert_face(list,paved?2:1,row,10,fmin(a,fmin(c,e)),fmin(b,fmin(d,f)),
+                                 fmax(a,fmax(c,e)),fmax(b,fmax(d,f)))) return 0;
+            }
+        }
+        if (high-low<.65) continue;
+        double near_low,near_high,far;
+        if (fabs(a-c)+fabs(b-d)<.35 && fabs(ay-by)>.6) {
+            near_low=fmin(ay,by);near_high=fmax(ay,by);far=cy;c=e;d=f;
+        } else if (fabs(a-e)+fabs(b-f)<.35 && fabs(ay-cy)>.6) {
+            near_low=fmin(ay,cy);near_high=fmax(ay,cy);far=by;
+        } else if (fabs(c-e)+fabs(d-f)<.35 && fabs(by-cy)>.6) {
+            near_low=fmin(by,cy);near_high=fmax(by,cy);far=ay;
+            double x=a,z=b;a=c;b=d;c=x;d=z;
+        } else continue;
+        double wall[]={a,b,c,d,low,high,near_low,near_high,far};
+        if (pending) {
+            if (last[0]==c && last[1]==d && last[2]==a && last[3]==b &&
+                last[6]==near_low && last[7]==near_high &&
+                ((last[8]==near_low && far==near_high) || (last[8]==near_high && far==near_low))) {
+                if (!insert_wall(list,wall,6)) return 0;
+                pending=0;continue;
+            }
+            if (!insert_wall(list,last,9)) return 0;
+        }
+        memcpy(last,wall,sizeof(last));pending=1;
+    }
+    return !pending || insert_wall(list,last,9);
+}
+
+static PyObject *stream_bins(PyObject *module,PyObject *args) {
+    (void)module;
+    const char *data;
+    Py_ssize_t bytes;
+    double roof,snow;
+    if (!PyArg_ParseTuple(args,"y#dd",&data,&bytes,&roof,&snow)) return NULL;
+    if (bytes%(21*sizeof(float))) return PyErr_Format(PyExc_ValueError,"Incomplete triangle");
+    FaceList list={0};
+    int ok;
+    Py_BEGIN_ALLOW_THREADS
+    ok=mesh_faces(&list,data,bytes,roof,snow);
+    if (ok && list.count) qsort(list.rows,list.count,sizeof(Face),compare_faces);
+    Py_END_ALLOW_THREADS
+    if (!ok) {free(list.rows);Py_RETURN_NONE;}
+    PyObject *result=Py_BuildValue("({}{}{})");
+    for (int i=0;result && i<list.count;) {
+        Face *first=list.rows+i;
+        int end=i+1;
+        while (end<list.count && list.rows[end].layer==first->layer &&
+               list.rows[end].x==first->x && list.rows[end].z==first->z) end++;
+        PyObject *blob=PyBytes_FromStringAndSize(NULL,(end-i)*sizeof(first->row));
+        if (!blob) {Py_CLEAR(result);break;}
+        for (int j=i;j<end;j++)
+            memcpy(PyBytes_AS_STRING(blob)+(j-i)*sizeof(first->row),list.rows[j].row,sizeof(first->row));
+        PyObject *key=Py_BuildValue("(ii)",first->x,first->z);
+        if (!key || PyDict_SetItem(PyTuple_GET_ITEM(result,first->layer),key,blob)<0) Py_CLEAR(result);
+        Py_XDECREF(key);Py_DECREF(blob);
+        i=end;
+    }
+    free(list.rows);
+    return result;
+}
+
 static PyMethodDef methods[]={
+    {"stream_bins",stream_bins,METH_VARARGS,NULL},
     {"wall_contact",wall_contact,METH_VARARGS,NULL},
     {"sweep",sweep,METH_VARARGS,NULL},
     {"contact",contact,METH_VARARGS,NULL}, {"index_bodies",index_bodies,METH_O,NULL},

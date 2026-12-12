@@ -167,8 +167,16 @@ native traffic grid, crossing and vehicle contact queries, and wall probes
 for finished scenery bins. Movement checks filter cars and wrecks once per
 sweep before testing individual steps. Mutable walls and individually
 terrain-adjusted edges still use Python. Set `POCKET_NATIVE_TRAFFIC=0` to
-compare with the Python implementation. It also runs when the extension is
-unavailable. Neither path changes the process garbage collection settings.
+compare with the Python implementation, which also runs when the extension
+is unavailable. The native scenery worker indexes streamed collision faces
+without holding the Python interpreter lock. Python expands individual
+cells only when needed.
+
+During active regional play the frontend spaces out full garbage collections
+on runtimes with three positive thresholds. Younger collections keep their
+usual cadence. Leaving play, opening a menu or losing focus restores the
+previous settings and runs an overdue full collection. Long uninterrupted
+sessions still have a finite full-collection threshold.
 
 For a repeatable surface comparison across builds, run the following on the same machine with the same scenery pack and window size. The replay moves one metre per frame along the Market delivery route, skips the first 25 frame intervals and measures the next 120. Run several passes to see how much the streaming timings vary.
 

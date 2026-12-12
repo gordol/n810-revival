@@ -1,4 +1,5 @@
 """Planar vehicle contacts. Distances are metres and velocities are m/s."""
+from collections.abc import MutableMapping
 from dataclasses import dataclass
 from array import array
 from functools import lru_cache
@@ -137,9 +138,33 @@ def paved_material(material):
     return round(material,3) in (.249,.260,.521)
 
 
+class _StreamBins(MutableMapping):
+    """Decode only visited cells, then use normal mutable bin semantics."""
+    record=Struct('=11d')
+
+    def __init__(self,bins,walls=False):
+        self.bins=bins
+        self.walls=walls
+
+    def __len__(self):return len(self.bins)
+    def __iter__(self):return iter(self.bins)
+    def __contains__(self,key):return key in self.bins
+    def __setitem__(self,key,value):self.bins[key]=value
+    def __delitem__(self,key):del self.bins[key]
+
+    def __getitem__(self,key):
+        value=self.bins[key]
+        if isinstance(value,bytes):
+            rows=(row[1:1+int(row[0])] for row in self.record.iter_unpack(value))
+            # Preserve the reference set's insertion and collision tie order.
+            value=tuple(set(rows) if self.walls else rows)
+            self.bins[key]=value
+        return value
+
+
 class StreetObstacles:
     """Index upright faces of the same local meshes used for rendering."""
-    def __init__(self, mesh, vertices):
+    def __init__(self, mesh, vertices, *, streamed=False):
         from pnw.homes import ROOF_MATERIAL, SNOW_ROOF_MATERIAL
         self.cells = {}
         self.wall_tops = {}
@@ -147,6 +172,16 @@ class StreetObstacles:
         self.pavement = {}
         self.height_offset = None
         self.survey_sites = {}
+        if (streamed and hasattr(native_space,'stream_bins') and not getattr(mesh,'anchors',None)
+                and isinstance(mesh,array) and mesh.typecode=='f' and mesh.itemsize==4
+                and vertices%3==0 and len(mesh)==vertices*7):
+            packed=native_space.stream_bins(mesh.tobytes(),ROOF_MATERIAL,SNOW_ROOF_MATERIAL)
+            if packed is not None:
+                cells,roofs,pavement=packed
+                self.cells=_StreamBins(cells,walls=True)
+                self.roofs=_StreamBins(roofs)
+                self.pavement=_StreamBins(pavement)
+                return
         ranges=iter(getattr(mesh,'anchors',()))
         anchors=((first,end,(x,z)) for first,end,x,z in zip(ranges,ranges,ranges,ranges))
         interval=next(anchors,None)

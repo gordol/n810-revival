@@ -3,9 +3,41 @@ import json,sys,unittest,weakref,gc
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'graphics'));sys.path.insert(0,str(ROOT/'shell'))
-from full import Platform
+from full import Platform, FrameCollections
+from unittest.mock import patch
 from core import Host,Window
 from app_registry import Registry
+
+class StreamingGC(unittest.TestCase):
+ def test_active_stream_preserves_young_gc_and_restores_on_exit(self):
+  state=FrameCollections()
+  with patch('full.gc') as collector:
+   collector.get_threshold.return_value=(850,8,14)
+   state.update(True)
+   state.update(True)
+   collector.set_threshold.assert_called_once_with(850,8,2048)
+   collector.get_threshold.return_value=(850,8,2048)
+   collector.get_count.return_value=(15,4,16)
+   state.update(False)
+   state.update(False)
+   collector.set_threshold.assert_called_with(850,8,14)
+   collector.collect.assert_called_once_with(2)
+
+ def test_preserves_external_gc_settings(self):
+  state=FrameCollections()
+  with patch('full.gc') as collector:
+   collector.isenabled.return_value=False
+   state.update(True)
+   collector.isenabled.return_value=True
+   collector.get_threshold.return_value=(0,10,10)
+   state.update(True)
+   collector.set_threshold.assert_not_called()
+   collector.get_threshold.return_value=(700,10,10)
+   state.update(True)
+   collector.get_threshold.return_value=(700,10,50)
+   state.update(False)
+   collector.set_threshold.assert_called_once()
+   collector.collect.assert_not_called()
 
 @unittest.skipUnless((ROOT/'build/graphics/frontend.json').exists(),'build with make graphics-native')
 class PixelLifecycle(unittest.TestCase):

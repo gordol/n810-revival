@@ -577,7 +577,7 @@ class Neighborhood:
             if airborne and tile_meshes is not None:
                 from pnw import foot_traffic
                 staging.foot_routes=foot_traffic.neighborhood_routes(staging.scenery_path,*staging.cell[:2])
-            walls=StreetObstacles(mesh,len(mesh)//7)
+            walls=StreetObstacles(mesh,len(mesh)//7,streamed=not airborne)
             fence_colliders(x,z,ground,walls)
             for tile in staging.render_tiles:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)

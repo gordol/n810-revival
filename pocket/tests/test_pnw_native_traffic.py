@@ -1,4 +1,5 @@
 """Compare the optional CPython traffic accelerator with the simulation rules."""
+from array import array
 import math
 from pathlib import Path
 import random
@@ -61,6 +62,33 @@ class NativeTrafficTests(unittest.TestCase):
                     edges=walls.cells[0,0]
                     expected=walls.contact(x,z,y,.7)
                     self.assertEqual(native_space.wall_contact(tuple(edges),x,z,y,.7),expected)
+
+    def test_streamed_index_matches_eager_bins_and_mutable_fences(self):
+        mesh=array('f')
+        def triangle(a,b,c,material):
+            for point in (a,b,c):mesh.extend((*point,0,0,0,material))
+        # Wall across negative cells, repeated quad, and a sloped parapet.
+        for _ in range(2):
+            triangle((-17,0,0),(-17,4,0),(23,0,0),.35)
+            triangle((23,0,0),(23,4,0),(-17,4,0),.35)
+        triangle((12,0,1),(12,2,1),(50,9,1),.35)
+        triangle((16,2,5),(32,2,5),(32,5,5),.35)
+        triangle((20,2,5),(30,2,5),(20,5,5),.35)
+        for j,m in enumerate((0,.001,.292,.249,.26,.521,.2495,.25)):
+            for i in range(30):
+                triangle((-65,j,i),(130,j,i),(-65,j+(m!=0),i+14),m)
+        baseline=StreetObstacles(mesh,len(mesh)//7)
+        streamed=StreetObstacles(mesh,len(mesh)//7,streamed=True)
+        self.assertNotIsInstance(streamed.cells,dict)
+        self.assertIsInstance(streamed.cells.bins[-1,0],bytes)
+        for index in (baseline,streamed):
+            index.add_wall(10,-12,11,14,0,3)
+        for name in ('cells','pavement','roofs'):
+            self.assertEqual(dict(getattr(streamed,name)),getattr(baseline,name))
+        for x in range(-20,60):
+            self.assertEqual(streamed.contact(x,.3,1.5,.9),baseline.contact(x,.3,1.5,.9))
+            self.assertEqual(streamed.roof_height(x,7),baseline.roof_height(x,7))
+        with self.assertRaises(ValueError):native_space.stream_bins(b'x',0.,0.)
 
     def test_bad_cells_raise(self):
         with self.assertRaises(ValueError):
