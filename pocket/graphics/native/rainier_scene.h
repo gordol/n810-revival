@@ -32,7 +32,7 @@ static GLuint rainier_program(void){
   "vec2 xy=(cell+.5)/samples;float step=1./samples;float b=texture2D(grid,xy+vec2(step,0.)).r,c=texture2D(grid,xy+vec2(0.,step)).r;"
   "if(f.x+f.y<=1.){float a=texture2D(grid,xy).r;return a+(b-a)*f.x+(c-a)*f.y;}"
   "float d=texture2D(grid,xy+step).r;return d+(c-d)*(1.-f.x)+(b-d)*(1.-f.y);}"
-  "uniform vec3 waterEye;uniform float poseBlend;uniform int skyPass;"
+  "uniform vec3 waterEye;uniform float poseBlend;uniform int skyPass;uniform int animal;"
   "void main(){if(skyPass!=0){pos=gl_Vertex.xyz;relativePos=pos;distanceToEye=0.;tint=vec4(1.);gl_Position=gl_Vertex;return;}pos=mix(gl_Vertex.xyz,gl_MultiTexCoord0.xyz,poseBlend);tint=gl_Color;"
   "if(roadbedPass==1)tint.a=.216;"
   "vec2 site=gl_MultiTexCoord1.x<=-32768.?pos.xz:floor(pos.xz/512.)*512.+gl_MultiTexCoord1.xy*.125;"
@@ -40,7 +40,7 @@ static GLuint rainier_program(void){
   "if(fineWindow.z>0. && max(abs(f.x),abs(f.y))<=fineWindow.z)pos.y+=surveyOffset(.5+f/(2.*fineWindow.z),fineDelta,fineSamples);"
   "else if(mediumWindow.z>0. && max(abs(m.x),abs(m.y))<=mediumWindow.z)pos.y+=surveyOffset(.5+m/(2.*mediumWindow.z),mediumDelta,mediumSamples);}"
   "relativePos=pos-waterEye;"
-  "vec4 eye=gl_ModelViewMatrix*vec4(pos,1.);"
+  "vec4 eye=animal!=0?gl_ModelViewMatrix*vec4(pos,1.):vec4(mat3(gl_ModelViewMatrix)*relativePos,1.);"
   "distanceToEye=length(eye.xyz);gl_Position=gl_ProjectionMatrix*eye;}";
  const char *fs="#version 120\n"
   "uniform vec3 roadbedArea;uniform int roadbedPass;"
@@ -57,12 +57,12 @@ static GLuint rainier_program(void){
   "float cp=cos(skyCamera.y),sp=sin(skyCamera.y);float f=cp+uv.y*sp;"
   "return normalize(vec3(uv.x*cos(skyCamera.x)+f*sin(skyCamera.x),uv.y*cp-sp,f*cos(skyCamera.x)-uv.x*sin(skyCamera.x)));}"
   "vec3 skyColor(vec3 dir){"
-  "float alt=max(0.,dir.y);vec3 col=mix(horizon(),mix(vec3(.012,.023,.064),vec3(.24,.48,.73),daylight),smoothstep(0.,.65,alt));"
-  "vec2 dome=dir.xz/(1.+dir.y+.001);vec2 star=dome*300.;float seed=hash(floor(star));"
+  "if(weatherKind==4)return horizon();float alt=max(0.,dir.y);vec3 col=mix(horizon(),mix(vec3(.012,.023,.064),vec3(.24,.48,.73),daylight),smoothstep(0.,.65,alt));"
+  "if(daylight<.38 && overcast<.8){vec2 dome=dir.xz/(1.+dir.y+.001);vec2 star=dome*300.;float seed=hash(floor(star));"
   "float light=1.-smoothstep(.04,.33,length(fract(star)-.5));"
-  "col+=vec3(.79,.86,1.)*light*step(.975,seed)*(1.-smoothstep(.08,.38,daylight))*smoothstep(.01,.18,alt);"
+  "col+=vec3(.79,.86,1.)*light*step(.975,seed)*(1.-smoothstep(.08,.38,daylight))*smoothstep(.01,.18,alt);}"
   "vec2 p=dir.xz/max(.075,alt)*2.1+vec2(waterTime*.013,waterTime*.002);"
-  "float n=.57*noise(p)+.30*noise(2.1*p)+.13*noise(4.4*p);"
+  "float n=.64*noise(p)+.36*noise(2.1*p);if(richLight!=0)n=.87*n+.13*noise(4.4*p);"
   "if(weatherKind==1 || weatherKind==3 || weatherKind==4)n=.64*noise(p*vec2(.38,1.6))+.36*n;"
   "if(weatherKind==2 || weatherKind==5)n=.55*n+.45*noise(p*.62+vec2(4.,waterTime*.008));"
   "float cloud=smoothstep(.52-.15*overcast,.78-.12*overcast,n)*smoothstep(.015,.14,alt);"
@@ -71,22 +71,31 @@ static GLuint rainier_program(void){
   "col+=sunlight*sunUp*(.19*pow(alignment,16.)+.78*smoothstep(.99990,.99998,alignment));"
   "col=mix(col,mix(vec3(.13,.16,.22),vec3(.87,.88,.86),daylight),cloud);return mix(col,horizon()*(.77+.14*n),.85*overcast*overcast);}"
   "uniform int streetLampCount;uniform vec4 streetLamps[8];"
-  "vec3 streetLight(vec3 surfaceColor){vec3 light=vec3(0.);for(int i=0;i<8;i++){if(i>=streetLampCount)break;"
-  "vec4 lamp=streetLamps[i];vec3 d=lamp.xyz-pos;float height=abs(lamp.w);"
+  // An elongated reflection on a rough water film. Resolve cross-track
+  // error separately so a grazing view stretches the glint toward the eye.
+  "float streak(vec3 d,vec3 ray){float t=dot(d,ray);if(t<=0.)return 0.;"
+  "vec3 miss=d-ray*t;float width=.16+.044*t;"
+  "vec3 q=miss*vec3(1.,.23,1.)/width;float blur=1.+dot(q,q);"
+  "return 1./(blur*blur*(1.+.0015*t*t));}"
+  "vec3 streetLight(vec3 surfaceColor,vec3 mirror,float wet){vec3 light=vec3(0.),shine=vec3(0.);for(int i=0;i<8;i++){if(i>=streetLampCount)break;"
+  "vec4 lamp=streetLamps[i];vec3 d=(lamp.xyz-waterEye)-relativePos;float height=abs(lamp.w);"
   "if(d.y<0. || d.y>height+1.2)continue;float pool=1.-smoothstep(.12,1.,length(d.xz)/max(1.,d.y*1.8));"
-  "light+=pool*pool*(lamp.w>0.?vec3(1.,.63,.30):vec3(.88,.92,1.));}"
-  "return surfaceColor*min(light,vec3(1.))*(1.-smoothstep(.32,.64,daylight));}"
+  "vec3 hue=lamp.w>0.?vec3(1.,.63,.30):vec3(.88,.92,1.);"
+  "light+=pool*pool*hue;if(wet>0.)shine+=hue*streak(d,mirror);}"
+  "return (surfaceColor*min(light,vec3(1.))+wet*shine)*(1.-smoothstep(.32,.64,daylight));}"
   "uniform int headlampCount;uniform vec4 headlights[8];"
-  "vec3 roadLight(vec3 surfaceColor){float light=0.;for(int i=0;i<4;i++){if(i>=headlampCount)break;"
-  "vec4 source=headlights[2*i],aim=headlights[2*i+1];vec3 d=pos-source.xyz;"
+  "vec3 roadLight(vec3 surfaceColor,vec3 mirror,float wet){float light=0.,shine=0.;for(int i=0;i<4;i++){if(i>=headlampCount)break;"
+  "vec4 source=headlights[2*i],aim=headlights[2*i+1];vec3 d=relativePos-(source.xyz-waterEye);"
   "float along=dot(d.xz,aim.xy);if(along<=0. || along>68.)continue;"
   "float across=dot(d.xz,vec2(aim.y,-aim.x));float height=d.y-aim.z*along;"
   "float width=.48+aim.w*along;float side=1.-smoothstep(.22,1.,abs(abs(across)-source.w)/width);"
   "float cutoff=1.-smoothstep(-.015*along,.18+.012*along,height);"
   "float lower=smoothstep(-1.8-.24*along,-.95-.16*along,height);"
   "float fade=1.-smoothstep(95.,145.,distance(waterEye,source.xyz));"
+  "if(wet>0. && side>0.){vec3 offset=source.w*vec3(aim.y,0.,-aim.x);"
+  "shine+=fade*side*cutoff*(streak(offset-d,mirror)+streak(-offset-d,mirror));}"
   "light+=fade*side*cutoff*lower*smoothstep(0.,2.,along)*(1.-smoothstep(36.,68.,along))/(1.+.00065*along*along);}"
-  "return (light/(1.+light))*vec3(1.,.95,.83)*(.08+surfaceColor*1.10);}"
+  "return vec3(1.,.95,.83)*((light/(1.+light))*(.14+surfaceColor*1.28)+wet*shine*.8);}"
   "uniform sampler2D groundDetail,quadGround;uniform sampler2D marketMaterials;uniform vec3 marketLamps[4];uniform int marketNear;"
   "vec2 marketSurfaceUV(){vec2 across=vec2(-.5299,.8480),along=vec2(-.8480,-.5299);"
   "vec2 local=vec2(dot(pos.xz,across),dot(pos.xz,along));"
@@ -138,25 +147,25 @@ static GLuint rainier_program(void){
   "float beam=smoothstep(.68,.82,noise(pos.xz*.55+waterTime*.17));"
   "gl_FragColor=vec4(mix(tint.rgb*(.85+.28*beam),fog,1.-exp(-.068*distanceToEye)),1.);return;}"
   "if(skyPass!=0){gl_FragColor=vec4(skyColor(skyDirection())+(marketNear!=0?lampGlow(skyDirection(),1000.):vec3(0.)),1.);return;}if(hiddenPlane>0. && abs(tint.a-hiddenPlane)<.0002)discard;if(tint.a>.85 && tint.a<.89 && (season==1 || season==2 || (season==3 && tint.a<.87)))discard;if((abs(tint.a-.60)<.004 && supplies.x>.5)||(abs(tint.a-.61)<.004 && supplies.y>.5)||(abs(tint.a-.62)<.004 && supplies.z>.5)||(abs(tint.a-.63)<.004 && supplies.w<.5))discard;if((abs(tint.a-.57)<.005 && camp<1)||(abs(tint.a-.59)<.005 && camp<2))discard;if((abs(tint.a-.08)<.01 && picked.x>.5)||(abs(tint.a-.13)<.01 && picked.y>.5)||(abs(tint.a-.18)<.01 && picked.z>.5))discard;float alpha=1.;float reflection=0.;vec3 reflected=vec3(0.);float castShade=0.;vec3 marketSpec=vec3(0.);vec3 col=tint.rgb;if(tint.a>.9){vec2 p=pos.xz;"
-  "float broad=noise(p*.015);float detail=(noise(p*.64)-.5)*(1.-smoothstep(80.,600.,distanceToEye));"
+  "float broad=noise(p*.015);float detail=distanceToEye<600.?(noise(p*.64)-.5)*(1.-smoothstep(80.,600.,distanceToEye)):0.;"
   "col*=.80+.40*broad+.30*detail;col+=vec3(.032,.024,-.013)*broad;"
   "if(highDetail!=0){float grit=noise(p*11.)-.5;float moss=noise(p*.18);"
   "col+=vec3(.075,.055,.026)*moss;col+=grit*vec3(.041,.037,.024)*(1.-smoothstep(6.,38.,distanceToEye));"
   "}"
   "if(regional!=0){float elev=pos.y+originY;float line=1920.+100.*sin(p.x*.0017)+55.*cos(p.y*.0021);"
   "float meadow=smoothstep(1480.,1650.,elev)*(1.-smoothstep(2100.,2380.,elev));"
-  "float drift=.65*noise(p*.115)+.35*noise(p*.38);float blades=noise(vec2(p.x*2.7,p.y*7.1));"
+  "if(meadow>0. && distanceToEye<380.){float drift=.65*noise(p*.115)+.35*noise(p*.38);float blades=noise(vec2(p.x*2.7,p.y*7.1));"
   "vec3 turf=mix(vec3(.18,.25,.12),vec3(.42,.45,.25),drift);"
   "if(season==1)turf=mix(vec3(.31,.19,.16),vec3(.55,.43,.23),drift);"
-  "col=mix(col,turf*(.79+.41*blades),.72*meadow*(1.-smoothstep(90.,380.,distanceToEye)));"
-  "float stand=(1.-smoothstep(line-230.,line,elev))*smoothstep(.26,.69,noise(p*.018));"
+  "col=mix(col,turf*(.79+.41*blades),.72*meadow*(1.-smoothstep(90.,380.,distanceToEye)));}"
+  "if(distanceToEye>65.){float stand=(1.-smoothstep(line-230.,line,elev))*smoothstep(.26,.69,noise(p*.018));"
   // Seen from flight, resolve patches of crowns, then merge them into
   // larger stands as the screen footprint outgrows an individual tree.
   "float footprintM=length(fwidth(p));"
   "float crowns=(noise(p*.16)-.5)*(1.-smoothstep(2.,9.,footprintM));"
   "float standLight=.85+.24*noise(p*.0035)+.32*crowns;"
   "vec3 canopy=col*vec3(.48,.71,.54)*standLight;"
-  "col=mix(col,canopy,stand*smoothstep(65.,170.,distanceToEye));}"
+  "col=mix(col,canopy,stand*smoothstep(65.,170.,distanceToEye));}}"
   "float footprint=regional!=0?512.:2048.;vec2 uv=(p-shadeCenter)/footprint+.5;"
   "if(daylight>.12 && distanceToEye<340. && max(abs(uv.x-.5),abs(uv.y-.5))<.46){"
   "vec3 n=cross(dFdx(relativePos),dFdy(relativePos));float slope=abs(n.y)>.001?dot(n.xz/n.y,shadowStep):0.;"
@@ -270,17 +279,33 @@ static GLuint rainier_program(void){
   "if(regional==2 && tint.a>.2839 && tint.a<.2861){float boards=tint.a<.2845?pos.y*5.5:(tint.a<.2855?pos.x:pos.z)*3.8;"
   "float aa=fwidth(boards);float edge=1.-smoothstep(.03,.19+aa,fract(boards));"
   "col*=1.+(.06-.30*edge)*(1.-smoothstep(.18,.9,aa));}"
-  "if(regional==2 && abs(tint.a-.249)<.0001){vec2 p=pos.xz;"
+  "vec2 pavingUV=mod(relativePos.xz+mod(waterEye.xz,500.),500.);"
+  "if(regional==2 && abs(tint.a-.249)<.0001){vec2 p=pavingUV;"
   "float grit=(noise(p*15.)-.5)*(1.-smoothstep(.025,.11,length(fwidth(p))));"
   "float aggregate=texture2D(marketMaterials,p*.8).a;"
   "col*=.64+.34*aggregate+.20*noise(p*.24)+.18*grit;}"
+  "float wet=0.;vec3 roadMirror=vec3(0.),emission=vec3(0.);"
   "if(regional==2 && (abs(tint.a-.249)<.0001 || abs(tint.a-.260)<.0001)){"
-  "if(weatherKind==2 || weatherKind==5){col*=weatherKind==5?.61:.78;"
-  "vec3 incident=normalize(pos-waterEye);vec3 n=normalize(cross(dFdx(relativePos),dFdy(relativePos)));"
-  "vec3 mirror=reflect(incident,n);float film=smoothstep(.32,.80,noise(pos.xz*.18));"
+  "if(weatherKind==2 || weatherKind==5){"
+  "vec3 incident=normalize(relativePos);vec3 n=normalize(cross(dFdx(relativePos),dFdy(relativePos)));"
+  "float film=smoothstep(.26,.78,noise(pavingUV*.18));"
+  "float rain=weatherKind==5?1.:.55;col*=1.-rain*(.25+.16*film);"
   "float grazing=pow(1.-abs(dot(incident,n)),3.);"
-  "col=mix(col,skyColor(mirror),film*grazing*(weatherKind==5?.32:.17));}"
+  "roadMirror=reflect(incident,n);vec3 sky=horizon();"
+  "if(richLight!=0 && distanceToEye<125.){"
+  "float ripple=noise(pavingUV*4.+vec2(waterTime*.63,0.))-.5;"
+  "roadMirror.y+=ripple*.075;wet=rain*(.35+.65*film)*(.85+.55*ripple);"
+  "sky=mix(sky,vec3(.13,.17,.24)+daylight*.48,smoothstep(.01,.52,roadMirror.y));}"
+  // Reflected skylight is already lit. Do not attenuate it a second time at night.
+  "float sheen=(.14+.47*film)*grazing*rain;"
+  "col*=1.-sheen;emission=sky*sheen;}"
   "if(weatherKind==6)col=mix(col,vec3(.82,.86,.87),smoothstep(.22,.76,noise(pos.xz*.26))*.73);}"
+  // Street display windows have a warm or neutral interior behind the glass.
+  "if(regional==2 && tint.a>.2939 && tint.a<.2951){"
+  "float night=1.-smoothstep(.12,.68,daylight);"
+  "float band=fract(pos.y*1.45);float shelf=smoothstep(.04,.14,band);"
+  "vec3 shop=tint.a<.2945?vec3(.93,.51,.18):vec3(.68,.61,.43);"
+  "emission=shop*night*(.25+.45*shelf)*(.76+.24*noise(pos.xz*2.));}"
   "bool styledWall=tint.a>.3099 && tint.a<.3141;"
   "if(regional==2 && ((tint.a>.2259 && tint.a<.2291)||styledWall)){vec3 n=normalize(cross(dFdx(relativePos),dFdy(relativePos)));"
   "bool tower=abs(tint.a-.229)<.0001 || abs(tint.a-.227)<.0001;bool useX=tint.a>.2275;"
@@ -303,7 +328,9 @@ static GLuint rainier_program(void){
   "col*=.94+close*(.12*(hash(floor(brick))-.5)+.17*joint);}"
   "if(abs(tint.a-.313)<.0001){float board=pos.y*5.;col*=1.-.19*(1.-smoothstep(.02,.18,fract(board)))*(1.-smoothstep(.2,.8,fwidth(board)));}"
   "col*=.90+.12*noise(vec2(uv.x*1.7,uv.y*3.));"
-  "col=mix(col,mix(vec3(.13,.16,.17),pane,frame),glass*detail);}"
+  "col=mix(col,mix(vec3(.13,.16,.17),pane,frame),glass*detail);"
+  "float on=smoothstep(.62,.67,unit)*(1.-smoothstep(.15,.63,daylight));"
+  "emission=glass*detail*frame*on*mix(vec3(.84,.50,.21),vec3(.49,.54,.62),step(.91,unit))*(1.-.5*blind);}"
   "if(regional==2 && abs(tint.a-.219)<.0001 && photoArea.z>0.){vec2 extent=abs(pos.xz-photoArea.xy);if(max(extent.x,extent.y)>photoArea.z*.5)discard;"
   "col=texture2D(flightPhoto,(pos.xz-photoArea.xy)/photoArea.z+.5).rgb;}"
   "else if(regional==2 && tint.a>.2001 && tint.a<=.2191){vec3 photo=texture2D(forestShade,pos.xz/shadeCenter+.5).rgb;"
@@ -458,7 +485,10 @@ static GLuint rainier_program(void){
   "if(local.x> -2. && local.x<6.)stall=0.;lit*=1.-.38*stall-.24*base;}"
   "if(abs(tint.a-.256)<.0001||abs(tint.a-.244)<.0001||abs(tint.a-.259)<.0001)lit+=vec3(.67,.49,.30)*spec;}}"
   "if(regional==2 && animal==0 && abs(tint.a-.293)<.0001)lit=mix(vec3(1.,.65,.28),lit,smoothstep(.05,.8,daylight));"
-  "if(regional==2 && abs(tint.a-.247)<.0001)lit=tint.rgb;lit+=marketSpec;if(streetLampCount>0)lit+=streetLight(col);if(headlampCount>0)lit+=roadLight(col);if(marketNear!=0)lit+=lampGlow(normalize(pos-waterEye),distanceToEye);gl_FragColor=vec4(mix(mix(lit,reflected,reflection),horizon(),haze),alpha);}";
+  "if(regional==2 && abs(tint.a-.247)<.0001)lit=tint.rgb;lit+=marketSpec+emission;"
+  "if(streetLampCount>0 && distanceToEye<140.)lit+=streetLight(col,roadMirror,wet);"
+  "if(headlampCount>0 && distanceToEye<220.)lit+=roadLight(col,roadMirror,wet);"
+  "if(marketNear!=0)lit+=lampGlow(normalize(pos-waterEye),distanceToEye);gl_FragColor=vec4(mix(mix(lit,reflected,reflection),horizon(),haze),alpha);}";
  GLuint vert=wildlife_shader(GL_VERTEX_SHADER,vs);if(!vert)return 0;
  GLuint frag=wildlife_shader(GL_FRAGMENT_SHADER,fs);if(!frag){glDeleteShader(vert);return 0;}
  GLuint program=glCreateProgram();glAttachShader(program,vert);glAttachShader(program,frag);
@@ -473,15 +503,22 @@ static GLuint river_bloom_program(void){
  const char *vs="#version 120\n varying vec2 uv;void main(){uv=gl_Vertex.xy*.5+.5;gl_Position=gl_Vertex;}";
  const char *fs="#version 120\n varying vec2 uv;uniform sampler2D scene;uniform vec2 stepUV;"
   "float luma(vec3 c){return dot(c,vec3(.299,.587,.114));}"
-  "void main(){vec2 px=stepUV*.25;vec3 center=texture2D(scene,uv).rgb;"
+  "vec3 bright(vec3 c){return c*smoothstep(.70,.99,max(c.r,max(c.g,c.b)));}"
+  "void main(){vec2 px=stepUV;vec3 center=texture2D(scene,uv).rgb;"
   "vec3 left=texture2D(scene,uv-vec2(px.x,0.)).rgb,right=texture2D(scene,uv+vec2(px.x,0.)).rgb;"
   "vec3 up=texture2D(scene,uv+vec2(0.,px.y)).rgb,down=texture2D(scene,uv-vec2(0.,px.y)).rgb;"
-  "float gx=abs(luma(left)-luma(right)),gy=abs(luma(up)-luma(down));"
-  "float diagonal=min(gx,gy)/max(.001,max(gx,gy));"
-  "vec3 color=mix(center,.25*(left+right+up+down),.42*diagonal*smoothstep(.05,.22,gx+gy));"
-  "vec3 blur=.25*(texture2D(scene,uv+stepUV).rgb+texture2D(scene,uv-stepUV).rgb"
-  "+texture2D(scene,uv+vec2(stepUV.x,-stepUV.y)).rgb+texture2D(scene,uv+vec2(-stepUV.x,stepUV.y)).rgb);"
-  "gl_FragColor=vec4(color+.08*max(blur-vec3(.72),vec3(0.)),1.);}";
+  "float gx=luma(right)-luma(left),gy=luma(up)-luma(down);"
+  "float contrast=max(abs(gx),abs(gy));vec3 color=center;"
+  // Filter along high-contrast edges, leaving low-contrast texture intact.
+  "if(contrast>.065){vec2 dir=vec2(-gy,gx)*px/contrast;"
+  "vec3 aa=.5*(texture2D(scene,uv+.65*dir).rgb+texture2D(scene,uv-.65*dir).rgb);"
+  "color=mix(center,aa,.85*smoothstep(.065,.24,contrast));}"
+  // Threshold each tap independently so even a single warm bulb gets a halo.
+  "vec3 glow=bright(left)+bright(right)+bright(up)+bright(down);"
+  "for(int i=0;i<4;i++){vec2 o=vec2(i<2?-1.:1.,mod(float(i),2.)*2.-1.);"
+  "glow+=.63*bright(texture2D(scene,uv+o*px*1.5).rgb);"
+  "glow+=.28*bright(texture2D(scene,uv+o*px*3.5).rgb);}"
+  "gl_FragColor=vec4(color+.115*glow*(1.-color),1.);}";
  GLuint v=wildlife_shader(GL_VERTEX_SHADER,vs);if(!v)return 0;
  GLuint f=wildlife_shader(GL_FRAGMENT_SHADER,fs);if(!f){glDeleteShader(v);return 0;}
  GLuint program=glCreateProgram();glAttachShader(program,v);glAttachShader(program,f);glLinkProgram(program);
@@ -489,11 +526,10 @@ static GLuint river_bloom_program(void){
  if(!ok){glDeleteProgram(program);return 0;}return program;
 }
 
-static void river_bloom(struct gpu_scene *s,int x,int y,int w,int h){
- if(!s->rainier_bloom && !s->rainier_bloom_failed){
-  s->rainier_bloom=river_bloom_program();s->rainier_bloom_failed=!s->rainier_bloom;
- }
- if(!s->rainier_bloom||s->rainier_bloom_failed)return;
+/* Reserve the copy before shrinking the viewport. If it cannot be
+ * allocated the current frame still renders at native size. */
+static int river_color_target(struct gpu_scene *s,int w,int h){
+ if(s->rainier_bloom_failed)return 0;
  glActiveTexture(GL_TEXTURE0);
  if(!s->rainier_color)glGenTextures(1,&s->rainier_color);
  glBindTexture(GL_TEXTURE_2D,s->rainier_color);
@@ -503,14 +539,37 @@ static void river_bloom(struct gpu_scene *s,int x,int y,int w,int h){
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
   GLint allocated=0;glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&allocated);
-  if(allocated!=w){s->rainier_bloom_failed=1;return;}
+  GLint height=0;glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_HEIGHT,&height);
+  if(allocated!=w || height!=h){s->rainier_bloom_failed=1;return 0;}
   s->bloom_w=w;s->bloom_h=h;
  }
- glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x,y,w,h);
- glUseProgram(s->rainier_bloom);glUniform2f(glGetUniformLocation(s->rainier_bloom,"stepUV"),4.f/w,4.f/h);
+ return 1;
+}
+
+static void river_finish(struct gpu_scene *s,int x,int y,int w,int h,int rw,int rh,int effects){
+ if(!river_color_target(s,rw,rh))return;
+ if(effects && !s->rainier_bloom && !s->bloom_shader_failed){
+  s->rainier_bloom=river_bloom_program();
+  s->bloom_shader_failed=!s->rainier_bloom;
+ }
+ glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x,y,rw,rh);
+ glViewport(x,y,w,h);
  glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);
- glBegin(GL_TRIANGLE_STRIP);glVertex2f(-1,-1);glVertex2f(1,-1);glVertex2f(-1,1);glVertex2f(1,1);glEnd();
- glDisable(GL_BLEND);
+ if(effects && s->rainier_bloom){
+  glUseProgram(s->rainier_bloom);
+  glUniform2f(glGetUniformLocation(s->rainier_bloom,"stepUV"),1.f/rw,1.f/rh);
+  glBegin(GL_TRIANGLE_STRIP);glVertex2f(-1,-1);glVertex2f(1,-1);glVertex2f(-1,1);glVertex2f(1,1);glEnd();
+  glUseProgram(0);
+ }else{
+  glUseProgram(0);glEnable(GL_TEXTURE_2D);glColor4f(1,1,1,1);
+  glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
+  glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
+  glBegin(GL_TRIANGLE_STRIP);
+  glTexCoord2f(0,0);glVertex2f(-1,-1);glTexCoord2f(1,0);glVertex2f(1,-1);
+  glTexCoord2f(0,1);glVertex2f(-1,1);glTexCoord2f(1,1);glVertex2f(1,1);
+  glEnd();glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();glMatrixMode(GL_MODELVIEW);
+  glDisable(GL_TEXTURE_2D);
+ }
 }
 
 /* Clip flat terrain strips and tall structures against their actual extents. */
@@ -1570,11 +1629,62 @@ static void flight_equipment(struct gpu_scene *s,const float *flight,int w,int h
  }
 }
 
+/* A feathered ribbon through the beam axis faces the viewer. Scale
+ * its width by the projected ellipse of the headlight, and let the
+ * existing depth buffer occlude it behind vehicles and buildings. */
+static void headlight_scatter(const struct gpu_scene *s,int weather,float daylight,float east,float eye,float north){
+ const float density[]={0,.34f,.29f,0,1,.59f,.46f,0};
+ float mist=fmaxf(density[weather],s->marine_fog*.65f);
+ if(mist<=0 || !s->headlamp_count)return;
+ glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_LIGHTING_BIT|GL_CURRENT_BIT);
+ glUseProgram(0);glDisable(GL_LIGHTING);glDisable(GL_TEXTURE_2D);
+ glEnable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE);
+ glDepthMask(GL_FALSE);glShadeModel(GL_SMOOTH);
+ for(int i=0;i<s->headlamp_count;i++){
+  const float *source=s->headlamps[i],*aim=source+4;
+  float dx=source[0]-east,dz=source[2]-north;
+  float strength=mist*(1.f-.65f*daylight)*fminf(1.f,(120.f-hypotf(dx,dz))/50.f);
+  if(strength<=0)continue;
+  for(int side=-1;side<=1;side+=2){
+   if(side>0 && source[3]==0)break;
+   float lateral=dx*aim[1]-dz*aim[0]+side*source[3];
+   float slope=aim[2]-.012f;
+   float height=source[1]-eye-slope*(dx*aim[0]+dz*aim[1]);
+   float norm=fmaxf(.001f,hypotf(lateral,height));
+   float v=-lateral/norm;
+   /* Avoid slicing through the pavement when viewed from the driver's seat. */
+   v*=fminf(1.f,fmaxf(0.f,(norm-1.f)*.5f));
+   float u=copysignf(sqrtf(fmaxf(0.f,1.f-v*v)),height);
+   float spread=hypotf(u*aim[3],v*.064f);
+   glPushMatrix();glTranslatef(dx,source[1]-eye,dz);
+   glRotatef(atan2f(aim[0],aim[1])*57.29578f,0,1,0);
+   glTranslatef(side*source[3],0,0);
+   const float reach[]={.1f,1.8f,5.f,12.f,23.f,45.f};
+   const float gain[]={0.f,.13f,.145f,.09f,.04f,0.f};
+   for(int band=0;band<5;band++){
+    glBegin(GL_QUAD_STRIP);
+    for(int k=-8;k<=8;k++){
+     float t=k*.125f,falloff=(1.f-t*t)*(1.f-t*t);
+     for(int j=band;j<=band+1;j++){
+      float d=reach[j],r=t*(.23f+spread*d);
+      glColor4f(1.f,.94f,.80f,strength*gain[j]*falloff);
+      glVertex3f(u*r,v*r+slope*d,d);
+     }
+    }
+    glEnd();
+   }
+   glPopMatrix();
+  }
+ }
+ glPopAttrib();
+}
+
 int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices,unsigned count,
                          unsigned terrain_count,const unsigned *indices,unsigned ni,
                          const struct rainier_animal *animals,unsigned na,
                          float east,float eye,float north,float yaw,float pitch,float age,int picked,float direction,int fed,int high,const unsigned char *shadows,const float *hikers,unsigned nh,const float *marker,const float *ripple,int lens,unsigned char *photo,int photo_animal,float focal,int camp,int season,int weather,float originY,float daylight,float sun_angle,float center_x,float center_z,const float *grove,unsigned grove_count,unsigned water_count,unsigned omit_first,unsigned omit_end,const float *aircraft,const float *market,unsigned market_count,const float *anchors,unsigned ranges){
  struct gpu_scene *s=ptr;
+ int resolution_step=(high>>3)&3;
  int winter_snow_cover=(high & 4)!=0,rich_light=(high & 2)!=0;high &= 1;
  /* Cached terrain and appended wildlife poses have separate budgets. */
  if(!s||w<1||h<1||count<3||terrain_count>4200000||count>4265536||(!vertices&&!s->rainier_buffer))
@@ -1655,12 +1765,18 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  glUseProgram(0);glDisable(GL_TEXTURE_2D);glDisable(GL_LIGHTING);glDisable(GL_BLEND);
  glDisable(GL_CULL_FACE);glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LEQUAL);
- glViewport(x,y,w,h);glEnable(GL_SCISSOR_TEST);glScissor(x,y,w,h);
+ int rw=w,rh=h;
+ if(resolution_step && !photo && w>=480 && h>=300){
+  int scale=resolution_step==1?85:70;
+  int width=(w*scale+50)/100,height=(h*scale+50)/100;
+  if(river_color_target(s,width,height)){rw=width;rh=height;}
+ }
+ /* Reserve a depth value for the sky even on a 16-bit depth buffer. */
+ glDepthRange(0.,.99998);
+ glViewport(x,y,rw,rh);glEnable(GL_SCISSOR_TEST);glScissor(x,y,w,h);
  const GLfloat sky[]={.54f,.69f,.79f,1.f};
  glClearColor(sky[0],sky[1],sky[2],1);glClearDepth(1.);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
- glDisable(GL_DEPTH_TEST);glDisable(GL_FOG);
- glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
- glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
+ glDisable(GL_FOG);
  glUseProgram(s->rainier_program);
  if(!s->empty_map){
   glGenTextures(1,&s->empty_map);glBindTexture(GL_TEXTURE_2D,s->empty_map);
@@ -1689,7 +1805,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1i(glGetUniformLocation(s->rainier_program,"marketNear"),near_market);
  if(near_market)glUniform3fv(glGetUniformLocation(s->rainier_program,"marketLamps"),4,s->market_lamps);
  glUniform3f(glGetUniformLocation(s->rainier_program,"waterEye"),east,eye,north);
- glUniform1i(sky_pass,1);
+ glUniform1i(sky_pass,0);
  glUniform4f(glGetUniformLocation(s->rainier_program,"skyCamera"),yaw,pitch,(float)w/h,.5543f/fmaxf(1.f,focal));
  glUniform1f(glGetUniformLocation(s->rainier_program,"daylight"),daylight);
  int sheltered=weather&8;weather&=7;
@@ -1702,10 +1818,6 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1f(glGetUniformLocation(s->rainier_program,"overcast"),fminf(1.f,clouds[weather]+.20f*s->marine_fog));
  glUniform1i(glGetUniformLocation(s->rainier_program,"weatherKind"),weather);
  glUniform1f(glGetUniformLocation(s->rainier_program,"waterTime"),age);
- glBegin(GL_TRIANGLE_STRIP);glVertex2f(-1,-1);glVertex2f(1,-1);glVertex2f(-1,1);glVertex2f(1,1);glEnd();
- glUniform1i(sky_pass,0);
- glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();
- glEnable(GL_DEPTH_TEST);glUseProgram(s->rainier_program);
  glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
  /* 58 degree vertical FOV; target texture row zero is the upper screen row. */
  double half=.2*.5543/fmaxf(1.f,focal),wide=half*w/h;
@@ -1713,13 +1825,17 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glFrustum(-wide,wide,half,-half,.2,far_clip);
  glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
  glRotatef(roll,0,0,1);glScalef(1,1,-1);glRotatef(-pitch*57.29578f,1,0,0);glRotatef(-yaw*57.29578f,0,1,0);
- glTranslatef(-east,-eye,-north);
+ /* Leave the rotation on the stack. Local actor transforms can subtract
+  * the camera before rotation, just like the terrain vertex shader. */
+ glPushMatrix();glTranslatef(-east,-eye,-north);
  glEnableClientState(GL_VERTEX_ARRAY);glEnableClientState(GL_COLOR_ARRAY);
  glClientActiveTexture(GL_TEXTURE0);glDisableClientState(GL_TEXTURE_COORD_ARRAY);
  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
  GLint blend=glGetUniformLocation(s->rainier_program,"poseBlend");
- glUniform1f(glGetUniformLocation(s->rainier_program,"hazeDensity"),(lens<0?haze[weather]:.00042f+haze[weather]*3.f)+.0016f*s->marine_fog);
+ float density=lens<0?haze[weather]:.00042f+haze[weather]*3.f;
+ if(weather==4 && lens==-2 && !sheltered)density=.011f;
+ glUniform1f(glGetUniformLocation(s->rainier_program,"hazeDensity"),density+.0016f*s->marine_fog);
  glUniform1i(glGetUniformLocation(s->rainier_program,"camp"),camp&3);
  glUniform4f(glGetUniformLocation(s->rainier_program,"supplies"),(camp>>2)&1,(camp>>3)&1,(camp>>4)&1,(camp>>5)&1);
  glUniform1i(glGetUniformLocation(s->rainier_program,"season"),season);
@@ -1908,6 +2024,15 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
   river_draw_land(tile->bounds,0,tile->count,0,&frustum,0);
  }
+ /* Shade the visible sky after opaque scenery. The sky vertex branch
+  * consumes clip coordinates directly, independent of the camera matrix. */
+ glDepthRange(0.,1.);glUniform1i(sky_pass,1);
+ glDepthMask(GL_FALSE);
+ glBegin(GL_TRIANGLE_STRIP);
+ glVertex3f(-1,-1,1);glVertex3f(1,-1,1);glVertex3f(-1,1,1);glVertex3f(1,1,1);
+ glEnd();
+ glDepthMask(GL_TRUE);
+ glDepthRange(0.,.99998);glUniform1i(sky_pass,0);
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  if(high){
   glUseProgram(0);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
@@ -1946,8 +2071,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUseProgram(0);
  static const float coats[][3]={{.93f,.47f,.12f},{.12f,.66f,.67f},{.75f,.28f,.40f},
   {.42f,.48f,.81f},{.85f,.67f,.18f},{.50f,.63f,.27f},{.68f,.38f,.65f}};
- glPushAttrib(GL_LIGHTING_BIT);
-
+ glPushAttrib(GL_LIGHTING_BIT|GL_FOG_BIT);
+ if(weather==4){
+  GLfloat fog[]={.095f+.585f*daylight,.13f+.67f*daylight,.20f+.66f*daylight,1.f};
+  glEnable(GL_FOG);glFogi(GL_FOG_MODE,GL_EXP);glFogf(GL_FOG_DENSITY,density);glFogfv(GL_FOG_COLOR,fog);
+ }
  const GLfloat ambient[]={.19f+.43f*daylight,.22f+.41f*daylight,.31f+.34f*daylight,1.f};
  glLightfv(GL_LIGHT0,GL_DIFFUSE,(GLfloat[]){1.f-.78f*clouds[weather],.90f,.77f,1.f});
  glLightfv(GL_LIGHT0,GL_POSITION,sun);glLightfv(GL_LIGHT0,GL_AMBIENT,ambient);
@@ -1957,6 +2085,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   market_person_draw(&s->people[i%2],0,12.5f+.45f*sinf(age*.57f+i*1.9f),coat,0.f,0,NULL,NULL,NULL);
   glPopMatrix();
  }
+ glPopMatrix();
  if(market_count){
   if(!s->fleet_program){
    s->fleet_program=fleet_surface_program();
@@ -1968,12 +2097,15 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
     s->trailer_grade=glGetUniformLocation(s->fleet_program,"trailerGrade");}
   }
   if(s->fleet_program){
-   glUseProgram(s->fleet_program);glUniform1f(glGetUniformLocation(s->fleet_program,"day"),daylight);
+   glUseProgram(s->fleet_program);
+   glUniform1f(glGetUniformLocation(s->fleet_program,"hazeDensity"),density);
+   glUniform1f(glGetUniformLocation(s->fleet_program,"day"),daylight);
    glUseProgram(0);
   }
-  market_people(s,market,market_count,weather,age,east,north,rich_light,&frustum);
+  market_people(s,market,market_count,weather,age,east,eye,north,rich_light,daylight,.1f*rh/half,&frustum);
  }
  glPopAttrib();
+ glPushMatrix();glTranslatef(-east,-eye,-north);
  if(s->winch_visible){
   glPushAttrib(GL_ENABLE_BIT|GL_CURRENT_BIT|GL_LINE_BIT);
   glDisable(GL_LIGHTING);glDisable(GL_TEXTURE_2D);glEnable(GL_DEPTH_TEST);
@@ -2006,6 +2138,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   }
   glDepthMask(GL_TRUE);glDisable(GL_BLEND);
  }
+ glPopMatrix();
+ if(rich_light && !sheltered)headlight_scatter(s,weather,daylight,east,eye,north);
  /* Wrap rain through a world-aligned volume around the eye. */
  if(!sheltered && (weather==2 || weather==5 || weather==6)){
   glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
@@ -2016,12 +2150,14 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   for(int k=0;k<(heavy?420:snow?240:160);k++){
    float drift=snow?.38f*sinf(age+k):0.f;
    float dx=k*7.937f+age*(heavy?2.4f:.9f)+drift-east,dz=k*k*.231f-north,dy=k*3.831f-age*(snow?1.2f:heavy?10.f:6.f)-eye;
-   float px=east+dx-12.f*floorf(dx/12.f)-6.f,pz=north+dz-12.f*floorf(dz/12.f)-6.f;
-   float py=eye+dy-9.f*floorf(dy/9.f)-3.f;
-   glVertex3f(px,py,pz);if(!snow)glVertex3f(px+(heavy?.09f:.033f),py-(heavy?.32f:.22f),pz);
+   float px=dx-12.f*floorf(dx/12.f)-6.f,pz=dz-12.f*floorf(dz/12.f)-6.f;
+   float py=dy-9.f*floorf(dy/9.f)-3.f;
+   glVertex3f(px,py,pz);
+   if(!snow)glVertex3f(px+(heavy?.09f:.033f),py-(heavy?.32f:.22f),pz);
   }
   glEnd();glPointSize(1.f);glDepthMask(GL_TRUE);glDisable(GL_BLEND);
  }
+ glTranslatef(-east,-eye,-north);
  /* A hatch hangs over the trout pool during clear, mild daylight. */
  if(ripple && !weather && (season==0 || season==3) && daylight>.35f){
   glColor3f(.58f,.55f,.40f);glBegin(GL_TRIANGLES);
@@ -2038,7 +2174,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   for(int j=0;j<32;j++){float a=j*.19634954f;glVertex3f(marker[0]+.25f*cosf(a),marker[1],marker[2]+.25f*sinf(a));}
   glEnd();
  }
- if(rich_light && (high||near_market||lens==-2))river_bloom(s,x,y,w,h);
+ int effects=rich_light && (high||lens<0);
+ if(effects || rw!=w)river_finish(s,x,y,w,h,rw,rh,effects);
  if(photo){
   GLuint samples=0;
   if(photo_query){glGetQueryObjectuiv(photo_query,GL_QUERY_RESULT,&samples);glDeleteQueries(1,&photo_query);}

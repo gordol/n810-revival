@@ -68,7 +68,7 @@ struct gpu_scene {
  GLuint vehicle_mesh[15];unsigned vehicle_groups[15][29];
  GLuint snack_mesh[2]; GLsizei snack_count[2];
  GLuint cockpit_panel;float cockpit_speed,cockpit_altitude,cockpit_look_yaw,cockpit_look_pitch;
- GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed;
+ GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed,bloom_shader_failed;
  GLuint land_indices,survey_anchors;unsigned land_saved;
  struct city_tile {GLuint buffer;unsigned count;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
  unsigned short city_draw_slots[CITY_TILE_CAPACITY];unsigned city_draw_count;
@@ -638,7 +638,7 @@ void pocket_scene_rainier_release(void *ptr){
  memset(s->city_tiles,0,sizeof s->city_tiles);
  free(s->grove_blocks);s->grove_blocks=NULL;
  glDeleteTextures(1,&s->rainier_shadow);glDeleteTextures(1,&s->rainier_color);glDeleteProgram(s->rainier_bloom);
- s->rainier_color=s->rainier_shadow=s->rainier_bloom=0;s->bloom_w=s->bloom_h=s->rainier_bloom_failed=0;
+ s->rainier_color=s->rainier_shadow=s->rainier_bloom=0;s->bloom_w=s->bloom_h=s->rainier_bloom_failed=s->bloom_shader_failed=0;
  glDeleteBuffers(1,&s->rainier_grove);s->rainier_grove=s->rainier_grove_count=0;
  glDeleteProgram(s->rainier_program);glDeleteBuffers(1,&s->rainier_buffer);glDeleteBuffers(1,&s->rainier_indices);glDeleteRenderbuffers(1,&s->rainier_depth);
  s->rainier_program=s->rainier_buffer=s->rainier_indices=s->rainier_depth=0;

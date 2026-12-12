@@ -1981,9 +1981,19 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
     passage=kind in ('tunnel','cut')
     @lru_cache(maxsize=128)
     def merge_candidates(cell):
-        return tuple(other for other in neighbors(cell) or ()
-                     if other[0]!=deck_id and (kind=='footway')==(other[1]=='footway')
-                     and (not passage or not roads or other[0] in roads.connected_decks[deck_id]))
+        # Both sides of successive spans query the same neighbors. Expand
+        # each envelope once per cell, keeping the precise bank test below.
+        candidates=[]
+        for other in neighbors(cell) or ():
+            if other[0]==deck_id or (kind=='footway')!=(other[1]=='footway'):continue
+            if passage and roads and other[0] not in roads.connected_decks[deck_id]:continue
+            (u,v),(bu,bv)=other[3:5]
+            w=other[2]
+            if roads and (other[1] in ('cut','tunnel') or other[0] in roads.fork_shoulders):
+                w=widest_driving_width(other)
+            w+=(0. if passage else .12)+1e-6
+            candidates.append((min(u,bu)-w,max(u,bu)+w,min(v,bv)-w,max(v,bv)+w,w,other))
+        return candidates
     @lru_cache(maxsize=128)
     def widest_driving_width(other):
         # Passage widths interpolate between the ends. A fork shoulder takes
@@ -2169,14 +2179,9 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             def edge_candidates(cell):
                 # A neighbor must reach the sampled edge, even if both share a tile.
                 hits=[]
-                for other in merge_candidates(cell):
+                for l,r,b,t,w,other in merge_candidates(cell):
+                    if r<left or l>right or t<bottom or b>top:continue
                     (u,v),(bu,bv)=other[3:5]
-                    w=other[2]
-                    if roads and (other[1] in ('cut','tunnel') or other[0] in roads.fork_shoulders):
-                        w=widest_driving_width(other)
-                    w+=(0. if passage else .12)+1e-6
-                    if (max(u,bu)+w<left or min(u,bu)-w>right or
-                        max(v,bv)+w<bottom or min(v,bv)-w>top):continue
                     g0=(u-x0)*edge_dz-(v-z0)*edge_dx
                     g1=(bu-x0)*edge_dz-(bv-z0)*edge_dx
                     limit=w*edge_length

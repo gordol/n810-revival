@@ -1414,6 +1414,58 @@ class TrafficDriveTests(unittest.TestCase):
             self.assertEqual(any(s=='Coroner on scene' and (60,2) in actors for s,actors in phases),fatal)
             self.assertFalse(feet.incidents)
 
+    def test_driving_map_tracks_motion_zoom_and_reroutes(self):
+        from pnw.outings import StreetRide
+        ride=StreetRide.__new__(StreetRide)
+        ride.shop_route=tuple((i*13.,4.) for i in range(3000))
+        for x,radius in [(0.,230.),(27.,300.),(220.,370.),(12000.,235.),(11950.,400.)]:
+            expected=[(i,a,b) for i,(a,b) in enumerate(zip(ride.shop_route,ride.shop_route[1:]))
+                      if math.dist(a,(x,0.))<radius]
+            self.assertEqual(list(ride.nearby_route_segments(x,0.,radius)),expected)
+        ride.shop_route=((11950.,0.),(11950.,45.))
+        self.assertEqual(list(ride.nearby_route_segments(11950.,0.,400.)),[(0,*ride.shop_route)])
+
+    def test_two_wrecks_after_merge_release_every_queued_vehicle(self):
+        from types import SimpleNamespace
+        from pnw.vehicle_impact import Body,StreetObstacles
+        # Two highway lanes and a ramp, each with three waiting cars.
+        main_id,ramp_id=10000010,10000012
+        main=traffic.make_route([(0.,0.),(0.,200.),(0.,700.)],lane_count=2,motorway=True,decks={})
+        ramp=traffic.make_route([(32.,0.),(0.,200.)],lane_count=1,decks={})
+        sim=traffic.Traffic()
+
+        for direction,route,lane in [(main_id,main,0),(main_id,main,1),(ramp_id,ramp,0)]:
+            for n in range(3):
+                at=168.-n*12.
+                key=direction,lane,2*n+7
+                x,z,h=traffic.point(route,at,traffic.lane_offset(lane))
+                sim.cars[key]=at,0.,True
+                sim.bodies[key]=Body(x,z,h,0.,0.,0.,1500.,traffic.half_length(direction+key[2]),.95)
+        for lane in range(2):
+            x,z,h=traffic.point(main,207.,traffic.lane_offset(lane))
+            wreck=Body(x,z,h,0.,0.,0.,1500.,2.,.95)
+            wreck.deck,wreck.parked_at,wreck.crash_station=-1,0.,(207.,lane)
+            sim.wrecks[main_id,lane,99]=wreck
+        roads=SimpleNamespace(live_height=lambda *_:0.,outgoing_lane_taper=lambda *_:None)
+        walls=[StreetObstacles([],0)]
+        with (patch.object(traffic,'traffic_tile',return_value=((main_id,main),(ramp_id,ramp))),
+              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0),
+              patch('pnw.regional_roads.nearby',return_value=[(0.,0.,0.,700.,490000.,4.5)]),
+              patch('pnw.inland_water.wet',return_value=False)):
+            dispatched=set()
+            for tick in range(751):
+                sim.update(0.,200.,tick*.1,550.,lane_height=roads.live_height,
+                           recovery_roads=roads,recovery_walls=walls)
+                dispatched.update(sim.tows)
+                # Demand is zero. Removing anyone from the queue fails the test.
+                self.assertEqual(len(sim.bodies),9)
+                for a,b in combinations(sim.bodies.values(),2):
+                    self.assertIsNone(contact(a,b))
+                if not sim.tows and all(key[0]==main_id and at>225 for key,(at,_,_) in sim.cars.items()):
+                    break
+            else:self.fail('The queue did not discharge after the two recoveries')
+            self.assertEqual(dispatched,{(main_id,lane,99) for lane in range(2)})
+
     def test_first_hill_queue_clears_after_release(self):
         # A controlled signal creates repeatable demand on the actual game route.
         # Keep the same actor IDs through discharge so despawning cannot pass.

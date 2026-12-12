@@ -1144,7 +1144,7 @@ class Neighborhood:
             if len(ring)>250:continue
             points=[(px+a/10,pz+b/10) for a,b in ring]
             if village and len(points)==8 and math.dist((px,pz),front_street.GAZEBO)<1.:
-                front_street.gazebo(points,px,pz,ground,face)
+                self.lamps.append(front_street.gazebo(points,px,pz,ground,face))
                 continue
             from pnw.pike_market import occupies_arcade
             from pnw.seattle_places import arcade_origin
@@ -1166,7 +1166,9 @@ class Neighborhood:
                                doors,room,airborne)
                 if doors and vertex_count()<=246000:
                     self.doors.extend(doors)
-                    if room in doors:self.room=room
+                    if room in doors:
+                        self.room=room
+                        self.lamps.append(room.lamp(ground))
                 if vertex_count()>246000:del mesh[start:]
                 storefront_vertices+=(len(mesh)-start)//7
                 if authored:continue

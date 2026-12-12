@@ -229,6 +229,7 @@ BODY_SIZE={62:(2.6,1.95),61:(2.05,1.54),5:(2.95,2.64),9:(2.33,1.61),10:(2.25,1.1
 # Unoccupied bicycle, scooter, motorcycle, dirt bike and moped masses in kg.
 PARKED_CYCLE_MASS={13:16.,57:18.,19:195.,40:110.,43:85.}
 
+@lru_cache(maxsize=2048)
 def vehicle_type(identity,household=False):
     # Mix consecutive spawn IDs before indexing the weighted lookup.
     seed=identity & 0xffffffff
@@ -300,6 +301,9 @@ def point(route,at,lane,taper=None,*,span_index=None):
     spans,ends,_=route
     i=min(bisect_left(ends,at),len(spans)-1) if span_index is None else span_index
     x,z,dx,dz,start,lanes,_=spans[i]
+    if lanes==1 and not taper:
+        # No offset or bend correction on the centre of a single lane.
+        return x+dx*(at-start),z+dz*(at-start),math.atan2(dx,dz)
     if lanes>0:
         # Align offsets with the mapped right edge as the carriageway changes width.
         if taper and taper[0]>0:lane-=3.6
@@ -347,9 +351,10 @@ def commute_centers():
 
 def demand(x,z,hour,reach=0.):
     """Demand at a point, or its upper bound within a circular spawning area."""
-    urban=max(max(0.,1.-max(0.,math.hypot(x-cx,z-cz)-reach)/radius) for cx,cz,radius in commute_centers())
     peak=max(0.,1.-abs(hour-8.)/2.5,1.-abs(hour-17.)/3.)
     overnight=max(0.,1.-min(abs(hour-2.),24.-abs(hour-2.))/4.)
+    if not peak:return 1.-.65*overnight
+    urban=max(max(0.,1.-max(0.,math.hypot(x-cx,z-cz)-reach)/radius) for cx,cz,radius in commute_centers())
     return (1.-.65*overnight)*(1.+urban*peak)
 
 
@@ -1244,7 +1249,10 @@ class Traffic:
                         if arrival_stride==2:first+=first%2
                         last=math.floor((end-shift)/gap)
                         ids.update(range(first,last+1,arrival_stride))
-                for n in sorted(ids,key=lambda n:self.cars.get((direction,lane,n),(n*gap+shift,))[0],reverse=True):
+                if not ids:continue
+                if len(ids)>1:
+                    ids=sorted(ids,key=lambda n:self.cars.get((direction,lane,n),(n*gap+shift,))[0],reverse=True)
+                for n in ids:
                     key=(direction,lane,n)
                     if key in self.wrecks or key in self.taken:continue
                     at,speed,blocked=self.cars.get(key,(n*gap+shift,pace,False))
@@ -1255,6 +1263,11 @@ class Traffic:
                     # traffic routes already serve those blocks.
                     if direction<2 and not lane_count:continue
                     if lane and key not in previous and lane_count<2:continue
+                    if key not in previous:
+                        # Reject out-of-demand arrivals before resolving their
+                        # lane geometry. The exact local threshold still applies.
+                        draw=((n*2654435761 ^ direction*2246822519 ^ lane*3266489917)&65535)/65536.
+                        if draw+n%2>=max_density:continue
                     current_lane=min(self.lanes.get(key,lane),max(0,lane_count-1))
                     home=lane_offset(current_lane)
                     lateral=self.offsets.get(key,home)
@@ -1270,9 +1283,7 @@ class Traffic:
                             if at>station or (turn is None and math.dist(point(route,station,0)[:2],(x,z))<radius):
                                 continue
                         density=demand(px,pz,hour)
-                        threshold=density-1. if n%2 else density
-                        draw=((n*2654435761 ^ direction*2246822519 ^ lane*3266489917)&65535)/65536.
-                        if draw>=threshold:continue
+                        if draw+n%2>=density:continue
                         if not first_frame:
                             # Admit incoming trips when they cross the outer simulation
                             # boundary. Retrying every virtual car throughout the ring
@@ -1301,7 +1312,7 @@ class Traffic:
                                 clearance=min(clearance,station-at-18)
                     obstacle=driver or pedestrian
                     py=lane_height(ax,az,angle,deck) if lane_height else 0.
-                    clearance=self.crossing_clearance(space,key,px,pz,py,angle,speed,half_length(n+direction),clearance)
+                    clearance=self.crossing_clearance(space,key,px,pz,py,angle,speed,length,clearance)
                     clearance=min(clearance,gates.get(key,math.inf))
                     for (u,v),who in crossings.items():
                         owner=live[who]

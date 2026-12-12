@@ -49,21 +49,26 @@ class Room:
         mix=min(1.,max(0.,depth))
         return ground(x,z)*(1-mix)+ground(self.x,self.z)*mix
 
+    def lamp(self,ground):
+        x,z=self.point(0.,2.1)
+        return x,self.floor(ground,x,z)+3.18,z,3.18
+
     def render(self,ground,face):
         w=self.width
-        def panel(corners,color):
+        def panel(corners,color,material=0.):
             pts=[]
             for side,h,depth in corners:
                 x,z=self.point(side,depth)
                 pts.append((x,self.floor(ground,x,z)+h,z))
             a,b,c,d=pts
-            face((a,b,c,a,c,d),color,0.)
+            face((a,b,c,a,c,d),color,material)
         def wall(l,r,b,t,d,color):
             panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
         plaster=(.75,.71,.61)
         floor=(.49,.43,.35)
         for h,color in ((.025,floor),(3.28,(.80,.79,.71))):
             panel(((-w,h,0),(w,h,0),(w,h,4.2),(-w,h,4.2)),color)
+        panel(((-.55,3.18,1.94),(.55,3.18,1.94),(.55,3.18,2.26),(-.55,3.18,2.26)),(1.,.92,.72),.247)
         wall(-w,w,0,3.28,4.2,plaster)
         for s in (-1,1):
             panel(((s*w,0,0),(s*w,0,4.2),(s*w,3.28,4.2),(s*w,3.28,0)),plaster)

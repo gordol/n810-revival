@@ -940,6 +940,18 @@ class StreetRide:
         self.bore_map=(key,segments)
         return segments
 
+    def nearby_route_segments(self,x,z,radius):
+        # A long itinerary is immutable until navigation supplies a new one.
+        # Keep a margin for panning and zoom, then filter to this frame's view.
+        cached=getattr(self,'_map_segments',None)
+        if (cached is None or cached[0] is not self.shop_route or
+                math.hypot(x-cached[1],z-cached[2])+radius>cached[3]):
+            reach=radius+160.
+            segments=[(i,a,self.shop_route[i+1]) for i,a in enumerate(self.shop_route)
+                      if i+1<len(self.shop_route) and math.dist(a,(x,z))<reach]
+            self._map_segments=cached=self.shop_route,x,z,reach,segments
+        return ((i,a,b) for i,a,b in cached[4] if math.dist(a,(x,z))<radius)
+
     def draw_minimap(self,ink,width,height):
         draw_vehicle_map(ink,width,height,self.x,self.z,self.heading,self.speed,self)
 
@@ -1013,12 +1025,12 @@ def draw_vehicle_map(ink,width,height,x,z,heading,speed,road=None,target=None):
         for a,b,u,v,_ in nearby(x,z):roads.extend((*project(a,b),*project(u,v)))
     ordinary=len(roads)//4
     if road and (road.shop_target or road.poi_target or (bore is not None and road.autopilot)):
-        for i,(a,b) in enumerate(zip(road.shop_route,road.shop_route[1:])):
+        for i,a,b in road.nearby_route_segments(x,z,radius*1.65):
             # The first leg of a freshly selected route starts at the car's
             # projection inside the occupied segment.
             if bore is not None and (min(a,b),max(a,b)) not in bore:
                 if i or not any(b in edge for edge in bore):continue
-            if math.dist(a,(x,z))<radius*1.65:roads.extend((*project(*a),*project(*b)))
+            roads.extend((*project(*a),*project(*b)))
     elif road and bore is None:add(nearby_driving_segments(cx,cz,reach,True))
     guidance=road.drive_guidance() if road else target
     access,label,distance=guidance or ((x,z),"",0.)

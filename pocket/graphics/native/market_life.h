@@ -7,8 +7,7 @@ static void market_body(float x,float y,float z,float rx,float ry,float rz,float
  glPopMatrix();
 }
 
-static void market_panel(float x,float y,float z,float w,float h,float d,float r,float g,float b){
- glBegin(GL_QUADS);
+static void panel_faces(float x,float y,float z,float w,float h,float d,float r,float g,float b){
  for(int side=-1;side<=1;side+=2){
   glColor3f(r*.84f,g*.84f,b*.84f);
   glVertex3f(x+side*w,y,z-d);glVertex3f(x+side*w,y+h,z-d);
@@ -18,7 +17,11 @@ static void market_panel(float x,float y,float z,float w,float h,float d,float r
   glVertex3f(x+w,y+h,z+side*d);glVertex3f(x-w,y+h,z+side*d);
  }
  glColor3f(r,g,b);glVertex3f(x-w,y+h,z-d);glVertex3f(x+w,y+h,z-d);
- glVertex3f(x+w,y+h,z+d);glVertex3f(x-w,y+h,z+d);glEnd();
+ glVertex3f(x+w,y+h,z+d);glVertex3f(x-w,y+h,z+d);
+}
+
+static void market_panel(float x,float y,float z,float w,float h,float d,float r,float g,float b){
+ glBegin(GL_QUADS);panel_faces(x,y,z,w,h,d,r,g,b);glEnd();
 }
 
 /* Cross sections run from tail to nose. Each has a sill, a shoulder and
@@ -938,7 +941,32 @@ static void freight_nose(void){
  glEnd();
 }
 
-static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_z,int rich_light,const struct river_frustum *view){
+/* At small projected sizes retain the roofline, chassis and lamps
+ * without submitting the individual wheel and trim meshes. */
+static void distant_car(int kind,unsigned paint,int lamps,float day){
+ const float *color=fleet_paint[paint%32%10];
+ float light=.26f+.74f*day;
+ float r=color[0]*light,g=color[1]*light,b=color[2]*light;
+ int tall=kind==15 || kind==17 || kind==24 || kind==25;
+ float roof=kind==10?1.2f:tall?1.85f:1.53f;
+ float length=tall?2.55f:2.22f;
+ float belt=roof*.62f;
+ glBegin(GL_QUADS);
+ panel_faces(0,.04f,0,.90f,.27f,length*.82f,.042f,.045f,.05f);
+ panel_faces(0,.27f,0,.95f,belt-.27f,length,r,g,b);
+ panel_faces(0,belt,-.21f,.82f,roof-belt-.08f,tall?1.68f:1.30f,.11f*light,.18f*light,.23f*light);
+ panel_faces(0,roof-.08f,-.21f,.8f,.08f,tall?1.59f:1.18f,r,g,b);
+ for(int side=-1;side<=1;side+=2){
+  int flash=lamps&(side<0?4:8);
+  float red=flash||(lamps&1)?1.f:(lamps&2)?.8f:.48f;
+  float front=flash||(lamps&2)?1.f:.55f;
+  panel_faces(side*.67f,belt-.21f,-length,.21f,.15f,.035f,red,flash?.55f:.03f,.02f);
+  panel_faces(side*.67f,belt-.21f,length,.21f,.15f,.035f,front,flash?.55f:front*.94f,flash?.02f:front*.80f);
+ }
+ glEnd();
+}
+
+static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float focal_pixels,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  float leash_hand[3]={0.f,0.f,0.f};
  for(unsigned i=0;i<count;i++){
@@ -950,11 +978,12 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
                   (kind>=17 && kind<=19) || (kind>=22 && kind<=25) || kind==61 || kind==62;
   if(road_vehicle && !active){
    /* Covers a turning semi, including its shadow, spray and brake lights. */
-   struct river_bounds vehicle={.center={p[1],p[2],p[3]},.extent={20,20,20}};
+   float radius=kind==12?20.f:kind==11?12.f:8.f;
+   struct river_bounds vehicle={.center={p[1],p[2],p[3]},.extent={radius,radius,radius}};
    if(river_outside_view(view,&vehicle,0)){s->offscreen_vehicles++;continue;}
   }
   float fork=active?s->fork_angle:0,door=active?s->door_angle:0;
-  glPushMatrix();glTranslatef(p[1],p[2],p[3]);
+  glPushMatrix();glTranslatef(p[1]-eye_x,p[2]-eye_y,p[3]-eye_z);
   if(kind<=1 && pose!=40.f && pose<100.f){
    glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT|GL_LIGHTING_BIT);
    glShadeModel(GL_SMOOTH);
@@ -1056,19 +1085,21 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glRotatef(4.f,0,0,1);
     glScalef(1.02f,.94f,.91f);
    }
-   if(weather==2 || weather==5){
+   if((weather==2 || weather==5) && hypotf(p[1]-eye_x,p[3]-eye_z)<(rich_light?100.f:45.f)){
     float rear=kind==12?8.f:kind==11?5.6f:kind==5?2.8f:2.15f;
     glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT);
     glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
     for(int side=-1;side<=1;side+=2){
-     if((int)pose&1){
-      glBegin(GL_TRIANGLE_FAN);glColor4f(.95f,.03f,.018f,.49f);glVertex3f(side*.78f,.075f,-rear-.35f);
+     if((int)pose&3){
+      float streak=rich_light?2.35f:1.25f;
+      glBegin(GL_TRIANGLE_FAN);glColor4f(.95f,.03f,.018f,((int)pose&1)?.49f:.22f);
+      glVertex3f(side*.78f,.075f,-rear-.35f);
       glColor4f(.64f,.025f,.015f,0.f);
-      for(int k=0;k<=16;k++){float a=k*.392699f;glVertex3f(side*.78f+.34f*cosf(a),.075f,-rear-.55f+1.25f*sinf(a));}
+      for(int k=0;k<=16;k++){float a=k*.392699f;glVertex3f(side*.78f+.34f*cosf(a),.075f,-rear-.75f+streak*sinf(a));}
       glEnd();
      }
      if((int)pose&64){
-      for(int k=0;k<9;k++){
+      for(int k=0;k<(rich_light?9:4);k++){
        float t=fmodf(age*1.8f+k*.271f,1.f),cx=side*(.79f+.50f*t),cz=-rear-2.6f*t,r=.09f+.48f*t;
        glBegin(GL_TRIANGLE_FAN);glColor4f(.74f,.79f,.82f,.22f*(1.f-t));glVertex3f(cx,.12f+.53f*t,cz);
        glColor4f(.79f,.83f,.86f,0.f);
@@ -1090,7 +1121,11 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    if(kind==12 && s->fleet_program){
     glUseProgram(s->fleet_program);glUniform1f(s->trailer_grade,fmaxf(-.45f,fminf(.45f,p[8])));glUseProgram(0);
    }
-   if((disabled || paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door,travel);
+   int sedan=kind==10 || kind==14 || kind==15 || kind==17 || kind==18 || (kind>=22 && kind<=25) || kind==61;
+   if(sedan && !active && !disabled && !((int)pose&16) &&
+      hypotf(p[1]-eye_x,p[3]-eye_z)>2.f*focal_pixels/(rich_light?9.f:17.f))
+    distant_car(kind,paint,(int)pose,day);
+   else if((disabled || paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door,travel);
    else if(kind==11 || kind==12)heavy_vehicle(kind,(int)pose,travel);
    else street_vehicle(kind==5,paint%32,(int)pose,travel);
    if(disabled){

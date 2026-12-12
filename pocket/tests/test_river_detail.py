@@ -88,7 +88,7 @@ class RiverDetailTests(unittest.TestCase):
         from pnw.scene import RainierView,surface
         from pnw.river_walk import BERRY_BLUFF,BUSHES,FOX,BerryTrail,channel,site
         view=RainierView.__new__(RainierView)
-        view.ski=None
+        view.ski=view.winter_gear=None
         view.run_toggle=False
         view.parked_bike=None
         view.lens=view.regional=False
@@ -150,6 +150,19 @@ class RiverDetailTests(unittest.TestCase):
         alpine,mask=regional_stand(field,3000,0,0,lambda f,x,z:3000.,None)
         self.assertFalse(alpine or any(mask))
 
+    def test_scene_resolution_handles_stalls_and_respects_lighting_choice(self):
+        with patch.dict(os.environ,POCKET_RIVER_QUALITY='auto'), patch('os.sysconf',return_value=65536):
+            quality=RiverQuality()
+        for t in (0,.09,.14,3.,3.05):
+            quality.frame(t)
+        self.assertEqual(quality.render_step('Auto'),0)
+        for i in range(8):quality.frame(3.15+i*.1)
+        self.assertEqual(quality.render_step('Auto'),1)
+        self.assertEqual(quality.render_step('Low'),2)
+        self.assertEqual(quality.render_step('High'),0)
+        for i in range(61):quality.frame(3.88+i*.03)
+        self.assertEqual(quality.render_step('Auto'),0)
+
     def test_sustained_slowdown_only(self):
         with patch.dict(os.environ,POCKET_RIVER_QUALITY='auto'), patch('os.sysconf',return_value=65536):
             quality=RiverQuality()
@@ -157,6 +170,13 @@ class RiverDetailTests(unittest.TestCase):
         self.assertTrue(quality.high)
         for i in range(25):quality.frame(6.+i*.1)
         self.assertFalse(quality.high)
+        for i in range(181):quality.frame(8.43+i*.03)
+        self.assertTrue(quality.high)
+        self.assertEqual(quality.render_step('Auto'),0)
+        quality.limit_memory()
+        for i in range(181):quality.frame(14.+i*.03)
+        self.assertFalse(quality.high)
+        self.assertEqual(quality.render_step('Auto'),2)
         with patch.dict(os.environ,POCKET_RIVER_QUALITY='high'):
             fixed=RiverQuality()
         for i in range(40):fixed.frame(i*.1)

@@ -15,6 +15,9 @@ class Platform:
  if DEVELOPMENT:history_capacity=128
  def __init__(self,font,library,display=None,*,frames=0,output=None,actions=(),require_gpu=True,font_mode="console",cell_renderer="gpu",diagnostics=False,ui_scale=1,mobile=False):
   self.diagnostics=DEVELOPMENT and diagnostics
+  if DEVELOPMENT:
+   self.frame_samples=[] if os.environ.get("POCKET_FRAME_STATS")=="1" else None
+   self.last_present=None
   self.ui_scale=ui_scale
   self.mobile=mobile
   self.cell_renderer=cell_renderer
@@ -172,6 +175,7 @@ class Platform:
   if not transitions_ready:return False
   visible=[app for app in self.pixel_apps if not getattr(app,"closed",False) and not getattr(self.host.app_forms.get(app.name),"error",None) and self.host.shown(self.host.window(app.name)) and not self.host.window(app.name).rolled]
   if not complete or not (self.dirty or any(app.pixel_dirty for app in visible)):return False
+  if DEVELOPMENT and self.frame_samples is not None:start=time.perf_counter()
   from presentation_text import supported
   text=None if getattr(self.gpu_context,'native_pixels',False) else self.presentation_text
   enabled=bool(text and supported(self.host,visible,raw_capture=self.output is not None))
@@ -193,6 +197,7 @@ class Platform:
    if enabled:text.stage(self.renderer,visible,self.gpu_context.image_rects)
    else:text.clear()
   self.gpu_context.present(enabled)
+  if DEVELOPMENT and self.frame_samples is not None:self.sample_frame(start,time.perf_counter())
   for app in visible:
    completed=getattr(app,'frame_presented',None)
    if completed:completed()
@@ -206,6 +211,20 @@ class Platform:
   if self.limit and self.frames>=self.limit:self.closed=True
   return True
  if DEVELOPMENT:
+  def sample_frame(self,start,end):
+   """Measure completed presents, including simulation and waits between frames."""
+   last=self.last_present
+   self.last_present=end
+   if last is None:return
+   samples=self.frame_samples
+   samples.append(((end-last)*1000,(end-start)*1000))
+   if len(samples)<60:return
+   intervals,draws=map(sorted,zip(*samples))
+   print("POCKET_FRAME_STATS",json.dumps(dict(frames=len(samples),
+         fps=round(60000/sum(intervals),1),interval_ms_p50=round(intervals[29],1),
+         interval_ms_p95=round(intervals[56],1),max_ms=round(intervals[-1],1),
+         compose_present_ms_p50=round(draws[29],1))),file=sys.stderr,flush=True)
+   samples.clear()
   def record_frame(self):
    """Bound diagnostics even when an animated desktop runs all day."""
    if not self.diagnostics:return

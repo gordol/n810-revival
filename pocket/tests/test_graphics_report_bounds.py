@@ -10,6 +10,21 @@ class ReportBounds(unittest.TestCase):
   p=Platform('unused','unused')
   p.record_frame() # No host/registry exists: disabled diagnostics must not inspect them.
   self.assertEqual(p.report,{})
+ def test_live_frame_timing_counts_waits_and_starts_a_new_window(self):
+  import io,json,os
+  from unittest.mock import patch
+  with patch.dict(os.environ,POCKET_FRAME_STATS="1"),patch("sys.stderr",new_callable=io.StringIO) as log:
+   p=Platform('unused','unused')
+   p.sample_frame(0.,1.)
+   for i in range(1,61):
+    end=1.+i*.025+(.1 if i==60 else 0.)
+    p.sample_frame(end-.01,end)
+   stats=json.loads(log.getvalue().removeprefix("POCKET_FRAME_STATS "))
+   self.assertEqual(stats,dict(frames=60,fps=37.5,interval_ms_p50=25.,interval_ms_p95=25.,
+                               max_ms=125.,compose_present_ms_p50=10.))
+   self.assertEqual(p.frame_samples,[])
+   p.sample_frame(end+.005,end+.025)
+   self.assertEqual(len(p.frame_samples),1)
  def test_long_run_preserves_early_menu_and_failure_without_unbounded_history(self):
   p=Platform('unused','unused',diagnostics=True)
   form=SimpleNamespace(error='early construction failure')

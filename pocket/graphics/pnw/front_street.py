@@ -78,6 +78,7 @@ def gazebo(points, x, z, ground, face):
         quad(face,shade(a,.30,3.35),shade(b,.30,3.35),shade(b,.46,3.82),shade(a,.46,3.82),
              (.97,.82,.55),WINDOW)
         face((shade(a,.46,3.82),shade(b,.46,3.82),(x,floor+4.15,z)),TIMBER,0.)
+    return x,floor+3.55,z,3.55
 
 
 def shopfront(points, top, height, seed, face, tags):

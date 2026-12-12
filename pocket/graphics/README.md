@@ -26,6 +26,22 @@ and other outings. Use `make gui` to open the full desktop. Both commands set up
 SDL2 and a local Python environment on the Mac. Apple Silicon uses the GPU for
 map and background effects by default. The 3D scene uses OpenGL.
 
+In Rainier Walk, **Explore → Scene lighting** controls the 3D view.
+**Auto** lowers the render size in steps when frames stay slow and restores it
+after sustained headroom. **Low** draws at 70% on each axis in views at least
+480 × 300, keeping headlight pools and wet asphalt but skipping the extra
+effects. **High** uses full resolution, edge smoothing, light bloom, wet-road
+light reflections and visible beams in mist, rain and snow. Text, controls and
+in-game camera photos keep their original resolution. Try **Dense fog** or
+**Downpour** at night, or **Winter** in a town with festive lights.
+
+For live frame timings, use `POCKET_FRAME_STATS=1 make mobile` on Termux
+or `POCKET_FRAME_STATS=1 make explore` on desktop. Every 60 presented frames
+the terminal shows FPS, median, 95th percentile and maximum frame intervals,
+plus the median time inside composition and presentation. This includes waits
+and idle time between frames in the interval statistics. Compare continuous
+movement at the same window size and setting after the scene loads.
+
 To drive the Seattle SR 99 tunnel with the installed Puget Sound scenery, run
 `make gui EXTRA="--outing sr99-southbound"`. Use `sr99-northbound` to start on
 the S Royal Brougham Way approach. Add `--autopilot` to either command to

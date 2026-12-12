@@ -88,12 +88,12 @@ class Frontages:
                 t=max(span*index+width,min(t,span*(index+1)-width))
                 x,z=a[0]+dx*t,a[1]+dz*t
                 door_level=ground(x,z)
-                def panel(vertices,color):
+                def panel(vertices,color,material=0.):
                     pts=[]
                     for offset,h,depth in vertices:
                         u,v=x+ux*offset,z+uz*offset
                         pts.append((u+nx*depth,door_level+h,v+nz*depth))
-                    face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),color,0.)
+                    face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),color,material)
                 if doors is not None and width>=1.65 and kind!='worship' and self.accessible(x,z,nx,nz):
                     from pnw.shop_rooms import Room
                     room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine,brand)
@@ -132,10 +132,12 @@ def fascia(kind,name):
 
 def shopfront(kind,name,w,panel,detail,airborne=False,brand=''):
     tone=fascia(kind,brand or name)
-    def rect(l,b,r,t,d,color):
-        panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
+    def rect(l,b,r,t,d,color,material=0.):
+        panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color,material)
     rect(-w,.12,w,3.25,.08,(.73,.70,.63))
-    rect(-w+.12,.4,w-.12,2.38,.11,(.18,.29,.32))
+    # The opening stays opaque until its walkable interior is streamed.
+    glass=.294 if kind in ('restaurant','cafe','bakery','bar','brewery','lodging') else .295
+    rect(-w+.12,.4,w-.12,2.38,.11,(.18,.29,.32),glass)
     if airborne:
         rect(-w,2.52,w,3.25,.18,tone)
         return
@@ -147,7 +149,7 @@ def shopfront(kind,name,w,panel,detail,airborne=False,brand=''):
             rect(mid-.035,.4,mid+.035,2.38,.135,(.12,.17,.18))
             rect(l,.34,r,.43,.16,(.47,.48,.44))
     rect(-.46,.12,.46,2.38,.14,(.12,.19,.21))
-    rect(-.37,.47,.37,2.23,.15,(.25,.38,.40))
+    rect(-.37,.47,.37,2.23,.15,(.25,.38,.40),glass)
     rect(.26,.94,.30,1.3,.18,(.75,.75,.67))
     rect(-w,2.52,w,3.25,.18,tone)
     if kind in ('cafe','market','bakery','restaurant'):

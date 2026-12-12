@@ -20,6 +20,10 @@ class RoomTests(unittest.TestCase):
             for v in vertices:mesh.extend((*v,*color,material))
         ground=lambda x,z:0.
         room.render(ground,face)
+        x,y,z,height=room.lamp(ground)
+        self.assertTrue(room.contains(x,z))
+        self.assertEqual(y,height)
+        self.assertEqual([mesh[k-5] for k in range(6,len(mesh),7) if mesh[k]==.247],[y]*6)
         obstacles=StreetObstacles(mesh,len(mesh)//7)
         for side,enters in ((0,True),(2,False)):
             end=walk_past_obstacles(room.point(side,-2),room.point(side,2),ground,[obstacles])

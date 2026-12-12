@@ -2825,7 +2825,7 @@ class RainierView:
             if not self.job.done():return
             try:self.world=self.job.result()
             except MemoryError:
-                if self.quality.auto and self.quality.high:self.quality.high=False
+                if self.quality.auto and self.quality.high:self.quality.limit_memory()
                 else:self.error="Not enough memory for the river scene."
                 return
             except Exception as error:self.error=str(error);return
@@ -4113,6 +4113,7 @@ class RainierView:
         beams(ctx.handle,(C.c_float*len(headlamps))(*headlamps),len(headlamps)//8)
         anchors=getattr(data,"anchors",None) if self.upload else None
         render_flags = int(high) | (int(detailed_lighting)<<1) | (int(getattr(field,'winter_snow_cover',False))<<2)
+        render_flags |= self.quality.render_step(self.lighting_quality)<<3
         result=draw(ctx.handle,*rect,data.buffer_info()[0] if self.upload else None,self.counts[0],terrain_count if high or self.regional else base_count,
                        indices.buffer_info()[0] if self.upload else None,self.counts[1],commands,len(commands),
                        camera_x,eye,camera_z,yaw,pitch,self.age,mask,direction,self.trail.fed,render_flags,
@@ -4121,7 +4122,7 @@ class RainierView:
         self.context=ctx
         if result==-2 and high and self.quality.auto:
             self.release()
-            self.quality.high=False
+            self.quality.limit_memory()
             return ()
         if result==1 and pixels is not None:
             pixels=self.shutter=None
