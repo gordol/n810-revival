@@ -493,6 +493,7 @@ class StreetRide:
         import os
         from pnw.seattle_places import delivery_route,street_lines,tacoma_corridor
         self.overhead=False
+        self.rear_view=False
         self.tunnel_drive = kind in SR99_DRIVES
         self.kind = 'car' if self.tunnel_drive else kind.removeprefix('tacoma-')
         fleet={'beetle':61,'pickup':17,'electric':18,'motorbike':19,'atv':39,'dirt-bike':40,'dune-buggy':41,'golf-cart':42,'moped':43}
@@ -857,6 +858,24 @@ class StreetRide:
     def has_car_camera(self):
         return self.kind in ('car','sports-car')
 
+    @property
+    def has_cabin(self):
+        return self.has_car_camera and self.actor_kind not in (19,39,40,41,42,43)
+
+    def cabin_camera(self,x,eye,z,yaw):
+        """Only offset the viewing position. Navigation stays at the axles."""
+        from pnw.traffic import BODY_SIZE
+        length,roof=BODY_SIZE.get(self.actor_kind,(2.2,1.45))
+        sn,cs=math.sin(yaw),math.cos(yaw)
+        forward,left=self.door_station,.36
+        height={5:1.83,11:2.05,12:2.48}.get(self.actor_kind,roof-.23)
+        if self.rear_view:
+            yaw+=math.pi
+            if self.actor_kind in (5,11,12,62):
+                # No clear sightline through a cargo body or towing equipment.
+                forward,left,height=-length,0.,min(roof-.12,2.35)
+        return x+sn*forward-cs*left,eye+height-1.25,z+cs*forward+sn*left,yaw
+
     def route_to(self,point):
         from pnw.street_map import road_route,route_from_deck
         here=self.x,self.z
@@ -1212,6 +1231,7 @@ class PauseMenu:
             footer=('W/S or up/down: gas / brake','A/D or left/right: steer','Space or Go: hold accelerator')
             if self.view.road.has_car_camera:footer+=('H / L3: horn',)
             if self.view.road.actor_kind==9:footer+=('J / X: lights and siren','K / RB: stop or release car ahead')
+            if self.view.road.has_cabin:footer+=('R / LB / tap mirror to look back',)
             if self.view.road.has_car_camera:footer+=('0 or View: switch camera','E / top face: enter or exit',)
         y=2+2*len(self.rows())
         for i,line in enumerate(footer):

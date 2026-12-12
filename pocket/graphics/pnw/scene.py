@@ -1009,8 +1009,17 @@ class RainierView:
             self.pixel_dirty=True
             return True
         if self.glider or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):return False
-        if self.road:self.road.overhead=not self.road.overhead
+        if self.road:
+            self.road.rear_view=False
+            self.road.overhead=not self.road.overhead
         else:self.third_person=not self.third_person
+        self.pixel_dirty=True
+        return True
+
+    def toggle_rear_view(self):
+        if not self.road or not self.road.has_cabin:return False
+        self.road.overhead=False
+        self.road.rear_view=not self.road.rear_view
         self.pixel_dirty=True
         return True
 
@@ -1431,6 +1440,7 @@ class RainierView:
                     self.hint_until=self.age+4.
                 self.navigation_car=None
                 self.road.overhead=self.third_person
+                self.road.rear_view=False
                 if self.road.bridge_roads is None and self.walk_bridges:
                     from copy import copy
                     self.road.bridge_roads=copy(self.walk_bridges)
@@ -1718,6 +1728,7 @@ class RainierView:
                 self.cruise=False
                 self.trip_pose=(nx+12,nz-16,2.50,.13) if self.needle_deck else (nx,nz-215,0.,-.38)
             elif action in ('winch','unhook'):self.winch_action(release=action=='unhook')
+            elif action=='mirror':self.toggle_rear_view()
             elif action in ('horn','siren','stop-car'):
                 self.vehicle_signal({'horn':'h','siren':'j','stop-car':'k'}[action])
             elif action=='navigate':self.open_places(search=True)
@@ -1948,6 +1959,7 @@ class RainierView:
             return
         if button==0 and self.ferry_seat():return
         if self.road:
+            if button==9:self.toggle_rear_view()
             if button in (7,2,10):self.vehicle_signal({7:'h',2:'j',10:'k'}[button])
             if button==0:self.road.toggle_accelerator()
             if button==8:self.toggle_ground_view()
@@ -2231,6 +2243,9 @@ class RainierView:
             buttons=[(action,label,(width-15,3*i,15,3)) for i,(action,label) in enumerate(options)]
             if self.road.has_car_camera:
                 buttons.append(('horn','Horn',(width-15,height-4,15,3)))
+            if self.road.has_cabin and not self.road.overhead:
+                buttons.append(('mirror','Front' if self.road.rear_view else '',
+                                (round(width*.45),0,round(width*.21),max(3,round(height*.125)))))
             if self.road.actor_kind==62:
                 loaded=self.winch and self.winch.truck is self.road and self.winch.load
                 label=('Stop winch' if self.winch.reeling else 'Reel in') if loaded else 'Hook vehicle'
@@ -3440,8 +3455,8 @@ class RainierView:
             upload_ground=ctx.lib.pocket_scene_ground_map
             upload_ground.argtypes=[C.c_void_p,C.c_uint,C.c_char_p,C.c_uint]
             for slot,name in enumerate(('ground','quad-ground') if sound_region else ('ground',)):
-                pixels=zlib.decompress((ASSETS/(name+'.rgba.zlib')).read_bytes())
-                ctx.check(upload_ground(ctx.handle,slot,pixels,len(pixels)))
+                ground_pixels=zlib.decompress((ASSETS/(name+'.rgba.zlib')).read_bytes())
+                ctx.check(upload_ground(ctx.handle,slot,ground_pixels,len(ground_pixels)))
             lamps=None
             if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
                 from pnw.seattle_places import arcade_origin
@@ -3573,8 +3588,8 @@ class RainierView:
             jet=self.outing in ('jet','hangar-jet')
             setup=ctx.lib.pocket_scene_cockpit
             setup.argtypes=[C.c_void_p,C.c_void_p,C.c_float,C.c_float]
-            pixels=panel(jet) if self.cockpit_kind!=jet else None
-            ctx.check(setup(ctx.handle,pixels,self.glider.speed,self.glider.altitude))
+            panel_pixels=panel(jet) if self.cockpit_kind!=jet else None
+            ctx.check(setup(ctx.handle,panel_pixels,self.glider.speed,self.glider.altitude))
             self.cockpit_kind=jet
             if jet:equipment=(C.c_float*5)(mode,self.glider.bank,equipment_pitch,self.glider.heading,self.glider.throttle)
             look=ctx.lib.pocket_scene_cockpit_look
@@ -3588,7 +3603,7 @@ class RainierView:
                 setup.argtypes=[C.c_void_p,C.c_uint,C.c_void_p,C.c_uint]
                 ctx.check(setup(ctx.handle,int(self.market_snack=='piroshky'),mesh.buffer_info()[0],len(mesh)//6))
             equipment=(C.c_float*3)({'coffee':5,'piroshky':6,'flowers':7,'honey':8}[self.market_snack],0.,0.)
-        if self.road:equipment=(C.c_float*3)({'car':12,'motorcycle':13,'bicycle':14,'sports-car':12,'scooter':16}[self.road.kind] if self.road.actor_kind not in (19,40,43) else 13,self.road.steer,self.road.speed)
+        if self.road and not self.road.has_cabin:equipment=(C.c_float*3)({'car':12,'motorcycle':13,'bicycle':14,'sports-car':12,'scooter':16}[self.road.kind] if self.road.actor_kind not in (19,40,43) else 13,self.road.steer,self.road.speed)
 
         market=None
         actor_count=0
@@ -3879,6 +3894,10 @@ class RainierView:
             if self.road.bridge_roads and self.road.bridge_roads.deck in self.road.bridge_roads.covered:
                 eye=min(eye,target+3.7)
             pitch=math.atan2(eye-target-height*.48,pullback+length*.65)
+        elif self.road and self.road.has_cabin:
+            camera_x,eye,camera_z,yaw=self.road.cabin_camera(x,eye,z,yaw)
+            equipment=(C.c_float*5)(21 if self.road.rear_view else 20,self.road.steer,
+                                    self.road.speed,self.road.actor_kind,self.road.paint)
         if self.regional and self.outing is None and self.parked_bike:
             bx,bz,bh,_=self.parked_bike.advance(0.,ground)
             if math.hypot(x-bx,z-bz)<140:
@@ -4239,6 +4258,7 @@ class RainierView:
             if self.winter_gear:ink.label(1,2,self.winter_gear.kind,0xFFEDBF)
             if self.ski:self.ski.draw(ink,w-2,h-3,*self.frame_camera,lambda px,pz:self.walk_height(px,pz)-origin.y)
             for action,label,box in self.walk_tools(w-2,h-3):
+                if action=='mirror' and not label:continue
                 if self.glider and self.glider.menu:
                     bx,by,bw,bh=box
                     ink.label(bx+(bw-len(label))/2,by+(bh-1)/2,label,0xFFF6DA)

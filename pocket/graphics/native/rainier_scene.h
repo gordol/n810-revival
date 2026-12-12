@@ -1410,6 +1410,8 @@ static void wet_windshield(int w,int h,int weather,float age){
   glColor3f(.045f,.055f,.06f);glRectf(.21f,-.010f,1.f,.010f);glPopMatrix();
  }
 }
+#include "car_interior.h"
+
 static void street_cockpit(const float *ride,int w,int h,int weather,float age){
  glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(-1,1,1,-1,-1,1);
  glMatrixMode(GL_MODELVIEW);glLoadIdentity();glDisable(GL_TEXTURE_2D);
@@ -1453,8 +1455,9 @@ static void street_cockpit(const float *ride,int w,int h,int weather,float age){
   else glRectf(-.035f,-.10f,.035f,.025f);
  }
 }
-static void flight_equipment(struct gpu_scene *s,const float *flight,int w,int h,int weather,float age){
+static void flight_equipment(struct gpu_scene *s,const float *flight,int w,int h,int weather,float age,float daylight){
  if(flight[0]==15.f)return;
+ if(flight[0]==20.f || flight[0]==21.f){car_interior(s,flight,w,h,weather,age,daylight);return;}
  if((flight[0]>=12.f && flight[0]<=14.f) || flight[0]==16.f){street_cockpit(flight,w,h,weather,age);return;}
  if(flight[0]==9.f){research_cockpit(s,flight,w,h);instrument_panel(s,flight,w,h);return;}
  int powered=flight[0]>.5f;
@@ -1763,10 +1766,24 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){
   result=SDL_SetError("Rainier depth buffer unavailable");goto done;
  }
+ /* Draw one short rear frustum into the corner of the existing target before
+  * the main clear. The two views share all geometry, poses and uploads. */
+ int front=aircraft && aircraft[0]==20.f && !photo;
+ if(!front)s->mirror_w=0;
+ Uint32 now=SDL_GetTicks(),elapsed=now-s->mirror_time;
+ int refresh=front && (!s->mirror_w || (elapsed>=(rich_light?50u:110u) &&
+             (rich_light || ++s->mirror_frames>=3 || elapsed>=450u)));
+ const int main_w=w,main_h=h,main_high=high,main_light=rich_light,main_weather=weather;
+ const float main_yaw=yaw,main_pitch=pitch;
+ for(int mirror=refresh;mirror>=0;mirror--){
+ w=mirror?(int)fminf(main_w,main_light?448:256):main_w;
+ h=mirror?(int)fmaxf(1,fminf(main_h,w/4)):main_h;
+ yaw=main_yaw+(mirror?3.14159265f:0.f);pitch=mirror?.055f:main_pitch;
+ high=mirror?0:main_high;rich_light=mirror?0:main_light;weather=main_weather;
  glUseProgram(0);glDisable(GL_TEXTURE_2D);glDisable(GL_LIGHTING);glDisable(GL_BLEND);
  glDisable(GL_CULL_FACE);glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LEQUAL);
  int rw=w,rh=h;
- if(resolution_step && !photo && w>=480 && h>=300){
+ if(!mirror && resolution_step && !photo && w>=480 && h>=300){
   int scale=resolution_step==1?85:70;
   int width=(w*scale+50)/100,height=(h*scale+50)/100;
   if(river_color_target(s,width,height)){rw=width;rh=height;}
@@ -1806,7 +1823,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(near_market)glUniform3fv(glGetUniformLocation(s->rainier_program,"marketLamps"),4,s->market_lamps);
  glUniform3f(glGetUniformLocation(s->rainier_program,"waterEye"),east,eye,north);
  glUniform1i(sky_pass,0);
- glUniform4f(glGetUniformLocation(s->rainier_program,"skyCamera"),yaw,pitch,(float)w/h,.5543f/fmaxf(1.f,focal));
+ glUniform4f(glGetUniformLocation(s->rainier_program,"skyCamera"),yaw,pitch,(float)w/h,mirror?.32f:.5543f/fmaxf(1.f,focal));
  glUniform1f(glGetUniformLocation(s->rainier_program,"daylight"),daylight);
  int sheltered=weather&8;weather&=7;
  const float clouds[]={0.f,.45f,.73f,.96f,.89f,1.f,.84f,0.f};
@@ -1820,8 +1837,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1f(glGetUniformLocation(s->rainier_program,"waterTime"),age);
  glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
  /* 58 degree vertical FOV; target texture row zero is the upper screen row. */
- double half=.2*.5543/fmaxf(1.f,focal),wide=half*w/h;
- float far_clip=lens<0?330000.f:85000.f;
+ double half=mirror?.2*.32:.2*.5543/fmaxf(1.f,focal),wide=half*w/h;
+ float far_clip=mirror?150.f:lens<0?330000.f:85000.f;
  glFrustum(-wide,wide,half,-half,.2,far_clip);
  glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
  glRotatef(roll,0,0,1);glScalef(1,1,-1);glRotatef(-pitch*57.29578f,1,0,0);glRotatef(-yaw*57.29578f,0,1,0);
@@ -2105,6 +2122,12 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   market_people(s,market,market_count,weather,age,east,eye,north,rich_light,daylight,.1f*rh/half,&frustum);
  }
  glPopAttrib();
+ if(mirror){
+  car_capture_mirror(s,x,y,w,h,now);
+  glMatrixMode(GL_MODELVIEW);glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();
+  shadows=NULL; /* already uploaded for this frame */
+  continue;
+ }
  glPushMatrix();glTranslatef(-east,-eye,-north);
  if(s->winch_visible){
   glPushAttrib(GL_ENABLE_BIT|GL_CURRENT_BIT|GL_LINE_BIT);
@@ -2187,7 +2210,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glReadPixels(x,y,w,h,GL_RGB,GL_UNSIGNED_BYTE,photo);glPopClientAttrib();
  }
  /* Screen-space trail markers: three berries and a pointer to the next stop. */
- if(aircraft)flight_equipment(s,aircraft,w,h,weather,age);
+ if(aircraft)flight_equipment(s,aircraft,w,h,weather,age,daylight);
  glLoadIdentity();glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,w,0,h,-1,1);
  glUseProgram(0);glDisable(GL_DEPTH_TEST);
  float radius=(w<h?w:h)*.044f;
@@ -2233,6 +2256,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  glMatrixMode(GL_MODELVIEW);
  glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();
+ }
 done:
  glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,0);
  glUseProgram(previous_program);glBindRenderbuffer(GL_RENDERBUFFER,previous_depth);

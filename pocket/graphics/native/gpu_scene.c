@@ -67,6 +67,7 @@ struct gpu_scene {
  GLuint quad_tree,quad_textures[2];unsigned quad_wood,quad_cards;
  GLuint vehicle_mesh[15];unsigned vehicle_groups[15][29];
  GLuint snack_mesh[2]; GLsizei snack_count[2];
+ GLuint car_mirror;int mirror_w,mirror_h,mirror_frames;Uint32 mirror_time;
  GLuint cockpit_panel;float cockpit_speed,cockpit_altitude,cockpit_look_yaw,cockpit_look_pitch;
  GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed,bloom_shader_failed;
  GLuint land_indices,survey_anchors;unsigned land_saved;
@@ -624,6 +625,7 @@ void pocket_scene_rainier_release(void *ptr){
  glDeleteTextures(1,&s->market_materials);s->market_materials=0;
  glDeleteBuffers(sizeof(s->vehicle_mesh)/sizeof(*s->vehicle_mesh),s->vehicle_mesh);memset(s->vehicle_mesh,0,sizeof(s->vehicle_mesh));
  glDeleteBuffers(2,s->snack_mesh);memset(s->snack_mesh,0,sizeof(s->snack_mesh));
+ glDeleteTextures(1,&s->car_mirror);s->car_mirror=0;s->mirror_w=0;
  glDeleteTextures(1,&s->cockpit_panel);s->cockpit_panel=0;
  if(!s->rainier_program)return;
  SDL_RenderFlush(s->device);

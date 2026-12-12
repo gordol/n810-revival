@@ -380,6 +380,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
                 scene.open_places()
                 return True
             if key in ('t','y') and hasattr(scene,'winch_action'):return scene.winch_action(release=key=='y')
+            if key=='r' and getattr(scene,'road',None):return scene.toggle_rear_view()
             if key in ('h','j','k') and getattr(scene,'road',None):return scene.vehicle_signal(key)
             if key=='?' and getattr(scene,'road',None):
                 scene.pause_game()
@@ -444,7 +445,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
                 if kind=='press':self.ground_key(key)
                 return True
             if getattr(scene,'road',None):
-                if key in ('h','j','k','m','p',']'):
+                if key in ('h','j','k','m','p','r',']'):
                     if kind=='press':return self.ground_key(key)
                     return True
                 if key=='?' or (key=='0' and scene.road.has_car_camera):

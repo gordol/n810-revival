@@ -35,6 +35,14 @@ light reflections and visible beams in mist, rain and snow. Text, controls and
 in-game camera photos keep their original resolution. Try **Dense fog** or
 **Downpour** at night, or **Winter** in a town with festive lights.
 
+In a car, use **0** or **View** to switch between the cabin and chase camera.
+Press **R**, use the controller's **left bumper**, or tap the centre mirror
+to look back. Repeat the control or tap **Front** to face forward. Vehicles
+with obstructed rear glass use a reversing camera. The three mirrors share
+a wide-angle rear view with separate crops. Low lighting updates it at most
+once every 110 ms and High at most once every 50 ms. The full rear view
+updates every frame. Looking back leaves steering and navigation unchanged.
+
 For live frame timings, use `POCKET_FRAME_STATS=1 make mobile` on Termux
 or `POCKET_FRAME_STATS=1 make explore` on desktop. Every 60 presented frames
 the terminal shows FPS, median, 95th percentile and maximum frame intervals,

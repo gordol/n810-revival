@@ -1222,6 +1222,39 @@ class OutingTests(unittest.TestCase):
         self.assertGreater(car.z,10.)
         self.assertFalse(on_road(car.x,car.z))
 
+    def test_mirror_tap_and_controller_leave_driving_state_unchanged(self):
+        from pnw.scene import RainierView
+        view=RainierView(SimpleNamespace())
+        view.outing='sports-car'
+        ride=view.road=pnw.StreetRide(view.outing)
+        state=ride.x,ride.z,ride.heading,ride.speed,ride.trip
+        for width,height in ((98,27),(126,42)):
+            self.assertTrue(view.scene_tap(int(.55*width),1,width,height))
+            self.assertTrue(ride.rear_view)
+            self.assertTrue(view.scene_tap(int(.55*width),1,width,height))
+            self.assertFalse(ride.rear_view)
+        view.controller_button(9)
+        self.assertTrue(ride.rear_view)
+        view.toggle_ground_view()
+        self.assertFalse(ride.rear_view)
+        self.assertTrue(ride.overhead)
+        self.assertEqual(state,(ride.x,ride.z,ride.heading,ride.speed,ride.trip))
+        ride.actor_kind=19
+        self.assertFalse(view.toggle_rear_view())
+
+    def test_driver_eye_and_rear_glass_follow_the_body(self):
+        ride=pnw.StreetRide('sports-car')
+        front=ride.cabin_camera(0.,1.25,0.,0.)
+        self.assertLess(front[0],0.)
+        self.assertLess(front[1],1.19)
+        ride.rear_view=True
+        self.assertEqual(ride.cabin_camera(0.,1.25,0.,0.),(*front[:3],math.pi))
+        ride.actor_kind=5
+        backup=ride.cabin_camera(0.,1.25,0.,0.)
+        self.assertLess(backup[2],-2.)
+        self.assertGreater(backup[1],front[1])
+        self.assertEqual(backup[3],math.pi)
+
     def test_car_stays_below_bridge_unless_it_enters_on_approach(self):
         from pnw.seattle_places import BridgeRoads,overpasses
         roads=BridgeRoads(lambda x,z:0.)
