@@ -324,13 +324,24 @@ static GLuint rainier_program(void){
   "vec2 eye=vec2(useX?waterEye.x:waterEye.z,waterEye.y);"
   "vec2 bay=tower?vec2(1.65,3.65):vec2(2.8,3.15);"
   "if(abs(tint.a-.310)<.0001)bay=vec2(2.1,3.8);if(abs(tint.a-.311)<.0001)bay=vec2(3.8,3.5);"
+  "bool ribbon=abs(tint.a-.312)<.0001;if(ribbon)bay=vec2(1.86,3.45);"
   "vec2 uv=(offset+mod(eye,bay*64.))/bay;"
   "vec2 f=fract(uv),e=abs(f-.5);float detail=1.-smoothstep(.12,.55,length(fwidth(uv)));"
   "float glass=(1.-smoothstep(.32,.36,e.x))*(1.-smoothstep(.29,.33,e.y));"
   "if(tower)glass=(1.-smoothstep(.46,.49,e.x))*(1.-smoothstep(.39,.42,e.y));"
-  "float unit=hash(floor(uv));vec3 mirror=reflect(normalize(pos-waterEye),n);"
+  "if(ribbon){glass=(1.-smoothstep(.47,.50,e.x))*(1.-smoothstep(.21,.24,e.y));"
+  "col*=1.-.20*smoothstep(.23,.24,e.y)*(1.-smoothstep(.24,.32,e.y))*detail;}"
+  "float unit=hash(floor(uv));vec3 mirror=reflect(normalize(relativePos),n);"
   "vec3 pane=mix(vec3(.13,.19,.22),vec3(.51,.63,.70),smoothstep(-.35,.45,mirror.y));"
   "pane*=.81+.25*unit;float blind=smoothstep(.60,.64,unit)*step(.61,f.y);"
+  // Recess the blind and the back wall behind the frame. Use local
+  // coordinates to keep the parallax stable far from the map origin.
+  "float room=1.;if(richLight!=0 && glass>0. && dot(relativePos,relativePos)<6400.){"
+  "vec2 slope=offset/(bay*max(1.,abs(dot(relativePos,n))));"
+  "vec2 back=f-.5+slope*2.6;float corner=max(abs(back.x),abs(back.y));"
+  "room=mix(1.,.58,smoothstep(.40,.47,corner));"
+  "float slat=smoothstep(.26,.75,fract((f.y+slope.y*.16)*16.));"
+  "blind*=.62+.38*slat;pane*=mix(1.,room,detail*.56);}"
   "pane=mix(pane,vec3(.53,.50,.44),.65*blind);"
   "float frame=smoothstep(.009,.027,e.x)*smoothstep(.009,.020,abs(f.y-.60));"
   "if((!tower && !styledWall)||abs(tint.a-.310)<.0001){vec2 brick=(offset+mod(eye,vec2(24.,7.7)))/vec2(.24,.077);brick.x+=.5*mod(floor(brick.y),2.);"
@@ -341,7 +352,7 @@ static GLuint rainier_program(void){
   "col*=.90+.12*noise(vec2(uv.x*1.7,uv.y*3.));"
   "col=mix(col,mix(vec3(.13,.16,.17),pane,frame),glass*detail);"
   "float on=smoothstep(.62,.67,unit)*(1.-smoothstep(.15,.63,daylight));"
-  "emission=glass*detail*frame*on*mix(vec3(.84,.50,.21),vec3(.49,.54,.62),step(.91,unit))*(1.-.5*blind);}"
+  "emission=room*glass*detail*frame*on*mix(vec3(.84,.50,.21),vec3(.49,.54,.62),step(.91,unit))*(1.-.5*blind);}"
   "if(regional==2 && abs(tint.a-.219)<.0001 && photoArea.z>0.){vec2 extent=abs(pos.xz-photoArea.xy);if(max(extent.x,extent.y)>photoArea.z*.5)discard;"
   "col=texture2D(flightPhoto,(pos.xz-photoArea.xy)/photoArea.z+.5).rgb;}"
   "else if(regional==2 && tint.a>.2001 && tint.a<=.2191){vec3 photo=texture2D(forestShade,pos.xz/shadeCenter+.5).rgb;"
@@ -513,7 +524,7 @@ static GLuint rainier_program(void){
 static GLuint river_bloom_program(void){
  const char *vs="#version 120\n varying vec2 uv;void main(){uv=gl_Vertex.xy*.5+.5;gl_Position=gl_Vertex;}";
  const char *fs="#version 120\n varying vec2 uv;uniform sampler2D scene;uniform vec2 stepUV;"
-  "uniform int advanced,reuse;uniform float exposure,rain;"
+  "uniform int advanced,reuse,edgeOnly;uniform float exposure,rain;uniform vec3 sunlight;"
   "uniform sampler2D previous,depthMap;uniform mat4 currentView,oldView;"
   "uniform vec2 extent;uniform vec4 jitter;uniform vec3 travel;"
   "float luma(vec3 c){return dot(c,vec3(.299,.587,.114));}"
@@ -536,9 +547,23 @@ static GLuint river_bloom_program(void){
   "if(contrast>.065){vec2 dir=vec2(-gy,gx)*px/contrast;"
   "vec3 aa=.5*(texture2D(scene,uv+.65*dir).rgb+texture2D(scene,uv-.65*dir).rgb);"
   "color=mix(center,aa,.85*smoothstep(.065,.24,contrast));}"
+  "if(edgeOnly!=0){gl_FragColor=vec4(color,1.);return;}"
   "if(advanced!=0){float depth=depthAt(uv);vec3 point=vec3((uv+jitter.xy-.5)*2.*extent*vec2(1.,-1.),-1.)*depth;"
   "vec3 world=point*mat3(currentView);vec3 n=vec3(0.);"
-  "if(rain>0.)n=normalize(cross(dFdx(point),dFdy(point)));"
+  "vec3 normal=cross(dFdx(point),dFdy(point));n=normal*inversesqrt(max(dot(normal,normal),1.e-14));"
+  // Screen-space contact shade. Ignore large depth steps at silhouettes.
+  "if(depth<42.){float ao=0.;vec2 stepSize=px*clamp(60./depth,2.,12.);"
+  "for(int i=0;i<4;i++){vec2 d=i<2?vec2(i==0?-1.:1.,0.):vec2(0.,i==2?-1.:1.);"
+  "vec2 tap=uv+d*stepSize;float z=depthAt(tap);"
+  "vec3 delta=vec3((tap+jitter.xy-.5)*2.*extent*vec2(1.,-1.),-1.)*z-point;"
+  "float len=length(delta);ao+=max(0.,dot(-n,delta)/max(.01,len)-.16)*(1.-smoothstep(.14,1.,len));}"
+  "color*=1.-.085*ao*(1.-smoothstep(26.,42.,depth));"
+  // Follow a short ray toward the sun for near-field cast shadows.
+  "vec3 light=mat3(currentView)*sunlight;float shade=0.;"
+  "if(dot(-n,light)>.06){for(int i=1;i<=5;i++){vec3 q=point+light*(.085*float(i*i));"
+  "vec2 at=project(q)-jitter.xy;if(q.z>-.2 || any(lessThan(at,vec2(0.))) || any(greaterThan(at,vec2(1.))))break;"
+  "float gap=-q.z-depthAt(at);if(gap>.045+.002*depth && gap<.45){shade=1.-.13*float(i);break;}}}"
+  "color*=1.-.30*shade*length(light)*(1.-smoothstep(22.,42.,depth));}"
   "if(reuse!=0 && depth<550.){vec3 old=mat3(oldView)*(world+travel);vec2 coord=project(old)-jitter.zw;"
   "if(old.z<-.2 && all(greaterThan(coord,vec2(0.))) && all(lessThan(coord,vec2(1.)))){"
   "vec3 lo=min(min(left,right),min(up,down)),hi=max(max(left,right),max(up,down));"
@@ -607,7 +632,7 @@ static int history_targets(struct gpu_scene *s,int w,int h){
  return 1;
 }
 static void river_finish(struct gpu_scene *s,int x,int y,int w,int h,int rw,int rh,int effects,
-                         int advanced,float rain,const float *view,const float *eye,const float *jitter){
+                         int advanced,float rain,const float *view,const float *eye,const float *jitter,const float *sun,float direct){
  if(!river_color_target(s,rw,rh))return;
  if(effects && !s->rainier_bloom && !s->bloom_shader_failed){
   s->rainier_bloom=river_bloom_program();
@@ -621,6 +646,8 @@ static void river_finish(struct gpu_scene *s,int x,int y,int w,int h,int rw,int 
   GLuint program=s->rainier_bloom;
   glUniform2f(glGetUniformLocation(program,"stepUV"),1.f/rw,1.f/rh);
   glUniform1i(glGetUniformLocation(program,"advanced"),advanced);
+  glUniform1i(glGetUniformLocation(program,"edgeOnly"),effects==2);
+  glUniform3f(glGetUniformLocation(program,"sunlight"),sun[0]*direct,sun[1]*direct,sun[2]*direct);
   glUniform1f(glGetUniformLocation(program,"exposure"),s->exposure);
   glUniform1i(glGetUniformLocation(program,"previous"),1);
   glUniform1i(glGetUniformLocation(program,"depthMap"),2);
@@ -662,15 +689,19 @@ static void river_finish(struct gpu_scene *s,int x,int y,int w,int h,int rw,int 
 enum { RIVER_BATCH=192 };
 static struct river_bounds river_vertex_bounds(const float *vertices,unsigned count){
  struct river_bounds bounds={0};
- for(unsigned axis=0;axis<3;axis++){
-  float lo=vertices[axis],hi=lo;
-  for(unsigned i=1;i<count;i++){
-   float v=vertices[7*i+axis];
-   if(v<lo)lo=v;
-   if(v>hi)hi=v;
+ /* Keep all three extrema in registers. Large photo meshes previously
+  * crossed the entire interleaved vertex stream once per axis. */
+ float lo[3]={vertices[0],vertices[1],vertices[2]},hi[3]={lo[0],lo[1],lo[2]};
+ for(unsigned i=1;i<count;i++){
+  for(unsigned a=0;a<3;a++){
+   float v=vertices[7*i+a];
+   if(v<lo[a])lo[a]=v;
+   if(v>hi[a])hi[a]=v;
   }
-  bounds.extent[axis]=(hi-lo)*.5f;
-  bounds.center[axis]=lo+bounds.extent[axis];
+ }
+ for(unsigned axis=0;axis<3;axis++){
+  bounds.extent[axis]=(hi[axis]-lo[axis])*.5f;
+  bounds.center[axis]=lo[axis]+bounds.extent[axis];
   bounds.extent[axis]+=.02f;
  }
  return bounds;
@@ -687,7 +718,7 @@ static void river_bounds_build(struct river_bounds **output,const float *vertice
 
 struct river_frustum {float normal[6][3],offset[6];};
 static struct river_frustum river_frustum_build(float x,float y,float z,float yaw,float pitch,
-                                                float cb,float sb,float tx,float ty,float far_clip){
+                                                float cb,float sb,float tx,float ty,float bottom,float far_clip){
  float sy=sinf(yaw),cy=cosf(yaw),sp=sinf(pitch),cp=cosf(pitch);
  float forward[]={cp*sy,-sp,cp*cy},side[]={cy,0,-sy},up[]={sp*sy,cp,sp*cy};
  struct river_frustum view;
@@ -697,7 +728,7 @@ static struct river_frustum river_frustum_build(float x,float y,float z,float ya
   view.normal[5][axis]=-forward[axis];
   view.normal[1][axis]=tx*forward[axis]+right;
   view.normal[2][axis]=tx*forward[axis]-right;
-  view.normal[3][axis]=ty*forward[axis]+top;
+  view.normal[3][axis]=ty*bottom*forward[axis]+top;
   view.normal[4][axis]=ty*forward[axis]-top;
  }
  for(int i=0;i<6;i++){
@@ -1773,7 +1804,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
                          const struct rainier_animal *animals,unsigned na,
                          float east,float eye,float north,float yaw,float pitch,float age,int picked,float direction,int fed,int high,const unsigned char *shadows,const float *hikers,unsigned nh,const float *marker,const float *ripple,int lens,unsigned char *photo,int photo_animal,float focal,int camp,int season,int weather,float originY,float daylight,float sun_angle,float center_x,float center_z,const float *grove,unsigned grove_count,unsigned water_count,unsigned omit_first,unsigned omit_end,const float *aircraft,const float *market,unsigned market_count,const float *anchors,unsigned ranges){
  struct gpu_scene *s=ptr;
- int advanced=(high&32) && !photo && lens<0 && focal<=1.f && !s->bloom_shader_failed;
+ int advanced=s && (high&32) && !photo && lens<0 && focal<=1.f && !s->bloom_shader_failed;
  int tunnel=(high&64)!=0;
  int resolution_step=(high>>3)&3;
  int winter_snow_cover=(high & 4)!=0,rich_light=(high & 2)!=0;high &= 1;
@@ -1857,7 +1888,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  /* Draw one short rear frustum into the corner of the existing target before
   * the main clear. The two views share all geometry, poses and uploads. */
  int front=aircraft && aircraft[0]==20.f && !photo;
- if(!front)s->mirror_w=0;
+ if(!front || advanced!=s->mirror_split){
+  memset(s->mirror_w,0,sizeof(s->mirror_w));
+  s->mirror_next=0;
+ }
+ s->mirror_split=advanced;
  Uint32 now=SDL_GetTicks(),elapsed=now-s->mirror_time;
  float view[16]={0},camera[]={east,eye,north},jitter[2]={0};
  if(advanced){
@@ -1877,14 +1912,22 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(!s->last_exposure || now-s->last_exposure>1500)s->exposure=target;
  else s->exposure+=(target-s->exposure)*(1.f-expf(-(float)(now-s->last_exposure)/(tunnel?580.f:220.f)));
  s->last_exposure=now;
- int refresh=front && (!s->mirror_w || (elapsed>=(rich_light?50u:110u) &&
+ int refresh=front && (!s->mirror_w[0] || (elapsed>=(advanced?24u:rich_light?50u:110u) &&
              (rich_light || ++s->mirror_frames>=3 || elapsed>=450u)));
  const int main_w=w,main_h=h,main_high=high,main_light=rich_light,main_weather=weather;
  const float main_yaw=yaw,main_pitch=pitch;
  for(int mirror=refresh;mirror>=0;mirror--){
- w=mirror?(int)fminf(main_w,main_light?448:256):main_w;
- h=mirror?(int)fmaxf(1,fminf(main_h,w/4)):main_h;
- yaw=main_yaw+(mirror?3.14159265f-aircraft[5]:0.f);pitch=mirror?.055f:main_pitch;
+ /* High rotates one rear pass between the windscreen and two doors.
+  * Move the eye to the glass before culling, including on a head turn. */
+ int slot=mirror && advanced?s->mirror_next:0;
+ int side=slot==1?-1:slot==2?1:0;
+ w=mirror?(int)fminf(main_w,side?192:main_light?448:256):main_w;
+ h=mirror?(int)fmaxf(1,fminf(main_h,w/(side?2:4))):main_h;
+ float forward=mirror?main_yaw-aircraft[5]:main_yaw;
+ float offset=side*(aircraft && aircraft[3]==12.f?1.32f:1.02f);
+ east=camera[0]+offset*cosf(forward);north=camera[2]-offset*sinf(forward);
+ eye=camera[1]-(side?.16f:0.f);
+ yaw=forward+(mirror?3.14159265f-.43f*side:0.f);pitch=mirror?.055f:main_pitch;
  high=mirror?0:main_high;rich_light=mirror?0:main_light;weather=main_weather;
  glUseProgram(0);glDisable(GL_TEXTURE_2D);glDisable(GL_LIGHTING);glDisable(GL_BLEND);
  glDisable(GL_CULL_FACE);glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LEQUAL);
@@ -1903,7 +1946,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   * Leave a filter margin above the cut for resampling. The rear texture,
   * photographs and angled views still use their entire target. */
  int crop=front && fabsf(aircraft[5])<.001f && !mirror && rh>=200;
- if(crop)glScissor(x,y,rw,(int)ceilf(rh*car_visible_height(aircraft))+(rich_light?10:3));
+ int drawn_rows=crop?(int)ceilf(rh*car_visible_height(aircraft))+(rich_light?10:3):rh;
+ if(crop)glScissor(x,y,rw,drawn_rows);
  glDisable(GL_FOG);
  glUseProgram(s->rainier_program);
  if(!s->empty_map){
@@ -2048,7 +2092,10 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glUniform3fv(glGetUniformLocation(s->rainier_program,"fineWindow"),1,s->survey_window[1]);
   glUniform1i(fit_baked,s->survey_window[0][2]>0 || s->survey_window[1][2]>0);
  }
- struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,(float)(wide/.2),(float)(half/.2),far_clip);
+ /* Discard batches behind the dashboard before vertex processing.
+  * Retain a generous guard band for subpixel jitter and post-filtering. */
+ float bottom=crop?fminf(1.f,2.f*(drawn_rows+4)/rh-1.f):1.f;
+ struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,(float)(wide/.2),(float)(half/.2),bottom,far_clip);
  float padding=fmaxf(s->survey_extent[0],s->survey_extent[1]);
  /* An enclosed bore supplies its own complete road and lining mesh. */
  int exterior=lens!=-2 || omit_first || omit_end!=terrain_count;
@@ -2237,7 +2284,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  glPopAttrib();
  if(mirror){
-  car_capture_mirror(s,x,y,w,h,now);
+  car_capture_mirror(s,x,y,w,h,slot,now);
+  if(advanced)s->mirror_next=(slot+1)%3;
   glMatrixMode(GL_MODELVIEW);glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();
   shadows=NULL; /* already uploaded for this frame */
   continue;
@@ -2312,9 +2360,14 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glEnd();
  }
  int effects=rich_light && (high||lens<0);
- if(crop)glScissor(x,y,w,h);
+ /* Reuse the scale pass for directional edge AA. Keep the emergency
+  * resolution tier on a single bilinear sample. */
+ if(!effects && rw!=w && resolution_step==2)effects=2;
+ if(crop)glScissor(x,y,w,(int)fminf(h,ceilf(h*car_visible_height(aircraft))+10));
  if(effects || rw!=w)river_finish(s,x,y,w,h,rw,rh,effects,advanced,
-    sheltered||tunnel?0.f:weather==5?1.f:weather==2?.56f:0.f,view,camera,jitter);
+    sheltered||tunnel?0.f:weather==5?1.f:weather==2?.56f:0.f,view,camera,jitter,sun,
+    tunnel?0.f:daylight*inv*(1.f-clouds[weather]));
+ if(crop)glScissor(x,y,w,h);
  if(photo){
   GLuint samples=0;
   if(photo_query){glGetQueryObjectuiv(photo_query,GL_QUERY_RESULT,&samples);glDeleteQueries(1,&photo_query);}

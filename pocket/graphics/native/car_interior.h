@@ -1,17 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Driver cabin. All three mirrors sample the same rearward frustum.
+/* Driver cabin. Slot zero also supplies the fallback panorama.
  * Row zero of the render target is the top of the image. */
-static void car_capture_mirror(struct gpu_scene *s,int x,int y,int w,int h,Uint32 now){
+static void car_capture_mirror(struct gpu_scene *s,int x,int y,int w,int h,int slot,Uint32 now){
  glActiveTexture(GL_TEXTURE0);
- if(!s->car_mirror)glGenTextures(1,&s->car_mirror);
- glBindTexture(GL_TEXTURE_2D,s->car_mirror);
- if(w!=s->mirror_w || h!=s->mirror_h){
+ if(!s->car_mirror[slot])glGenTextures(1,&s->car_mirror[slot]);
+ glBindTexture(GL_TEXTURE_2D,s->car_mirror[slot]);
+ if(w!=s->mirror_w[slot] || h!=s->mirror_h[slot]){
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   glCopyTexImage2D(GL_TEXTURE_2D,0,GL_RGB,x,y,w,h,0);
-  s->mirror_w=w;s->mirror_h=h;
+  s->mirror_w[slot]=w;s->mirror_h[slot]=h;
  }else glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x,y,w,h);
  s->mirror_time=now;s->mirror_frames=0;
 }
@@ -33,9 +33,11 @@ static void car_glass(struct gpu_scene *s,int side,float aspect,int tall,const f
  float a=side?.083f:.19f,b=side?(tall?.113f:.067f):.082f;
  /* Looking aft puts the driver's left on the right of the raw image.
   * Reflect the sampled image once, with overlap into the centre view. */
- float du=side?.174f:.201f,u=.5f-.212f*side;
+ int door=side<0?1:2;
+ int slot=side && s->mirror_split && s->mirror_w[door]?door:0;
+ float du=slot?.47f:side?.174f:.201f,u=slot?.5f:.5f-.212f*side;
  /* Adjust the crop to the display aspect so a following car stays in proportion. */
- float dv=4.f*du*b/(a*aspect);
+ float dv=(float)s->mirror_w[slot]/s->mirror_h[slot]*du*b/(a*aspect);
  if(dv>.5f){du*=.5f/dv;dv=.5f;}
  glColor3f(.034f,.039f,.044f);
  if(side){
@@ -53,7 +55,7 @@ static void car_glass(struct gpu_scene *s,int side,float aspect,int tall,const f
  cabin_panel(x-a-.014f,y-b-.022f,2*a+.028f,2*b+.044f,.038f);
  glColor3f(.21f,.24f,.26f);
  cabin_panel(x-a-.004f,y-b-.006f,2*a+.008f,2*b+.012f,.024f);
- glBindTexture(GL_TEXTURE_2D,s->car_mirror);glEnable(GL_TEXTURE_2D);
+ glBindTexture(GL_TEXTURE_2D,s->car_mirror[slot]);glEnable(GL_TEXTURE_2D);
  glColor3f(.88f,.96f,1.f);
  glBegin(GL_TRIANGLE_FAN);
  for(int i=0;i<4;i++){
@@ -404,12 +406,12 @@ static void car_interior(struct gpu_scene *s,const float *ride,int w,int h,int w
  glTranslatef(0,0,-1);glScalef(wide,.5543f,1);
  /* Door tops and mirror mounts lie beyond the windscreen pillars. */
  for(int side=-1;side<=1;side+=2){
-  if(s->mirror_w)car_glass(s,side,aspect,tall,color,.36f+.58f*daylight);
+  if(s->mirror_w[0])car_glass(s,side,aspect,tall,color,.36f+.58f*daylight);
   glBegin(GL_QUADS);
   glColor3f(.18f,.19f,.205f);glVertex2f(.753f*side,-.272f);glVertex2f(side,-.374f);
   glColor3f(.048f,.054f,.064f);glVertex2f(side,-1);glVertex2f(.74f*side,-1);
   glEnd();
  }
  car_dash(ride,color,aspect,tall,sport,light);
- if(s->mirror_w)car_glass(s,0,aspect,tall,color,.36f+.58f*daylight);
+ if(s->mirror_w[0])car_glass(s,0,aspect,tall,color,.36f+.58f*daylight);
 }

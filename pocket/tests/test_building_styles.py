@@ -29,6 +29,15 @@ class BuildingStyleTests(unittest.TestCase):
                 self.assertEqual(styles.frontage({'use':use},x,z,8,'building'),'plain')
         self.assertEqual(styles.frontage({'use':'retail'},0,0,8,'building'),'retail')
 
+    def test_office_bays_follow_construction_evidence(self):
+        for year,material,expected in [('1967','','ribbon'),('1990','','curtain_wall'),
+                                        ('1967','brick','plain'),('','glass','curtain_wall'),('','','plain')]:
+            tags={'use':'office','year':year,'wall_material':material}
+            style=styles.frontage(tags,0.,0.,16.,'building')
+            self.assertEqual(style,expected)
+            if style=='ribbon':
+                self.assertEqual(styles.wall_material(tags,style,16.,(0,0),(8,0)),.312)
+
     def test_map_colors_precede_material_and_local_palette(self):
         tags={'wall_color':'navy','wall_material':'wood','roof_material':'slate'}
         self.assertEqual(styles.wall_color(tags,(1,1,1)),(0,0,128/255))

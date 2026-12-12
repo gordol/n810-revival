@@ -7,6 +7,8 @@ from pathlib import Path
 from pnw.terrain import location
 
 PALETTES = {
+    'ribbon': ((.70,.67,.60),(.62,.57,.48),(.59,.57,.52),(.52,.49,.44)),
+    'curtain_wall': ((.33,.42,.48),(.48,.55,.57),(.41,.48,.55),(.35,.48,.46)),
     'plain': ((.63,.59,.53),(.49,.51,.53),(.51,.41,.34),(.60,.62,.60)),
     'merchant': ((.57,.32,.23),(.49,.26,.21),(.64,.43,.30),(.55,.38,.32)),
     'warehouse_row': ((.46,.25,.18),(.56,.34,.22),(.48,.31,.26),(.60,.42,.27)),
@@ -46,9 +48,16 @@ def frontage(tags,x,z,height,kind):
     use = tags.get('use','')
     if kind != 'building' or tags.get('home') or use not in ('','retail','commercial','office','mixed_use'):
         return 'plain'
-    if not 4.5 <= height <= 26:
-        return 'plain'
+    if height<4.5:return 'plain'
     year = str(tags.get('year',''))[:4]
+    # Prefer explicit construction evidence to a district-wide fallback.
+    # Don't infer glass just because an unclassified building is tall.
+    if use in ('office','commercial'):
+        if tags.get('wall_material')=='glass':return 'curtain_wall'
+        if year.isdecimal() and not tags.get('wall_material'):
+            if 1940<=int(year)<1980:return 'ribbon'
+            if 1980<=int(year) and height>=12:return 'curtain_wall'
+    if height>26:return 'plain'
     if year.isdecimal() and 1800 <= int(year) < 1940:
         return 'merchant'
     local = district(x,z)
@@ -76,6 +85,8 @@ def roof_color(tags,fallback):
 
 
 COURSES = {
+    'ribbon': ((.14,.47,(.32,.31,.29)),),
+    'curtain_wall': ((.12,.37,(.28,.34,.36)),),
     'merchant': ((.22,.48,(.76,.66,.54)),(.64,.72,(.42,.32,.27))),
     'warehouse_row': ((.10,.25,(.44,.32,.25)),(.44,.54,(.68,.55,.41))),
     'retail': ((.17,.82,(.33,.40,.40)),),
@@ -98,7 +109,8 @@ def wall_face(a,b,high_a,high_b,color,material,courses,face):
 
 def wall_material(tags,style,height,a,b):
     material=tags.get('wall_material')
-    if material=='glass':return .229 if abs(b[0]-a[0])>=abs(b[1]-a[1]) else .227
+    if style=='ribbon' and not material:return .312
+    if material=='glass' or style=='curtain_wall':return .229 if abs(b[0]-a[0])>=abs(b[1]-a[1]) else .227
     if material in ('wood','timber'):return .313
     if material=='metal' or (not material and tags.get('use')=='industrial'):return .283
     if material in ('concrete','stone','plaster','stucco'):return .314
