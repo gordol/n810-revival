@@ -125,6 +125,11 @@ def freeway_data():
     data=json.loads(source.read_text())
     data['roads']=[road for road in data['roads'] if int(road[2].get('layer',0))>=0]
     data['roads'].extend(json.loads(source.with_name("eastside-highways.json").read_text()))
+    # Keep the source survey as immutable numeric rows. Each mutable pair
+    # would otherwise be visited on every major collection for the whole trip.
+    data['roads']=tuple((way,kind,tags,tuple(map(tuple,coords)))
+                        for way,kind,tags,coords in data['roads'])
+    data['north']=tuple(map(tuple,data['north']))
     return data
 
 @lru_cache(maxsize=1)
@@ -705,8 +710,15 @@ def underpass_approaches(path,spans):
     return cuts
 
 
-@lru_cache(maxsize=2)
 def overpasses(include_region=True,source_path=None):
+    from pnw.regional_scenery import database_path
+    # Traffic, surface fitting and minimap callers use different argument
+    # forms for the same pack. Share one set of decks by canonical path.
+    return _overpasses(include_region,(source_path or database_path()).resolve())
+
+
+@lru_cache(maxsize=2)
+def _overpasses(include_region,source_path):
     import json
     from pnw.terrain import location
     source=Path(__file__).resolve().parents[1]/'assets/seattle/overpasses.json'
@@ -722,9 +734,8 @@ def overpasses(include_region=True,source_path=None):
     for road, (name,kind,points,width,_) in zip(freeway_data()['roads'],freeway_lines()):
         if road[2].get('bridge','no')!='no' and frozenset((points[0],points[-1])) not in existing:
             spans.append((name,kind,width,list(points),[],[]))
-    from pnw.regional_scenery import database_path
     import sqlite3
-    with sqlite3.connect((source_path or database_path()).resolve().as_uri()+'?mode=ro',uri=True) as db:
+    with sqlite3.connect(source_path.as_uri()+'?mode=ro',uri=True) as db:
         if include_region and db.execute("SELECT 1 FROM sqlite_master WHERE name='regional_bridges'").fetchone():
             approaches={}
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='bridge_approaches'").fetchone():
@@ -743,9 +754,8 @@ def overpasses(include_region=True,source_path=None):
                 points=[tuple(p) for p in json.loads(data)]
                 lead,tail=approaches.get(way,([],[]))
                 if kind.endswith('_link') or kind=='footway':
-                    path=source_path or database_path().resolve()
-                    lead=ramp_approach(path,points[0],lead,width,footway=kind=='footway')
-                    tail=ramp_approach(path,points[-1],tail,width,footway=kind=='footway')
+                    lead=ramp_approach(source_path,points[0],lead,width,footway=kind=='footway')
+                    tail=ramp_approach(source_path,points[-1],tail,width,footway=kind=='footway')
                 spans.append((name,kind,width,points,lead,tail))
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone():
                 for kind,lanes,blob in db.execute('SELECT kind,lanes,points FROM passages ORDER BY way'):
@@ -763,7 +773,7 @@ def overpasses(include_region=True,source_path=None):
              after if points[-1] not in ground and counts[points[-1],kind=='footway']==1 else [])
             for name,kind,width,points,before,after in spans]
     if include_region:
-        result.extend(underpass_approaches(source_path or database_path().resolve(),result))
+        result.extend(underpass_approaches(source_path,result))
     return result
 
 
@@ -1312,6 +1322,10 @@ class BridgeRoads:
                 owner,w,nx,nz,sign=current
                 self.passage_ends[owner,node]=(max(w,other[1]),
                     (sign*(nx-other[2])/divisor,sign*(nz-other[3])/divisor))
+        # Fork fitting above can extend a cell. Once complete the spatial
+        # bins and endpoint lists are read-only across all deck trackers.
+        for index in (self.cells,self.regional_spans,self.entries):
+            for key,rows in index.items():index[key]=tuple(rows)
         self.covered={i for i,r in enumerate(overpasses()) if r[1] in ('cut','tunnel')}
         # The surface survey may measure the roof at an internal way end and
         # the pavement at the next portal. Carry grade limits across those splits.

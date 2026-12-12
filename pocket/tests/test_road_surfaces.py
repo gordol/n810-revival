@@ -14,6 +14,14 @@ from pnw.vehicle_impact import Body,StreetObstacles,walk_past_obstacles
 
 
 class RoadSurfaceTests(unittest.TestCase):
+    def test_active_bridge_pack_is_shared_across_lookup_forms(self):
+        from pnw.regional_scenery import database_path
+        from pnw.seattle_places import overpasses
+        decks=overpasses()
+        self.assertIs(decks,overpasses(True))
+        self.assertIs(decks,overpasses(source_path=database_path()))
+        self.assertIsNot(decks,overpasses(False))
+
     def test_generated_ramp_rail_ends_before_parallel_pavement(self):
         from pnw.seattle_places import ramp_approach
         extension=[(0.,8.),(0.,20.)]
