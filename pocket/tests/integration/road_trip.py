@@ -1,4 +1,5 @@
 """Run a prepared road trip unattended and report arrival, a stall or a disabled car."""
+import argparse
 import json
 import math
 from pathlib import Path
@@ -44,12 +45,21 @@ def main():
     from pnw.scene import RainierView
     from pnw.street_map import coordinates
 
+    options = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    options.add_argument("--verify-lighting", choices=("Low", "Auto", "High"))
+    options.add_argument("--verify-night", action="store_true")
+    settings, rest = options.parse_known_args()
+    sys.argv[1:] = rest
     poll = RainierView.poll
     anchor = started = wall_started = last_progress = None
     longest_stop = 0.
 
     def observe(view, owner):
         nonlocal anchor, started, wall_started, last_progress, longest_stop
+        if settings.verify_lighting:
+            view.lighting_quality = settings.verify_lighting
+        if settings.verify_night:
+            view.time_mode = 2
         try:
             poll(view, owner)
         except Exception:
@@ -85,6 +95,7 @@ def main():
         print(json.dumps(dict(result=result, destination=road.trip.name,
                               position=coordinates(*position),
                               distance_to_destination_m=round(math.dist(position, road.trip.route[-1]), 1),
+                              lighting=view.lighting_quality, night=view.time_mode == 2,
                               requested_rate=road.trip.rate, wall_seconds=round(elapsed, 2),
                               achieved_rate=round(simulated / elapsed, 2) if elapsed > 0 else None,
                               simulated_seconds=round(simulated, 1),

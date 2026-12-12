@@ -533,6 +533,10 @@ class StreetRide:
         self.speed=self.steer=self.bank=self.fork=self.pedal_phase=self.pedal_sway=0.
         self.suspension=0.
         self.suspension_rate=0.
+        self.acceleration=self.engine_load=self.body_roll=0.
+        self.loose=False
+        self.gear=1
+        self.rpm=850.
         self.wetness=0.
         self.braking=False
         self.brake_pressure=0.
@@ -754,6 +758,31 @@ class StreetRide:
         if self.tuned:maximum*=1.12
         return 0. if self.disabled else maximum*(1.-.60*self.damage**2)
 
+    def driveline(self,dt,change,turn):
+        """Load transfer and automatic gearbox shared by audio and instruments."""
+        if dt<=0 or not self.has_cabin:return
+        response=-math.expm1(-8.*dt)
+        self.acceleration+=(max(-11.,min(9.,change/dt))-self.acceleration)*response
+        lateral=self.speed*math.remainder(turn,math.tau)/dt
+        stiffness=.003 if self.actor_kind==10 else .005
+        self.body_roll+=(max(-.045,min(.045,lateral*stiffness))-self.body_roll)*response
+        speed=abs(self.speed)
+        load=max(0.,min(1.,self.acceleration*.17+speed*speed*.00022))
+        self.engine_load+=(load-self.engine_load)*response
+        if self.actor_kind==18:
+            self.gear=-1 if self.speed<-.1 else 1
+            self.rpm=speed*260
+            return
+        # Separate shift points keep a steady cruise from hunting between gears.
+        shifts=(8.,14.,21.,30.,40.)
+        if self.speed<-.1:self.gear=-1
+        else:
+            self.gear=max(1,self.gear)
+            while self.gear<6 and speed>shifts[self.gear-1]:self.gear+=1
+            while self.gear>1 and speed<shifts[self.gear-2]*.85:self.gear-=1
+        ratio=(3.4,2.25,1.6,1.22,.97,.78)[abs(self.gear)-1]
+        self.rpm=max(850.,min(6900.,speed*ratio*93+load*550))
+
     def advance(self,dt,sticks,traffic_speed=math.inf):
         steer=max(-1.,min(1.,sticks[0]+self.drag[0]+('right' in self.keys)-('left' in self.keys)))
         pedal=max(-1.,min(1.,-sticks[1]+self.drag[1]+('up' in self.keys)-('down' in self.keys)))
@@ -763,11 +792,15 @@ class StreetRide:
             pedal=min(0.,pedal)
         maximum=self.maximum_speed()
         target=(pedal if pedal else float(self.cruise))*maximum
+        grip=1.-.32*self.wetness
+        if self.loose:grip=min(grip,.72)
+        braking_limit={11:6.5,12:6.,13:6.,57:4.5}.get(self.actor_kind,10.5)*grip
         if self.autopilot:
             if abs(steer)>.12 or abs(pedal)>.12 or self.autopilot.route is not self.shop_route:
                 self.autopilot=None
             else:
                 self.autopilot.advance_lane(dt,self.speed)
+                self.autopilot.stop_deceleration=min(2.5,.74*braking_limit)
                 command=self.autopilot.controls(self.x,self.z,self.heading,self.speed,traffic_speed)
                 if command is None:
                     self.autopilot=None
@@ -778,7 +811,10 @@ class StreetRide:
                     overspeed=self.speed-target
                     # Use ordinary service braking to adjust cruise speed. Keep
                     # full braking available for an unexpectedly close obstacle.
-                    service=min(.32,overspeed*.17)
+                    # The route planner expects 2.5 m/s² for a scheduled stop.
+                    # Command deceleration, allowing for brake ramp-up, then
+                    # convert it to pedal travel for this vehicle and surface.
+                    service=min(3.36,overspeed*1.8)/braking_limit
                     urgent=max(0.,self.speed-traffic_speed-1.5)*.23
                     pedal=1. if overspeed<=.2 else -min(1.,service+urgent)
         if self.assist:target=max(0.,min(5.,target))
@@ -794,14 +830,14 @@ class StreetRide:
         self.braking=self.brake_hold and pressure>0.
         self.tyre_squeal=0.
         if self.braking:
-            grip=1.-.32*self.wetness
-            limit={11:6.5,12:6.,13:6.,57:4.5}.get(self.actor_kind,10.5)*grip
-            change=-min(max(0.,self.speed),limit*self.brake_pressure*dt)
+            change=-min(max(0.,self.speed),braking_limit*self.brake_pressure*dt)
             self.tyre_squeal=max(0.,(self.brake_pressure-.72)/.28)*min(1.,self.speed/8)
         elif not pedal and not self.cruise and self.speed>0:
             change=-min(self.speed,(.35+.0009*self.speed**2)*dt)
         if change<0 and self.speed>0 and self.wetness:
             change=max(change,-dt*(11.-4.*self.wetness))
+        if self.has_cabin and (self.wetness or self.loose):
+            change=max(-braking_limit*dt,min(8.5*grip*dt,change))
         self.speed+=change
         self.steer+=(steer-self.steer)*(-math.expm1(-dt*6))
         distance=self.speed*dt
@@ -850,6 +886,7 @@ class StreetRide:
             self.bank+=(rider_bank(self.speed,rate,limit)-self.bank)*(-math.expm1(-dt*5))
             if self.assist:
                 self.fork=math.atan(rate*1.3/self.speed) if abs(self.speed)>.1 else 0.
+        self.driveline(dt,change,self.heading-previous_heading)
         turn=math.remainder(self.heading-self.chase_heading,math.tau)
         self.chase_heading+=turn*(-math.expm1(-dt*6))
         return self.x,self.z,self.heading,.045
@@ -865,7 +902,10 @@ class StreetRide:
     def cabin_direction(self,side,down):
         """Quarter turns from forward. A held glance overrides the mirror toggle."""
         if down>.45 and down>=abs(side):return 2
-        if abs(side)>.45:return 1 if side>0 else -1
+        if abs(side)>.12:
+            # The platform has already removed hardware drift. Pull diagonally
+            # back for a shoulder check beyond the side window.
+            return math.copysign(min(1.,(abs(side)-.12)/.76)+max(0.,down-.2)*.70,side)
         return 2 if self.rear_view else 0
 
     def cabin_camera(self,x,eye,z,yaw,direction=None):

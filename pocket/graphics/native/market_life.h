@@ -992,7 +992,7 @@ static void distant_commercial(int kind,unsigned paint,int lamps,float day){
  glEnd();
 }
 
-static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float focal_pixels,const struct river_frustum *view){
+static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  float leash_hand[3]={0.f,0.f,0.f};
  for(unsigned i=0;i<count;i++){
@@ -1031,6 +1031,19 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT|GL_LIGHTING_BIT);
    glShadeModel(GL_SMOOTH);
    glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
+   if(rich_light && day>.15f && weather==0){
+    // In chassis coordinates so the projected penumbra follows the road grade.
+    float reach=fminf(2.5f,width/(.13f+.83f*day));
+    float x=reach*cosf(sun_angle+yaw),z=reach*sinf(sun_angle+yaw);
+    glBegin(GL_TRIANGLE_FAN);
+    glColor4f(.03f,.03f,.04f,.46f*day);glVertex3f(x,.021f,z);
+    glColor4f(.03f,.03f,.04f,0);
+    for(int j=0;j<=16;j++){
+     float a=j*.3926991f;
+     glVertex3f(x+1.32f*width*cosf(a),.021f,z+1.28f*length*sinf(a));
+    }
+    glEnd();
+   }
    glBegin(GL_TRIANGLE_FAN);glColor4f(.025f,.026f,.032f,.65f);glVertex3f(0,.025f,0);
    glColor4f(.04f,.04f,.045f,0);
    for(int j=0;j<=28;j++){float a=j*.2243995f;glVertex3f(width*cosf(a),.025f,length*sinf(a));}

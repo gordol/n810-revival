@@ -233,7 +233,10 @@ class PoliceControl:
             if not 0<=other<count:continue
             if any(at-5.<p<self.at+18. for p in closures.get((direction,other),())):continue
             front,pace,rear,rear_pace=occupied.gaps(key,other,at,length)
-            if front<=max(9.,speed*1.1) or rear<=max(8.,rear_pace*1.2+(rear_pace-speed)*1.5):continue
+            if front<=max(9.,speed*1.1):continue
+            if rear<=max(8.,rear_pace*1.2+(rear_pace-speed)*1.5):
+                occupied.request_gap(direction,other,at,length,speed)
+                continue
             choices.append((min(front,150.),pace,-other,other))
         return max(choices)[-1] if choices else None
 

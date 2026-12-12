@@ -28,11 +28,15 @@ map and background effects by default. The 3D scene uses OpenGL.
 
 In Rainier Walk, **Explore → Scene lighting** controls the 3D view.
 **Auto** lowers the render size in steps when frames stay slow and restores it
-after sustained headroom. **Low** draws at 70% on each axis in views at least
-480 × 300, keeping headlight pools and wet asphalt but skipping the extra
-effects. **High** uses full resolution, edge smoothing, light bloom, wet-road
-light reflections and visible beams in mist, rain and snow. Text, controls and
-in-game camera photos keep their original resolution. Try **Dense fog** or
+after sustained headroom. During sustained driving overload it can drop to
+56% on each axis while keeping the instruments and menus sharp. **Low** draws
+at 70% on each axis in views at least 480 × 300, keeping headlight pools
+and wet asphalt but skipping the extra effects. **High** uses full resolution, edge smoothing, light bloom, wet-road
+reflections and visible beams in mist, rain and snow. In regional views, High
+also blends two frames using camera motion and depth, and traces reflections
+of nearby lights on wet surfaces. These passes need two extra textures
+(about 3 MiB at 800 × 480). Turn down lighting if the device struggles.
+Text, controls and in-game camera photos keep their original resolution. Try **Dense fog** or
 **Downpour** at night, or **Winter** in a town with festive lights.
 
 In a car, use **0** or **View** to switch between the cabin and chase camera.
@@ -41,7 +45,14 @@ to look back. Repeat the control or tap **Front** to face forward. Vehicles
 with obstructed rear glass use a reversing camera. The three mirrors share
 a wide-angle rear view with separate crops. Low lighting updates it at most
 once every 110 ms and High at most once every 50 ms. The full rear view
-updates every frame. Looking back leaves steering and navigation unchanged.
+updates every frame. Move the right stick partway to glance through a side
+window. Pull diagonally back for a shoulder check or straight down to look
+behind. Release to return to the selected view. Looking around leaves
+steering and navigation unchanged.
+
+The rev strip, gear display and engine note share one automatic gearbox.
+Wet pavement, snow and loose verges reduce traction. Passing traffic changes
+pitch with relative motion, and tunnels add a short echo.
 
 For live frame timings, use `POCKET_FRAME_STATS=1 make mobile` on Termux
 or `POCKET_FRAME_STATS=1 make explore` on desktop. Every 60 presented frames
@@ -104,6 +115,12 @@ result with the final position, damage and longest stop. The command exits
 successfully on arrival. It fails on disengagement, disablement, a stop within
 four metres for 180 simulated seconds, or travel on the wrong level of a
 mapped bridge or tunnel. A level failure includes the deck IDs and vertical error.
+
+For a repeatable night drive, add `WEATHER=Downpour` and
+`EXTRA="--verify-night --verify-lighting High"` to the same `VERIFY=1`
+command. Repeat with `Low` and `Auto` for the same road and weather.
+Use `POCKET_FRAME_STATS=1` to compare frame intervals. The verification
+options apply only to the temporary session.
 
 The first trip needs network access for missing tools and extracts. Subsequent
 trips reuse the local graph. For international or multi-state routes, pass

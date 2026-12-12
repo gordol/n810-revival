@@ -14,6 +14,7 @@ class RiverQuality:
                 if 0<ram<3*1024**3:self.high=False
             except (OSError,ValueError,AttributeError):pass
         self.slow=0
+        self.overloaded=0
         self.last=None
         self.pressure=0
         self.resolution_step=0 if self.high else 2
@@ -25,25 +26,36 @@ class RiverQuality:
 
     def render_step(self,lighting):
         if lighting=='High':return 0
-        if lighting=='Low' or not self.high:return 2
+        if lighting=='Low':return 2
+        if not self.high:return max(2,self.resolution_step)
         return self.resolution_step
 
-    def frame(self,now):
+    def frame(self,now,driving=False):
+        # Aim for 30 Hz on the move. Preserve hysteresis through single tile loads.
+        slow,over,under=(.055,.040,.028) if driving else (.075,.062,.041)
         # The idle walk requests 20 Hz. Ignore suspension and scene preparation.
         if self.auto and self.high and self.last is not None:
             dt=now-self.last
-            self.slow=self.slow+1 if .075<dt<1.5 else 0
+            self.slow=self.slow+1 if slow<dt<1.5 else 0
             if self.slow>=24:self.high=False
         # Leave time for the 20 Hz idle animation. Lower the world resolution
         # before losing effects, and require sustained headroom to step back up.
-        if self.auto and self.can_restore and self.last is not None:
+        if self.auto and self.last is not None:
             dt=now-self.last
-            if .062 < dt < 1.5:
+            # Only resort to the last step for sustained severe overload.
+            self.overloaded=self.overloaded+1 if driving and .085<dt<1.5 else 0
+            if self.resolution_step==3 and (not driving or dt<.032):
+                self.pressure=min(0,self.pressure)-1
+                if self.pressure<=-60:
+                    self.resolution_step=2
+                    self.pressure=0
+            elif over < dt < 1.5:
                 self.pressure=max(0,self.pressure)+1
                 if self.pressure>=8:
-                    self.resolution_step=min(2,self.resolution_step+1)
+                    if self.resolution_step<2:self.resolution_step+=1
+                    elif self.overloaded>=24:self.resolution_step=3
                     self.pressure=0
-            elif 0 < dt < .041:
+            elif self.can_restore and 0 < dt < under:
                 self.pressure=min(0,self.pressure)-1
                 if self.pressure<=-60:
                     if not self.high:self.high=True

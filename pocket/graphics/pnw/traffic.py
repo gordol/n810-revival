@@ -267,6 +267,21 @@ class LaneTraffic:
     """Track the nearest front and rear bumpers, including cars moving between lanes."""
     def __init__(self):
         self.lanes={}
+        self.courtesy={}
+
+    def request_gap(self,direction,lane,station,length,speed):
+        """Ask just the following driver to ease off. Never grant right of way."""
+        entries=self.lanes.get((direction,lane),())
+        i=bisect_left(entries,(station,))
+        if not i:return
+        behind,key,pace,extent=entries[i-1]
+        gap=station-behind-length-extent
+        # Let a car alongside finish passing. Never stop a live lane for a
+        # stationary queue or ask for an emergency braking manoeuvre.
+        if gap<1. or min(pace,speed)<2. or pace-speed>max(2.,gap*.35):return
+        target=max(pace-2.5,speed-2.)
+        if target<pace:
+            self.courtesy[key,lane]=min(target,self.courtesy.get((key,lane),pace))
 
     def reserve(self,key,lane,station,speed):
         entry=(station,key,speed,half_length(key[0]+key[2]))
@@ -702,6 +717,7 @@ class Traffic:
         self.last=None
         self.center=None
         self.horn=False
+        self.courtesy={}
         self.horn_target=None
         self.horn_until=0.
         self.visible=[]
@@ -823,6 +839,8 @@ class Traffic:
         self.last=age
         visible=[];active={};offsets={};yielding=set()
         occupied=LaneTraffic()
+        # Apply on the next tick, independently of lane iteration order.
+        courtesy,self.courtesy=self.courtesy,occupied.courtesy
         lanes={}
         previous=self.bodies
         # The scene already opened this pack. Avoid stat and symlink walks
@@ -1431,6 +1449,8 @@ class Traffic:
                                     useful=merging_right or (front>horizon and other_gap>max(horizon,(cruise-other_speed)*5.))
                                 if obstacle_on_level and abs(across-(lane_offset(other_lane)-lateral))<2.1:
                                     room=room and abs(along)>horizon
+                                if merging_right and other_gap>max(9.,speed*1.1) and rear<=rear_room:
+                                    occupied.request_gap(direction,other_lane,at,length,speed)
                                 if room and useful:
                                     current_lane=other_lane
                                     home=lane_offset(current_lane)
@@ -1463,6 +1483,8 @@ class Traffic:
                                 gap,pace_ahead,_,_=occupied.gaps(key,receiving_lane,projected,length,outgoing,entry)
                                 if gap<front:front,front_speed=gap,pace_ahead
                     target=min(cruise,math.sqrt(2*6.*max(0.,clearance-2)))
+                    if courtesy and not (pulling_over or siren_near):
+                        target=min(target,courtesy.get((key,current_lane),target))
                     if front<math.inf:
                         # Allow for the leader's stopping distance and our reaction time.
                         standstill=3.

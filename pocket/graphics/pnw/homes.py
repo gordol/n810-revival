@@ -65,13 +65,13 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
         span=math.dist(p,q)
         if span<3.:continue
         ux,uz=(q[0]-p[0])/span,(q[1]-p[1])/span
-        def panel(left,right,bottom,upper,depth,color):
+        def panel(left,right,bottom,upper,depth,color,material=0.):
             vertices=[]
             for t,h in ((left,bottom),(right,bottom),(right,upper),(left,upper)):
                 x,z=p[0]+t*ux,p[1]+t*uz
                 vertices.append((x+winding*uz*depth,floor+h,z-winding*ux*depth))
             l,r,s,t=vertices
-            face((l,r,s,l,s,t),color,0.)
+            face((l,r,s,l,s,t),color,material)
         # Trim follows the wall under each eave, even on sloping streets.
         if abs(across(p)-across(q))<.12:
             band=[]
@@ -125,5 +125,7 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                       canopy(center,1.08,2.90)),siding,0.)
             else:
                 panel(center-.77,center+.77,.85,2.05,.05,trim)
-                panel(center-.68,center+.68,.94,1.96,.08,(.26,.37,.41))
+                # Stable occupancy, including dark rooms between lit windows.
+                pane=.296 if (seed+3*i)%5<2 else 0.
+                panel(center-.68,center+.68,.94,1.96,.08,(.26,.37,.41),pane)
                 panel(center-.035,center+.035,.94,1.96,.10,(.76,.74,.68))

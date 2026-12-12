@@ -42,6 +42,7 @@ class RouteDriver:
     def __init__(self,route,x,z,heading,limit=None,*,limits=None):
         self.route=route
         self.vehicle_max=False
+        self.stop_deceleration=2.5
         self.arrived=False
         self.steering_geometry=None
         if limits is not None:
@@ -234,7 +235,7 @@ class RouteDriver:
             return math.copysign(1.,angle),min(2.5,traffic_speed,limit)
         curvature=2.*abs(math.sin(angle))/max(1.,math.hypot(tx-x,tz-z))
         turn_limit=math.sqrt(3./max(.001,curvature))
-        target=min(limit,turn_limit,traffic_speed,math.sqrt(5.*max(0.,remaining-1.)))
+        target=min(limit,turn_limit,traffic_speed,math.sqrt(2*self.stop_deceleration*max(0.,remaining-1.)))
         steer=angle*2.4
         if self.steering_geometry:
             wheelbase,lock=self.steering_geometry(speed)

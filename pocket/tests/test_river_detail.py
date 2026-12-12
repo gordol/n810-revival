@@ -163,6 +163,29 @@ class RiverDetailTests(unittest.TestCase):
         for i in range(61):quality.frame(3.88+i*.03)
         self.assertEqual(quality.render_step('Auto'),0)
 
+    def test_adaptive_resolution_uses_separate_driving_budget(self):
+        with patch.dict(os.environ,POCKET_RIVER_QUALITY='auto'), patch('os.sysconf',return_value=65536):
+            idle,moving=RiverQuality(),RiverQuality()
+        for i in range(10):
+            idle.frame(.048*i)
+            moving.frame(.048*i,driving=True)
+        self.assertEqual(idle.render_step('Auto'),0)
+        self.assertEqual(moving.render_step('Auto'),1)
+        self.assertEqual(moving.render_step('High'),0)
+        for i in range(63):moving.frame(.48+i*.022,driving=True)
+        self.assertEqual(moving.render_step('Auto'),0)
+
+    def test_emergency_driving_scale_recovers_without_overriding_memory_limit(self):
+        with patch.dict(os.environ,POCKET_RIVER_QUALITY='auto'):
+            quality=RiverQuality()
+        quality.limit_memory()
+        for i in range(25):quality.frame(.1*i,driving=True)
+        self.assertEqual(quality.render_step('Auto'),3)
+        self.assertEqual(quality.render_step('Low'),2)
+        for i in range(120):quality.frame(2.5+i*.025,driving=True)
+        self.assertEqual(quality.render_step('Auto'),2)
+        self.assertFalse(quality.high)
+
     def test_sustained_slowdown_only(self):
         with patch.dict(os.environ,POCKET_RIVER_QUALITY='auto'), patch('os.sysconf',return_value=65536):
             quality=RiverQuality()

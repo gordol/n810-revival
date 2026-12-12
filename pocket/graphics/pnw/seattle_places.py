@@ -2157,6 +2157,15 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     if j in (0,lanes):
                         color=yellow if backward==0 and j==(lanes if reverse else 0) else white
                         band_at(0.,length,offset-.065,offset+.065,.018,color,end_shift=change)
+                        # Flush shoulder drains follow the taper across span boundaries.
+                        drain=math.floor(chain/24)*24
+                        while drain<chain+length:
+                            start=max(0.,drain-chain)
+                            end=min(length,drain+.82-chain)
+                            center=offset+(.50 if j else -.50)
+                            if start<end:
+                                band_at(start,end,center-.19,center+.19,.014,(.15,.16,.16),end_shift=change)
+                            drain+=24
                     elif j==backward:
                         for side in (-1,1):
                             center=offset+side*.14

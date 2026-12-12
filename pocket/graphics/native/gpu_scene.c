@@ -34,6 +34,8 @@ struct gpu_scene {
  float wind_low,wind_gust,snow_gain,landing_env;
  int siren;
  int electric_drive,rotor;
+ float engine_load,passing_ratio,road_noise,road_grit,echo_mix,echo_target,echo[1451];
+ int echo_at;
  float tyre_phase,engine_hz,engine_phase,engine_pitch,passing_gain,passing_phase,horn_phase,siren_phase,siren_cycle,horn_env,crash_env;
  float rail_gain,rail_phase,flyby_gain,flyby_hz,flyby_phase,rain_exposure,street_traffic,blade_swipe;int enclosed;
  float river_level,animal_gain,wind_level,ski_level;
@@ -69,6 +71,10 @@ struct gpu_scene {
  GLuint snack_mesh[2]; GLsizei snack_count[2];
  GLuint car_mirror;int mirror_w,mirror_h,mirror_frames;Uint32 mirror_time;
  GLuint cockpit_panel;float cockpit_speed,cockpit_altitude,cockpit_look_yaw,cockpit_look_pitch;
+ GLuint scene_history,scene_z;
+ int history_w,history_h,history_valid,history_phase;
+ float last_view[16],last_eye[3],last_jitter[2],exposure;
+ Uint32 last_exposure;
  GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed,bloom_shader_failed;
  GLuint land_indices,survey_anchors;unsigned land_saved;
  struct city_tile {GLuint buffer;unsigned count;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
@@ -639,6 +645,9 @@ void pocket_scene_rainier_release(void *ptr){
  }
  memset(s->city_tiles,0,sizeof s->city_tiles);
  free(s->grove_blocks);s->grove_blocks=NULL;
+ glDeleteTextures(1,&s->scene_history);glDeleteTextures(1,&s->scene_z);
+ s->scene_history=s->scene_z=0;s->history_valid=s->history_w=s->history_h=0;
+ s->last_exposure=0;
  glDeleteTextures(1,&s->rainier_shadow);glDeleteTextures(1,&s->rainier_color);glDeleteProgram(s->rainier_bloom);
  s->rainier_color=s->rainier_shadow=s->rainier_bloom=0;s->bloom_w=s->bloom_h=s->rainier_bloom_failed=s->bloom_shader_failed=0;
  glDeleteBuffers(1,&s->rainier_grove);s->rainier_grove=s->rainier_grove_count=0;

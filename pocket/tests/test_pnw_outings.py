@@ -1242,6 +1242,70 @@ class OutingTests(unittest.TestCase):
         ride.actor_kind=19
         self.assertFalse(view.toggle_rear_view())
 
+    def test_partial_glance_and_shoulder_check_keep_driver_at_the_wheel(self):
+        ride=pnw.StreetRide('sports-car')
+        heading=ride.heading
+        half=ride.cabin_direction(.50,0.)
+        self.assertAlmostEqual(half,.5)
+        self.assertEqual(ride.cabin_direction(-.5,0.),-half)
+        self.assertGreater(ride.cabin_direction(.91,.65),1.)
+        self.assertEqual(ride.cabin_direction(.8,.92),2)
+        self.assertEqual(ride.cabin_direction(0.,0.),0)
+        self.assertEqual(ride.heading,heading)
+
+    def test_driveline_shift_hysteresis_reverse_and_suspension(self):
+        ride=pnw.StreetRide('sports-car')
+        ride.speed=8.1
+        ride.driveline(.1,.6,.04)
+        self.assertEqual(ride.gear,2)
+        self.assertGreater(ride.rpm,850.)
+        self.assertGreater(ride.engine_load,0.)
+        self.assertGreater(ride.body_roll,0.)
+        roll=ride.body_roll
+        ride.speed=7.8
+        ride.driveline(.1,-.3,0.)
+        self.assertEqual(ride.gear,2)
+        self.assertLess(ride.body_roll,roll)
+        ride.speed=6.
+        ride.driveline(.1,-.4,0.)
+        self.assertEqual(ride.gear,1)
+        ride.speed=-2.
+        ride.driveline(.1,0.,0.)
+        self.assertEqual(ride.gear,-1)
+        self.assertGreaterEqual(ride.rpm,850.)
+
+    def test_autopilot_stops_in_lane_on_dry_rain_and_snow(self):
+        from pnw.road_autopilot import RouteDriver
+        for vehicle in (10,11,12,57):
+            for wet in (0.,.55,1.,1.32):
+                with self.subTest(actor=vehicle,wetness=wet):
+                    ride=pnw.StreetRide('scooter' if vehicle==57 else 'sports-car')
+                    ride.actor_kind=vehicle
+                    ride.assist=False
+                    ride.trip=True
+                    ride.heading=ride.x=ride.z=0.
+                    ride.shop_route=((-1.4,0.),(-1.4,190.))
+                    ride.autopilot=pilot=RouteDriver(ride.shop_route,0.,0.,0.,limit=35.)
+                    ride.wetness=wet
+                    ride.speed=min(27.,ride.maximum_speed())
+                    for _ in range(900):
+                        ride.advance(.05,(0.,0.))
+                        if not ride.autopilot:break
+                    self.assertTrue(pilot.arrived)
+                    self.assertLess(abs(ride.z-190.),1.5)
+                    self.assertEqual(ride.speed,0.)
+
+    def test_loose_and_wet_surfaces_limit_acceleration(self):
+        def speed(wet,loose=False):
+            ride=pnw.StreetRide('sports-car')
+            ride.wetness=wet
+            ride.loose=loose
+            ride.advance(.1,(0.,-1.))
+            return ride.speed
+        self.assertGreater(speed(0.),speed(0.,True))
+        self.assertGreater(speed(0.),speed(1.))
+        self.assertGreater(speed(1.),speed(1.32))
+
     def test_driver_stick_glances_return_to_selected_view(self):
         ride=pnw.StreetRide('sports-car')
         front=ride.cabin_camera(1.,1.25,2.,.37)

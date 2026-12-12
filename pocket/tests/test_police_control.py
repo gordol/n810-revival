@@ -101,6 +101,21 @@ class IncidentTests(unittest.TestCase):
         self.assertEqual(self.sim.control.route,self.north)
         self.assertFalse(self.sim.control.arrived)
 
+    def test_incident_merge_requests_space_only_from_immediate_follower(self):
+        control=self.sim.control
+        control.route,control.lane,control.at,control.arrived=self.north,1,450.,True
+        occupied=traffic.LaneTraffic()
+        requester=(self.north,1,4)
+        follower=(self.north,0,2)
+        occupied.reserve(follower,0,309.,12.)
+        occupied.reserve((self.north,0,3),0,288.,12.)
+        self.assertIsNone(control.open_lane(self.north,1,320.,2,{},occupied,requester,2.,12.))
+        self.assertEqual(occupied.courtesy,{(follower,0):10.})
+        occupied.courtesy.clear()
+        occupied.request_gap(self.north,0,320.,2.,0.)
+        occupied.request_gap(self.north,0,310.,2.,12.)
+        self.assertFalse(occupied.courtesy)
+
     def test_officer_directs_a_middle_lane_queue_around_a_second_blocked_lane(self):
         control=self.sim.control
         control.route,control.lane,control.at,control.arrived=self.north,1,450.,True

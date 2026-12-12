@@ -28,13 +28,13 @@ def warehouse(ring,triangles,ground,face,height,seed,tags,detail):
         span=math.dist(a,b)
         if not detail or (a,b)!=dock or span<10 or height<4:continue
         ux,uz=(bx-ax)/span,(bz-az)/span
-        def panel(l,r,h1,h2,depth,tone):
+        def panel(l,r,h1,h2,depth,tone,material=0.):
             points=[]
             for t,h in ((l,h1),(r,h1),(r,h2),(l,h2)):
                 x,z=ax+ux*t,az+uz*t
                 points.append((x+winding*uz*depth,min(top-.1,threshold+h),z-winding*ux*depth))
             p,q,s,t=points
-            face((p,q,s,p,s,t),tone,0.)
+            face((p,q,s,p,s,t),tone,material)
         count=min(6,max(1,int(span/11)))
         for i in range(count):
             center=span*(i+.5)/count
@@ -42,6 +42,10 @@ def warehouse(ring,triangles,ground,face,height,seed,tags,detail):
             panel(center-1.9,center+1.9,.15,3.7,.05,(.20,.23,.23))
             panel(center-1.6,center+1.6,.35,3.5,.08,(.47,.50,.49))
             panel(center-1.6,center+1.6,2.5,2.83,.10,(.25,.31,.32))
+            panel(center-.49,center+.49,3.75,3.9,.16,(.84,.81,.67),.293)
+            for side in (-1,1):
+                jamb=center+side*1.74
+                panel(jamb-.10,jamb+.10,.12,1.22,.12,(.89,.62,.10))
     if form:
         roof_cap(form,ring,triangles,face,color,roof,ROOF_MATERIAL)
     else:

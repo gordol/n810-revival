@@ -159,6 +159,8 @@ class HousingTests(unittest.TestCase):
         house(points,roof_faces(points),ground,lambda *face:faces.append(face),
               7.,14,{'home':'bungalow','wall_color':'#ff0000'},True)
         def panels(color):return [vs for vs,tone,_ in faces if tone==color]
+        windows={mat for _,tone,mat in faces if tone==(.26,.37,.41)}
+        self.assertEqual(windows,{0.,.296})
         foundation=panels((.50,.49,.45))
         floors={vs[2][1] for vs in foundation}
         self.assertEqual(len(floors),1)

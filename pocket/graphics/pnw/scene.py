@@ -2432,7 +2432,8 @@ class RainierView:
     def advance_driver(self,owner,dt):
         road=self.road
         old=(road.x,road.z)
-        road.wetness={2:.55,5:1.,6:.85}.get(self.weather,0.)
+        covered=road.bridge_roads and road.bridge_roads.is_tunnel(road.bridge_roads.deck)
+        road.wetness=0. if covered else {2:.55,5:1.,6:1.32}.get(self.weather,0.)
         if road.patrol and road.pursuit=='responding' and math.dist(road.patrol,old)<48:
             # Sample the sightline only within recognition distance.
             dx,dz=road.x-road.patrol[0],road.z-road.patrol[1]
@@ -2444,6 +2445,13 @@ class RainierView:
         entering=self.door_transition and self.door_transition[3] and self.age-self.door_transition[0]<.85
         patrol_before=road.patrol
         walls=[wall for wall in (self.street_walls,self.nearby_walls) if wall]
+        # Only infer a loose verge next to known pavement. Missing map cells
+        # and bridges must never turn a motorway into a gravel road.
+        road.loose=False
+        if road.has_cabin and not road.autopilot and (not road.bridge_roads or road.bridge_roads.deck in (None,-1)):
+            cell=(math.floor(road.x/32),math.floor(road.z/32))
+            if any(cell in wall.pavement for wall in walls):
+                road.loose=not any(wall.top_surface(wall.pavement,*old)>-math.inf for wall in walls)
         traffic_speed=math.inf
         if road.autopilot:
             load=self.winch.load if self.winch and self.winch.truck is road else None
@@ -2523,7 +2531,7 @@ class RainierView:
         sn,cs=math.sin(road.heading),math.cos(road.heading)
         front=road.bridge_roads.joint_offset(road.x+axle*sn,road.z+axle*cs)
         rear=road.bridge_roads.joint_offset(road.x-axle*sn,road.z-axle*cs)
-        target=(front-rear)/(2*axle)
+        target=(front-rear)/(2*axle)+.003*road.acceleration
         # Exact critically damped spring, stable across long mobile frames.
         decay=math.exp(-13*dt)
         delta=road.suspension-target
@@ -3297,7 +3305,7 @@ class RainierView:
         book=isinstance(self.notebook,DiscoveryBook)
         if self.world is None or self.camera is None or (self.notebook and not paused and not book and not isinstance(self.notebook,(ReliefMap,market_visit.DistrictMap))):return ()
         field,origin,data,terrain_count,indices,spans,base_count,shadows=self.world
-        self.quality.frame(time.monotonic())
+        self.quality.frame(time.monotonic(),bool(self.road and abs(self.road.speed)>1.))
         detailed_lighting=self.lighting_quality=="High" or (self.lighting_quality=="Auto" and self.quality.high)
         high=self.quality.high and not self.regional
         x,z,yaw,pitch=self.camera
@@ -3338,13 +3346,10 @@ class RainierView:
         chasing=(*fly[:2],self.age-self.fishing.bite) if self.fishing.state in ('bite','fight','landed') else None
         if self.regional:commands=summit_dancers(self.climb,field,origin,spans)
         else:commands=encounters(field,origin,spans,self.age,self.trail.fed,(x,z),self.subjects,optics,hatch,chasing,self.fishing.target,self.fishing.kept_brook)
+        # Road audio is mixed after the nearest traffic and tunnel state are known.
         if self.road:
-            sound=ctx.lib.pocket_scene_road_sound
-            sound.argtypes=[C.c_void_p,C.c_int,C.c_float,C.c_int,C.c_float,C.c_int,C.c_float]
-            sound(ctx.handle,self.sound and not paused,self.road.speed,
-                  (4 if self.road.actor_kind==18 else int(self.road.kind in ('sports-car','car','motorcycle')))+2*int(self.road.siren),getattr(self,'traffic_gain',0.),(-round(100*self.traffic.impact) if self.traffic.impact else self.traffic.horn),self.road.tyre_squeal)
-            self.traffic.impact=0.
-            self.traffic.horn=False
+            vx=self.road.speed*math.sin(self.road.heading)
+            vz=self.road.speed*math.cos(self.road.heading)
         elif self.outing in ferries.SERVICES:
             load=abs(ferries.SERVICES[self.outing].wake(self.ride_time))
             sound=ctx.lib.pocket_scene_ferry_sound
@@ -3383,7 +3388,7 @@ class RainierView:
             shelter=self.traffic_bridges and self.traffic_bridges.overhead(x,z,eye+origin.y)
             indoors=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z)
             exposure=(.55 if self.weather==2 else 1.)*(.06 if shelter or indoors else 1.)
-        cabin=bool(self.road and self.road.has_car_camera and self.road.actor_kind!=19)
+        cabin=bool(self.road and self.road.has_cabin and not self.road.overhead)
         ambience=ctx.lib.pocket_scene_street_ambience
         ambience.argtypes=[C.c_void_p,C.c_float,C.c_float,C.c_int,C.c_float,C.c_float,C.c_float,C.c_float]
         ambience.restype=None
@@ -3683,6 +3688,8 @@ class RainierView:
         crossing_walkers=[]
         actor_limit=96
         self.traffic_gain=0.
+        closing=0.
+        listener_height=eye+origin.y
         if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
             altitude=max(0.,eye+origin.y-ground(x,z))
             radius=400. if self.outing not in AIRCRAFT else min(2400.,650.+altitude)
@@ -3725,7 +3732,11 @@ class RainierView:
                     if deep and deck!=viewer_deck:continue
                     if rendered_cars>=actor_limit:break
                     rendered_cars+=1
-                    self.traffic_gain=max(self.traffic_gain,1./(1.+distance/12.)**2)
+                    gain=1./(1.+distance/12.)**2
+                    if gain>self.traffic_gain and abs(road_y-listener_height)<5.:
+                        self.traffic_gain=gain
+                        if self.road:
+                            closing=((vx-speed*math.sin(angle))*(px-x)+(vz-speed*math.cos(angle))*(pz-z))/max(1.,distance)
                     car_lights=lights_on or self.traffic_bridges.is_tunnel(deck)
                     lamps=int(braking)+2*int(car_lights)+256*int((px,pz) in disabled_wrecks)
                     if self.weather in (2,5) and distance<100 and speed>4:lamps+=64
@@ -3828,6 +3839,17 @@ class RainierView:
                 upload_rig.restype=None
                 upload_rig(ctx.handle,slot,(C.c_float*22)(*(v for joint in joints for v in joint)))
         else:self.foot_contacts.people.clear()
+        if self.road:
+            road=self.road
+            sound=ctx.lib.pocket_scene_road_sound
+            sound.argtypes=[C.c_void_p,C.c_int,C.c_float,C.c_int,C.c_float,C.c_int]+[C.c_float]*6
+            motor=4 if road.actor_kind==18 else int(road.kind in ('sports-car','car','motorcycle'))
+            surface=1. if road.loose else -.6 if self.weather==6 and not in_tunnel else .35*road.wetness
+            sound(ctx.handle,self.sound and not paused,road.speed,motor+2*int(road.siren),
+                  self.traffic_gain,(-round(100*self.traffic.impact) if self.traffic.impact else self.traffic.horn),
+                  road.tyre_squeal,road.rpm if road.has_cabin else 0.,road.engine_load,closing,surface,float(in_tunnel))
+            self.traffic.impact=0.
+            self.traffic.horn=False
         ambience(ctx.handle,exposure,self.traffic_gain if self.on_city_foot() or self.road else 0.,
                  cabin,swipe,air_gain*(.45 if cabin else 1.),air_pitch,rail_gain*(.55 if cabin else 1.))
         patrol=self.road or self.patrol_owner
@@ -3902,8 +3924,11 @@ class RainierView:
         elif self.road and self.road.has_cabin:
             glance=self.road.cabin_direction(*self.pad_sticks[2:])
             camera_x,eye,camera_z,yaw=self.road.cabin_camera(x,eye,z,yaw,glance)
-            mode={0:20,2:21,-1:22,1:23}[glance]
-            equipment=(C.c_float*5)(mode,self.road.steer,self.road.speed,self.road.actor_kind,self.road.paint)
+            pilot=self.road.autopilot
+            indicator=pilot.lane_target-pilot.lane_offset if pilot else 0.
+            equipment=(C.c_float*9)(21 if glance==2 else 20,self.road.steer,self.road.speed,
+                                    self.road.actor_kind,self.road.paint,glance*math.pi/2,
+                                    self.road.rpm,self.road.gear,indicator)
         if self.regional and self.outing is None and self.parked_bike:
             bx,bz,bh,_=self.parked_bike.advance(0.,ground)
             if math.hypot(x-bx,z-bz)<140:
@@ -4022,7 +4047,7 @@ class RainierView:
             index=next((i for i,p in enumerate(poses) if (p[0],p[1],p[3])==key),-1)
         else:
             fork=door=0.
-            bank=self.road.bank if self.road else 0.
+            bank=self.road.body_roll if self.road and self.road.has_cabin else self.road.bank if self.road else 0.
         motion(ctx.handle,index,math.degrees(fork),math.degrees(bank),math.degrees(door),
                self.road.pedal_phase if self.road else self.bike.pedal_phase if self.bike else 0.)
         from pnw.fleet_meshes import wheel_travel
@@ -4093,6 +4118,7 @@ class RainierView:
                         pose=(*pose[:2],heights[1]-samples[1]*grade+.06,*pose[3:])
                     else:
                         cross=(wheel_height(px+.8*cs,pz-.8*sn)-wheel_height(px-.8*cs,pz+.8*sn))/1.6
+                        if self.road and (px,pz)==(x,z):cross+=self.road.body_roll
                         slopes=(grade*sn+cross*cs,grade*cs-cross*sn)
                         pose=(*pose[:2],max(py,sum(heights)*.5+.045),*pose[3:])
                     if reuse:self.wheel_poses[key]=(pose[2],slopes)
@@ -4149,6 +4175,8 @@ class RainierView:
         anchors=getattr(data,"anchors",None) if self.upload else None
         render_flags = int(high) | (int(detailed_lighting)<<1) | (int(getattr(field,'winter_snow_cover',False))<<2)
         render_flags |= self.quality.render_step(self.lighting_quality)<<3
+        if self.lighting_quality=='High' and sound_region and not pixels:render_flags|=32
+        if in_tunnel:render_flags|=64
         result=draw(ctx.handle,*rect,data.buffer_info()[0] if self.upload else None,self.counts[0],terrain_count if high or self.regional else base_count,
                        indices.buffer_info()[0] if self.upload else None,self.counts[1],commands,len(commands),
                        camera_x,eye,camera_z,yaw,pitch,self.age,mask,direction,self.trail.fed,render_flags,

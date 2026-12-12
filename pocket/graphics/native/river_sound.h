@@ -34,8 +34,8 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
    }else if(s->electric_drive){
     signal+=.038f*sinf(phase)+.012f*sinf(2*phase);
    }else{
-   float exhaust=.5f+.5f*sinf(phase);
-   signal+=.16f*sinf(phase)+.038f*sinf(2*phase)+(.18f+.32f*exhaust)*s->river_low;
+    float exhaust=.5f+.5f*sinf(phase);
+    signal+=(.78f+.66f*s->engine_load)*(.16f*sinf(phase)+.038f*sinf(2*phase)+(.18f+.32f*exhaust)*s->river_low);
    }
   }
   if(s->rail_gain>.001f){
@@ -55,8 +55,8 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
   }
   signal+=s->street_traffic*(s->enclosed?.16f:.40f)*(s->river_low+s->rain_exposure*.25f*noise);
   if(s->passing_gain>0.f){
-   s->passing_phase=fmodf(s->passing_phase+.033f,6.2831853f);
-   signal+=s->passing_gain*(.14f*sinf(s->passing_phase)+.5f*s->river_low);
+   s->passing_phase=fmodf(s->passing_phase+.033f*s->passing_ratio,6.2831853f);
+   signal+=s->passing_gain*(s->enclosed?.52f:1.f)*(.14f*sinf(s->passing_phase)+.5f*s->river_low);
   }
   if(skis<0.f){
    s->tyre_phase=fmodf(s->tyre_phase+(.28f+.045f*s->river_low),6.2831853f);
@@ -98,17 +98,34 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
    signal+=.13f*sinf(6.2831853f*hz*t)*expf(-22.f*t)*fminf(1.f,t*140.f);
    if(++s->river_note>=3308*(s->river_cue==4?4:1)){s->river_cue=0;s->river_note=0;}
   }
+  if(s->road_noise>0.f){
+   float texture=.24f*s->river_low+.035f*noise;
+   if(s->road_grit>.8f)texture+=fmaxf(0.f,noise-.88f)*1.8f;
+   else if(s->road_grit<0.f)texture=.19f*s->river_low;
+   else texture+=.17f*s->road_grit*noise;
+   signal+=texture*s->road_noise*(s->enclosed?.57f:1.f);
+  }
+  if(s->echo_target>0 || s->echo_mix>.0001f){
+   s->echo_mix+=.00045f*(s->echo_target-s->echo_mix);
+   float bounce=s->echo[s->echo_at];
+   s->echo[s->echo_at]=(signal+.43f*bounce)*s->echo_mix;
+   s->echo_at=(s->echo_at+1)%(sizeof(s->echo)/sizeof(s->echo[0]));
+   signal+=.33f*s->echo_mix*bounce;
+  }
   samples[i]=(int16_t)(fmaxf(-1.f,fminf(1.f,signal))*32767.f);
  }
 }
 
+struct road_mix { float load,grit,noise,ratio,tunnel; };
+
 static int walk_sound(void *ptr,int enabled,int cue,float river,int voice,float gain,
-                      float wind,float skis,int landed,float engine,float passing,int honk,int siren,int electric_drive,int rotor){
+                      float wind,float skis,int landed,float engine,float passing,int honk,int siren,int electric_drive,int rotor,const struct road_mix *road){
  struct gpu_scene *s=ptr;
  if(!s)return -1;
  if(!enabled){
   if(s->river_audio){SDL_CloseAudioDevice(s->river_audio);s->river_audio=0;}
   s->river_cue=s->river_note=s->animal_voice=0;
+  s->echo_mix=0.f;memset(s->echo,0,sizeof(s->echo));
   s->wind_low=s->wind_gust=s->snow_gain=s->landing_env=s->horn_env=s->crash_env=0.f;return 0;
  }
  int opening=!s->river_audio;
@@ -122,6 +139,9 @@ static int walk_sound(void *ptr,int enabled,int cue,float river,int voice,float 
  SDL_LockAudioDevice(s->river_audio);
  s->siren=siren;s->electric_drive=electric_drive;s->rotor=rotor;
  s->engine_hz=engine;s->passing_gain=passing;
+ s->road_noise=road?road->noise:0.f;s->engine_load=road?road->load:0.f;
+ s->road_grit=road?road->grit:0.f;s->passing_ratio=road?road->ratio:1.f;
+ s->echo_target=road?road->tunnel:0.f;
  if(honk>0)s->horn_env=1.f;
  if(honk<0)s->crash_env=fminf(1.f,-honk*.01f);
  s->river_level=river;s->animal_gain=gain;s->wind_level=wind;s->ski_level=skis;
@@ -134,29 +154,40 @@ static int walk_sound(void *ptr,int enabled,int cue,float river,int voice,float 
 }
 
 int pocket_scene_river_sound(void *ptr,int enabled,int cue,float river,int voice,float gain){
- return walk_sound(ptr,enabled,cue,river,voice,gain,0.f,0.f,0,0.f,0.f,0,0,0,0);
+ return walk_sound(ptr,enabled,cue,river,voice,gain,0.f,0.f,0,0.f,0.f,0,0,0,0,NULL);
 }
 
 int pocket_scene_summit_sound(void *ptr,int enabled,float wind,float skis,int landed){
- return walk_sound(ptr,enabled,0,0.f,0,0.f,wind,skis,landed,0.f,0.f,0,0,0,0);
+ return walk_sound(ptr,enabled,0,0.f,0,0.f,wind,skis,landed,0.f,0.f,0,0,0,0,NULL);
 }
 
-int pocket_scene_road_sound(void *ptr,int enabled,float speed,int motor,float passing,int honk,float brake){
+int pocket_scene_road_sound(void *ptr,int enabled,float speed,int motor,float passing,int honk,float brake,
+                            float rpm,float load,float closing,float surface,float tunnel){
  float velocity=fabsf(speed);
- const float ratios[]={3.4f,2.25f,1.6f,1.22f,.97f,.78f};
- int gear=velocity<8?0:velocity<14?1:velocity<21?2:velocity<30?3:velocity<40?4:5;
  int electric=motor&4;
- float firing=electric?(velocity>.2f?78.f+4.f*velocity:0.f):motor&1?fminf(110.f,31.f+velocity*ratios[gear]*1.6f):0.f;
- return walk_sound(ptr,enabled,0,0.f,0,0.f,fminf(.6f,velocity*.013f),-brake,0,firing,passing,honk,motor&2,electric,0);
+ float firing=0.f;
+ if(electric)firing=velocity>.2f?78.f+4.f*velocity:0.f;
+ else if(motor&1){
+  if(rpm>0.f)firing=rpm/30.f;
+  else{
+   /* Two-wheelers have no instrumented gearbox. */
+   const float ratios[]={3.4f,2.25f,1.6f,1.22f,.97f,.78f};
+   int gear=velocity<8?0:velocity<14?1:velocity<21?2:velocity<30?3:velocity<40?4:5;
+   firing=fminf(110.f,31.f+velocity*ratios[gear]*1.6f);
+  }
+ }
+ struct road_mix road={load,surface,fminf(1.f,velocity/29.f),
+     343.f/(343.f-fmaxf(-95.f,fminf(95.f,closing))),tunnel};
+ return walk_sound(ptr,enabled,0,0.f,0,0.f,fminf(.6f,velocity*.013f),-brake,0,firing,passing,honk,motor&2,electric,0,&road);
 }
 
 int pocket_scene_rotor_sound(void *ptr,int enabled,float airspeed,int climbing){
- return walk_sound(ptr,enabled,0,0.f,0,0.f,fminf(.45f,.08f+fabsf(airspeed)*.008f),0.f,0,climbing?23.f:21.f,0.f,0,0,0,1);
+ return walk_sound(ptr,enabled,0,0.f,0,0.f,fminf(.45f,.08f+fabsf(airspeed)*.008f),0.f,0,climbing?23.f:21.f,0.f,0,0,0,1,NULL);
 }
 
 int pocket_scene_ferry_sound(void *ptr,int enabled,float load){
  return walk_sound(ptr,enabled,0,.08f+load*.12f,0,0.f,load*.08f,0.f,0,
-                   23.f+load*13.f,0.f,0,0,0,0);
+                   23.f+load*13.f,0.f,0,0,0,0,NULL);
 }
 
 void pocket_scene_street_ambience(void *ptr,float rain,float traffic,int enclosed,float swipe,float flight_gain,float flight_hz,float rail_gain){
