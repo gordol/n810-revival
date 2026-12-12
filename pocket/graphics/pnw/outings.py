@@ -952,8 +952,8 @@ class StreetRide:
             self._map_segments=cached=self.shop_route,x,z,reach,segments
         return ((i,a,b) for i,a,b in cached[4] if math.dist(a,(x,z))<radius)
 
-    def draw_minimap(self,ink,width,height):
-        draw_vehicle_map(ink,width,height,self.x,self.z,self.heading,self.speed,self)
+    def draw_minimap(self,ink,width,height,scenery_path=None):
+        draw_vehicle_map(ink,width,height,self.x,self.z,self.heading,self.speed,self,scenery_path=scenery_path)
 
     def measure_rate(self,wall,simulated):
         key=(self.autopilot,self.simulation_rate)
@@ -998,7 +998,7 @@ class StreetRide:
         return f'Flowers {arrow} {road_distance(metres)}' if metres>6 else 'Stop to deliver flowers'
 
 
-def draw_vehicle_map(ink,width,height,x,z,heading,speed,road=None,target=None):
+def draw_vehicle_map(ink,width,height,x,z,heading,speed,road=None,target=None,scenery_path=None):
     import ctypes as C
     from pnw.seattle_places import nearby_driving_segments
     size=min(144,width*3,height*5)
@@ -1017,7 +1017,7 @@ def draw_vehicle_map(ink,width,height,x,z,heading,speed,road=None,target=None):
         for x,z,dx,dz,_,_ in segments:
             roads.extend((*project(x,z),*project(x+dx,z+dz)))
     bore=road.tunnel_map(cx,cz,reach) if road else None
-    if bore is None:add(nearby_driving_segments(cx,cz,reach,False))
+    if bore is None:add(nearby_driving_segments(cx,cz,reach,False,scenery_path))
     else:
         for a,b in bore:roads.extend((*project(*a),*project(*b)))
     if bore is None and road and road.scenic:

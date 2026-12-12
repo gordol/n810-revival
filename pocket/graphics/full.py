@@ -220,9 +220,12 @@ class Platform:
    samples.append(((end-last)*1000,(end-start)*1000))
    if len(samples)<60:return
    intervals,draws=map(sorted,zip(*samples))
+   longest,compose=max(samples)
    print("POCKET_FRAME_STATS",json.dumps(dict(frames=len(samples),
          fps=round(60000/sum(intervals),1),interval_ms_p50=round(intervals[29],1),
          interval_ms_p95=round(intervals[56],1),max_ms=round(intervals[-1],1),
+         max_frame_before_compose_ms=round(longest-compose,1),
+         max_frame_compose_present_ms=round(compose,1),
          compose_present_ms_p50=round(draws[29],1))),file=sys.stderr,flush=True)
    samples.clear()
   def record_frame(self):

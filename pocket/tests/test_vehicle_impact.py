@@ -22,6 +22,13 @@ class ImpactTests(unittest.TestCase):
         self.assertIsNotNone(packed.contact(2,.3,1,.5))
         self.assertIsNone(packed.contact(34,32.3,1,.5))
         self.assertEqual(packed.top_surface(packed.pavement,1,1),0)
+        self.assertIsInstance(packed.cells[0,0],tuple)
+        self.assertIsInstance(packed.pavement[0,0],tuple)
+        merged=StreetObstacles([],0)
+        merged.include(packed)
+        packed.add_wall(0.,4.,4.,4.,0.,3.)
+        self.assertIsNotNone(packed.contact(2.,4.2,1.,.5))
+        self.assertIsNone(merged.contact(2.,4.2,1.,.5))
 
     def test_rising_bridge_edge_only_blocks_at_its_local_height(self):
         # Two upright triangles form the side of a 0.8 m thick inclined deck.

@@ -24,6 +24,39 @@ def distance_on_route(route, x, z):
 
 
 class TrafficDriveTests(unittest.TestCase):
+    def test_ticks_and_signal_mounts_follow_the_open_scenery_pack(self):
+        from types import SimpleNamespace
+        from pnw.scene import RainierView
+        view=RainierView(SimpleNamespace())
+        view.traffic=traffic.Traffic()
+        terrain=lambda x,z:0.
+        first,second=Path('/first.sqlite'),Path('/second.sqlite')
+        view.neighborhood=SimpleNamespace(scenery_path=first,signals=[(1.,2.,False)])
+        with (patch.object(traffic,'database_path',side_effect=AssertionError('Unexpected map lookup')),
+              patch.object(traffic,'prepare_window',return_value=({}, {}, [], frozenset())) as prepare,
+              patch('pnw.road_signals.mount',return_value=(1.,3.,2.,0.,1.,False)) as mount):
+            for tick,path in enumerate((first,first,second,second)):
+                view.neighborhood.scenery_path=path
+                view.step_traffic(0.,0.,0.,tick*.05,400.,terrain,100.,False,None)
+                self.assertEqual(view.traffic.window[0],path)
+            self.assertEqual([c.args[0] for c in prepare.call_args_list],[first,second])
+            self.assertEqual([c.args[0] for c in mount.call_args_list],[first,second])
+
+    def test_releasing_world_drops_old_traffic_while_new_roads_stream(self):
+        from types import SimpleNamespace
+        from pnw.scene import RainierView
+        view=RainierView(SimpleNamespace())
+        view.traffic.window=Path('/previous.sqlite'),(0,1,0,1)
+        view.traffic.network[42]=object()
+        view.traffic.wrecks[42,0,1]=object()
+        view.traffic.tows[42,0,1]=object()
+        view.release()
+        self.assertIsNone(view.traffic.window)
+        self.assertFalse(view.traffic.network)
+        self.assertFalse(view.traffic.wrecks)
+        self.assertFalse(view.traffic.tows)
+        self.assertEqual(view.traffic.submit,view.submit_asset)
+
     def test_simultaneous_crossing_traffic_yields_until_the_winner_clears(self):
         from pnw.vehicle_impact import Body
         a,b=(12,0,1),(22,0,1)

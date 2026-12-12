@@ -3,6 +3,7 @@ from array import array
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import lru_cache
 import ctypes as C
+import gc
 import os
 import math
 import random
@@ -116,6 +117,11 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate
         except ValueError:
             if horizon:horizon.close()
             raise
+    # Building the street network can leave a major collection due just as
+    # the first streamed tiles arrive. Pay that cost on the loading screen.
+    # Leave automatic collection and the process-wide thresholds alone.
+    if street and gc.isenabled() and 0<gc.get_threshold()[2]<gc.get_count()[2]:
+        gc.collect()
     departure=(vehicle,horizon) if vehicle else None
     return world,bridges,walls,neighborhood,departure
 
@@ -900,6 +906,7 @@ class RainierView:
         self.optic_tiles_visible=False
         self.city_tile_buffers={}
         self.neighborhood=None
+        self.signal_surface=self.signal_path=self.signal_mount=None
         self.notebook=None
         self.lens=self.binoculars=False
         self.zoom=1.
@@ -2113,9 +2120,12 @@ class RainierView:
             self.asset_pool.shutdown(wait=False,cancel_futures=True)
             self.asset_pool=None
         self.person_jobs.clear()
-        self.traffic.pending=None
+        # The loaded road IDs, queued vehicles and recovery jobs belong to
+        # this world. A new pack can reuse the same IDs in a different city.
+        from pnw.traffic import Traffic
+        self.traffic=Traffic(self.submit_asset)
         self.street_walls=self.nearby_walls=self.traffic_bridges=None
-        self.signal_surface=self.signal_mount=None
+        self.signal_surface=self.signal_path=self.signal_mount=None
         self.wheel_surface=None
         self.wheel_poses={}
         self.wheel_travel={}
@@ -2551,12 +2561,12 @@ class RainierView:
         signals=[]
         meters=[]
         from pnw.road_signals import GREEN,RED,junction_phase,mount
+        path=getattr(self.neighborhood,'scenery_path',None)
         if self.neighborhood and not deep:
-            from pnw.regional_scenery import database_path
-            if terrain is not getattr(self,'signal_surface',None):
-                self.signal_surface=terrain
+            if terrain is not self.signal_surface or path!=self.signal_path:
+                self.signal_surface,self.signal_path=terrain,path
                 self.signal_mount=lru_cache(maxsize=512)(
-                    lambda lx,lz,meter,ground=terrain:mount(database_path().resolve(),lx,lz,meter,ground))
+                    lambda lx,lz,meter:mount(path,lx,lz,meter,terrain))
             for lx,lz,meter in sorted(self.neighborhood.signals,key=lambda p:math.hypot(x-p[0],z-p[1]))[:16]:
                 if math.hypot(lx-x,lz-z)>230:break
                 px,py,pz,bearing,reach,portal=self.signal_mount(lx,lz,meter)
@@ -2587,7 +2597,7 @@ class RainierView:
             signals.extend(stops)
         signals.extend(meters)
         cars=self.traffic.update(x,z,age,radius,self.road,lane_height,stationary,pedestrian,signals,self.walk_height(x,z) if self.road else None,
-                                 (12.,17.5,2.,(12.+age/30.)%24.)[self.time_mode],self.traffic_bridges,walls)
+                                 (12.,17.5,2.,(12.+age/30.)%24.)[self.time_mode],self.traffic_bridges,walls,scenery_path=path)
         return cars,lane_height,poses,vehicle_decks,wheel_owners,crossing_walkers
 
     def advance_parked(self,dt):
@@ -4214,7 +4224,7 @@ class RainierView:
                 if self.road.actor_kind==9:
                     label='Traffic stop active' if self.road.stop_target is not None else 'Siren on' if self.road.siren else 'J: siren   K: stop car ahead'
                     ink.label(1,6,label[:w-4],0xFFEDBF)
-                self.road.draw_minimap(ink,w-2,h-3)
+                self.road.draw_minimap(ink,w-2,h-3,getattr(self.neighborhood,"scenery_path",None))
                 if self.neighborhood and abs(self.road.speed)<12:
                     place=self.neighborhood.nearby(x,z)
                     if place:ink.label(1,2,place[:w-4],0xEEE8CC)

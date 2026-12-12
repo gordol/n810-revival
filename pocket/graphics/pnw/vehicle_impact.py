@@ -182,6 +182,11 @@ class StreetObstacles:
                 index_wall(other,other_site)
             pending=wall,site
         if pending:index_wall(*pending)
+        # A regional mesh can have hundreds of thousands of bins. Keep
+        # finished bins compact and let the collector untrack their numeric
+        # tuples. Adding a wall or merging a tile only thaws affected bins.
+        for index in (self.cells,self.roofs,self.pavement):
+            for cell,rows in index.items():index[cell]=tuple(rows)
 
     def include(self,other):
         """Combine finished tile indices, sharing their immutable cell contents."""

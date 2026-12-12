@@ -29,6 +29,7 @@ def streets():
             if a==b or frozenset((a,b)) in decks:continue
             poly=rectangle(*a,b[0]-a[0],b[1]-a[1],width)
             for cell in cells(poly):result[cell].append(poly)
+    for cell,rows in result.items():result[cell]=tuple(rows)
     return result
 
 

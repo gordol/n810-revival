@@ -809,7 +809,7 @@ class Traffic:
         if side>=0. or pilot.lane_target<=0. or nx*math.cos(driver.heading)-nz*math.sin(driver.heading)<.7:return None
         return nx,nz,a[0]+nx*pilot.lane_target,a[1]+nz*pilot.lane_target
 
-    def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,recovery_roads=None,recovery_walls=()):
+    def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,recovery_roads=None,recovery_walls=(),*,scenery_path=None):
         parked=tuple(parked)
         self.signals=signals
         first_frame=self.window is None
@@ -821,7 +821,9 @@ class Traffic:
         occupied=LaneTraffic()
         lanes={}
         previous=self.bodies
-        path=database_path().resolve()
+        # The scene already opened this pack. Avoid stat and symlink walks
+        # (and repeated waits on the scenery worker) on every physics tick.
+        path=scenery_path if scenery_path is not None else database_path().resolve()
         extent=tuple(math.floor(v/256) for v in (x-radius,x+radius,z-radius,z+radius))
         window=path,extent
         if window!=self.window:

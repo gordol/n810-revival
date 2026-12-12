@@ -38,9 +38,11 @@ in-game camera photos keep their original resolution. Try **Dense fog** or
 For live frame timings, use `POCKET_FRAME_STATS=1 make mobile` on Termux
 or `POCKET_FRAME_STATS=1 make explore` on desktop. Every 60 presented frames
 the terminal shows FPS, median, 95th percentile and maximum frame intervals,
-plus the median time inside composition and presentation. This includes waits
-and idle time between frames in the interval statistics. Compare continuous
-movement at the same window size and setting after the scene loads.
+plus the median time inside composition and presentation. For the longest
+frame, the report splits the time before composition (including simulation
+and idle waits) from composition and presentation (including driver waits).
+Compare continuous movement at the same window size and setting after the
+scene loads.
 
 To drive the Seattle SR 99 tunnel with the installed Puget Sound scenery, run
 `make gui EXTRA="--outing sr99-southbound"`. Use `sr99-northbound` to start on

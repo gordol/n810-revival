@@ -54,7 +54,14 @@ class Context:
             declarations['pocket_scene_wildlife']=([C.c_void_p]+[C.c_int]*4+
                 [C.c_void_p,C.c_void_p,C.c_uint,C.c_void_p,C.c_uint]+[C.c_float]*5+[C.c_int,C.c_uint],C.c_int)
         for name,(args,result) in declarations.items():
-            fn=getattr(self.lib,name);fn.argtypes=args;fn.restype=result
+            # Rectangles and labels enqueue small commands, often dozens per
+            # frame. Keep the interpreter lock across these short calls so a
+            # scenery worker cannot take a full timeslice between each one.
+            # Uploads, world rendering and presentation still release it.
+            if name in ('pocket_scene_rect','pocket_scene_text') and isinstance(self.lib,C.CDLL):
+                setattr(self.lib,name,C.PYFUNCTYPE(result,*args)((name,self.lib)))
+            else:
+                fn=getattr(self.lib,name);fn.argtypes=args;fn.restype=result
         if self.display is None:
             self.lib.pocket_window_open_hidden.argtypes=[C.c_int];self.lib.pocket_window_open_hidden.restype=C.c_void_p
             self.hidden=self.lib.pocket_window_open_hidden(-1);window=self.hidden

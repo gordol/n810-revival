@@ -18,10 +18,11 @@ class ReportBounds(unittest.TestCase):
    p.sample_frame(0.,1.)
    for i in range(1,61):
     end=1.+i*.025+(.1 if i==60 else 0.)
-    p.sample_frame(end-.01,end)
+    p.sample_frame(end-(.018 if i==45 else .01),end)
    stats=json.loads(log.getvalue().removeprefix("POCKET_FRAME_STATS "))
    self.assertEqual(stats,dict(frames=60,fps=37.5,interval_ms_p50=25.,interval_ms_p95=25.,
-                               max_ms=125.,compose_present_ms_p50=10.))
+                               max_ms=125.,compose_present_ms_p50=10.,
+                               max_frame_before_compose_ms=115.,max_frame_compose_present_ms=10.))
    self.assertEqual(p.frame_samples,[])
    p.sample_frame(end+.005,end+.025)
    self.assertEqual(len(p.frame_samples),1)

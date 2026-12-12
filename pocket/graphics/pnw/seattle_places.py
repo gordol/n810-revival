@@ -164,6 +164,9 @@ def _driving_lanes(corridor_only):
             for i in range(math.floor((min(x,ex)-width)/32),math.floor((max(x,ex)+width)/32)+1):
                 for j in range(math.floor((min(z,ez)-width)/32),math.floor((max(z,ez)+width)/32)+1):
                     cells.setdefault((i,j),[]).append(segment)
+    # The static lane index lives across outings. Drop list capacity and
+    # avoid rescanning every bin during cyclic garbage collection.
+    for cell,rows in cells.items():cells[cell]=tuple(rows)
     return cells
 
 @lru_cache(maxsize=8)
