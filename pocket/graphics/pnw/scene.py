@@ -2546,7 +2546,7 @@ class RainierView:
         wheel_owners={}
         crossing_walkers=[]
         def lane_height(u,v,heading,deck=None):
-            return self.traffic_bridges.lane_height(u,v,heading,terrain(u,v),deck,survey=terrain)
+            return self.traffic_bridges.lane_height(u,v,heading,None,deck,survey=terrain)
         from pnw.vehicle_impact import Body
         # Traffic and pavement must use the same loaded survey snapshot.
         stationary=list(self.foot_contacts.people.values())

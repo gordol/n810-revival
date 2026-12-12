@@ -384,7 +384,64 @@ static PyObject *stream_bins(PyObject *module,PyObject *args) {
     return result;
 }
 
+/* Common untapered path of traffic.point. Read immutable numeric tuples
+ * only, so conversion cannot run Python code and mutate the span list. */
+static double coord(PyObject *span,int k){
+    PyObject *v=PyTuple_GET_ITEM(span,k);
+    if(PyFloat_CheckExact(v))return PyFloat_AS_DOUBLE(v);
+    if(PyLong_CheckExact(v))return PyLong_AsDouble(v);
+    PyErr_SetString(PyExc_TypeError,"expected numeric road coordinate");
+    return 0.;
+}
+
+static double turn_tangent(PyObject *other,double dx,double dz){
+    if(!other)return 0.;
+    double ex=coord(other,2),ez=coord(other,3);
+    return (ex*dz-ez*dx)/fmax(.35,1.+dx*ex+dz*ez);
+}
+
+static PyObject *lane_point(PyObject *module,PyObject *args){
+    (void)module;
+    PyObject *spans;
+    Py_ssize_t i;
+    double end,at,lane;
+    if(!PyArg_ParseTuple(args,"O!nddd",&PyList_Type,&spans,&i,&end,&at,&lane))return NULL;
+    Py_ssize_t n=PyList_GET_SIZE(spans);
+    if(i<0 || i>=n)return PyErr_Format(PyExc_IndexError,"invalid road span");
+    for(Py_ssize_t j=i?i-1:i;j<n && j<=i+1;j++){
+        PyObject *p=PyList_GET_ITEM(spans,j);
+        if(!PyTuple_Check(p) || PyTuple_GET_SIZE(p)!=7)
+            return PyErr_Format(PyExc_ValueError,"invalid road geometry");
+    }
+    PyObject *s=PyList_GET_ITEM(spans,i);
+    PyObject *prev=i?PyList_GET_ITEM(spans,i-1):NULL;
+    PyObject *next=i+1<n?PyList_GET_ITEM(spans,i+1):NULL;
+    double x=coord(s,0),z=coord(s,1),dx=coord(s,2),dz=coord(s,3);
+    double start=coord(s,4),count=coord(s,5),length=end-start,d=at-start;
+    if(PyErr_Occurred())return NULL;
+    if(!(length>0.))return PyErr_Format(PyExc_ValueError,"empty road span");
+    if(count==1.)lane=0.;
+    else if(count>0.){
+        double outer=(count-1.)*1.8;
+        lane=fmax(-outer,fmin(outer,lane+outer-1.8));
+        double after=next?coord(next,5):0.;
+        if(after>0. && after<count && dx*coord(next,2)+dz*coord(next,3)>.94){
+            double t=fmax(0.,1.-(end-at)/fmin(45.,length));
+            double last=outer-3.6*(after-1.);
+            double through=fmax(0.,fmin(1.,1.+(lane-last)/3.6));
+            lane+=through*(after-count)*1.8*t*t*(3.-2.*t);
+        }
+    }
+    if(lane!=0.){
+        double t=fmax(0.,fmin(1.,d/length));
+        d+=-lane*turn_tangent(prev,dx,dz)*(1.-t)-lane*turn_tangent(next,dx,dz)*t;
+    }
+    if(PyErr_Occurred())return NULL;
+    return Py_BuildValue("(ddd)",x+dx*d+dz*lane,z+dz*d-dx*lane,atan2(dx,dz));
+}
+
 static PyMethodDef methods[]={
+    {"lane_point",lane_point,METH_VARARGS,NULL},
     {"stream_bins",stream_bins,METH_VARARGS,NULL},
     {"wall_contact",wall_contact,METH_VARARGS,NULL},
     {"sweep",sweep,METH_VARARGS,NULL},

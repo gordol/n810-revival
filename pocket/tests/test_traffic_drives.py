@@ -24,6 +24,23 @@ def distance_on_route(route, x, z):
 
 
 class TrafficDriveTests(unittest.TestCase):
+    @unittest.skipUnless(traffic._native_point,'native traffic extension unavailable')
+    def test_native_lanes_match_reference_through_bends_and_lane_drops(self):
+        route=traffic.make_route([(0.,0.),(5.,35.),(6.,55.),(-20.,60.),(-19.,20.),(0.,0.)])
+        for i,count in enumerate((4,2,1,0,3)):
+            span=route[0][i]
+            route[0][i]=(*span[:5],count,span[6])
+        def sample():
+            return [traffic.point(route,at,lane)
+                    for end in route[1] for at in (end-15,end-.001,end,end+.001)
+                    for lane in (-9.,-1.8,0.,1.8,7.)]
+        actual=sample()
+        with patch.object(traffic,'_native_point',None):
+            expected=sample()
+        for a,b in zip(actual,expected):self.assertLess(math.dist(a,b),1e-10)
+        for spans,error in (([],IndexError),([(1,)],ValueError)):
+            with self.assertRaises(error):traffic._native_point(spans,0,1.,0.,0.)
+
     def test_ticks_and_signal_mounts_follow_the_open_scenery_pack(self):
         from types import SimpleNamespace
         from pnw.scene import RainierView

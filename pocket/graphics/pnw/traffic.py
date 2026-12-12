@@ -316,9 +316,14 @@ def lane_frame(previous, span, following):
     return math.atan2(dx,dz),tangent(previous),tangent(following)
 
 
+_native_point=getattr(native_space,'lane_point',None)
+
+
 def point(route,at,lane,taper=None,*,span_index=None):
     spans,ends,_=route
     i=min(bisect_left(ends,at),len(spans)-1) if span_index is None else span_index
+    if _native_point and not taper and isinstance(spans,list):
+        return _native_point(spans,i,ends[i],at,lane)
     x,z,dx,dz,start,lanes,_=spans[i]
     if lanes==1 and not taper:
         # No offset or bend correction on the centre of a single lane.
@@ -1302,6 +1307,7 @@ class Traffic:
                     home=lane_offset(current_lane)
                     lateral=self.offsets.get(key,home)
                     initial_offset=lateral
+                    initial_station,initial_lane=at,current_lane
                     px,pz,angle,deck,ax,az=lane_point(direction,route,at,lateral,current_lane)
                     distance=math.hypot(x-px,z-pz)
                     if distance>radius+30:continue
@@ -1548,13 +1554,16 @@ class Traffic:
                         speed=-retreat/dt if dt else 0.
                         stopped=True
                     active[key]=(at,speed,stopped)
-                    px,pz,angle,deck,ax,az=lane_point(direction,route,min(at,ends[-1]),lateral,current_lane)
+                    # A queued car still participates in contacts. Reuse its
+                    # support only within this tick, while the survey is fixed.
+                    moved=at!=initial_station or lateral!=initial_offset or current_lane!=initial_lane
+                    if moved:px,pz,angle,deck,ax,az=lane_point(direction,route,min(at,ends[-1]),lateral,current_lane)
                     identity=n+direction
                     kind=vehicle_type(identity)
                     body=Body(px,pz,angle,speed*math.sin(angle),speed*math.cos(angle),0.,
                               {11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.}.get(kind,1500.),half_length(identity),.36 if kind==19 else 1.2 if kind in (11,12) else .95)
                     body.deck,body.lane_heading=deck,angle
-                    body.elevation=lane_height(ax,az,angle,deck) if lane_height else py
+                    body.elevation=lane_height(ax,az,angle,deck) if moved and lane_height else py
                     if native_space:
                         obstruction=native_space.obstruction(space,key,body)
                     else:

@@ -1696,7 +1696,7 @@ class BridgeRoads:
         return y,grade,first,(last-first)/length
 
     def lane_height(self,x,z,heading,ground,deck=None,*,survey=None):
-        if deck==-1:return ground
+        if deck==-1:return ground if ground is not None else survey(x,z)
         # A vehicle on a crossing street stays below the elevated lanes.
         # Resolve by tangent and lateral distance independently of the camera.
         height=survey if survey is not None else self.live_height
@@ -1714,6 +1714,9 @@ class BridgeRoads:
             if deck is None and alignment<.92:continue
             along=max(0.,min(length,(x-ax)*dx+(z-az)*dz))
             gap=math.hypot(x-ax-dx*along,z-az-dz*along)
+            # Most nearby spans are outside their nominal width. Only
+            # passages and fork shoulders can extend beyond that envelope.
+            if gap>width and kind not in ('cut','tunnel') and bridge not in self.fork_shoulders:continue
             if gap<=self.driving_width(span,along,(x-ax)*dz-(z-az)*dx):
                 # Survey elevation affects the deck height only after the lane matches in plan.
                 profile=self.lane_profiles.get(span) if survey is not None else None
@@ -1726,7 +1729,8 @@ class BridgeRoads:
                 lateral=(x-ax)*dz-(z-az)*dx
                 candidate=(gap+8*(1-alignment),top+bank*lateral)
                 if best is None or candidate<best:best=candidate
-        return best[1] if best else ground
+        if best:return best[1]
+        return ground if ground is not None else survey(x,z)
 
     def departure_deck(self,a,b):
         """Match a routed departure to a unique mapped road span at a crossing."""
