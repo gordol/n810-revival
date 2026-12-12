@@ -794,6 +794,8 @@ class Traffic:
         self.taken={}
         self.impact=0.
         self.turns={}
+        self.departures={}
+        self.pose_context=None
         self.entrances={}
         self.merge_signs=()
         self.approaches={}
@@ -809,9 +811,11 @@ class Traffic:
     def install_window(self,window,result):
         prepared,junctions=result
         self.parked_projections.clear()
+        self.pose_context=None
         self.network,self.by_cell,self.sections,keys=prepared
         if junctions is not None:
             self.turns.clear()
+            self.departures.clear()
             self.entrances,self.approaches,self.merge_signs=junctions
         self.network_keys=keys
         self.window=window
@@ -929,7 +933,12 @@ class Traffic:
                     keys=self.network_keys if self.window and self.window[0]==path else None
                     self.pending=self.submit(partial(window_with_junctions,previous_keys=keys),*window)
         network=self.network
+        departures=self.departures
         def departure(direction,route,lane):
+            # Fork lane assignments have the same lifetime as the junctions.
+            key=direction,lane
+            ready=departures.get(key)
+            if ready is not None:return ready
             if direction not in self.turns:
                 ends=route[1]
                 station=ends[-1]
@@ -949,7 +958,8 @@ class Traffic:
                 turn=(outgoing,0.)
             merge=self.approaches.get(direction)
             if merge and turn==(merge[0],0.) and station==route[1][-1]:lane+=merge[1]
-            return station,turn,lane
+            departures[key]=station,turn,lane
+            return departures[key]
         def turn_length(route,station,outgoing,entry):
             reach=3. if hasattr(route,'circle_exit') or hasattr(outgoing,'circle_exit') else 12.
             return min(reach,station*.45,(outgoing[1][-1]-entry)*.45)
@@ -1269,7 +1279,8 @@ class Traffic:
 
         # Keep only horizontal matches for bodies present in this update.
         # A streamed survey can change their road level even while parked.
-        cached=self.parked_projections if recovery_roads is self.projection_roads else {}
+        same_roads=recovery_roads is self.projection_roads
+        cached=self.parked_projections if same_roads else {}
         projections={}
         for index,body in enumerate((*parked,*self.wrecks.values())):
             if body.mass<200:continue
@@ -1324,6 +1335,11 @@ class Traffic:
         # Odd arrivals only enter at demand above one. Existing trips still
         # move when rush hour ends or the view moves.
         arrival_stride=1 if max_density>1. else 2
+        # Carry the last horizontal lane sample forward one tick. Resample
+        # height from the current survey, even for a stationary vehicle.
+        context=(self.window,control.route if control.shoulder else None)
+        reuse=same_roads and context==self.pose_context
+        self.pose_context=context
         car_ids={}
         for direction,lane,n in self.cars:car_ids.setdefault((direction,lane),[]).append(n)
         for direction,route,station_ranges in self.sections:
@@ -1344,9 +1360,16 @@ class Traffic:
                         first=math.ceil((start-shift)/gap)
                         if arrival_stride==2:first+=first%2
                         last=math.floor((end-shift)/gap)
-                        ids.update(range(first,last+1,arrival_stride))
+                        if last<first:continue
+                        arrivals=range(first,last+1,arrival_stride)
+                        if not ids:
+                            # Virtual cars are already ordered by station.
+                            ids=arrivals[::-1]
+                        else:
+                            if not isinstance(ids,set):ids=set(ids)
+                            ids.update(arrivals)
                 if not ids:continue
-                if len(ids)>1:
+                if len(ids)>1 and not isinstance(ids,range):
                     ids=sorted(ids,key=lambda n:self.cars.get((direction,lane,n),(n*gap+shift,))[0],reverse=True)
                 for n in ids:
                     key=(direction,lane,n)
@@ -1369,7 +1392,12 @@ class Traffic:
                     lateral=self.offsets.get(key,home)
                     initial_offset=lateral
                     initial_station,initial_lane=at,current_lane
-                    px,pz,angle,deck,ax,az=lane_point(direction,route,at,lateral,current_lane)
+                    last_pose=getattr(previous.get(key),'lane_pose',None) if reuse else None
+                    if last_pose and last_pose[0]==(direction,at,lateral,current_lane):
+                        sample=last_pose[1]
+                    else:
+                        sample=lane_point(direction,route,at,lateral,current_lane)
+                    px,pz,angle,deck,ax,az=sample
                     distance=math.hypot(x-px,z-pz)
                     if distance>radius+30:continue
                     if key not in previous:
@@ -1631,9 +1659,12 @@ class Traffic:
                     # A queued car still participates in contacts. Reuse its
                     # support only within this tick, while the survey is fixed.
                     moved=at!=initial_station or lateral!=initial_offset or current_lane!=initial_lane
-                    if moved:px,pz,angle,deck,ax,az=lane_point(direction,route,min(at,ends[-1]),lateral,current_lane)
+                    if moved:
+                        sample=lane_point(direction,route,min(at,ends[-1]),lateral,current_lane)
+                        px,pz,angle,deck,ax,az=sample
                     body=Body(px,pz,angle,speed*math.sin(angle),speed*math.cos(angle),0.,
                               {11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.}.get(kind,1500.),length,.36 if kind==19 else 1.2 if kind in (11,12) else .95)
+                    body.lane_pose=((direction,at,lateral,current_lane),sample)
                     body.deck,body.lane_heading=deck,angle
                     body.elevation=lane_height(ax,az,angle,deck) if moved and lane_height else py
                     if native_space:
@@ -1673,6 +1704,7 @@ class Traffic:
                         if who in owners and peer in self.cars and peer[0]!=direction and abs(self.cars[peer][1])<.35:
                             self.turn_blockers[peer]=who
                         body=previous[key]
+                        body.lane_pose=None
                         px,pz,angle=body.x,body.z,body.heading
                         last=self.cars[key][0]
                         active[key]=(last,0.,True)

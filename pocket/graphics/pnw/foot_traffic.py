@@ -98,6 +98,42 @@ def destination_paths(path,tx,tz):
     return tuple(routes)
 
 
+# The high bit marks an outdoor walking trip independently of the weather.
+# Keep the same identity for collision tracking when a shower starts or ends.
+OUTDOOR_WALKER=1<<17
+WALK_RANGE=135.
+
+
+class WalkingRoutes(tuple):
+    """Build on the scenery worker. A frame only visits routes near its cell."""
+    CELL=192
+
+    def __new__(cls,routes):
+        result=super().__new__(cls,routes)
+        cells={}
+        long_routes=[]
+        for route in result:
+            line=route[1]
+            # Include the lateral walking offset. Bound entire polylines,
+            # including long segments with both ends outside the view.
+            xs,zs=zip(*line)
+            margin=WALK_RANGE+1
+            left,right=math.floor((min(xs)-margin)/cls.CELL),math.floor((max(xs)+margin)/cls.CELL)
+            near,far=math.floor((min(zs)-margin)/cls.CELL),math.floor((max(zs)+margin)/cls.CELL)
+            if (right-left+1)*(far-near+1)>64:
+                long_routes.append(route)
+                continue
+            for i in range(left,right+1):
+                for j in range(near,far+1):cells.setdefault((i,j),[]).append(route)
+        result.cells={key:tuple(rows) for key,rows in cells.items()}
+        result.long_routes=tuple(long_routes)
+        return result
+
+    def nearby(self,x,z):
+        cell=math.floor(x/self.CELL),math.floor(z/self.CELL)
+        return self.cells.get(cell,())+self.long_routes
+
+
 @lru_cache(maxsize=12)
 def neighborhood_routes(path,cx,cz):
     candidates={}
@@ -107,13 +143,14 @@ def neighborhood_routes(path,cx,cz):
                 if way%7 or kind in ('crossing','rail','cycleway') or way in candidates:continue
                 candidates[way]=points
     trips=tuple((way,*journey(path,way,points)) for way,points in candidates.items())
-    return trips+tuple(route for i in range(cx-1,cx+2) for j in range(cz-1,cz+2)
-                      for route in destination_paths(path,i,j))
+    return WalkingRoutes(trips+tuple(route for i in range(cx-1,cx+2) for j in range(cz-1,cz+2)
+                      for route in destination_paths(path,i,j)))
 
 
 def actors(x,z,age,ground,path=None,routes=None,sailing=None):
     from pnw.market_life import shopper
     if routes is None:routes=neighborhood_routes(path,math.floor(x/512),math.floor(z/512))
+    if isinstance(routes,WalkingRoutes):routes=routes.nearby(x,z)
     walkers=[]
     for way,line,ends,*wave in routes:
         if way<0 and (max(line[0][0],line[-1][0])<x-136 or min(line[0][0],line[-1][0])>x+136
@@ -158,11 +195,11 @@ def actors(x,z,age,ground,path=None,routes=None,sailing=None):
         u+=dx*(at-ends[k])+offset*dz
         v+=dz*(at-ends[k])-offset*dx
         distance=math.hypot(u-x,v-z)
-        if distance>135:continue
+        if distance>WALK_RANGE:continue
         pose=12.5 if progress>=length else progress*12/1.35%12
         heading=math.degrees(math.atan2(direction*dx,direction*dz))+180*turn
         walkers.append((distance,way,u,v,heading,pose))
-    return [(0,u,ground(u,v),v,heading,pose,shopper('footway',way))
+    return [(0,u,ground(u,v),v,heading,pose,OUTDOOR_WALKER|shopper('footway',way))
             for _,way,u,v,heading,pose in sorted(walkers)[:28]]
 
 

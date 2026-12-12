@@ -945,6 +945,17 @@ static void river_hiker_band(float bottom,float top,float base,float rim,float r
 
 #include "fleet_surface.h"
 #include "quad_tree.h"
+static int scene_instancing(struct gpu_scene *s){
+ if(!s->draw_instances || !s->attribute_divisor){
+  if(!SDL_GL_ExtensionSupported("GL_ARB_instanced_arrays"))return 0;
+  s->draw_instances=SDL_GL_GetProcAddress("glDrawArraysInstanced");
+  if(!s->draw_instances)s->draw_instances=SDL_GL_GetProcAddress("glDrawArraysInstancedARB");
+  s->attribute_divisor=SDL_GL_GetProcAddress("glVertexAttribDivisor");
+  if(!s->attribute_divisor)s->attribute_divisor=SDL_GL_GetProcAddress("glVertexAttribDivisorARB");
+  if(!s->draw_instances || !s->attribute_divisor)return 0;
+ }
+ return 1;
+}
 #include "market_life.h"
 
 /* Pilot-relative equipment pass. The central view stays open for navigation. */
@@ -1007,14 +1018,7 @@ int pocket_scene_crowns(void *ptr,const float *pine,unsigned np,const float *pin
  struct gpu_scene *s=ptr;
  s->crowns[0].count=s->crowns[1].count=0;
  if(!a && !b)return 0;
- if(!s->draw_instances || !s->attribute_divisor){
-  if(!SDL_GL_ExtensionSupported("GL_ARB_instanced_arrays"))return 1;
-  s->draw_instances=SDL_GL_GetProcAddress("glDrawArraysInstanced");
-  if(!s->draw_instances)s->draw_instances=SDL_GL_GetProcAddress("glDrawArraysInstancedARB");
-  s->attribute_divisor=SDL_GL_GetProcAddress("glVertexAttribDivisor");
-  if(!s->attribute_divisor)s->attribute_divisor=SDL_GL_GetProcAddress("glVertexAttribDivisorARB");
-  if(!s->draw_instances || !s->attribute_divisor)return 1;
- }
+ if(!scene_instancing(s))return 1;
  GLint saved;glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&saved);
  for(int i=0;i<2;i++){
   struct crown_batch *batch=&s->crowns[i];

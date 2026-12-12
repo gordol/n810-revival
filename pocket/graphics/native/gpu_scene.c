@@ -70,6 +70,9 @@ struct gpu_scene {
  unsigned short sea_columns[16]; /* Occupied 8 km cells in each regional mask row. */
  GLuint ground_maps[2];
  GLuint quad_tree,quad_textures[2];unsigned quad_wood,quad_cards;
+ GLuint traffic_program,traffic_buffers[2];
+ int traffic_fallback;
+ uint64_t traffic_batches,traffic_panels;
  GLuint vehicle_mesh[15];unsigned vehicle_groups[15][29];
  GLuint snack_mesh[2]; GLsizei snack_count[2];
  GLuint car_mirror[3];
@@ -645,6 +648,9 @@ void pocket_scene_rainier_release(void *ptr){
  glDeleteBuffers(1,&s->quad_tree);s->quad_tree=0;
  glDeleteTextures(2,s->quad_textures);memset(s->quad_textures,0,sizeof(s->quad_textures));
  glDeleteTextures(1,&s->market_materials);s->market_materials=0;
+ if(s->traffic_program)glDeleteProgram(s->traffic_program);
+ glDeleteBuffers(2,s->traffic_buffers);memset(s->traffic_buffers,0,sizeof s->traffic_buffers);
+ s->traffic_program=s->traffic_fallback=0;s->traffic_batches=s->traffic_panels=0;
  glDeleteBuffers(sizeof(s->vehicle_mesh)/sizeof(*s->vehicle_mesh),s->vehicle_mesh);memset(s->vehicle_mesh,0,sizeof(s->vehicle_mesh));
  glDeleteBuffers(2,s->snack_mesh);memset(s->snack_mesh,0,sizeof(s->snack_mesh));
  glDeleteTextures(3,s->car_mirror);

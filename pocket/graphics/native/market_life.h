@@ -942,9 +942,104 @@ static void freight_nose(void){
  glEnd();
 }
 
+/* Distant cars share one five-sided panel. Stream just its affine
+ * transform and tint. Near vehicles still use the articulated meshes. */
+struct traffic_batch {
+ float origin[3],axes[3][3];
+ unsigned count;
+ float panels[96*8][4][4]; /* up to eight panels per market actor */
+};
+
+uint64_t pocket_scene_traffic_batches(void *ptr){return ((struct gpu_scene *)ptr)->traffic_batches;}
+uint64_t pocket_scene_traffic_panels(void *ptr){return ((struct gpu_scene *)ptr)->traffic_panels;}
+
+static int traffic_program_ready(struct gpu_scene *s){
+ if(s->traffic_program)return 1;
+ if(s->traffic_fallback)return 0;
+ s->traffic_fallback=1;
+ if(!scene_instancing(s))return 0;
+ const char *vs="#version 120\n attribute vec4 colX,colY,colZ,offset;varying vec3 tint;"
+  "void main(){vec3 p=mat3(colX.xyz,colY.xyz,colZ.xyz)*gl_Vertex.xyz+offset.xyz;"
+  "gl_Position=gl_ModelViewProjectionMatrix*vec4(p,1.);tint=vec3(colX.w,colY.w,colZ.w)*gl_Vertex.w;}";
+ const char *fs="#version 120\n varying vec3 tint;void main(){gl_FragColor=vec4(tint,1.);}";
+ GLuint v=wildlife_shader(GL_VERTEX_SHADER,vs);if(!v)return 0;
+ GLuint f=wildlife_shader(GL_FRAGMENT_SHADER,fs);if(!f){glDeleteShader(v);return 0;}
+ GLuint program=glCreateProgram();glAttachShader(program,v);glAttachShader(program,f);
+ glBindAttribLocation(program,4,"colX");glBindAttribLocation(program,5,"colY");
+ glBindAttribLocation(program,6,"colZ");glBindAttribLocation(program,7,"offset");
+ glLinkProgram(program);glDeleteShader(v);glDeleteShader(f);
+ GLint ok;glGetProgramiv(program,GL_LINK_STATUS,&ok);
+ if(!ok){glDeleteProgram(program);return 0;}
+ static const float box[][4]={
+  {-1,0,-1,.84f},{-1,1,-1,.84f},{-1,1,1,.84f},{-1,0,1,.84f},
+  {-1,0,-1,.94f},{1,0,-1,.94f},{1,1,-1,.94f},{-1,1,-1,.94f},
+  {1,0,-1,.84f},{1,1,-1,.84f},{1,1,1,.84f},{1,0,1,.84f},
+  {-1,0,1,.94f},{1,0,1,.94f},{1,1,1,.94f},{-1,1,1,.94f},
+  {-1,1,-1,1},{1,1,-1,1},{1,1,1,1},{-1,1,1,1}
+ };
+ GLint saved;glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&saved);
+ glGenBuffers(2,s->traffic_buffers);
+ glBindBuffer(GL_ARRAY_BUFFER,s->traffic_buffers[0]);
+ glBufferData(GL_ARRAY_BUFFER,sizeof box,box,GL_STATIC_DRAW);
+ GLint box_bytes=0,bytes=0;
+ glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&box_bytes);
+ glBindBuffer(GL_ARRAY_BUFFER,s->traffic_buffers[1]);
+ glBufferData(GL_ARRAY_BUFFER,sizeof(((struct traffic_batch *)0)->panels),NULL,GL_STREAM_DRAW);
+ glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&bytes);
+ glBindBuffer(GL_ARRAY_BUFFER,saved);
+ if(box_bytes!=(GLint)sizeof box || bytes!=(GLint)sizeof(((struct traffic_batch *)0)->panels)){
+  glDeleteBuffers(2,s->traffic_buffers);memset(s->traffic_buffers,0,sizeof s->traffic_buffers);
+  glDeleteProgram(program);return 0;
+ }
+ s->traffic_program=program;s->traffic_fallback=0;
+ return 1;
+}
+
+static void traffic_frame(struct traffic_batch *batch,const float *p,float x,float y,float z){
+ /* Same yaw, grade and crossfall as the fixed-function vehicle transform. */
+ float yaw=p[4]*.017453293f,s=sinf(yaw),c=cosf(yaw);
+ float grade=(int)p[0]==12?p[7]:p[7]*s+p[8]*c;
+ float pitch=-atanf(fminf(.85f,fmaxf(-.85f,grade)));
+ float roll=(int)p[0]==12?0.f:atanf(p[7]*c-p[8]*s);
+ float a=cosf(pitch),b=sinf(pitch),u=cosf(roll),v=sinf(roll);
+ float axes[3][3]={{c*u+s*b*v,a*v,-s*u+c*b*v},{-c*v+s*b*u,a*u,s*v+c*b*u},{s*a,-b,c*a}};
+ memcpy(batch->axes,axes,sizeof axes);
+ batch->origin[0]=p[1]-x;batch->origin[1]=p[2]-y;batch->origin[2]=p[3]-z;
+}
+
+static void traffic_panel(struct traffic_batch *batch,float x,float y,float z,float w,float h,float d,float r,float g,float b){
+ if(!batch){panel_faces(x,y,z,w,h,d,r,g,b);return;}
+ float (*out)[4]=batch->panels[batch->count++];
+ for(int k=0;k<3;k++){
+  float a=batch->axes[0][k],m=batch->axes[1][k],n=batch->axes[2][k];
+  out[0][k]=w*a;out[1][k]=h*m;out[2][k]=d*n;
+  out[3][k]=batch->origin[k]+x*a+y*m+z*n;
+ }
+ out[0][3]=r;out[1][3]=g;out[2][3]=b;out[3][3]=1;
+}
+
+static void draw_traffic_batch(struct gpu_scene *s,const struct traffic_batch *batch){
+ if(!batch->count)return;
+ glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+ glUseProgram(s->traffic_program);
+ glDisableClientState(GL_COLOR_ARRAY);glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+ glBindBuffer(GL_ARRAY_BUFFER,s->traffic_buffers[0]);
+ glEnableClientState(GL_VERTEX_ARRAY);glVertexPointer(4,GL_FLOAT,0,0);
+ glBindBuffer(GL_ARRAY_BUFFER,s->traffic_buffers[1]);
+ glBufferSubData(GL_ARRAY_BUFFER,0,batch->count*sizeof batch->panels[0],batch->panels);
+ for(int k=0;k<4;k++){
+  glVertexAttribPointer(4+k,4,GL_FLOAT,GL_FALSE,sizeof batch->panels[0],(const void *)(k*4*sizeof(float)));
+  glEnableVertexAttribArray(4+k);s->attribute_divisor(4+k,1);
+ }
+ s->draw_instances(GL_QUADS,0,20,batch->count);
+ s->traffic_batches++;s->traffic_panels+=batch->count;
+ for(int k=4;k<8;k++){s->attribute_divisor(k,0);glDisableVertexAttribArray(k);}
+ glUseProgram(0);glPopClientAttrib();
+}
+
 /* At small projected sizes retain the roofline, chassis and lamps
  * without submitting the individual wheel and trim meshes. */
-static void distant_car(int kind,unsigned paint,int lamps,float day){
+static void distant_car(struct traffic_batch *batch,int kind,unsigned paint,int lamps,float day){
  const float *color=fleet_paint[paint%32%10];
  float light=.26f+.74f*day;
  float r=color[0]*light,g=color[1]*light,b=color[2]*light;
@@ -952,49 +1047,74 @@ static void distant_car(int kind,unsigned paint,int lamps,float day){
  float roof=kind==10?1.2f:tall?1.85f:1.53f;
  float length=tall?2.55f:2.22f;
  float belt=roof*.62f;
- glBegin(GL_QUADS);
- panel_faces(0,.04f,0,.90f,.27f,length*.82f,.042f,.045f,.05f);
- panel_faces(0,.27f,0,.95f,belt-.27f,length,r,g,b);
- panel_faces(0,belt,-.21f,.82f,roof-belt-.08f,tall?1.68f:1.30f,.11f*light,.18f*light,.23f*light);
- panel_faces(0,roof-.08f,-.21f,.8f,.08f,tall?1.59f:1.18f,r,g,b);
+ if(!batch)glBegin(GL_QUADS);
+ traffic_panel(batch,0,.04f,0,.90f,.27f,length*.82f,.042f,.045f,.05f);
+ traffic_panel(batch,0,.27f,0,.95f,belt-.27f,length,r,g,b);
+ traffic_panel(batch,0,belt,-.21f,.82f,roof-belt-.08f,tall?1.68f:1.30f,.11f*light,.18f*light,.23f*light);
+ traffic_panel(batch,0,roof-.08f,-.21f,.8f,.08f,tall?1.59f:1.18f,r,g,b);
  for(int side=-1;side<=1;side+=2){
   int flash=lamps&(side<0?4:8);
   float red=flash||(lamps&1)?1.f:(lamps&2)?.8f:.48f;
   float front=flash||(lamps&2)?1.f:.55f;
-  panel_faces(side*.67f,belt-.21f,-length,.21f,.15f,.035f,red,flash?.55f:.03f,.02f);
-  panel_faces(side*.67f,belt-.21f,length,.21f,.15f,.035f,front,flash?.55f:front*.94f,flash?.02f:front*.80f);
+  traffic_panel(batch,side*.67f,belt-.21f,-length,.21f,.15f,.035f,red,flash?.55f:.03f,.02f);
+  traffic_panel(batch,side*.67f,belt-.21f,length,.21f,.15f,.035f,front,flash?.55f:front*.94f,flash?.02f:front*.80f);
  }
- glEnd();
+ if(!batch)glEnd();
 }
 
 /* Vans and heavy vehicles can be only a few pixels wide, especially in
  * a mirror. Keep their full-length silhouettes, glazing and lamp positions. */
-static void distant_commercial(int kind,unsigned paint,int lamps,float day){
+static void distant_commercial(struct traffic_batch *batch,int kind,unsigned paint,int lamps,float day){
  int van=kind==5,bus=kind==11;
  const float *color=fleet_paint[paint%32%10];
  float light=.26f+.74f*day;
  float width=van?1.f:1.24f,tail=van?2.8f:bus?5.8f:7.8f,nose=kind==12?7.45f:tail;
- glBegin(GL_QUADS);
- panel_faces(0,.04f,0,width*.88f,.42f,tail*.86f,.042f,.045f,.05f);
+ if(!batch)glBegin(GL_QUADS);
+ traffic_panel(batch,0,.04f,0,width*.88f,.42f,tail*.86f,.042f,.045f,.05f);
  if(kind==12){
-  panel_faces(0,.46f,5.7f,width,2.9f,1.75f,color[0]*light,color[1]*light,color[2]*light);
-  panel_faces(0,.94f,-2.12f,1.28f,3.13f,5.68f,.74f*light,.75f*light,.72f*light);
+  traffic_panel(batch,0,.46f,5.7f,width,2.9f,1.75f,color[0]*light,color[1]*light,color[2]*light);
+  traffic_panel(batch,0,.94f,-2.12f,1.28f,3.13f,5.68f,.74f*light,.75f*light,.72f*light);
  }else{
-  panel_faces(0,.38f,0,width,van?2.12f:2.68f,tail,color[0]*light,color[1]*light,color[2]*light);
-  if(bus)panel_faces(0,1.62f,0,width+.02f,1.12f,5.45f,.15f*light,.24f*light,.27f*light);
+  traffic_panel(batch,0,.38f,0,width,van?2.12f:2.68f,tail,color[0]*light,color[1]*light,color[2]*light);
+  if(bus)traffic_panel(batch,0,1.62f,0,width+.02f,1.12f,5.45f,.15f*light,.24f*light,.27f*light);
  }
- panel_faces(0,van?1.25f:1.59f,nose+.01f,width*.88f,van?.94f:1.2f,.025f,.13f*light,.20f*light,.23f*light);
+ traffic_panel(batch,0,van?1.25f:1.59f,nose+.01f,width*.88f,van?.94f:1.2f,.025f,.13f*light,.20f*light,.23f*light);
  for(int side=-1;side<=1;side+=2){
   int flash=lamps&(side<0?4:8);
   float front=flash||(lamps&2)?1.f:.55f;
-  panel_faces(side*width*.77f,.79f,nose+.04f,.19f,.14f,.025f,front,flash?.55f:front*.94f,flash?.02f:front*.80f);
-  panel_faces(side*width*.77f,.98f,-tail-.03f,.17f,.14f,.025f,flash||(lamps&1)?1.f:.6f,flash?.55f:.035f,.025f);
+  traffic_panel(batch,side*width*.77f,.79f,nose+.04f,.19f,.14f,.025f,front,flash?.55f:front*.94f,flash?.02f:front*.80f);
+  traffic_panel(batch,side*width*.77f,.98f,-tail-.03f,.17f,.14f,.025f,flash||(lamps&1)?1.f:.6f,flash?.55f:.035f,.025f);
+ }
+ if(!batch)glEnd();
+}
+
+/* A shallow eight-rib canopy. The shaft follows the baked left-hand grip,
+ * while the canopy stays above the head through the walk cycle. */
+static void rain_umbrella(unsigned seed,float anchors[2][3],float day){
+ static const float cloth[][3]={{.69f,.09f,.08f},{.15f,.33f,.58f},{.14f,.16f,.20f},
+                                {.85f,.58f,.12f},{.15f,.39f,.32f},{.42f,.19f,.39f}};
+ static const float rim[][2]={{1,0},{.707f,.707f},{0,1},{-.707f,.707f},
+                              {-1,0},{-.707f,-.707f},{0,-1},{.707f,-.707f},{1,0}};
+ const float *dye=cloth[market_choice(seed,23,6)],*grip=anchors[0];
+ float x=grip[0]*.62f,z=grip[2]*.25f,top=anchors[1][1]+.56f;
+ glColor3f(.23f,.24f,.26f);
+ glBegin(GL_LINES);glVertex3fv(grip);glVertex3f(x,top+.045f,z);glEnd();
+ glBegin(GL_TRIANGLES);
+ for(int j=0;j<8;j++){
+  float light=(.34f+.66f*day)*(.87f+.13f*rim[j][0]);
+  float a=rim[j][0],b=rim[j][1],c=rim[j+1][0],d=rim[j+1][1];
+  glColor3f(dye[0]*light,dye[1]*light,dye[2]*light);
+  glVertex3f(x,top,z);glVertex3f(x+.34f*a,top-.08f,z+.34f*b);glVertex3f(x+.34f*c,top-.08f,z+.34f*d);
+  glColor3f(.76f*dye[0]*light,.76f*dye[1]*light,.76f*dye[2]*light);
+  glVertex3f(x+.34f*a,top-.08f,z+.34f*b);glVertex3f(x+.58f*a,top-.27f,z+.58f*b);glVertex3f(x+.58f*c,top-.27f,z+.58f*d);
+  glVertex3f(x+.34f*a,top-.08f,z+.34f*b);glVertex3f(x+.34f*c,top-.08f,z+.34f*d);glVertex3f(x+.58f*c,top-.27f,z+.58f*d);
  }
  glEnd();
 }
 
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
+ struct traffic_batch batch;batch.count=0;
  float leash_hand[3]={0.f,0.f,0.f};
  for(unsigned i=0;i<count;i++){
   const float *p=actors+9*i;
@@ -1088,6 +1208,9 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     leash_hand[0]=p[1]+dx;leash_hand[1]=p[2]+size*anchors[0][1]+p[7]*dx+p[8]*dz;leash_hand[2]=p[3]+dz;
    }
    if(kind==1 && !rig)fishmonger_apron();
+   if(kind==0 && (identity&(1u<<17)) && (weather==2 || weather==5) &&
+      !rig && pose<14.f && s->people[seed&1].program &&
+      market_choice(seed,22,4)<(weather==5?3u:2u))rain_umbrella(seed,anchors,day);
    if(!rig && kind==0 && (identity&32768u)){
     glPushMatrix();glTranslatef(anchors[0][0]+.19f,anchors[0][1]-1.06f,anchors[0][2]-.15f);
     market_flowers();glPopMatrix();
@@ -1194,8 +1317,11 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    if((sedan || commercial) && !active && !disabled && !((int)pose&16) &&
       range*(rich_light?13.f:22.f)>pixels){
-    if(commercial)distant_commercial(kind,paint,(int)pose,day);
-    else distant_car(kind,paint,(int)pose,day);
+    /* Preserve fixed-function fog and the original path on older GPUs. */
+    struct traffic_batch *stream=weather!=4 && traffic_program_ready(s)?&batch:NULL;
+    if(stream)traffic_frame(stream,p,eye_x,eye_y,eye_z);
+    if(commercial)distant_commercial(stream,kind,paint,(int)pose,day);
+    else distant_car(stream,kind,paint,(int)pose,day);
    }
    else if((disabled || paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door,travel);
    else if(kind==19)trail_bike(fork,0.f,travel);
@@ -1702,4 +1828,5 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   }
   glPopMatrix();
  }
+ draw_traffic_batch(s,&batch);
 }

@@ -48,6 +48,23 @@ class RegionalWalkwayTests(unittest.TestCase):
         journey.cache_clear()
         neighborhood_routes.cache_clear()
 
+    def test_index_matches_full_walks_at_cell_edges_and_on_long_routes(self):
+        from pnw.foot_traffic import WalkingRoutes,actors,OUTDOOR_WALKER
+        paths=[(n,((x,-40.),(x,40.)),(0.,80.)) for n,x in enumerate(range(-3000,3001,20))]
+        paths.extend(((600,((-9000.,15.),(9000.,15.)),(0.,18000.)),
+                      (601,((-470.,0.),(0.,0.),(-470.,80.)),(0.,470.,946.76)),
+                      (-4,((5.,0.),(70.,0.)),(0.,65.),())))
+        index=WalkingRoutes(paths)
+        self.assertLess(len(index.nearby(0.,0.)),len(paths)//4)
+        self.assertEqual(len(index.long_routes),1)
+        for x in (-192.01,-192.,-.01,0.,191.99,192.,3000.):
+            for age in (0.,38.,1000.):
+                def draw(routes):return actors(x,0.,age,lambda *_:0.,routes=routes)
+                walkers=draw(index)
+                self.assertEqual(walkers,draw(paths))
+                self.assertTrue(walkers)
+                self.assertTrue(all(p[6]&OUTDOOR_WALKER for p in walkers))
+
     def test_sidewalk_turn_keeps_the_walker_on_a_continuous_path(self):
         from pnw.foot_traffic import actors
         route=(0,((0,0),(23,0)),(0.,23.))

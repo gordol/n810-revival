@@ -82,6 +82,28 @@ class TrafficDriveTests(unittest.TestCase):
         view.traffic_bridges.lane_height.return_value=14.
         self.assertEqual(height(raised,3),14.)
 
+    def test_cached_lane_resamples_height_and_expires_on_new_geometry(self):
+        from pnw.vehicle_impact import Body
+        sim=traffic.Traffic()
+        key=(83,0,1)
+        sim.cars[key]=(20.,9.,False)
+        sim.bodies[key]=Body(0.,20.,0.,0.,9.,0.,1500.,2.,.95)
+        def prepare(path,extent):
+            x=0. if path.name=='old' else 4.
+            route=traffic.make_route([(x,0.),(x,500.)],lane_count=1)
+            return {83:route},{},[(83,route,[(0.,500.)])],frozenset([83])
+        def step(path,height):
+            sim.update(0.,20.,1.,100.,lane_height=lambda *_:height,scenery_path=Path(path))
+            return sim.bodies[key]
+        with (patch.object(traffic,'prepare_window',side_effect=prepare),
+              patch.object(traffic,'demand',return_value=0.)):
+            self.assertEqual(step('old',3.).x,0.)
+            with patch.object(traffic,'point',wraps=traffic.point) as sample:
+                self.assertEqual(step('old',7.).elevation,7.)
+                # Adaptive headlamps may still sample a separate point ahead.
+                self.assertFalse(any(call.args[1]==20. for call in sample.call_args_list))
+            self.assertEqual(step('new',8.).x,4.)
+
     def test_releasing_world_drops_old_traffic_while_new_roads_stream(self):
         from types import SimpleNamespace
         from pnw.scene import RainierView
