@@ -806,6 +806,7 @@ class Neighborhood:
         self.loaded_key=key
         # Road and building faces share corners. Scope the height cache to this
         # mesh so the next survey revision always starts from fresh samples.
+        elevation=ground
         ground=lru_cache(maxsize=1024)(ground)
         self.room=None
         self.escapes=[]
@@ -867,6 +868,8 @@ class Neighborhood:
         drawn=set()
         detail_limit=12000 if flight_local is not None else (180000 if airborne else 219000)
         path=self.scenery_path
+        from pnw.native_geometry import Pavement
+        pavement=Pavement(mesh,face,field,elevation,ground)
         # Give every nearby street priority over buildings and distant pavement.
         revision=path.stat().st_mtime_ns
         drawn_junctions=set()
@@ -924,10 +927,9 @@ class Neighborhood:
                                 cross=offset+edge/w
                                 corners.append((sx+(ex-sx)*f+(snx+(enx-snx)*f)*cross,
                                                 sz+(ez-sz)*f+(snz+(enz-snz)*f)*cross))
-                            for poly in pavement_faces(corners,field,road_patches):
-                                vs=[(u,ground(u,v)+.064,v) for u,v in poly]
-                                for k in range(1,len(vs)-1):
-                                    face((vs[0],vs[k],vs[k+1]),(.85,.70,.36) if yellow else (.85,.85,.8),0.)
+                            pavement.add(corners,2 if yellow else 1,road_patches)
+                    # The next segment checks its paint budget against the mesh.
+                    pavement.flush()
                 road_quads.append(((sx-snx,sz-snz),(ex-enx,ez-enz),(ex+enx,ez+enz),(sx+snx,sz+snz)))
             if flight_local is not None:
                 # Junction centers belong to the tile containing the node, even
@@ -941,11 +943,8 @@ class Neighborhood:
                     rim.extend(((u-ox,v-oz),(u+ox,v+oz)))
                 rim.sort(key=lambda q:math.atan2(q[1]-p[1],q[0]-p[0]))
                 road_quads.extend((p,q,r) for q,r in zip(rim,rim[1:]+rim[:1]))
-            for corners in road_quads:
-                for polygon in pavement_faces(corners,field,road_patches):
-                    vertices=[(u,ground(u,v)+.031,v) for u,v in polygon]
-                    for i in range(1,len(vertices)-1):
-                        face((vertices[0],vertices[i],vertices[i+1]),(.27,.28,.28),.249)
+            for corners in road_quads:pavement.add(corners,0,road_patches)
+            pavement.flush()
         def vertex_count():
             return len(mesh)//7
         sidewalk_limit=min(10000,vertex_count()+6000) if flight_local is not None else min(148000,vertex_count()+54000)

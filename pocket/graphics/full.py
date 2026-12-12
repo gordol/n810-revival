@@ -45,6 +45,8 @@ class Platform:
      return original_rainier(host,**options)
     sys.path.insert(0,str(HERE.parent/'shell/apps/landscape-lab'))
     from pnw.scene import RainierView
+    from pnw import native_geometry
+    native_geometry.configure(ctx.lib)
     view=RainierView(host);owner=original_rainier(host,pixel_scene=view,**options)
     view.pause_owner=owner;view.app_context=options.get('app_context')
     owner.yaw=0.;owner.pitch=-.14

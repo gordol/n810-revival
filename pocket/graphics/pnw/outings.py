@@ -404,16 +404,22 @@ def survey_photo_vertices(field, raw, np):
 
 
 def terrain_grid_mesh(field, raw, aerial, region, *, photo=False, indexed=False,buffer_type=array):
+    from pnw.native_geometry import terrain
     nx,nz=field.nx,field.nz
+    child=getattr(field,'survey',None) or (getattr(field,'inset',None) if hasattr(field,'covered') else None)
+    land_material = .974 if region=='hoh' else .197
+    if indexed or not child:
+        land=.219 if photo else .216 if aerial is not None else land_material
+        palette=(*_WATER_COLOR,.219 if photo else .20,*_SNOW_COLOR,land,*_LAND_COLOR,land)
+        packed=terrain(field,raw,palette,indexed,buffer_type)
+        if packed is not None:return packed
     if indexed and photo:
         try:import numpy as np
         except ImportError:pass
         else:return survey_photo_vertices(field,raw,np)
     d=field.dx
     mesh=buffer_type('f')
-    child=getattr(field,'survey',None) or (getattr(field,'inset',None) if hasattr(field,'covered') else None)
     if child:left,bottom,right,top=field.covered
-    land_material = .974 if region=='hoh' else .197
     rows=[]
     for j in range(nz):
         row=[]

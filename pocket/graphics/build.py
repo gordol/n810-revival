@@ -48,7 +48,7 @@ def main():
     # Native scenes share explicit target completion; no source-text draw injection.
     (OUT/'renderer.c').write_text(combined)
     subprocess.run([*cc,*flags,'-DPOCKET_DESKTOP_GL','-DPOCKET_NATIVE_GAME','-I'+str(HERE/'native'),'-I'+str(OUT),str(OUT/'renderer.c'),*sdl,*gl,'-lm','-o',str(OUT/'renderer.so')],check=True)
-    subprocess.run([*cc,*flags,'-I'+str(HERE/'native'),str(HERE/'native/desktop_input.c'),*([str(HERE/'native/native_text.m'),'-framework','CoreText','-framework','CoreGraphics','-framework','CoreFoundation'] if mac else []),*sdl,*gl,'-lm','-o',str(OUT/'window.so')],check=True)
+    subprocess.run([*cc,*flags,'-I'+str(HERE/'native'),str(HERE/'native/desktop_input.c'),str(HERE/'native/terrain_mesh.c'),*([str(HERE/'native/native_text.m'),'-framework','CoreText','-framework','CoreGraphics','-framework','CoreFoundation'] if mac else []),*sdl,*gl,'-lm','-o',str(OUT/'window.so')],check=True)
     room=OUT/'room-pixels.so'
     if room.is_symlink():room.unlink()
     elif room.exists():room.unlink()

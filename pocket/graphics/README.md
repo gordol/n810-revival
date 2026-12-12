@@ -146,6 +146,14 @@ run the following. Recording ends when the car stops at the far exit. Closing th
 make terrain-profile EXTRA="--mode survey --route sr99-northbound --autopilot --trace /tmp/sr99-drive.json"
 ```
 
+The graphical frontend builds regular terrain, survey grids and regional
+road surfaces in C. The scenery worker uses the same elevation snapshot as
+the Python path and submits packed vertices in the original draw order.
+Custom surfaces, roads crossing survey boundaries and oversized batches use
+the Python path. To compare the two on the same route and settings, prefix
+the launch command with `POCKET_NATIVE_GEOMETRY=0`. This setting requires
+no rebuild and leaves the OpenGL renderer enabled.
+
 For a repeatable surface comparison across builds, run the following on the same machine with the same scenery pack and window size. The replay moves one metre per frame along the Market delivery route, skips the first 25 frame intervals and measures the next 120. Run several passes to see how much the streaming timings vary.
 
 ```sh

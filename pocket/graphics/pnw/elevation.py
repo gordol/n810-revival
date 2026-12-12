@@ -70,6 +70,7 @@ class Elevation:
                 for j in range(floor((cz-half)/8192),floor((cz+half)/8192)+1):
                     cells.setdefault((i,j),[]).append(patch)
 
+        self.regions=tuple(detail)
         road=getattr(base,'road_surface',None)
         def grid_at(x,z):
             if road is not None and road.contains(x,z):return road
