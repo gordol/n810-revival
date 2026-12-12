@@ -91,6 +91,14 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate
         from pnw.regional_scenery import Neighborhood
         survey=horizon.departure_surface(field) if horizon else Elevation(field)
         neighborhood=Neighborhood.prepare_drive(x,z,survey,field,bridges)
+    elif outing in market_visit.DESTINATIONS.values():
+        # Build the pedestrian mesh and obstacle index on the outing loader.
+        # The render thread checks the actual arrival cell and survey at handoff.
+        from pnw.regional_scenery import Neighborhood,database_path
+        source=getattr(field,'scenery_path',None) or database_path()
+        x,z=market_visit.arrival(outing,source)[:2]
+        cell=math.floor(x/512),math.floor(z/512),False
+        neighborhood=Neighborhood.prepare_drive(x,z,Elevation(field),field,bridges,walk=(source,cell,None))
     walls=StreetObstacles(mesh,solid_vertices)
     if trip:
         from pnw.vehicle_impact import vehicle_wall_contacts
@@ -2726,7 +2734,7 @@ class RainierView:
                     self.traffic_bridges,self.street_walls=bridges,walls
                     if first_drive:
                         from pnw.regional_scenery import Neighborhood
-                        self.neighborhood=Neighborhood(first_drive)
+                        self.neighborhood=Neighborhood(first_drive,source=getattr(world[0],'scenery_path',None))
                     if bridges:bridges.live_height=self.terrain_height
                     if walls:walls.height_offset=self.baked_offset
                 arrived=True
@@ -3574,8 +3582,10 @@ class RainierView:
                     heading+=math.atan2(mover.side_speed,speed)
                     speed=math.hypot(mover.side_speed,speed)
                 stand,prepared_walls=self.neighborhood.drive(x,z,heading,speed,terrain,field,self.traffic_bridges,airborne=airborne)
+            elif self.on_city_foot():
+                stand,prepared_walls=self.neighborhood.walk(x,z,terrain,field,self.traffic_bridges)
             else:
-                stand=self.neighborhood.update(x,z,terrain,bool(airborne),field,self.on_city_foot(),self.traffic_bridges)
+                stand=self.neighborhood.update(x,z,terrain,bool(airborne),field,False,self.traffic_bridges)
             previous=self.elevation
             if not deep and stand is not None:self.neighborhood.bore_active=None
             if not enclosed and not self.neighborhood.bore_active:self.present_flight_elevation(ctx)

@@ -963,6 +963,37 @@ static void flight_sail_vertex(int powered,float u,float chord,float puff,float 
  * the same buffer, with position/height and rotated radius/skirt/colour. */
 uint64_t pocket_scene_crown_draws(void *ptr){return ((struct gpu_scene *)ptr)->crown_draws;}
 
+/* Instances arrive grouped by woodland. Build conservative bounds once
+ * per upload and reuse them for the front and rear cameras. */
+enum { CROWN_GROUP=64 };
+static void crown_bounds(struct crown_batch *batch,const float *shape,const float *sites,unsigned n){
+ free(batch->bounds);
+ batch->bounds=calloc((n+CROWN_GROUP-1)/CROWN_GROUP,sizeof(*batch->bounds));
+ if(!batch->bounds)return; /* Still draw the full buffer under memory pressure. */
+ float radius=0,height=0;
+ for(unsigned i=0;i<batch->vertices;i++,shape+=7){
+  radius=fmaxf(radius,hypotf(shape[0],shape[2]));
+  height=fmaxf(height,fabsf(shape[1]));
+ }
+ for(unsigned first=0;first<n;first+=CROWN_GROUP){
+  struct river_bounds *b=batch->bounds+first/CROWN_GROUP;
+  float lo[3]={sites[0],sites[1],sites[2]},hi[3]={lo[0],lo[1],lo[2]};
+  for(unsigned j=first;j<n && j<first+CROWN_GROUP;j++,sites+=8){
+   float r=radius*hypotf(sites[4],sites[5]);
+   float h=fabsf(sites[3])*fmaxf(height,fabsf(sites[6]));
+   for(int a=0;a<3;a++){
+    float extent=a==1?h:r;
+    lo[a]=fminf(lo[a],sites[a]-extent);
+    hi[a]=fmaxf(hi[a],sites[a]+extent);
+   }
+  }
+  for(int a=0;a<3;a++){
+   b->center[a]=(lo[a]+hi[a])*.5f;
+   b->extent[a]=(hi[a]-lo[a])*.5f+.5f; /* wind and regional coordinate rounding */
+  }
+ }
+}
+
 int pocket_scene_crowns(void *ptr,const float *pine,unsigned np,const float *pines,unsigned a,
                         const float *leaf,unsigned nl,const float *leaves,unsigned b){
  struct gpu_scene *s=ptr;
@@ -991,6 +1022,7 @@ int pocket_scene_crowns(void *ptr,const float *pine,unsigned np,const float *pin
   glBufferSubData(GL_ARRAY_BUFFER,0,offset,i?leaf:pine);
   glBufferSubData(GL_ARRAY_BUFFER,offset,bytes-offset,i?leaves:pines);
   batch->vertices=v;
+  crown_bounds(batch,i?leaf:pine,i?leaves:pines,n);
  }
  glBindBuffer(GL_ARRAY_BUFFER,saved);
  s->crowns[0].count=a;s->crowns[1].count=b;
@@ -1000,7 +1032,7 @@ fallback:
  return 1;
 }
 
-static void draw_crowns(struct gpu_scene *s){
+static void draw_crowns(struct gpu_scene *s,const struct river_frustum *view){
  if(!s->crowns[0].count && !s->crowns[1].count)return;
  GLint pass=glGetUniformLocation(s->rainier_program,"crownPass");
  glUniform1i(pass,1);
@@ -1011,12 +1043,23 @@ static void draw_crowns(struct gpu_scene *s){
   glBindBuffer(GL_ARRAY_BUFFER,batch->buffer);
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
-  for(int j=0;j<2;j++){
-   size_t offset=(7*batch->vertices+j*4)*sizeof(float);
-   glVertexAttribPointer(6+j,4,GL_FLOAT,GL_FALSE,8*sizeof(float),(const void *)offset);
+  /* Merge adjacent visible groups so a wide view still costs one draw. */
+  unsigned first=0;
+  for(unsigned end=0;;end+=CROWN_GROUP){
+   int last=end>=batch->count;
+   if(!last && (!batch->bounds || !river_outside_view(view,batch->bounds+end/CROWN_GROUP,0)))continue;
+   unsigned limit=last?batch->count:end;
+   if(first<limit){
+    for(int j=0;j<2;j++){
+     size_t offset=(7*batch->vertices+8*first+j*4)*sizeof(float);
+     glVertexAttribPointer(6+j,4,GL_FLOAT,GL_FALSE,8*sizeof(float),(const void *)offset);
+    }
+    s->draw_instances(GL_TRIANGLES,0,batch->vertices,limit-first);
+    s->crown_draws++;
+   }
+   if(last)break;
+   first=end+CROWN_GROUP;
   }
-  s->draw_instances(GL_TRIANGLES,0,batch->vertices,batch->count);
-  s->crown_draws++;
  }
  for(int j=6;j<=7;j++){s->attribute_divisor(j,0);glDisableVertexAttribArray(j);}
  glUniform1i(pass,0);
@@ -2278,6 +2321,27 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  glClientActiveTexture(GL_TEXTURE1);glDisableClientState(GL_TEXTURE_COORD_ARRAY);glClientActiveTexture(GL_TEXTURE0);
  glUniform1i(fit_baked,0);
+ /* Draw the opaque street and building tiles first. Their depth rejects
+  * covered aerial imagery before the expensive ground shading. Keep
+  * the street surface on depth ties, including at the far plane. */
+ if(exterior && lens==-2)draw_crowns(s,&frustum);
+ if(grove_count && grove_count==s->rainier_grove_count){
+  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_grove);
+  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
+  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
+  river_draw_land(s->grove_blocks,0,grove_count,0,&frustum,0);
+  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
+ }
+ for(unsigned i=0;i<s->city_draw_count;i++){
+  struct city_tile *tile=&s->city_tiles[s->city_draw_slots[i]];
+  if(!tile->count || river_outside_view(&frustum,&tile->extent,0))continue;
+  glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
+  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
+  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
+  river_draw_land(tile->bounds,0,tile->count,0,&frustum,0);
+ }
+ glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
+ glDepthFunc(GL_LESS);
  int roadbed_visible=exterior && lens==-2 && s->roadbed_count && !river_outside_view(&frustum,&s->roadbed_bounds,0);
  /* A photo enclosing the entire bake also owns its base-pass pixels. Draw
   * the roadbed only for that photo and any finer partial overlaps. */
@@ -2350,22 +2414,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
  }
- if(exterior && lens==-2)draw_crowns(s);
- if(grove_count && grove_count==s->rainier_grove_count){
-  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_grove);
-  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
-  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
-  river_draw_land(s->grove_blocks,0,grove_count,0,&frustum,0);
-  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
- }
- for(unsigned i=0;i<s->city_draw_count;i++){
-  struct city_tile *tile=&s->city_tiles[s->city_draw_slots[i]];
-  if(!tile->count || river_outside_view(&frustum,&tile->extent,0))continue;
-  glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
-  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
-  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
-  river_draw_land(tile->bounds,0,tile->count,0,&frustum,0);
- }
+ glDepthFunc(GL_LEQUAL);
  /* Shade the visible sky after opaque scenery. The sky vertex branch
   * consumes clip coordinates directly, independent of the camera matrix. */
  glDepthRange(0.,1.);glUniform1i(sky_pass,1);

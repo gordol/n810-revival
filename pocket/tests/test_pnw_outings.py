@@ -494,6 +494,84 @@ class OutingTests(unittest.TestCase):
         self.assertEqual(restored,pyramid.levels)
         self.assertEqual([len(data) for data in restored],[192,48,12,3])
 
+    def test_walk_streams_room_and_discards_stale_survey_after_exit(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock,patch
+        from pnw.regional_scenery import Neighborhood
+        with patch('pnw.regional_scenery.sqlite3.connect'):
+            area=Neighborhood()
+        area.cell=(0,0,False)
+        area.loaded_key=(area.cell,())
+        area.loader=Mock()
+        area.loader.submit.side_effect=lambda *args,**kwargs:Future()
+        area.update=Mock(side_effect=AssertionError('render thread rebuilt streets'))
+        ground=Mock()
+        ground.cell_detail.return_value=((),(1,))
+        door=SimpleNamespace(x=510,z=20,contains=lambda x,z:False)
+        area.doors=[door]
+        def walk(x):return area.walk(x,20,ground,None,None)
+        self.assertEqual(walk(510),(None,None))
+        old=area.pending
+        self.assertTrue(old.set_running_or_notify_cancel())
+        self.assertEqual(walk(510),(None,None))
+        self.assertIs(area.pending,old)
+        self.assertIsNone(area.room)
+        old.set_result(('obsolete','walls',{'room':door}))
+        ground.cell_detail.return_value=((),(2,))
+        self.assertEqual(walk(510),(None,None))
+        self.assertIsNone(area.room)
+        area.pending.set_result(('shop','walls',dict(room=door,walking_detail=True,loaded_key=(area.cell,(2,)))))
+        self.assertEqual(walk(510),('shop','walls'))
+        self.assertIs(area.room,door)
+        # Crossing the tile seam inside the storefront buffer keeps the shop.
+        self.assertEqual(walk(514),(None,None))
+        self.assertIsNone(area.pending)
+        self.assertEqual(walk(560),(None,None))
+        old=area.pending
+        area.drive(560,20,0,0,ground,None,None)
+        self.assertTrue(old.cancelled())
+        self.assertEqual(area.pending_cell,(1,0,False))
+
+    def test_walk_consumes_prepared_arrival_once_and_rebuilds_when_boarding(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock,patch
+        from pnw.regional_scenery import Neighborhood
+        cell=(0,0,False)
+        first=('foot','walls',dict(cell=cell,loaded_key=(cell,()),walking_detail=True))
+        with patch('pnw.regional_scenery.sqlite3.connect'):
+            area=Neighborhood(first)
+        area.loader=Mock()
+        area.loader.submit.side_effect=lambda *args,**kwargs:Future()
+        area.update=Mock(side_effect=AssertionError('duplicate arrival build'))
+        self.assertEqual(area.walk(20,20,None,None,None),('foot','walls'))
+        self.assertEqual(area.walk(20,20,None,None,None),(None,None))
+        self.assertEqual(area.drive(20,20,0,0,None,None,None),(None,None))
+        self.assertEqual(area.loaded_key,(cell,()))
+        self.assertTrue(area.walking_detail)
+        area.pending.set_result(('car','walls',dict(cell=cell,walking_detail=False)))
+        self.assertEqual(area.drive(20,20,0,0,None,None,None),('car','walls'))
+        self.assertFalse(area.walking_detail)
+        area.loader.submit.assert_called_once()
+
+    def test_walk_cell_worker_builds_collision_snapshot_from_bundled_pack(self):
+        from pnw import front_street,town_walk
+        from pnw.regional_scenery import Neighborhood
+        field=town_walk.world('leavenworth')[0]
+        area=Neighborhood(source=field.scenery_path)
+        self.addCleanup(area.close)
+        gx,gz=front_street.GAZEBO
+        area.cell=(math.floor(gx/512),math.floor(gz/512),False)
+        area.loaded_key=area.cell,()
+        def walk():return area.walk(gx,gz,lambda x,z:356.,field,None)
+        self.assertEqual(walk(),(None,None))
+        area.pending.result(timeout=30)
+        mesh,walls=walk()
+        self.assertTrue(mesh)
+        self.assertTrue(area.walking_detail)
+        self.assertAlmostEqual(walls.roof_height(gx,gz,ceiling=358.),356.14,places=2)
+        self.assertEqual(walk(),(None,None))
+        self.assertIsNone(area.pending)
+
     def test_drive_jump_replaces_obsolete_prefetch_off_thread(self):
         from concurrent.futures import Future
         from unittest.mock import Mock,patch

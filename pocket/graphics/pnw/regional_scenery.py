@@ -548,7 +548,7 @@ class Neighborhood:
         self.db=sqlite3.connect(f'{self.scenery_path.as_uri()}?mode=ro',uri=True)
         self.planting=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='planting'").fetchone()
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
-        self.loader=self.pending=self.pending_cell=None
+        self.loader=self.pending=self.pending_cell=self.pending_walk=None
         self.walking_detail=False
         self.flight_radius=3
         self.flight_detail=frozenset()
@@ -611,15 +611,16 @@ class Neighborhood:
         return tiles
 
     @staticmethod
-    def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None,tile_meshes=None,flight_radius=3,retained_detail=()):
+    def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None,tile_meshes=None,flight_radius=3,retained_detail=(),*,walk=None):
         from pnw.street_furniture import fence_colliders
         from pnw.vehicle_impact import StreetObstacles
-        staging=Neighborhood(source=getattr(field,'scenery_path',None))
+        staging=Neighborhood(source=walk[0] if walk else getattr(field,'scenery_path',None))
         try:
             if airborne and tile_meshes is not None:
                 mesh=staging.flight_cells(x,z,ground,field,bridges,obsolete,tile_meshes,flight_radius,retained_detail)
             else:
-                mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,obsolete=obsolete)
+                mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,
+                                    obsolete=obsolete,on_foot=bool(walk),target=walk[1:] if walk else None)
             if mesh is None or (obsolete and obsolete.is_set()):return None
             if airborne and tile_meshes is not None:
                 from pnw import foot_traffic
@@ -630,12 +631,51 @@ class Neighborhood:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
                 walls.include(tile.obstacles)
             state={k:getattr(staging,k) for k in ('loaded_key','cell','escapes','doors','room','places','signals','lamps','parking','wildlife','foot_routes','render_tiles')}
-            state.update(flight_radius=flight_radius,flight_detail=staging.flight_detail,walking_detail=False)
+            state.update(flight_radius=flight_radius,flight_detail=staging.flight_detail,walking_detail=staging.walking_detail)
             return mesh,walls,state
         finally:staging.close()
 
+    def cancel_pending(self):
+        if self.pending:
+            self.obsolete.set()
+            self.pending.cancel()
+        self.pending=self.pending_walk=None
+
+    def walk(self,x,z,ground,field,bridges):
+        """Keep geometry, collision and shop state live until a matching swap."""
+        from concurrent.futures import ThreadPoolExecutor
+        cell,room=self.walk_target(x,z)
+        detail=getattr(ground,'cell_detail',None)
+        key=cell,detail(*cell[:2])[1] if detail else ()
+        first,self.first_drive=self.first_drive,None
+        if first and first[2].get('walking_detail') and first[2]['loaded_key']==key:
+            mesh,walls,state=first
+            self.__dict__.update(state)
+            return mesh,walls
+        if not self.cell:
+            return self.update(x,z,ground,field=field,on_foot=True,bridges=bridges),None
+        if self.pending and self.pending_walk!=(key,room):
+            self.cancel_pending()
+        if self.walking_detail and self.loaded_key==key and self.room==room:
+            return None,None
+        if self.pending:
+            if not self.pending.done():return None,None
+            snapshot=self.pending.result()
+            self.pending=self.pending_walk=None
+            if snapshot:
+                mesh,walls,state=snapshot
+                self.__dict__.update(state)
+                return mesh,walls
+        if not self.loader:self.loader=ThreadPoolExecutor(max_workers=1,thread_name_prefix='city-scenery')
+        self.pending_walk=key,room
+        self.obsolete=Event()
+        self.pending=self.loader.submit(self.prepare_drive,x,z,ground,field,bridges,
+                                        obsolete=self.obsolete,walk=(self.scenery_path,cell,room))
+        return None,None
+
     def drive(self,x,z,heading,speed,ground,field,bridges,airborne=False):
         from concurrent.futures import ThreadPoolExecutor
+        if self.pending_walk:self.cancel_pending()
         # Publish a complete visual and collision snapshot together. Keep the
         # occupied neighborhood resident while the adjacent one is preparing.
         sn,cs=math.sin(heading),math.cos(heading)
@@ -656,7 +696,7 @@ class Neighborhood:
         here=tile_at((x,z))
         result=None,None
         first,self.first_drive=self.first_drive,None
-        if first and first[2]['loaded_key']==mesh_key(here):
+        if first and not first[2].get('walking_detail') and first[2]['loaded_key']==mesh_key(here):
             mesh,walls,state=first
             self.__dict__.update(state)
             result=mesh,walls
@@ -727,8 +767,11 @@ class Neighborhood:
         else:aim=ahead(3.) if tile_at(ahead(3.))!=here else ahead(14.)
         key=tile_at(aim)
         expand=airborne and self.flight_radius==1
-        if expand or self.loaded_key!=mesh_key(here):aim,key=(x,z),here
-        if expand or mesh_key(key)!=self.loaded_key:
+        # Preserve the resident survey key until the paired geometry and
+        # collision data arrive, even when boarding in the same cell.
+        replace=expand or self.walking_detail
+        if replace or self.loaded_key!=mesh_key(here):aim,key=(x,z),here
+        if replace or mesh_key(key)!=self.loaded_key:
             self.pending_key=mesh_key(key)
             if airborne and self.pending_key in self.air_snapshots:return result
             if not self.loader:self.loader=ThreadPoolExecutor(max_workers=1,thread_name_prefix='city-scenery')
@@ -838,18 +881,21 @@ class Neighborhood:
         self.cell=(cx,cz,True)
         return mesh
 
-    def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None,obsolete=None,flight_local=None):
-        cell=(math.floor(x/512),math.floor(z/512),airborne)
-        if on_foot and self.walking_detail and self.cell and not self.cell[2]:
+    def walk_target(self,x,z):
+        cell=(math.floor(x/512),math.floor(z/512),False)
+        if self.walking_detail and self.cell and not self.cell[2]:
             cx,cz=self.cell[:2]
             if max(abs(x-(cx+.5)*512),abs(z-(cz+.5)*512))<288:
                 cell=self.cell
         # Keep the room resident until the walker has left its storefront.
-        room=None
-        if on_foot:
-            if self.room and self.room.contains(x,z):room=self.room
-            else:room=min((door for door in self.doors if math.hypot(door.x-x,door.z-z)<7),
-                          key=lambda door:math.hypot(door.x-x,door.z-z),default=None)
+        if self.room and self.room.contains(x,z):return cell,self.room
+        room=min((door for door in self.doors if math.hypot(door.x-x,door.z-z)<7),
+                 key=lambda door:math.hypot(door.x-x,door.z-z),default=None)
+        return cell,room
+
+    def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None,obsolete=None,flight_local=None,target=None):
+        if on_foot:cell,room=target or self.walk_target(x,z)
+        else:cell,room=(math.floor(x/512),math.floor(z/512),airborne),None
         detail=getattr(ground,'cell_detail',None)
         patches,signature=detail(*cell[:2]) if detail else (getattr(ground,'patches',()),())
         key=(cell,signature)

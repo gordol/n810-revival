@@ -84,7 +84,7 @@ struct gpu_scene {
  GLuint land_indices,survey_anchors;unsigned land_saved;
  struct city_tile {GLuint buffer;unsigned count;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
  unsigned short city_draw_slots[CITY_TILE_CAPACITY];unsigned city_draw_count;
- struct crown_batch {GLuint buffer;unsigned vertices,count;} crowns[2];
+ struct crown_batch {GLuint buffer;unsigned vertices,count;struct river_bounds *bounds;} crowns[2];
  void (APIENTRY *draw_instances)(GLenum,GLint,GLsizei,GLsizei);
  void (APIENTRY *attribute_divisor)(GLuint,GLuint);
  uint64_t crown_draws;
@@ -619,7 +619,10 @@ void pocket_scene_rainier_release(void *ptr){
  pocket_scene_river_sound(s,0,0,0,0,0);s->river_audio_failed=0;
  if(s->river_print){SDL_DestroyTexture(s->river_print);s->river_print=NULL;}
  for(int i=0;i<2;i++)market_person_release(&s->people[i]);
- for(int i=0;i<2;i++)glDeleteBuffers(1,&s->crowns[i].buffer);
+ for(int i=0;i<2;i++){
+  glDeleteBuffers(1,&s->crowns[i].buffer);
+  free(s->crowns[i].bounds);
+ }
  memset(s->crowns,0,sizeof s->crowns);
  glDeleteBuffers(FLIGHT_GRID_MAX+1,s->grid_indices);memset(s->grid_indices,0,sizeof s->grid_indices);
  glDeleteTextures(1,&s->empty_photo);s->empty_photo=0;
