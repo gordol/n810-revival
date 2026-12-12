@@ -2433,7 +2433,9 @@ class RainierView:
         road=self.road
         old=(road.x,road.z)
         covered=road.bridge_roads and road.bridge_roads.is_tunnel(road.bridge_roads.deck)
-        road.wetness=0. if covered else {2:.55,5:1.,6:1.32}.get(self.weather,0.)
+        spans=road.bridge_roads.regional_spans.get(road.bridge_roads.deck) if self.weather==6 and road.bridge_roads else None
+        exposed=bool(spans and spans[0][1] not in ('cut','tunnel','footway'))
+        road.road_condition(self.weather,self.season==2,covered,exposed,dt)
         if road.patrol and road.pursuit=='responding' and math.dist(road.patrol,old)<48:
             # Sample the sightline only within recognition distance.
             dx,dz=road.x-road.patrol[0],road.z-road.patrol[1]
@@ -2533,11 +2535,12 @@ class RainierView:
         rear=road.bridge_roads.joint_offset(road.x-axle*sn,road.z-axle*cs)
         target=(front-rear)/(2*axle)+.003*road.acceleration
         # Exact critically damped spring, stable across long mobile frames.
-        decay=math.exp(-13*dt)
+        spring=15. if road.actor_kind==10 else 9. if road.actor_kind in (5,11,12,62) else 13.
+        decay=math.exp(-spring*dt)
         delta=road.suspension-target
-        rate=road.suspension_rate+13*delta
+        rate=road.suspension_rate+spring*delta
         road.suspension=target+(delta+rate*dt)*decay
-        road.suspension_rate=(road.suspension_rate-13*rate*dt)*decay
+        road.suspension_rate=(road.suspension_rate-spring*rate*dt)*decay
         owner.pitch-=road.suspension
 
     def step_traffic(self,x,z,yaw,age,radius,terrain,altitude,deep,viewer_deck):
@@ -3691,7 +3694,7 @@ class RainierView:
         crossing_walkers=[]
         actor_limit=96
         self.traffic_gain=0.
-        closing=0.
+        closing=pan=0.
         listener_height=eye+origin.y
         if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
             altitude=max(0.,eye+origin.y-ground(x,z))
@@ -3739,6 +3742,7 @@ class RainierView:
                     if gain>self.traffic_gain and abs(road_y-listener_height)<5.:
                         self.traffic_gain=gain
                         if self.road:
+                            pan=((px-x)*math.cos(yaw)-(pz-z)*math.sin(yaw))/max(1.,distance)
                             closing=((vx-speed*math.sin(angle))*(px-x)+(vz-speed*math.cos(angle))*(pz-z))/max(1.,distance)
                     car_lights=lights_on or self.traffic_bridges.is_tunnel(deck)
                     lamps=int(braking)+2*int(car_lights)+256*int((px,pz) in disabled_wrecks)
@@ -3845,12 +3849,12 @@ class RainierView:
         if self.road:
             road=self.road
             sound=ctx.lib.pocket_scene_road_sound
-            sound.argtypes=[C.c_void_p,C.c_int,C.c_float,C.c_int,C.c_float,C.c_int]+[C.c_float]*6
+            sound.argtypes=[C.c_void_p,C.c_int,C.c_float,C.c_int,C.c_float,C.c_int]+[C.c_float]*7
             motor=4 if road.actor_kind==18 else int(road.kind in ('sports-car','car','motorcycle'))
             surface=1. if road.loose else -.6 if self.weather==6 and not in_tunnel else .35*road.wetness
             sound(ctx.handle,self.sound and not paused,road.speed,motor+2*int(road.siren),
                   self.traffic_gain,(-round(100*self.traffic.impact) if self.traffic.impact else self.traffic.horn),
-                  road.tyre_squeal,road.rpm if road.has_cabin else 0.,road.engine_load,closing,surface,float(in_tunnel))
+                  road.tyre_squeal,road.rpm if road.has_cabin else 0.,road.engine_load,closing,surface,float(in_tunnel),pan)
             self.traffic.impact=0.
             self.traffic.horn=False
         ambience(ctx.handle,exposure,self.traffic_gain if self.on_city_foot() or self.road else 0.,

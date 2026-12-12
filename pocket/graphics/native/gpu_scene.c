@@ -34,6 +34,8 @@ struct gpu_scene {
  float wind_low,wind_gust,snow_gain,landing_env;
  int siren;
  int electric_drive,rotor;
+ float passing_pan,passing_side;
+ int sound_channels;
  float engine_load,passing_ratio,road_noise,road_grit,echo_mix,echo_target,echo[1451];
  int echo_at;
  float tyre_phase,engine_hz,engine_phase,engine_pitch,passing_gain,passing_phase,horn_phase,siren_phase,siren_cycle,horn_env,crash_env;

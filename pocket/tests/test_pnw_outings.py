@@ -1295,6 +1295,20 @@ class OutingTests(unittest.TestCase):
                     self.assertLess(abs(ride.z-190.),1.5)
                     self.assertEqual(ride.speed,0.)
 
+    def test_icy_deck_reduces_grip_and_blends_out_under_cover(self):
+        speeds=[]
+        for exposed in (False,True):
+            ride=pnw.StreetRide('sports-car')
+            ride.road_condition(6,True,False,exposed,1.)
+            ride.advance(.1,(0.,-1.))
+            speeds.append(ride.speed)
+        self.assertLess(speeds[1],speeds[0])
+        ride.road_condition(6,True,True,False,.05)
+        self.assertGreater(ride.ice,.5)
+        self.assertEqual(ride.wetness,0.)
+        ride.road_condition(6,True,True,False,2.)
+        self.assertLess(ride.ice,.001)
+
     def test_loose_and_wet_surfaces_limit_acceleration(self):
         def speed(wet,loose=False):
             ride=pnw.StreetRide('sports-car')

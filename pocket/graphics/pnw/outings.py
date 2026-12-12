@@ -535,6 +535,7 @@ class StreetRide:
         self.suspension_rate=0.
         self.acceleration=self.engine_load=self.body_roll=0.
         self.loose=False
+        self.ice=0.
         self.gear=1
         self.rpm=850.
         self.wetness=0.
@@ -783,6 +784,13 @@ class StreetRide:
         ratio=(3.4,2.25,1.6,1.22,.97,.78)[abs(self.gear)-1]
         self.rpm=max(850.,min(6900.,speed*ratio*93+load*550))
 
+    def road_condition(self,weather,winter,covered,exposed,dt):
+        self.wetness=0. if covered else {2:.55,5:1.,6:1.32}.get(weather,0.)
+        # A snow-covered exposed deck can freeze before the approach.
+        # Blend over the axle crossing instead of stepping the tyre forces.
+        target=float(weather==6 and winter and exposed and not covered)
+        self.ice+=(target-self.ice)*(-math.expm1(-max(0.,dt)*4.))
+
     def advance(self,dt,sticks,traffic_speed=math.inf):
         steer=max(-1.,min(1.,sticks[0]+self.drag[0]+('right' in self.keys)-('left' in self.keys)))
         pedal=max(-1.,min(1.,-sticks[1]+self.drag[1]+('up' in self.keys)-('down' in self.keys)))
@@ -794,6 +802,7 @@ class StreetRide:
         target=(pedal if pedal else float(self.cruise))*maximum
         grip=1.-.32*self.wetness
         if self.loose:grip=min(grip,.72)
+        grip=min(grip,1.-.63*self.ice)
         braking_limit={11:6.5,12:6.,13:6.,57:4.5}.get(self.actor_kind,10.5)*grip
         if self.autopilot:
             if abs(steer)>.12 or abs(pedal)>.12 or self.autopilot.route is not self.shop_route:
@@ -836,7 +845,7 @@ class StreetRide:
             change=-min(self.speed,(.35+.0009*self.speed**2)*dt)
         if change<0 and self.speed>0 and self.wetness:
             change=max(change,-dt*(11.-4.*self.wetness))
-        if self.has_cabin and (self.wetness or self.loose):
+        if self.has_cabin and (self.wetness or self.loose or self.ice):
             change=max(-braking_limit*dt,min(8.5*grip*dt,change))
         self.speed+=change
         self.steer+=(steer-self.steer)*(-math.expm1(-dt*6))
@@ -860,13 +869,15 @@ class StreetRide:
             wheelbase,steer_angle=self.steering_geometry(self.speed)
             if two_wheels:
                 self.fork=steer_angle*self.steer
-            self.heading+=distance*math.tan(steer_angle*self.steer)*(1.-.22*self.wetness*min(1.,abs(self.speed)/16.))/wheelbase+self.spin*dt
+            slip_loss=max(.22*self.wetness,.48*self.ice,.18 if self.loose else 0.)
+            steering=1.-slip_loss*min(1.,abs(self.speed)/16.)
+            self.heading+=distance*math.tan(steer_angle*self.steer)*steering/wheelbase+self.spin*dt
             self.spin*=math.exp(-1.8*dt)
             x=self.x+distance*math.sin(self.heading)
             z=self.z+distance*math.cos(self.heading)
             self.x=x+self.slip*dt*math.cos(self.heading)
             self.z=z-self.slip*dt*math.sin(self.heading)
-            self.slip*=math.exp(-2.4*dt)
+            self.slip*=math.exp(-2.4*grip*dt)
         if self.kind=='sports-car' and not self.trip and not self.assist and not self.scenic:
             from bisect import bisect_right
             from pnw.seattle_places import corridor_position,corridor_path

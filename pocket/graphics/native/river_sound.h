@@ -19,7 +19,9 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
  struct gpu_scene *s=ptr;
  int16_t *samples=(int16_t *)stream;
  float river=s->river_level,gain=s->animal_gain,wind=s->wind_level,skis=s->ski_level;
- for(int i=0;i<bytes/(int)sizeof(*samples);i++){
+ int channels=s->sound_channels==2?2:1;
+ for(int i=0;i+channels<=bytes/(int)sizeof(*samples);i+=channels){
+  float side=0.f;
   s->river_seed=s->river_seed*1664525u+1013904223u;
   float noise=((int)(s->river_seed>>16)-32768)/32768.f;
   s->river_low+=.065f*(noise-s->river_low);
@@ -56,7 +58,12 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
   signal+=s->street_traffic*(s->enclosed?.16f:.40f)*(s->river_low+s->rain_exposure*.25f*noise);
   if(s->passing_gain>0.f){
    s->passing_phase=fmodf(s->passing_phase+.033f*s->passing_ratio,6.2831853f);
-   signal+=s->passing_gain*(s->enclosed?.52f:1.f)*(.14f*sinf(s->passing_phase)+.5f*s->river_low);
+   float motor=s->passing_gain*(s->enclosed?.52f:1.f)*(.14f*sinf(s->passing_phase)+.5f*s->river_low);
+   /* Smooth changes of the nearest audible car. Keep the summed mono
+    * signal, including the tunnel return, independent of head angle. */
+   s->passing_pan+=.002f*(s->passing_side-s->passing_pan);
+   side=.78f*motor*s->passing_pan;
+   signal+=motor;
   }
   if(skis<0.f){
    s->tyre_phase=fmodf(s->tyre_phase+(.28f+.045f*s->river_low),6.2831853f);
@@ -112,11 +119,15 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
    s->echo_at=(s->echo_at+1)%(sizeof(s->echo)/sizeof(s->echo[0]));
    signal+=.33f*s->echo_mix*bounce;
   }
+  if(channels==2){
+   samples[i+1]=(int16_t)(fmaxf(-1.f,fminf(1.f,signal+side))*32767.f);
+   signal-=side;
+  }
   samples[i]=(int16_t)(fmaxf(-1.f,fminf(1.f,signal))*32767.f);
  }
 }
 
-struct road_mix { float load,grit,noise,ratio,tunnel; };
+struct road_mix { float load,grit,noise,ratio,tunnel,side; };
 
 static int walk_sound(void *ptr,int enabled,int cue,float river,int voice,float gain,
                       float wind,float skis,int landed,float engine,float passing,int honk,int siren,int electric_drive,int rotor,const struct road_mix *road){
@@ -132,8 +143,13 @@ static int walk_sound(void *ptr,int enabled,int cue,float river,int voice,float 
  if(opening){
   if(s->river_audio_failed)return -1;
   SDL_AudioSpec want;SDL_zero(want);want.freq=22050;want.format=AUDIO_S16SYS;
-  want.channels=1;want.samples=1024;want.callback=mix_walk_sound;want.userdata=s;
-  if(SDL_WasInit(SDL_INIT_AUDIO)||SDL_InitSubSystem(SDL_INIT_AUDIO)==0)s->river_audio=SDL_OpenAudioDevice(NULL,0,&want,NULL,0);
+  want.samples=1024;want.callback=mix_walk_sound;want.userdata=s;
+  if(SDL_WasInit(SDL_INIT_AUDIO)||SDL_InitSubSystem(SDL_INIT_AUDIO)==0){
+   for(want.channels=2;want.channels;want.channels--){
+    s->river_audio=SDL_OpenAudioDevice(NULL,0,&want,NULL,0);
+    if(s->river_audio){s->sound_channels=want.channels;break;}
+   }
+  }
   if(!s->river_audio){s->river_audio_failed=1;return -1;}
  }
  SDL_LockAudioDevice(s->river_audio);
@@ -142,6 +158,7 @@ static int walk_sound(void *ptr,int enabled,int cue,float river,int voice,float 
  s->road_noise=road?road->noise:0.f;s->engine_load=road?road->load:0.f;
  s->road_grit=road?road->grit:0.f;s->passing_ratio=road?road->ratio:1.f;
  s->echo_target=road?road->tunnel:0.f;
+ s->passing_side=road?road->side:0.f;
  if(honk>0)s->horn_env=1.f;
  if(honk<0)s->crash_env=fminf(1.f,-honk*.01f);
  s->river_level=river;s->animal_gain=gain;s->wind_level=wind;s->ski_level=skis;
@@ -162,7 +179,7 @@ int pocket_scene_summit_sound(void *ptr,int enabled,float wind,float skis,int la
 }
 
 int pocket_scene_road_sound(void *ptr,int enabled,float speed,int motor,float passing,int honk,float brake,
-                            float rpm,float load,float closing,float surface,float tunnel){
+                            float rpm,float load,float closing,float surface,float tunnel,float side){
  float velocity=fabsf(speed);
  int electric=motor&4;
  float firing=0.f;
@@ -177,7 +194,7 @@ int pocket_scene_road_sound(void *ptr,int enabled,float speed,int motor,float pa
   }
  }
  struct road_mix road={load,surface,fminf(1.f,velocity/29.f),
-     343.f/(343.f-fmaxf(-95.f,fminf(95.f,closing))),tunnel};
+     343.f/(343.f-fmaxf(-95.f,fminf(95.f,closing))),tunnel,fmaxf(-1.f,fminf(side,1.f))};
  return walk_sound(ptr,enabled,0,0.f,0,0.f,fminf(.6f,velocity*.013f),-brake,0,firing,passing,honk,motor&2,electric,0,&road);
 }
 
