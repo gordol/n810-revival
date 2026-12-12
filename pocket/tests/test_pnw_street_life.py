@@ -101,7 +101,7 @@ class StreetTests(unittest.TestCase):
         v.climb_target=lambda:None
         st=v.street
         load=Future()
-        load.set_result(voice_bank())
+        load.set_result((voice_bank(),None))
         submit=Mock(return_value=load)
         route=(7,((0.,0.),(0.,40.)),(0.,40.))
         start=2/1.325-(7*2654435761)%65521+1000*(2*(40/1.325+13))

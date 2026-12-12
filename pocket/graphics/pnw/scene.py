@@ -2169,7 +2169,6 @@ class RainierView:
             self.asset_pool.shutdown(wait=False,cancel_futures=True)
             self.asset_pool=None
         self.street.reset()
-        self.street.loading=None
         self.person_jobs.clear()
         self.vehicle_jobs.clear()
         # The loaded road IDs, queued vehicles and recovery jobs belong to

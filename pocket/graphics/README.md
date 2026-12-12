@@ -40,6 +40,32 @@ and the pedestrian's current activity. Turn off **Street voices** on the
 pause screen to keep footsteps and street sounds without speech. The setting
 lasts for this session. **Mute** silences all game audio.
 
+#### Optional on-device neural speech
+
+Run `make street-voices` once from the repository root or `pocket/` before
+starting the game. Use the same command in Termux, on macOS or on Linux.
+The install needs internet access, Python 3.11+ and a C compiler. The Android
+download is about 160 MiB including the runtime. Allow about 350 MiB free
+during installation. Close and restart an existing game to use the voices.
+No graphics quality setting or online service is required to play.
+
+The installer checks the SHA-256 of each download, builds a small native
+helper and uses it to generate the four player prompts locally. Pedestrians
+use 16 voices with stable pacing per character. A background process speaks
+the game's short contextual lines using Kokoro on the CPU. A new line may
+take a moment when the model is cold. Walking away cancels the exchange.
+The game keeps up to 32 recent lines in memory and unloads the model after
+a minute without synthesis. The existing Flite voices cover missing installs
+and synthesis failures.
+
+The files live under `$XDG_DATA_HOME/pocket/rainier-walk/kokoro-v1-sherpa-1.12.20`
+(default `~/.local/share/pocket/rainier-walk/kokoro-v1-sherpa-1.12.20`).
+To revert to the bundled voices, close Pocket and move this directory aside.
+The optional installer obtains the [Kokoro v1.0 model](https://huggingface.co/hexgrad/Kokoro-82M)
+in [sherpa-onnx's int8 conversion](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)
+and the [sherpa-onnx 1.12.20 runtime](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.20).
+Keep these local dependencies and generated audio outside source and release archives.
+
 ### Scene lighting
 
 In Rainier Walk, **Explore → Scene lighting** controls the 3D view.

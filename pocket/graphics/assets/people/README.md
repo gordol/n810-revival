@@ -47,11 +47,12 @@ with the same pose pair as the mesh.
 ## Street voices
 
 `street-voices.zlib` contains short synthetic readings of the original lines
-in `pocket/tools/bake_street_voices.py`. Generate them from the repository
+in `pocket/graphics/pnw/street_voices.py`. Generate them from the repository
 root with `python3 pocket/tools/bake_street_voices.py`. The checked-in bank
 used Debian FFmpeg 7.1.5-0+deb13u1 with the [CMU Flite](http://www.festvox.org/flite/)
-2.2-7 filter and the CMU US RMS, SLT and AWB voices. Only the rendered audio
-ships. Neither the synthesizer nor the voice models are required by the game.
+2.2-7 filter and the CMU US RMS, SLT and AWB voices. The bundled fallback
+requires no synthesizer. The [optional Kokoro installation](../../README.md#optional-on-device-neural-speech)
+generates speech on the device. Its model and generated files stay outside Git.
 
 After zlib decompression each record has a 24-byte padded ASCII name,
 a 32-bit little-endian byte count and mono signed little-endian 16-bit

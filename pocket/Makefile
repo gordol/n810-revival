@@ -204,6 +204,10 @@ termux-gui mobile:
 mobile: override EXTRA += --mobile-shell
 mobile: mobile-map-deps mobile-api-deps
 
+.PHONY: street-voices
+street-voices:
+	PYTHONPATH=graphics $(PYTHON) tools/install_street_voices.py
+
 .PHONY: mobile-api-deps
 mobile-api-deps:
 	@if ! command -v termux-vibrate >/dev/null; then \

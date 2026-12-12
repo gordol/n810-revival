@@ -8,6 +8,7 @@ import struct
 import zlib
 
 from pnw.foot_traffic import OUTDOOR_WALKER
+from pnw.street_voices import Narrator,SpeechPCM,phrase,voice_directory
 
 
 @lru_cache(maxsize=1)
@@ -35,6 +36,11 @@ def voice_bank():
     return bank
 
 
+def load_voices():
+    directory=voice_directory()
+    return voice_bank(),Narrator(directory) if (directory/'speak').is_file() else None
+
+
 def spatial(dx,dz,yaw):
     distance=math.hypot(dx,dz)
     sn,cs=math.sin(yaw),math.cos(yaw)
@@ -57,17 +63,18 @@ def visible(camera,level,person,walls):
 
 def submit(ctx,pcm,gain,pan,steps,bell):
     play=ctx.lib.pocket_scene_street_sound
-    play.argtypes=[C.c_void_p,C.c_char_p,C.c_int]+[C.c_float]*6
+    play.argtypes=[C.c_void_p,C.c_char_p,C.c_int]+[C.c_float]*6+[C.c_int]
     # None cancels, empty bytes update position without restarting speech.
-    return play(ctx.handle,pcm,-1 if pcm is None else len(pcm)//2,gain,pan,*steps,*bell)
+    return play(ctx.handle,pcm,-1 if pcm is None else len(pcm)//2,gain,pan,*steps,*bell,isinstance(pcm,SpeechPCM))
 
 
 class StreetLife:
     labels=('Weather','Plans','Bye')
 
     def __init__(self):
-        self.bank={}
+        self.bank=None
         self.loading=None
+        self.narrator=None
         self.target=self.partner=None
         self.activity={}
         self.gestures={}
@@ -89,6 +96,11 @@ class StreetLife:
         self.enabled=True
 
     def reset(self):
+        if self.narrator:
+            self.narrator.close()
+            self.narrator=None
+        self.bank=None
+        self.loading=None
         self.target=self.partner=self.last=self.listener=self.door=None
         self.previous.clear()
         self.gestures.clear()
@@ -109,9 +121,12 @@ class StreetLife:
         self.gestures.clear()
         if self.last is not None and (age<self.last or age-self.last>2.):self.reset()
         self.dt=min(.25,max(0.,age-self.last)) if self.last is not None else 0.
+        if self.narrator:self.narrator.release_idle()
         if sound and self.enabled:
-            if self.loading is None:self.loading=load(voice_bank)
-            if self.loading.done() and not self.bank:self.bank=self.loading.result()
+            if self.loading is None and self.bank is None:self.loading=load(load_voices)
+            if self.loading and self.loading.done():
+                self.bank,self.narrator=self.loading.result()
+                self.loading=None
         elif self.partner or self.queue or self.speaker is not None:self.stop()
         # Pause only the walker we addressed. Keep the time offset after
         # goodbye so the same person continues from the same point.
@@ -122,8 +137,16 @@ class StreetLife:
                 self.delays[way]=self.delays.get(way,0.)+age-self.last
         self.last=age
 
+    def synthesized(self,key,line):
+        if not self.narrator:return None
+        try:return self.narrator.request(phrase(key,line,self.weather,self.night))
+        except (OSError,EOFError,ValueError) as error:
+            print(f'Kokoro unavailable, using bundled street voices ({error})',file=sys.stderr)
+            self.narrator.close()
+            self.narrator=None
+
     def begin(self):
-        if not self.target or not self.enabled or not self.bank:return False
+        if not self.target or not self.enabled or not (self.bank or self.narrator):return False
         self.stop()
         self.partner=self.target
         self.target=None
@@ -190,9 +213,10 @@ class StreetLife:
                     bell=(gain*(1-pan),gain*(1+pan))
             crowd[key]=(p,i,dist,gain,pan)
 
-        speaking=sound and self.enabled and self.bank
+        speaking=sound and self.enabled and (self.bank or self.narrator)
         if self.partner:
             key=self.partner[0]
+            if self.queue or self.speaker is not None:self.until=age+16.
             if not can_talk or key not in crowd or age>self.until or crowd[key][2]>4:
                 self.stop()
         if speaking and can_talk and not self.partner:
@@ -236,10 +260,19 @@ class StreetLife:
         if not sound:return
         pcm=None if self.cancel else b''
         self.cancel=False
-        if self.speaker is None and self.queue:
-            self.speaker,line=self.queue.pop(0)
-            voice=('slt' if self.speaker&1 else 'rms') if self.speaker else 'awb'
-            pcm=self.bank.get(voice+'/'+line,b'')
+        # Prepare the next reply while the current line plays. A pending
+        # result never owns playback, so walking away cancels it immediately.
+        if self.queue and self.queue[0][0] and self.queue[0][0] not in crowd:self.stop()
+        if self.queue:
+            key,line=self.queue[0]
+            clip=self.synthesized(key,line)
+            if self.speaker is None and (clip or not self.narrator):
+                self.speaker,_=self.queue.pop(0)
+                voice=('slt' if key&1 else 'rms') if key else 'awb'
+                pcm=clip or self.bank.get(voice+'/'+line,b'')
+        elif self.target and self.narrator:
+            key=self.target[0]
+            self.synthesized(key,'hello2' if key&4 else 'hello')
         gain,pan=.94,0.
         if self.speaker:
             if self.speaker not in crowd:

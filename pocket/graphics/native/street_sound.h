@@ -1,22 +1,17 @@
 /* One bounded mono speech stream and independent transient street sounds.
    Only the SDL callback advances playback. No file access or allocation here. */
 struct street_mix {
- int16_t speech[3*11025+1];
- int at,end;
- float duck,gain,pan,step[2],bell[2],strike,ring;
+ int16_t speech[5*22050+1];
+ int at,end,half_rate;
+ float gain,pan,step[2],bell[2],strike,ring;
 };
 
 static void street_sample(struct street_mix *m,float noise,float low,float *signal,float *side){
- /* Smooth the background down under speech and fade back after the line. */
- if(m->at<m->end || m->duck>.0001f){
-  m->duck+=m->at<m->end?.002f*(.74f-m->duck):-.00016f*m->duck;
-  *signal*=1.f-m->duck;
-  *side*=1.f-m->duck;
- }
+ /* Keep weather and traffic continuous across words and pauses. */
  if(m->at<m->end){
-  int i=m->at/2;
+  int i=m->half_rate?m->at/2:m->at;
   float value=m->speech[i];
-  if(m->at&1)value=(value+m->speech[i+1])*.5f;
+  if(m->half_rate && (m->at&1))value=(value+m->speech[i+1])*.5f;
   value*=m->gain/32768.f;
   *signal+=value;
   *side+=value*m->pan;

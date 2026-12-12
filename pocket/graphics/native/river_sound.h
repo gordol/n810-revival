@@ -53,9 +53,9 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
   if(s->rain_exposure>0.f){
    float drop=fmaxf(0.f,noise-.86f);
    signal+=s->rain_exposure*(s->enclosed?(.20f*s->river_low+.38f*drop+.065f*s->blade_swipe*s->river_low):
-                               (.08f*noise+.11f*s->river_low));
+                               (.04f*noise+.085f*s->river_low));
   }
-  signal+=s->street_traffic*(s->enclosed?.16f:.40f)*(s->river_low+s->rain_exposure*.25f*noise);
+  signal+=s->street_traffic*(s->enclosed?.16f:.40f)*(s->river_low+s->rain_exposure*.12f*noise);
   if(s->passing_gain>0.f){
    s->passing_phase=fmodf(s->passing_phase+.033f*s->passing_ratio,6.2831853f);
    float motor=s->passing_gain*(s->enclosed?.52f:1.f)*(.14f*sinf(s->passing_phase)+.5f*s->river_low);
@@ -136,7 +136,7 @@ static int walk_sound(void *ptr,int enabled,int cue,float river,int voice,float 
  if(!s)return -1;
  if(!enabled){
   if(s->river_audio){SDL_CloseAudioDevice(s->river_audio);s->river_audio=0;}
-  s->street.end=0;s->street.duck=0.f;s->street.step[0]=s->street.step[1]=s->street.bell[0]=s->street.bell[1]=0;
+  s->street.end=0;s->street.step[0]=s->street.step[1]=s->street.bell[0]=s->street.bell[1]=0;
   s->river_cue=s->river_note=s->animal_voice=0;
   s->echo_mix=0.f;memset(s->echo,0,sizeof(s->echo));
   s->wind_low=s->wind_gust=s->snow_gain=s->landing_env=s->horn_env=s->crash_env=0.f;return 0;
@@ -222,15 +222,15 @@ void pocket_scene_street_ambience(void *ptr,float rain,float traffic,int enclose
 /* PCM is copied during submission. Python can release the source immediately.
    A negative length cancels playback. Zero only updates the listener mix. */
 int pocket_scene_street_sound(void *ptr,const void *pcm,int count,float gain,float pan,
-                              float left,float right,float bell_l,float bell_r){
+                              float left,float right,float bell_l,float bell_r,int full_rate){
  struct gpu_scene *s=ptr;
- if(!s||!s->river_audio||count>3*11025||(count>0&&!pcm))return -1;
+ if(!s||!s->river_audio||count>5*22050||(count>0&&!pcm))return -1;
  SDL_LockAudioDevice(s->river_audio);
  struct street_mix *m=&s->street;
  if(count<0)m->end=0;
  if(count>0){
   memcpy(m->speech,pcm,count*sizeof(int16_t));
-  m->speech[count]=0;m->at=0;m->end=2*count;
+  m->speech[count]=0;m->at=0;m->half_rate=!full_rate;m->end=full_rate?count:2*count;
  }
  m->gain=gain;m->pan=pan;
  if(left+right>0.f){
