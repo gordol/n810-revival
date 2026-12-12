@@ -841,6 +841,22 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertAlmostEqual(measured,share/985,delta=.012)
         self.assertIn(9,fleet)
 
+    def test_long_bridge_checks_each_cell_and_keeps_stacked_crossing_closed(self):
+        from pnw.seattle_places import bridge_sections
+        deck=(4,'motorway',3.,(4.,0.),(4.,96.),96.,6.,0.)
+        neighbors={}
+        for i,level in enumerate((6.,11.,6.)):
+            z=8.+32.*i
+            ramp=(5+i,'motorway_link',1.5,(7.,z),(12.,z),5.,level,0.)
+            neighbors[0,i]=[deck,ramp]
+        mesh=[]
+        bridge_sections([deck],lambda x,z:0.,lambda pts,color,*_:mesh.append((pts,color)),
+                        lambda *args,**kwargs:None,neighbors.get)
+        def walls(x):
+            return [(p[0][2],p[1][2]) for p,c in mesh if c==(.48,.48,.45) and p[0][0]==x]
+        self.assertEqual(walls(7.),[(0.,6.),(10.,70.),(74.,96.)])
+        self.assertEqual(walls(1.),[(0.,96.)])
+
     def test_merge_opens_only_the_overlapping_part_of_parapet(self):
         from pnw.seattle_places import bridge_sections
         span=(4,'motorway',3.,(4.,0.),(4.,12.),12.,6.,0.)

@@ -2205,8 +2205,11 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             edge_dx,edge_dz=x1-x0,z1-z0
             edge_length=math.hypot(edge_dx,edge_dz)
 
-            @lru_cache(maxsize=16)
+            # A fresh LRU wrapper on every short edge costs more than this
+            # tiny, span-local lookup. The table dies with the current edge.
+            edge_cells={}
             def edge_candidates(cell):
+                if cell in edge_cells:return edge_cells[cell]
                 # A neighbor must reach the sampled edge, even if both share a tile.
                 hits=[]
                 for l,r,b,t,w,other in merge_candidates(cell):
@@ -2216,21 +2219,25 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     g1=(bu-x0)*edge_dz-(bv-z0)*edge_dx
                     limit=w*edge_length
                     if min(g0,g1)>limit or max(g0,g1)<-limit:continue
-                    hits.append(other)
+                    hits.append((other,w))
+                edge_cells[cell]=hits
                 return hits
             def in_merge(f):
-                mx,my,mz=(u+(v-u)*f for u,v in zip(start,end))
+                mx=start[0]+(end[0]-start[0])*f
+                my=start[1]+(end[1]-start[1])*f
+                mz=start[2]+(end[2]-start[2])*f
                 # A side opens only when there is pavement beyond it. Testing
                 # the wall itself removed both outer walls of coincident branches.
-                mx+=side*dz*.24
-                mz-=side*dx*.24
+                mx+=ox
+                mz+=oz
                 state='edge'
-                for other in edge_candidates((math.floor(mx/32),math.floor(mz/32))):
+                for other,widest in edge_candidates((math.floor(mx/32),math.floor(mz/32))):
                     _,other_kind,w,(u,v),(bu,bv),dist,bottom,slope=other
                     t=((mx-u)*(bu-u)+(mz-v)*(bv-v))/dist
                     if not 0<=t<=dist:continue
                     px,pz=u+t*(bu-u)/dist,v+t*(bv-v)/dist
                     gap=math.hypot(mx-px,mz-pz)
+                    if gap>widest:continue
                     if roads:
                         lateral=(mx-u)*(bv-v)/dist-(mz-v)*(bu-u)/dist
                         w=roads.driving_width(other,t,lateral)
