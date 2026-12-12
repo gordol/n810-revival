@@ -274,6 +274,7 @@ static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,in
  glLightModelfv(GL_LIGHT_MODEL_AMBIENT,ambient);if(!s->fleet_program)glLightfv(GL_LIGHT0,GL_POSITION,sun);
  glLightfv(GL_LIGHT0,GL_DIFFUSE,sky);glLightfv(GL_LIGHT0,GL_SPECULAR,sky);
  glUseProgram(s->fleet_program);
+ if(s->fleet_program)glUniform3f(s->turn_lamps,(lamps&4)!=0,(lamps&8)!=0,slot==9?.04f:.56f);
  glBindBuffer(GL_ARRAY_BUFFER,s->vehicle_mesh[slot]);
  glEnableClientState(GL_VERTEX_ARRAY);glEnableClientState(GL_NORMAL_ARRAY);glDisableClientState(GL_COLOR_ARRAY);
  glVertexPointer(3,GL_FLOAT,32,0);glNormalPointer(GL_FLOAT,32,(void *)12);
@@ -287,7 +288,7 @@ static void detailed_vehicle(struct gpu_scene *s,unsigned slot,unsigned paint,in
   glMaterialf(GL_FRONT_AND_BACK,GL_SHININESS,glossy?46.f:8.f);
   if(m==10||m==11)glColor3fv(fleet_paint[paint%10]);
   else if(m==1)glColor3f(.095f,.17f,.23f);
-  else if(m==13)glColor3f(lamps&1?1.f:.65f,.025f,.025f);
+  else if(m==13)glColor3f(lamps&1?1.f:lamps&2?.68f:.42f,.025f,.025f);
   else if(m==12)glColor3f(.58f,.24f,.04f);
   else if(m==14)glColor3f(lamps&2?1.f:.69f,lamps&2?.97f:.75f,.78f);
   else if(m==15||m==21||m==17||m==9)glColor3f(.62f,.66f,.68f);
@@ -1131,28 +1132,44 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glScalef(1.02f,.94f,.91f);
    }
    if((weather==2 || weather==5) && hypotf(p[1]-eye_x,p[3]-eye_z)<(rich_light?100.f:45.f)){
-    float rear=kind==12?8.f:kind==11?5.6f:kind==5?2.8f:2.15f;
-    glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT);
+    int lamps=(int)pose;
+    float rear=kind==12?8.f:kind==11?5.6f:kind==5?2.8f:kind==19?1.f:2.15f;
+    float track=kind==19?.10f:kind==11||kind==12?.94f:.78f;
+    float speed=((lamps>>9)&15)/15.f;
+    glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT|GL_CURRENT_BIT);
     glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
+    /* A single batch of soft diamonds. Match the lamp on each side, even
+     * when a turn signal is flashing under braking. */
+    static const float rim[][2]={{1,0},{.71f,.71f},{0,1},{-.71f,.71f},{-1,0},{-.71f,-.71f},{0,-1},{.71f,-.71f},{1,0}};
+    glBegin(GL_TRIANGLES);
     for(int side=-1;side<=1;side+=2){
-     if((int)pose&3){
+     int flash=lamps&(side<0?4:8);
+     if(flash || (lamps&3)){
       float streak=rich_light?2.35f:1.25f;
-      glBegin(GL_TRIANGLE_FAN);glColor4f(.95f,.03f,.018f,((int)pose&1)?.49f:.22f);
-      glVertex3f(side*.78f,.075f,-rear-.35f);
-      glColor4f(.64f,.025f,.015f,0.f);
-      for(int k=0;k<=16;k++){float a=k*.392699f;glVertex3f(side*.78f+.34f*cosf(a),.075f,-rear-.75f+streak*sinf(a));}
-      glEnd();
+      for(int k=0;k<8;k++){
+       glColor4f(1.f,flash?.50f:.03f,.018f,flash?.55f:(lamps&1)?.49f:.22f);
+       glVertex3f(side*track,.075f,-rear-.35f);
+       glColor4f(.64f,flash?.29f:.025f,.015f,0.f);
+       for(int j=k;j<=k+1;j++)glVertex3f(side*track+.34f*rim[j][0],.075f,-rear-.75f+streak*rim[j][1]);
+      }
      }
-     if((int)pose&64){
-      for(int k=0;k<(rich_light?9:4);k++){
-       float t=fmodf(age*1.8f+k*.271f,1.f),cx=side*(.79f+.50f*t),cz=-rear-2.6f*t,r=.09f+.48f*t;
-       glBegin(GL_TRIANGLE_FAN);glColor4f(.74f,.79f,.82f,.22f*(1.f-t));glVertex3f(cx,.12f+.53f*t,cz);
-       glColor4f(.79f,.83f,.86f,0.f);
-       for(int j=0;j<=10;j++){float a=j*.62832f;glVertex3f(cx+r*cosf(a),.12f+.53f*t+r*sinf(a),cz);}
-       glEnd();
+     if(lamps&64){
+      int drops=2+(int)((rich_light?7:2)*speed);
+      for(int k=0;k<drops;k++){
+       float t=fmodf(age*1.8f+k*.271f+side*.12f+.12f,1.f);
+       float cx=side*(track+(.15f+.43f*speed)*t),cy=.12f+.56f*speed*t;
+       float cz=-rear-(.65f+2.7f*speed)*t,r=.09f+(.12f+.42f*speed)*t;
+       float alpha=(weather==5?.26f:.16f)*(.25f+.75f*speed)*(1.f-t);
+       for(int j=0;j<8;j+=2){
+        glColor4f(.74f,.79f,.82f,alpha);glVertex3f(cx,cy,cz);
+        glColor4f(.79f,.83f,.86f,0.f);
+        glVertex3f(cx+r*rim[j][0],cy+r*rim[j][1],cz);
+        glVertex3f(cx+r*rim[j+2][0],cy+r*rim[j+2][1],cz);
+       }
       }
      }
     }
+    glEnd();
     glPopAttrib();
    }
    unsigned slot=kind==61?14:(kind>=22 && kind<=25)?10+(unsigned)(kind-22):kind==5?1:kind==11?2:kind==12?3:kind==14?4:(kind==17 || kind==62)?7:kind==18?8:kind==19?9:kind==15?5:0;
@@ -1181,6 +1198,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     else distant_car(kind,paint,(int)pose,day);
    }
    else if((disabled || paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door,travel);
+   else if(kind==19)trail_bike(fork,0.f,travel);
    else if(kind==11 || kind==12)heavy_vehicle(kind,(int)pose,travel);
    else street_vehicle(kind==5,paint%32,(int)pose,travel);
    if(disabled){

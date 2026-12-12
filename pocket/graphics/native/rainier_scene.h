@@ -1961,7 +1961,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
                          float east,float eye,float north,float yaw,float pitch,float age,int picked,float direction,int fed,int high,const unsigned char *shadows,const float *hikers,unsigned nh,const float *marker,const float *ripple,int lens,unsigned char *photo,int photo_animal,float focal,int camp,int season,int weather,float originY,float daylight,float sun_angle,float center_x,float center_z,const float *grove,unsigned grove_count,unsigned water_count,unsigned omit_first,unsigned omit_end,const float *aircraft,const float *market,unsigned market_count,const float *anchors,unsigned ranges){
  struct gpu_scene *s=ptr;
  int advanced=s && (high&32) && !photo && lens<0 && focal<=1.f && !s->bloom_shader_failed;
- int tunnel=(high&64)!=0;
+ int tunnel=(high&64)!=0,mirror_alerts=(high>>7)&3;
  int resolution_step=(high>>3)&3;
  int winter_snow_cover=(high & 4)!=0,rich_light=(high & 2)!=0;high &= 1;
  /* Cached terrain and appended wildlife poses have separate budgets. */
@@ -2049,6 +2049,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   s->mirror_next=0;
  }
  s->mirror_split=advanced;
+ s->mirror_alerts=mirror_alerts;
  Uint32 now=SDL_GetTicks(),elapsed=now-s->mirror_time;
  float view[16]={0},camera[]={east,eye,north},jitter[2]={0};
  if(advanced){
@@ -2481,6 +2482,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   if(!s->fleet_program){
    s->fleet_program=fleet_surface_program();
    if(s->fleet_program){s->fleet_finish=glGetUniformLocation(s->fleet_program,"finish");
+    s->turn_lamps=glGetUniformLocation(s->fleet_program,"turnLamps");
     s->part_pass=glGetUniformLocation(s->fleet_program,"partPass");
     s->part_bounds=glGetUniformLocation(s->fleet_program,"partBounds");
     s->crush_axle=glGetUniformLocation(s->fleet_program,"crushAxle");

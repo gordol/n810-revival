@@ -21,7 +21,7 @@ from pnw.river_detail import RiverQuality, shade_tree
 from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spruce_sprays, trail_cover
 from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understory
 from pnw import fremont_troll, market_visit, town_walk
-from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,MAX_DRIVE_STEP,traffic_step,vehicle_type,vehicle_paint
+from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,MAX_DRIVE_STEP,traffic_step,vehicle_type,vehicle_paint,mirror_alerts,spray_flags
 from pnw.locomotion import FootGait
 from pnw.winter_gear import WinterGear
 from pnw import coastal_sites, ferries, rail
@@ -881,6 +881,7 @@ class RainierView:
         from pnw.traffic import Traffic
         self.asset_pool=None
         self.person_jobs={}
+        self.vehicle_jobs={}
         self.traffic=Traffic(self.submit_asset)
         from pnw.foot_contacts import FootContacts
         self.foot_contacts=FootContacts()
@@ -2147,6 +2148,7 @@ class RainierView:
             self.asset_pool.shutdown(wait=False,cancel_futures=True)
             self.asset_pool=None
         self.person_jobs.clear()
+        self.vehicle_jobs.clear()
         # The loaded road IDs, queued vehicles and recovery jobs belong to
         # this world. A new pack can reuse the same IDs in a different city.
         from pnw.traffic import Traffic
@@ -3725,6 +3727,7 @@ class RainierView:
                     angle=sailing.landside(end)[2]+math.pi
                     reach=17 if sailing.fast else sailing.half_length-2
                     poses.append(sailing.actor(px+reach*math.sin(angle),pz+reach*math.cos(angle),angle))
+        alerts=0
         headlamps=[]
         lights_on=daylight<.65 or bool(self.weather)
         def headlights(kind,px,py,pz,angle,grade,steer,setting=0):
@@ -3784,6 +3787,8 @@ class RainierView:
                         vehicle_decks[incident.cruiser.x,incident.cruiser.z]=incident.cruiser.deck
                         wheel_owners[9,incident.cruiser.x,incident.cruiser.z]=("incident",incident.route)
                         poses.extend(incident.actors(self.traffic,self.age,lane_height))
+                if self.road and self.road.has_cabin and not self.road.overhead:
+                    alerts=mirror_alerts(self.road,ground(x,z),cars)
                 rendered_cars=0
                 for distance,px,pz,angle,index,braking,turn,road_y,curve,speed in cars:
                     deck=vehicle_decks.get((px,pz))
@@ -3798,7 +3803,7 @@ class RainierView:
                             closing=((vx-speed*math.sin(angle))*(px-x)+(vz-speed*math.cos(angle))*(pz-z))/max(1.,distance)
                     car_lights=lights_on or self.traffic_bridges.is_tunnel(deck)
                     lamps=int(braking)+2*int(car_lights)+256*int((px,pz) in disabled_wrecks)
-                    if self.weather in (2,5) and distance<100 and speed>4:lamps+=64
+                    if self.weather in (2,5) and distance<100 and not self.traffic_bridges.is_tunnel(deck):lamps|=spray_flags(speed)
                     if turn==2:lamps+=16
                     if (self.age+index*.17)% .78<.39:lamps+=12 if turn==2 else 4 if turn<0 else 8 if turn>0 else 0
                     kind=vehicle_type(index)
@@ -3959,10 +3964,19 @@ class RainierView:
             eye=level+pullback*.52
             pitch=.34
         vehicle_motion=None
+        pilot=self.road.autopilot if self.road and self.road.has_cabin else None
+        indicator=pilot.lane_target-pilot.lane_offset if pilot else 0.
         if self.road and self.road.overhead:
             equipment=None
             wheel_owners[self.road.actor_kind,x,z]=id(self.road)
-            player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),int(self.road.braking)+64*int(self.weather in (2,5) and abs(self.road.speed)>4)+2.*int(lights_on or in_tunnel)+16*int(self.road.damage>.35)+256*int(self.road.disabled)+160*int(self.road.actor_kind in (13,19,39,40,41,42,43,57) and not self.door_transition),self.road.paint)
+            lamps=int(self.road.braking)+2*int(lights_on or in_tunnel)
+            if self.road.damage>.35:lamps|=16
+            if self.road.disabled:lamps|=256
+            if self.road.actor_kind in (13,19,39,40,41,42,43,57) and not self.door_transition:lamps|=160
+            if self.weather in (2,5) and not in_tunnel:lamps|=spray_flags(abs(self.road.speed))
+            if self.road.has_cabin and abs(indicator)>.18 and self.age%.78<.39:
+                lamps|=4 if indicator<0 else 8
+            player=(self.road.actor_kind,x,ground(x,z)+.05,z,math.degrees(yaw),lamps,self.road.paint)
             if self.road.actor_kind==9:player=(*player[:5],self.age%1 if self.road.siren else -1.,player[6])
             if self.road.actor_kind in (13,19,40,43,57):
                 vehicle_motion=((self.road.actor_kind,x,z),self.road.fork,self.road.bank+self.road.pedal_sway,0.)
@@ -3983,8 +3997,6 @@ class RainierView:
         elif self.road and self.road.has_cabin:
             glance=self.road.cabin_direction(*self.pad_sticks[2:])
             camera_x,eye,camera_z,yaw=self.road.cabin_camera(x,eye,z,yaw,glance)
-            pilot=self.road.autopilot
-            indicator=pilot.lane_target-pilot.lane_offset if pilot else 0.
             equipment=(C.c_float*10)(21 if glance==2 else 20,self.road.steer,self.road.speed,
                                     self.road.actor_kind,self.road.paint,glance*math.pi/2,
                                     self.road.rpm,self.road.gear,indicator,min(1.,abs(self.road.brake_pressure)))
@@ -4118,7 +4130,8 @@ class RainierView:
         if poses:
             if sound_region and hasattr(self,'uploaded_vehicle_slots'):
                 from pnw.fleet_meshes import upload_visible
-                upload_visible(ctx,poses,self.uploaded_vehicle_slots)
+                upload_visible(ctx,poses,self.uploaded_vehicle_slots,self.vehicle_jobs,self.submit_asset,
+                               self.road.actor_kind if self.road and self.road.overhead else None)
                 if not self.uploaded_quad and any(pose[0]==45 for pose in poses):
                     from pnw.quad import upload_tree
                     upload_tree(ctx)
@@ -4236,6 +4249,7 @@ class RainierView:
         render_flags |= self.quality.render_step(self.lighting_quality)<<3
         if self.lighting_quality=='High' and sound_region and not pixels:render_flags|=32
         if in_tunnel:render_flags|=64
+        render_flags|=alerts<<7
         result=draw(ctx.handle,*rect,data.buffer_info()[0] if self.upload else None,self.counts[0],terrain_count if high or self.regional else base_count,
                        indices.buffer_info()[0] if self.upload else None,self.counts[1],commands,len(commands),
                        camera_x,eye,camera_z,yaw,pitch,self.age,mask,direction,self.trail.fed,render_flags,

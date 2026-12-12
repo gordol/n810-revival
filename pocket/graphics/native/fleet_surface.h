@@ -14,7 +14,7 @@ static GLuint fleet_surface_program(void){
   "up=normalize(gl_ModelViewMatrix[1].xyz);normal=gl_NormalMatrix*n;"
   "base=gl_Color;gl_Position=gl_ModelViewProjectionMatrix*vertex;}";
  const char *fragment="#version 120\n"
-  "varying vec3 at,eye,normal,up;varying vec4 base;uniform int finish;uniform float day,hazeDensity;"
+  "varying vec3 at,eye,normal,up;varying vec4 base;uniform int finish;uniform vec3 turnLamps;uniform float day,hazeDensity;"
   "uniform int partPass;uniform vec4 partBounds;"
   "void main(){if(partPass!=0){bool moving;"
   "if(abs(partPass)==2)moving=at.z>.38 && (finish!=10 && finish!=11);"
@@ -57,6 +57,8 @@ static GLuint fleet_surface_program(void){
   "float tide=1.-smoothstep(.12,.58,abs(at.y-.32));c=mix(c,vec3(.12,.16,.12),.21*tide);}"
   "c*=mix(vec3(.23,.31,.43),vec3(1.),day);"
   "if(finish==13)c=max(c,base.rgb*.70);if(finish==14 && base.r>.95)c=base.rgb;"
+  "if((finish==13 || finish==14) && abs(at.x)>turnLamps.z && (at.x<0.?turnLamps.x:turnLamps.y)>.5)"
+  "c=vec3(1.,.53,.015);"
   "vec3 fog=mix(vec3(.095,.13,.20),vec3(.68,.80,.86),day);"
   "gl_FragColor=vec4(mix(fog,c,exp(-length(eye)*hazeDensity)),1.);}";
  GLuint vs=wildlife_shader(GL_VERTEX_SHADER,vertex);

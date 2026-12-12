@@ -67,6 +67,19 @@ static void car_glass(struct gpu_scene *s,int side,float aspect,int tall,const f
   }
  }
  glEnd();glDisable(GL_TEXTURE_2D);
+ /* The alert belongs to the housing, independent of mirror refresh rate. */
+ if(side && (s->mirror_alerts&(side<0?1:2))){
+  glPushMatrix();glTranslatef(x+side*(a-.029f),y+b-.043f,0);glScalef(1.f/aspect,1,1);
+  glBegin(GL_TRIANGLES);
+  glColor3f(.10f,.05f,.015f);
+  glVertex2f(-.038f,-.03f);glVertex2f(.038f,-.03f);glVertex2f(0,.039f);
+  glColor3f(1,.69f,.04f);
+  glVertex2f(-.031f,-.026f);glVertex2f(.031f,-.026f);glVertex2f(0,.03f);
+  glEnd();
+  glColor3f(.12f,.055f,.005f);
+  glRectf(-.004f,-.009f,.004f,.011f);glRectf(-.004f,-.021f,.004f,-.014f);
+  glPopMatrix();
+ }
 }
 
 /* Fixed-width, luminous cluster digits, in driver coordinates. */

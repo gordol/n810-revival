@@ -66,14 +66,14 @@ struct gpu_scene {
  float winch_line[6];int winch_visible;
  float marine_fog;float headlamps[4][8];int headlamp_count;
  float street_lamps[8][4];unsigned street_lamp_count;
- float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish,crush_axle,wheel_turn,trailer_grade,part_pass,part_bounds;
+ float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish,turn_lamps,crush_axle,wheel_turn,trailer_grade,part_pass,part_bounds;
  unsigned short sea_columns[16]; /* Occupied 8 km cells in each regional mask row. */
  GLuint ground_maps[2];
  GLuint quad_tree,quad_textures[2];unsigned quad_wood,quad_cards;
  GLuint vehicle_mesh[15];unsigned vehicle_groups[15][29];
  GLuint snack_mesh[2]; GLsizei snack_count[2];
  GLuint car_mirror[3];
- int mirror_w[3],mirror_h[3],mirror_frames,mirror_next,mirror_split;
+ int mirror_w[3],mirror_h[3],mirror_frames,mirror_next,mirror_split,mirror_alerts;
  Uint32 mirror_time;
  GLuint cockpit_panel;float cockpit_speed,cockpit_altitude,cockpit_look_yaw,cockpit_look_pitch;
  GLuint scene_history,scene_z;

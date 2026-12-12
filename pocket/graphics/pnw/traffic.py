@@ -354,6 +354,44 @@ def point(route,at,lane,taper=None,*,span_index=None):
     shift=-lane*entry*(1.-t)-lane*exit_tangent*t
     return x+dx*(at-start+shift)+dz*lane,z+dz*(at-start+shift)-dx*lane,heading
 
+def mirror_alerts(road,level,cars):
+    """Adjacent traffic behind the driver's shoulder. Bit 0 left, bit 1 right."""
+    sn,cs=math.sin(road.heading),math.cos(road.heading)
+    tail=BODY_SIZE[road.actor_kind][0]
+    mask=0
+    for distance,x,z,heading,identity,_,incident,y,_,speed in cars:
+        if distance>42.:break  # visible traffic is ordered nearest first
+        if incident==2 or abs(y-level)>2.5:continue
+        dx,dz=x-road.x,z-road.z
+        lateral=dx*cs-dz*sn
+        if not 1.55<abs(lateral)<5.3:continue
+        alignment=math.cos(heading-road.heading)
+        if alignment<.8:continue
+        along=dx*sn+dz*cs
+        length=half_length(identity)*alignment
+        # Include the nose of an overtaking truck and allow a second for
+        # a faster vehicle to enter the blind spot.
+        closing=min(18.,max(0.,speed*alignment-road.speed))
+        if -tail-4.-closing-length<=along<=length+.35:
+            mask|=1 if lateral<0 else 2
+            if mask==3:break
+    return mask
+
+
+def brake_lights(previous_speed,speed,dt,age,until):
+    """Hold a brake application across simulation ticks and stopped queues."""
+    if 0.<=speed<.25 or (dt>0 and abs(previous_speed)-abs(speed)>.8*dt):
+        return age+.26
+    return until
+
+
+def spray_flags(speed):
+    # The low byte contains the existing spray switch. Bits 9..12 carry
+    # intensity above walking speed without adding another actor stream.
+    if speed<=4.:return 0
+    return 64 | (min(15,1+int((speed-4.)*.5))<<9)
+
+
 ADAPTIVE_LIGHTS=(10,18,23)
 BEAM_PATTERNS=('Factory','Narrow','Wide')
 
@@ -1349,7 +1387,9 @@ class Traffic:
                             # creates new traffic alongside queues and at route ends.
                             prior=lane_point(direction,route,max(0.,at-dt*pace),lateral,current_lane)
                             if math.dist(prior[:2],old_center)<=radius+30:continue
-                    length=half_length(n+direction)
+                    identity=n+direction
+                    kind=vehicle_type(identity)
+                    length=BODY_SIZE[kind][0]
                     cruise=(25. if fast else pace)*cruise_factor(n+direction)
                     if control.arrived and direction==control.route and at<=control.at+18.:
                         cruise=min(cruise,math.sqrt(8.**2+5.*max(0.,control.at-at-30.)))
@@ -1556,6 +1596,7 @@ class Traffic:
                                         for u,v,_,_,h in signals)
                         if not in_junction:target=0.
                         else:target=min(target,4.)
+                    prior_speed=speed
                     speed+=max(-8.*dt,min(3.*dt,target-speed))
                     travel=max(0.,min(clearance,dt*speed))
                     approach=max(0.,turn_start-at)
@@ -1591,10 +1632,8 @@ class Traffic:
                     # support only within this tick, while the survey is fixed.
                     moved=at!=initial_station or lateral!=initial_offset or current_lane!=initial_lane
                     if moved:px,pz,angle,deck,ax,az=lane_point(direction,route,min(at,ends[-1]),lateral,current_lane)
-                    identity=n+direction
-                    kind=vehicle_type(identity)
                     body=Body(px,pz,angle,speed*math.sin(angle),speed*math.cos(angle),0.,
-                              {11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.}.get(kind,1500.),half_length(identity),.36 if kind==19 else 1.2 if kind in (11,12) else .95)
+                              {11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.}.get(kind,1500.),length,.36 if kind==19 else 1.2 if kind in (11,12) else .95)
                     body.deck,body.lane_heading=deck,angle
                     body.elevation=lane_height(ax,az,angle,deck) if moved and lane_height else py
                     if native_space:
@@ -1648,7 +1687,9 @@ class Traffic:
                     if kind in ADAPTIVE_LIGHTS and distance<85 and speed>1.:
                         _,_,ahead=point(route,min(ends[-1],at+8.),lateral)
                         curve=math.remainder(ahead-angle,math.tau)*.5
-                    visible.append((distance,px,pz,angle,n+direction,speed<cruise-2,
+                    until=getattr(previous.get(key),'brake_until',-1.)
+                    body.brake_until=brake_lights(prior_speed,speed,dt,age,until)
+                    visible.append((distance,px,pz,angle,identity,age<body.brake_until,
                                     (1 if lateral<home else -1) if abs(lateral-home)>.01 else 0,body.elevation,curve,speed))
         self.yielding=yielding
         self.lanes=lanes
