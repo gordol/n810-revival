@@ -16,6 +16,9 @@ struct scene_text_run {Scene_Texture *texture;unsigned count;uint32_t text[128];
 /* Largest photo DEM is a 249 by 249 flight survey. Indices stay 16-bit. */
 #define FLIGHT_GRID_MAX 249
 #define CITY_TILE_CAPACITY 768
+#ifndef POCKET_SCENE_GL
+#include "street_sound.h"
+#endif
 struct gpu_scene {
  uint32_t *font_pixels;struct scene_text_run runs[32];unsigned next_run;uint64_t run_hits,run_builds,run_bytes;
  struct window *window;Scene_Renderer *device;Scene_Texture *base,*canvas,*font;uint32_t *codes;Scene_Rect *glyph_rects;
@@ -36,6 +39,7 @@ struct gpu_scene {
  int electric_drive,rotor;
  float passing_pan,passing_side;
  int sound_channels;
+ struct street_mix street;
  float engine_load,passing_ratio,road_noise,road_grit,echo_mix,echo_target,echo[1451];
  int echo_at;
  float tyre_phase,engine_hz,engine_phase,engine_pitch,passing_gain,passing_phase,horn_phase,siren_phase,siren_cycle,horn_env,crash_env;

@@ -1247,6 +1247,8 @@ class PauseMenu:
         context=getattr(self.view,'app_context',None)
         if context and 'lighting-quality' in context.preferences:
             sky+=('Scene lighting: '+context.preferences['lighting-quality'],)
+        if getattr(self.view,'street',None) and self.view.on_city_foot():
+            sky+=('Street voices: '+('On' if self.view.street.enabled else 'Off'),)
         if getattr(self.view,'road',None):return ('Resume','Driving controls','Places',*sky,'Vehicle damage: '+('On' if self.view.vehicle_damage else 'Off'),'Controller')
         flight=self.view.outing in AIRCRAFT and self.view.glider
         rows=('Resume','Controller','Flight controls','Flight guide')
@@ -1305,7 +1307,9 @@ class PauseMenu:
 
     def activate(self,direction=1):
         label=self.rows()[self.selected]
-        if self.page=='Winter gear' and label!='Back':
+        if label.startswith('Street voices:'):
+            self.view.street.enabled=not self.view.street.enabled
+        elif self.page=='Winter gear' and label!='Back':
             self.view.equip_winter_gear(label)
             self.view.resume_game()
         elif self.page=='Choose route' and self.selected<len(self.choices):

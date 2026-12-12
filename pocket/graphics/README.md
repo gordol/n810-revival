@@ -26,6 +26,22 @@ and other outings. Use `make gui` to open the full desktop. Both commands set up
 SDL2 and a local Python environment on the Mac. Apple Silicon uses the GPU for
 map and background effects by default. The 3D scene uses OpenGL.
 
+### Talking to people on foot
+
+Face a nearby sidewalk pedestrian. When **Talk** appears, tap it, press
+**E** or **F**, or use the top face button (Y on Xbox). You will hear
+both the greeting and the answer. Pick a topic with D-pad up/down and A,
+the arrow keys and Enter, or tap it. **Bye** ends with a spoken farewell.
+B, Escape, **Leave**, or walking away ends the exchange immediately.
+Traffic keeps moving.
+
+The short exchanges use offline synthetic voices and depend on the weather
+and the pedestrian's current activity. Turn off **Street voices** on the
+pause screen to keep footsteps and street sounds without speech. The setting
+lasts for this session. **Mute** silences all game audio.
+
+### Scene lighting
+
 In Rainier Walk, **Explore → Scene lighting** controls the 3D view.
 **Auto** lowers the render size in steps when frames stay slow and restores it
 after sustained headroom. While driving, one quick frame offsets one slow

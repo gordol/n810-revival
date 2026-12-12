@@ -199,6 +199,10 @@
       "sha256": "42955b8b579584fcd6b7c6d65b2c9bdec02226bf60f7fc6aa990c5fc27dbe41f",
       "kind": "authored-data"
     },
+    "pocket/graphics/assets/people/street-voices.zlib": {
+      "sha256": "5d71c6a1170470706282f83632b68c64a0881ac660de2cc9cf2d35f00802b13f",
+      "kind": "authored-data"
+    },
     "pocket/graphics/assets/people/maya.zlib": {
       "sha256": "5a534baa844519f3c7f102951c7b43183679ec932d332265f9f95338e829007e",
       "kind": "authored-data"

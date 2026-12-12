@@ -43,3 +43,16 @@ Shoppers can also wear glasses, a chain, a pendant or a watch. Set `POCKET_CITY_
 The renderer reads the hand grip and crown from mesh vertices in each pose
 to position carried bags, bouquets, caps and hair. Accessories interpolate
 with the same pose pair as the mesh.
+
+## Street voices
+
+`street-voices.zlib` contains short synthetic readings of the original lines
+in `pocket/tools/bake_street_voices.py`. Generate them from the repository
+root with `python3 pocket/tools/bake_street_voices.py`. The checked-in bank
+used Debian FFmpeg 7.1.5-0+deb13u1 with the [CMU Flite](http://www.festvox.org/flite/)
+2.2-7 filter and the CMU US RMS, SLT and AWB voices. Only the rendered audio
+ships. Neither the synthesizer nor the voice models are required by the game.
+
+After zlib decompression each record has a 24-byte padded ASCII name,
+a 32-bit little-endian byte count and mono signed little-endian 16-bit
+PCM at 11,025 Hz. The player loads the bank on the scenery asset thread.

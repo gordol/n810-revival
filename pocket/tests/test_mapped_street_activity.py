@@ -127,7 +127,7 @@ class StreetActivityTests(unittest.TestCase):
                 self.assertFalse(destination_paths(path,5,5))
             self.assertEqual(len(trips),1)
             self.assertEqual(trips[0][1],((12,10),(30,10),(32,15)))
-            self.assertEqual(trips[0][3],(12.,10.,12))
+            self.assertEqual(trips[0][3][:4],(12.,10.,12,'food'))
 
     def test_baker_preserves_industrial_use_and_surveyed_colors(self):
         feature={'geometry':{'type':'Polygon','coordinates':[square(-122,47,.0005,.0003)]},

@@ -24,6 +24,7 @@ from pnw import fremont_troll, market_visit, town_walk
 from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,MAX_DRIVE_STEP,traffic_step,vehicle_type,vehicle_paint,mirror_alerts,spray_flags
 from pnw.locomotion import FootGait
 from pnw.foot_traffic import rainwear
+from pnw.street_life import StreetLife
 from pnw.winter_gear import WinterGear
 from pnw import coastal_sites, ferries, rail
 from pnw.outings import AIRCRAFT,AIR_SPORTS,start_sport,HANGAR,BAYS,ExploreMenu,PauseMenu,regional_vehicle
@@ -878,6 +879,7 @@ class RainierView:
         self.cruise=False
         self.cruise_heading=None
         self.sound=True
+        self.street=StreetLife()
         self.landing_sound=False
         from pnw.traffic import Traffic
         self.asset_pool=None
@@ -1014,6 +1016,8 @@ class RainierView:
             elif climb:label=climb[2]
             elif self.shop_counter():label='Counter'
             elif rental:label='Rent bike' if rental.kind=='bicycle' else 'Rent scooter'
+            elif self.street.target:label='Talk'
+            if self.street.partner:label='Leave'
             labels=(label,*labels[1:])
         width=self.host.window(self.name).w-2
         bounds=[0,width//6,width*3//7,width*4//7,width*3//4,width]
@@ -1316,6 +1320,10 @@ class RainierView:
             wreck.dropped_by_driver=tow.driver is not None
 
     def change_car(self):
+        if self.street.partner:
+            self.street.stop()
+            self.pixel_dirty=True
+            return True
         if self.winch and self.winch.carrying and not self.road:
             self.winch_action(release=True)
         if self.glider and self.outing=='helicopter':return self.leave_helicopter()
@@ -1381,6 +1389,12 @@ class RainierView:
                     if tow.driver is road:self.release_recovery(wreck,key)
             self.road=None
         elif self.camera and self.on_city_foot():
+            if self.sound and self.street.target and not self.near_rental() and self.street.begin():
+                if getattr(self,'pause_owner',None):self.pause_owner.cancel_keys()
+                self.cruise=self.trail.guiding=False
+                self.destination=None
+                self.pixel_dirty=True
+                return True
             from pnw.outings import StreetRide
             x,z=self.camera[:2]
             level=self.walk_height(x,z)
@@ -1705,7 +1719,10 @@ class RainierView:
             if self.glider and self.glider.menu:
                 if self.glider.wheel_choice(x,y,width,height)!=action:continue
             elif not hit(box,x,y):continue
-            if action=='city-tools':self.city_tools_open=not self.city_tools_open
+            if action.startswith('speak'):
+                self.street.selected=int(action[-1])
+                self.street.button(0)
+            elif action=='city-tools':self.city_tools_open=not self.city_tools_open
             elif action.startswith('board:'):
                 _,key,end=action.split(':')
                 self.select_ferry(key,int(end))
@@ -1959,6 +1976,9 @@ class RainierView:
             self.notebook.button(button)
             self.pixel_dirty=True
             return
+        if self.street.partner and self.street.button(button):
+            self.pixel_dirty=True
+            return
         if button==6 and self.world and not self.travel_job:
             self.pause_game()
             return
@@ -2148,6 +2168,8 @@ class RainierView:
         if self.asset_pool:
             self.asset_pool.shutdown(wait=False,cancel_futures=True)
             self.asset_pool=None
+        self.street.reset()
+        self.street.loading=None
         self.person_jobs.clear()
         self.vehicle_jobs.clear()
         # The loaded road IDs, queued vehicles and recovery jobs belong to
@@ -2248,6 +2270,7 @@ class RainierView:
         return None
 
     def walk_tools(self,width,height,all_controls=False):
+        if self.on_city_foot() and self.street.partner:return self.street.tools(width,height)
         sail_buttons=[]
         for index,(key,end) in enumerate(self.dock_services()):
             sailing=ferries.SERVICES[key]
@@ -3822,6 +3845,15 @@ class RainierView:
                     poses.append((kind,px,road_y+.06,pz,
                                   math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),vehicle_paint(index)+32*int(distance>100)))
         rail_gain=air_gain=air_pitch=0.
+        local_walk=sound_region and self.on_city_foot() and not (deep or self.travel_job)
+        street=self.street
+        if local_walk:
+            street.prepare(self.age,self.submit_asset,self.sound and not (paused or book))
+        elif street.last is not None:
+            if street.speaker is not None:
+                from pnw.street_life import submit
+                submit(ctx,None,0.,0.,(0.,0.),(0.,0.))
+            street.reset()
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=crossing_walkers
             craft=self.parked_helicopter
@@ -3843,7 +3875,9 @@ class RainierView:
                         reserved.extend(((49,gx,ground(gx,gz),gz,0,0,0),(50,bx,ground(bx,bz)+lift,bz,0,0,0)))
                     from pnw.foot_traffic import actors as foot_trips
                     sailing=(self.outing,self.ride_time) if self.outing in ferries.SERVICES else None
-                    reserved.extend(foot_trips(x,z,self.age,pedestrian_ground,routes=self.neighborhood.foot_routes,sailing=sailing))
+                    reserved.extend(foot_trips(x,z,self.age,pedestrian_ground,routes=self.neighborhood.foot_routes,
+                                               sailing=sailing,activity=street.activity if local_walk else None,
+                                               delays=street.delays))
                     reserved.extend(neighbors(x,z,self.age,self.season,pedestrian_ground,self.outing=='gameday'))
                 reserved.extend(coastal_sites.actors(x,z,self.age,terrain,(self.street_walls,self.nearby_walls)))
                 from pnw.airport_traffic import aircraft_near
@@ -3868,7 +3902,12 @@ class RainierView:
                         air_pitch=(83. if jet else 49.)*343./(343.+max(-130.,min(130.,radial)))
                 self.aircraft_ranges=ranges
             if self.neighborhood and self.neighborhood.room:
-                reserved.append(self.neighborhood.room.walker(self.age,pedestrian_ground))
+                room=self.neighborhood.room
+                reserved.append(room.walker(self.age,pedestrian_ground))
+                if local_walk:
+                    customer=room.customer(self.age-street.delays.get(room,0.),pedestrian_ground)
+                    street.activity[customer[6]]=('shop',0,room)
+                    reserved.append(customer)
             parked_here=(car for car in self.parked_cars if not deep or getattr(car.bridge_roads,'deck',None)==viewer_deck)
             for car in sorted(parked_here,key=lambda car:math.hypot(car.x-x,car.z-z))[:PARKED_CAR_LIMIT]:
                 if math.hypot(car.x-x,car.z-z)<350:
@@ -3904,6 +3943,12 @@ class RainierView:
                 upload_rig.restype=None
                 upload_rig(ctx.handle,slot,(C.c_float*22)(*(v for joint in joints for v in joint)))
         else:self.foot_contacts.people.clear()
+        if local_walk:
+            can_talk=not (self.lens or self.binoculars or self.roof_level is not None or self.shop_counter())
+            foot=int(self.gait.phase/6) if self.gait.weight>.12 and not self.jump_height() else None
+            street.update(ctx,poses,self.camera,pedestrian_ground(x,z),layers,
+                          self.neighborhood.room if self.neighborhood else None,self.weather,
+                          daylight<.25,self.sound and not (paused or book),can_talk,foot)
         if self.road:
             road=self.road
             sound=ctx.lib.pocket_scene_road_sound
@@ -4202,8 +4247,11 @@ class RainierView:
                     slopes=(.22*self.gait.weight*math.sin(self.gait.phase*math.tau/12),0.)
                 if pose[0]==8 and self.outing in ferries.SERVICES:
                     slopes=(ferries.SERVICES[self.outing].wake(self.ride_time),0.)
-                if pose[0]==0 and pose[5]<14 and self.weather in (2,5):
-                    pose=(*pose[:6],rainwear(int(pose[6]),pose[1],pose[3],self.weather))
+                if pose[0]==0 and pose[5]<14 and (self.weather in (2,5) or street.gestures):
+                    key=int(pose[6])
+                    indoors=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(pose[1],pose[3])
+                    outfit=key if indoors else rainwear(key,pose[1],pose[3],self.weather)
+                    pose=(*pose[:6],outfit|street.gestures.get(key,0))
                 packed.extend((*pose,*slopes))
             market=(C.c_float*len(packed))(*packed)
         if sound_region and not deep and spans and self.neighborhood and self.outing not in market_visit.FLOORS:

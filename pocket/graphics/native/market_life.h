@@ -1247,7 +1247,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   if(kind<=1){
    unsigned identity=(unsigned)p[6],seed=identity&32767u;
    /* Rainwear is packed above the outdoor marker by pnw.foot_traffic. */
-   unsigned gear=kind==0 && pose<14.f && (identity&(1u<<17))?identity>>18:0;
+   unsigned gear=kind==0 && pose<14.f && (identity&(1u<<17))?(identity>>18)&3u:0;
    int shell=gear==2 || gear==3;
    static const unsigned shell_dyes[]={0,5,6,8,9,10,13,14,15,16};
    const float *coat=market_dyes[shell?shell_dyes[market_choice(seed,24,10)]:market_choice(seed,2,20)];
@@ -1262,8 +1262,18 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glRotatef(8.f,1,0,0);
    }
    float anchors[2][3]={{0}};
+   /* Render-only glance and speaking bits. Reuse the avatar neck rig
+    * without changing stride, shoe anchors or the simulated heading. */
+   float glance[7]={1,0,0,0,0,0,0};
+   const float *motion=(identity&65536u)?s->avatar_motion:NULL;
+   if(kind==0 && !rig && (identity&(1u<<17)) && (identity>>20)){
+    int side=(int)((identity>>20)&1u)-(int)((identity>>21)&1u);
+    glance[3]=side*(shell?.14f:.38f);
+    if(identity&(1u<<22))glance[6]=.057f*sinf(age*9.f)+.031f*sinf(age*5.f);
+    motion=glance;
+   }
    market_person_draw(&s->people[kind==0 && (seed&1)],kind,pose,kind==1?coats[3+seed]:coat,
-                      kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,(identity&65536u)?s->avatar_motion:NULL,rig,shell);
+                      kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,motion,rig,shell);
    if(i+1<count && (int)actors[9*(i+1)]==7){
     float yaw=p[4]*.017453293f,gx=width*anchors[0][0],gz=size*anchors[0][2];
     float dx=gx*cosf(yaw)+gz*sinf(yaw),dz=gz*cosf(yaw)-gx*sinf(yaw);
@@ -1284,9 +1294,9 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     const float *locks=market_hair_swatch(seed);
     float face=((int)((seed>>2)&15u)-7)*.009f;
     glPushMatrix();glScalef(1.f+face,1,1);
-    if(identity&65536u){
-     glRotatef(s->avatar_motion[3]*57.29578f,0,1,0);
-     glTranslatef(0,1.44f,0);glRotatef(s->avatar_motion[6]*57.29578f,1,0,0);glTranslatef(0,-1.44f,0);
+    if(motion){
+     glRotatef(motion[3]*57.29578f,0,1,0);
+     glTranslatef(0,1.44f,0);glRotatef(motion[6]*57.29578f,1,0,0);glTranslatef(0,-1.44f,0);
     }
     glTranslatef(anchors[1][0],anchors[1][1],anchors[1][2]);
     market_headwear(hair,hair==1?market_dyes[cap_dyes[market_choice(seed,12,8)]]:locks);

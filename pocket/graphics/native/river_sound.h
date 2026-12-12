@@ -119,6 +119,7 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
    s->echo_at=(s->echo_at+1)%(sizeof(s->echo)/sizeof(s->echo[0]));
    signal+=.33f*s->echo_mix*bounce;
   }
+  street_sample(&s->street,noise,s->river_low,&signal,&side);
   if(channels==2){
    samples[i+1]=(int16_t)(fmaxf(-1.f,fminf(1.f,signal+side))*32767.f);
    signal-=side;
@@ -135,6 +136,7 @@ static int walk_sound(void *ptr,int enabled,int cue,float river,int voice,float 
  if(!s)return -1;
  if(!enabled){
   if(s->river_audio){SDL_CloseAudioDevice(s->river_audio);s->river_audio=0;}
+  s->street.end=0;s->street.duck=0.f;s->street.step[0]=s->street.step[1]=s->street.bell[0]=s->street.bell[1]=0;
   s->river_cue=s->river_note=s->animal_voice=0;
   s->echo_mix=0.f;memset(s->echo,0,sizeof(s->echo));
   s->wind_low=s->wind_gust=s->snow_gain=s->landing_env=s->horn_env=s->crash_env=0.f;return 0;
@@ -214,4 +216,30 @@ void pocket_scene_street_ambience(void *ptr,float rain,float traffic,int enclose
  s->rail_gain=rail_gain;s->flyby_gain=flight_gain;s->flyby_hz=flight_hz;
  s->rain_exposure=rain;s->street_traffic=traffic;s->enclosed=enclosed;s->blade_swipe=swipe;
  SDL_UnlockAudioDevice(s->river_audio);
+}
+
+
+/* PCM is copied during submission. Python can release the source immediately.
+   A negative length cancels playback. Zero only updates the listener mix. */
+int pocket_scene_street_sound(void *ptr,const void *pcm,int count,float gain,float pan,
+                              float left,float right,float bell_l,float bell_r){
+ struct gpu_scene *s=ptr;
+ if(!s||!s->river_audio||count>3*11025||(count>0&&!pcm))return -1;
+ SDL_LockAudioDevice(s->river_audio);
+ struct street_mix *m=&s->street;
+ if(count<0)m->end=0;
+ if(count>0){
+  memcpy(m->speech,pcm,count*sizeof(int16_t));
+  m->speech[count]=0;m->at=0;m->end=2*count;
+ }
+ m->gain=gain;m->pan=pan;
+ if(left+right>0.f){
+  m->step[0]=left;m->step[1]=right;m->strike=0.f;
+ }
+ if(bell_l+bell_r>0.f){
+  m->bell[0]=bell_l;m->bell[1]=bell_r;m->ring=0.f;
+ }
+ int playing=m->at<m->end;
+ SDL_UnlockAudioDevice(s->river_audio);
+ return playing;
 }

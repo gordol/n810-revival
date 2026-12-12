@@ -166,3 +166,25 @@ class Room:
         x,z=self.point(side,depth+(-1.65 if outside else 2.45))
         yaw=math.degrees(math.atan2(-self.nz,self.nx)-turn)
         return (0,x,ground(x,z),z,yaw,phase,identity)
+
+    def customer(self,age,ground):
+        """One continuous visit through the centre of the open doorway."""
+        from pnw.foot_traffic import OUTDOOR_WALKER
+        from pnw.market_life import shopper
+        identity=shopper(self.name,round(self.x)+round(self.z))|OUTDOOR_WALKER
+        # Arrive along the frontage, turn through the open door, wait at
+        # the counter and leave along the same protected strip of pavement.
+        reach=min(2.8,self.width-.4)
+        length=reach+4.
+        service=14+identity%13
+        clock=(age+identity%71)%(2*length+service+8)
+        leaving=clock>=length+service
+        elapsed=clock-length-service if leaving else clock
+        at=max(0.,length-elapsed) if leaving else min(length,elapsed)
+        x,z=self.point(min(0.,at-reach),-1.25+max(0.,at-reach))
+        angle=math.atan2(-self.nz,self.nx)-math.pi*.5*max(0.,min(1.,at-reach+.5))
+        if leaving:angle+=math.pi
+        turn=(8 if leaving else service)+length-elapsed
+        angle+=math.pi*max(0.,1.-turn/1.2)
+        pose=elapsed*10%12 if elapsed<length else 12.5
+        return (0,x,self.floor(ground,x,z),z,math.degrees(angle),pose,identity)

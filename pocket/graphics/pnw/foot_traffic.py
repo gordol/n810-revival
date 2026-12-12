@@ -47,6 +47,27 @@ class Visit(NamedTuple):
     x: float
     z: float
     wait: float
+    purpose: str = 'shop'
+    partner: int = 0
+
+
+def commute(line,k,close):
+    """Link a transit stop to a workplace along the same mapped sidewalk."""
+    stops=[row for row in close if row[0] or row[4]=='public_transport=platform']
+    if not stops:return
+    a,b=line[k:k+2]
+    length=math.dist(a,b)
+    def project(place):
+        t=sum((u-v)*(w-v) for u,v,w in zip(place,a,b))/length**2
+        return tuple(v+max(0.,min(1.,t))*(w-v) for v,w in zip(a,b))
+    origin=project(stops[0][2:4])
+    if math.dist(origin,stops[0][2:4])>20:return
+    for terminal,_,x,z,kind in close:
+        if terminal or kind=='public_transport=platform':continue
+        end=project((x,z))
+        distance=math.dist(origin,end)
+        if 20<=distance<=120 and math.dist(end,(x,z))<20:
+            return (end,origin),(0.,distance),Visit(x,z,65,'work')
 
 
 def approach(line,k,place):
@@ -128,16 +149,23 @@ def destination_paths(path,tx,tz):
             points,ends=approach(line,k,(u,v))
             stop=tuple((key,end) for key,service in SERVICES.items() for end in (0,1)
                        if math.dist(points[0],service.landside(end)[:2])<190)
-        for i in range(3 if terminal else min(3,len(close))):
+        pair=way+k
+        base=-1-4*(pair*(pair+1)//2+k)
+        link=commute(line,k,close)
+        if link:routes.append((base-3,*link))
+        # A second visitor arrives a few seconds later at some food stops.
+        friends=not terminal and close[0][4] in ('amenity=cafe','amenity=restaurant') and pair%3==0
+        count=3 if terminal else min(3,len(close)+int(friends))
+        for i in range(count):
             if not terminal:
-                _,_,u,v,category=close[i]
+                _,_,u,v,category=close[max(0,i-int(friends))]
                 points,ends=approach(line,k,(u,v))
                 wait=35 if category in ('amenity=restaurant','tourism=museum','amenity=theatre') else 12
-                stop=Visit(u,v,wait)
-            # Pair the way and segment without colliding with ordinary positive way IDs.
-            pair=way+k
-            identity=-1-4*(pair*(pair+1)//2+k)-i
-            routes.append((identity,points,ends,stop))
+                purpose='food' if category in ('amenity=cafe','amenity=restaurant') else 'shop'
+                if category in ('amenity=school','amenity=university','public_transport=platform'):purpose='work'
+                partner=base-(1-i) if friends and i<2 else 0
+                stop=Visit(u,v,wait,purpose,partner)
+            routes.append((base-i,points,ends,stop))
     return tuple(routes)
 
 
@@ -216,7 +244,7 @@ def neighborhood_routes(path,cx,cz):
                       for route in destination_paths(path,i,j)))
 
 
-def actors(x,z,age,ground,path=None,routes=None,sailing=None):
+def actors(x,z,age,ground,path=None,routes=None,sailing=None,activity=None,delays=None):
     from pnw.market_life import shopper
     if routes is None:routes=neighborhood_routes(path,math.floor(x/512),math.floor(z/512))
     if isinstance(routes,WalkingRoutes):routes=routes.nearby(x,z)
@@ -242,13 +270,20 @@ def actors(x,z,age,ground,path=None,routes=None,sailing=None):
         # Wait longer at a destination than at the far end. The cycle can
         # be sampled directly even when the player returns from another tile.
         stop=visit.wait if visit else 0.
-        clock=(age+(way*2654435761)%65521)%(2*half+stop)
+        local_age=age-delays.get(way,0.) if delays else age
+        clock=(local_age+(way*2654435761)%65521)%(2*half+stop)
+        if visit and visit.partner:
+            # Share the appointment clock. The second friend's shorter
+            # walk leaves them a little more time to wait at the far end.
+            group=max(way,visit.partner)
+            half=length/(1.15+(group%19)*.025)+6+group%13
+            clock=(local_age+(group*2654435761)%65521-5*(group-way))%(2*half+stop)
         if wave is not None:
             # Travellers wait at the terminal end, then walk out in small groups.
             # An active sailing uses its arrival clock at the matching port.
             member=(-1-way)%4
             group=(-1-way)//4
-            clock=(age+group%31-member*1.5)%(2*half)
+            clock=(local_age+group%31-member*1.5)%(2*half)
             if sailing:
                 from pnw.ferries import SERVICES,DOCK_TIME
                 for key,end in wave:
@@ -303,6 +338,18 @@ def actors(x,z,age,ground,path=None,routes=None,sailing=None):
             heading+=delta*min(1.,(phase-walking)/.8)*(1.-turn)+math.copysign(180.,delta)*turn
         else:heading+=180*turn
         heading=(heading+180)%360-180
+        if activity is not None and distance<14:
+            key=OUTDOOR_WALKER|shopper('footway',way)
+            partner=0
+            purpose='walk'
+            if visit:
+                purpose=visit.purpose
+                if purpose=='work' and direction>0:purpose='home'
+                if direction<0 and progress>=travel and visit.partner:
+                    partner=OUTDOOR_WALKER|shopper('footway',visit.partner)
+                    purpose='wait'
+            elif wave is not None:purpose='wait'
+            activity[key]=purpose,partner,way
         walkers.append((distance,way,u,v,heading,pose))
     return [(0,u,ground(u,v),v,heading,pose,OUTDOOR_WALKER|shopper('footway',way))
             for _,way,u,v,heading,pose in sorted(walkers)[:28]]
