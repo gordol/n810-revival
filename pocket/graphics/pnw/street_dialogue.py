@@ -11,6 +11,8 @@ from pnw.street_voices import PLAYER,STREET,voice_directory
 from pnw.weather import WEATHER
 
 MODEL='qwen2.5-0.5b-instruct-q4_k_m.gguf'
+LOCAL={'neighborhood':'What do you like about this neighborhood?',
+       'change':'What would you change around here?'}
 TRAITS=('an enthusiastic trail runner who collects odd footprints',
         'a dry, skeptical coffee addict with a bad knee',
         'a curious radio hobbyist who notices tiny sounds',
@@ -28,12 +30,14 @@ def model_path():
     return voice_directory().parent/MODEL
 
 
-def prompt(who,question,weather,night,purpose,prior,last):
+def prompt(who,question,weather,night,purpose,prior,last,setting=""):
     past=f'Last time it was {WEATHER[prior[1]]} and your plan was {prior[2]}.' if prior else ''
     detail=DETAILS[(int(who[-4:],16)+(prior[0] if prior else 0))%len(DETAILS)]
     history=f'You just said "{last}" Continue without repeating yourself.' if last else ''
     if question==PLAYER['weather']:
         question+=' What did you personally do differently today because of it? Give one concrete detail.'
+    if setting:
+        history+=f' Setting: {setting}. Give a personal opinion. Do not invent names or addresses.'
     return (f'<|im_start|>system\nRoleplay {TRAITS[character(who)]}. '
             f'It is {"night" if night else "day"}, {WEATHER[weather]}. Your plan is {purpose}. {past} '
             f'Work {detail} into a first-person anecdote. Skip generic weather comments. {history} '
@@ -74,10 +78,10 @@ class Dialogue:
         self.worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix='street-dialogue')
         self.job=None
 
-    def ask(self,who,topic,weather,night,purpose,prior,last):
+    def ask(self,who,topic,weather,night,purpose,prior,last,setting=''):
         # Never queue work behind an abandoned conversation.
         if not self.binary or (self.job and not self.job.done()):return None
-        question=PLAYER[topic] if topic in PLAYER else STREET[topic]
-        text=prompt(who,question,weather,night,purpose,prior,last)
+        question=LOCAL.get(topic) or PLAYER.get(topic) or STREET[topic]
+        text=prompt(who,question,weather,night,purpose,prior,last,setting)
         self.job=self.worker.submit(complete,self.binary,self.model,text)
         return self.job

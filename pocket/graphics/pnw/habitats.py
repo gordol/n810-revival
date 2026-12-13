@@ -68,6 +68,10 @@ def hardwood(site, seed):
 
 def crown(site, seed):
     broad = hardwood(site, seed)
+    if not broad and site in (CASCADE,RIPARIAN_NW):
+        # Variable age stands, with a small upper canopy of mature Douglas firs.
+        height=15.+seed/9.+(11. if seed%11==0 else 0.)
+        return False,height,1.7+height*.102
     height = 12. + seed / 12.
     radius = (2. + height * .14) * (1.30 if broad else 1.)
     return broad, height, radius
@@ -107,12 +111,18 @@ def draw_crown(site, seed, x, y, z, shape, detailed, face):
             layers = ((skirt,1.,.78),(.57,.77,.92),(.76,.48,1.))
         if not detailed:
             layers = ((skirt,1.,1.),)
-        for base,width,peak in layers:
-            rim = ring(width,base)
+        fir=detailed and site in (CASCADE,RIPARIAN_NW)
+        if fir:layers=((.19,1.,.57),(.38,.81,.75),(.59,.56,1.))
+        for n,(base,width,peak) in enumerate(layers):
+            rim=ring(width,base,4,n*.56 if fir else 0.)
+            if fir:
+                rim=[(u,v+.046*h*((seed+k+n)%3),w) for k,(u,v,w) in enumerate(rim)]
+                green=(.09+n*.022,.20+seed/3500.+n*.03,.125+n*.018)
             for k in range(4):
                 face((rim[k],rim[(k+1)%4],(x,y+h*peak,z)),green,leaf)
     if detailed:
-        for dx,dz in ((.27,0.),(0.,.27)):
+        trunk=min(.62,h*.014) if not broad and site==CASCADE else .27
+        for dx,dz in ((trunk,0.),(0.,trunk)):
             face(((x-dx,y-.25,z-dz),(x+dx,y-.25,z+dz),(x,y+h*(skirt+.18),z)),(.30,.23,.17),0.)
         if broad:
             for direction in (-1,1):

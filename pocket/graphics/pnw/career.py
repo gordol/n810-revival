@@ -7,8 +7,8 @@ from pathlib import Path
 import tempfile
 
 from pnw.street_jobs import Callout,accept
-from pnw import field_missions
-from pnw.garage import Bays,paint_name
+from pnw import field_missions,town
+from pnw.garage import Bays,paint_name,buy,inventory
 
 
 def site(value):
@@ -66,6 +66,7 @@ class Career:
         self.active=set()
         self.garage={}
         self.bays=Bays()
+        self.waypoint=None
         self.mission=None
         self.warning=''
 
@@ -86,7 +87,7 @@ class Career:
                         or not 0<=project.remaining<=60):raise ValueError
             gear=set(data['gear'])
             garage=data['garage']
-            bays=Bays(data.get('bays'))
+            bays=Bays(data.get('bays'),data.get('homes'),data.get('order'))
             if type(data['owner'])!=bool or not gear.issubset(field_missions.GEAR):raise ValueError
             if not isinstance(garage,dict):raise ValueError
             for key,(paint,tuned) in garage.items():
@@ -105,7 +106,8 @@ class Career:
         self.bays.sync(view)
         if not self.path:return
         data=dict(wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
-                  profit=self.profit,garage=self.garage,bays=self.bays.records(),gear=sorted(self.gear),
+                  profit=self.profit,garage=self.garage,bays=self.bays.records(),homes=self.bays.homes,
+                  order=asdict(self.bays.order) if self.bays.order else None,gear=sorted(self.gear),
                   built=sorted(self.built),project=asdict(self.project) if self.project else None,
                   work=sorted((w.name,w.x,w.z,w.vault) for w in view.completed_work))
         try:
@@ -222,7 +224,7 @@ class Career:
 
 class Office:
     """Snapshot the bids and displayed prices while the world is paused."""
-    pages=('Career','Construction','Insurance','Missions','Equipment','Garage','Vehicle bay')
+    pages=('Career','Construction','Insurance','Missions','Equipment','Garage','Vehicle bay','Car lot','Buy vehicle')
 
     def __init__(self,view):
         self.view=view
@@ -237,7 +239,7 @@ class Office:
 
     def route(self):
         v=self.view
-        if self.c.mission:return None
+        if self.c.mission and not self.c.mission.stops:return None
         if self.c.target:return self.c.target
         if v.work_order:return v.work_order.name,v.work_order.x,v.work_order.z
         return v.food_order
@@ -254,6 +256,15 @@ class Office:
                     rows=[label for _,label in c.service_options(self.view.road)]
                 else:rows=['Find auto shop']
             rows.extend(c.bays.rows(self.view))
+            rows.extend(('Find vehicle licensing','Car lot','Find driver licensing'))
+            if c.waypoint:rows.append('Clear marker')
+        elif page=='Car lot':
+            rows=['Find car lot']
+            if not c.bays.order:
+                rows.extend(f'{paint_name(car)} {car.model}    ${price}' for car,price in inventory())
+        elif page=='Buy vehicle':
+            car,price=list(inventory())[self.choice]
+            rows=[f'Buy {car.model} for ${price}']
         elif page=='Vehicle bay':
             action,_=c.bays.prepare(self.view,self.bay)
             rows=[action] if action else []
@@ -299,14 +310,15 @@ class Office:
             lines.extend((f'Claims left {c.policy}   Used {c.claims}',
                           'Stopped vehicle · at least 15% damage',
                           f'Instant roadside repair · ${c.deductible} deductible'))
-        elif page in ('Garage','Vehicle bay'):
+        elif page in ('Garage','Vehicle bay','Car lot','Buy vehicle'):
             if page=='Vehicle bay':lines.append(c.bays.prepare(v,self.bay)[1])
-            elif v.road and v.road.at_shop():lines.append('Select a bay to register or switch cars')
-            else:lines.append('Drive to an auto shop to manage bays')
+            elif c.bays.order:lines.append('Title pending · '+c.bays.order.model+' · visit licensing')
+            else:lines.append('Empty bay · register at vehicle licensing')
             if v.road:
                 lines.append(f'Driving · {paint_name(v.road)}   Damage {v.road.damage:.0%}   '+('Street' if v.road.tuned else 'Factory'))
             bay=self.bay if page=='Vehicle bay' else self.bay_index(index)
             if 0<=bay<c.bays.count and c.bays.cars[bay]:
+                if c.bays.homes[bay]:lines.append('Pickup · '+c.bays.homes[bay][0])
                 car=c.bays.cars[bay]
                 lines.append(f'Bay {bay+1} · Fuel {car.fuel:.0%}   Damage {car.damage:.0%}   '+('Street' if car.tuned else 'Factory'))
         elif page=='Equipment':
@@ -324,6 +336,20 @@ class Office:
     def refresh(self):
         self.offers=[] if self.busy() else self.c.bids(self.view)
 
+    def directions(self,menu,site):
+        v=self.view
+        if not site:
+            self.note='No mapped site nearby'
+            return
+        if town.present(v,site):
+            self.note='Here · '+site[0]
+            return
+        name=site[0]
+        x,z=town.curb(site)
+        self.c.waypoint=(name,x,z)
+        if v.road:menu.choose_destination((x,z,name))
+        else:v.resume_game()
+
     def activate(self,menu,label):
         c=self.c
         v=self.view
@@ -331,7 +357,8 @@ class Office:
         menu.selected=0
         self.note=''
         if label=='Back':
-            if menu.page=='Vehicle bay':menu.page='Garage'
+            if menu.page in ('Vehicle bay','Car lot'):menu.page='Garage'
+            elif menu.page=='Buy vehicle':menu.page='Car lot'
             else:menu.page='Paused' if menu.page in ('Career','Missions') else 'Career'
             return
         if label in self.pages:
@@ -360,15 +387,37 @@ class Office:
                 else:self.note=field_missions.start(v,mission)
             if not self.note:v.resume_game()
             return
+        if menu.page in ('Garage','Car lot','Buy vehicle','Vehicle bay'):
+            here=(v.road.x,v.road.z) if v.road else v.camera[:2]
+            find={'Find vehicle licensing':'dmv','Find car lot':'dealer','Find driver licensing':'driver'}
+            if label in find:
+                self.directions(menu,town.nearest(find[label],here))
+                return
+            if label=='Clear marker':
+                c.waypoint=None
+                return
+        if menu.page=='Car lot':
+            self.choice=i-1
+            menu.page='Buy vehicle'
+            return
+        if menu.page=='Buy vehicle':
+            self.note=buy(v,self.choice)
+            menu.page='Garage'
+            return
         if menu.page=='Vehicle bay':
+            driving=bool(v.road)
             self.note=c.bays.confirm(v,self.bay)
             menu.page='Garage'
+            if driving!=bool(v.road):v.resume_game()
             return
         if menu.page=='Garage':
             if self.bay_index(i)>=0:
                 self.bay=self.bay_index(i)
                 action,message=c.bays.prepare(v,self.bay)
                 if action:menu.page='Vehicle bay'
+                elif message.startswith('Visit '):
+                    target=c.bays.homes[self.bay] or town.nearest('garage' if c.bays.cars[self.bay] else 'dmv',here)
+                    self.directions(menu,target)
                 else:self.note=message
                 return
             self.note=c.service(v,'shop' if label=='Find auto shop' else ('repair','paint','tune')[i])

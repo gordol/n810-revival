@@ -172,6 +172,9 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
     inputs=[here/(name+'.py') for name in sources]
     inputs.extend(graphics.parent/'shell'/name for name in ('geometry.py','vegetation.py'))
     if region!='hoh':
+        inputs.extend(here/(name+'.py') for name in ('building_styles','roof_form','sound_landmarks','town'))
+        inputs.append(graphics/'assets/sound-towns.json')
+        if os.getenv('POCKET_TOWN_PACK'):inputs.append(Path(os.environ['POCKET_TOWN_PACK']))
         inputs.append(graphics/'assets/seattle/water-contours.zlib')
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.json')))
         inputs.extend(sorted((graphics/'assets/seattle').glob('*.csv')))

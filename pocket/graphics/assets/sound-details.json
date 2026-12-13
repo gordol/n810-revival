@@ -1,0 +1,11 @@
+{
+  "relief_centers": {"olympia-capitol": [47.03674, -122.90487]},
+  "features": {
+    "way/1256939021": {"fins": "#b67340"},
+    "way/31494476": {"landmark": "capitol", "wall_color": "#d2c5aa"}
+  },
+  "decorations": [
+    [47.60811, -122.34286, 15, {"fins": "#b67340"}],
+    [47.03576, -122.90485, 22, {"landmark": "capitol", "wall_color": "#d2c5aa"}]
+  ]
+}

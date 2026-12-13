@@ -60,6 +60,8 @@ class CounterMenu(HikeMenu):
         v=self.view
         if self.board:return self.board.rows()
         rows=[f'{self.room.name} · ${v.wallet}',*self.items]
+        if self.room.kind in ('dmv','garage','dealer'):
+            rows.append('Car lot' if self.room.kind=='dealer' else 'Garage')
         if v.food_order:
             target=v.food_order
             if (self.room.x,self.room.z)==target[1:]:rows.insert(1,'Hand over order')
@@ -118,6 +120,11 @@ class CounterMenu(HikeMenu):
         rows=self.lines(80)
         if not 0<index<len(rows):return True
         label=rows[index];v=self.view
+        if label in ('Car lot','Garage'):
+            v.notebook=None
+            v.pause_game()
+            v.notebook.page=label
+            return True
         if self.board:
             if label=='Back':
                 self.board=None

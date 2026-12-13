@@ -43,12 +43,14 @@ mapped locations, so availability varies.
   Paint and tuning on personal vehicles carry into future drives of the same
   model. Each of the three bays also saves an individual personal car or
   van, including its paint, tune, damage, fuel level and fuel-use setting.
-  Stop at an auto shop, choose an empty bay and confirm **Register car**.
-  Keep driving. Select a stored vehicle at a shop to switch. Your current
-  registered car returns to its own bay. Switching replaces an unregistered
-  car, so register it first to keep it. A car parked outside stays there
-  until you go back for it or leave the session. **Remove registration**
-  frees the current bay and leaves you driving that vehicle.
+  Use **Car lot → Find car lot** to buy in person. Visit **vehicle licensing**
+  and select an empty bay to register your current car or title your purchase.
+  Driver licensing is separate. A newly titled purchase waits at the assigned
+  garage. Select its bay for directions, then collect it on foot there.
+  **Store and exit** returns your registered car to that garage. To release
+  a registration, take that vehicle back to vehicle licensing.
+  **Title courier** ($5,400) and **Dealer transfer** ($8,500) use mapped
+  service locations where coverage permits.
 * **Insurance** sells one roadside repair for $400 or three for $900. Enroll
   in a vehicle with less than 15% damage. Stop in an eligible vehicle with at
   least 15% damage and file a claim here. The deductible is $200 per repair.
@@ -707,3 +709,7 @@ The offline launcher reads nearby raster windows from the pack as you travel.
 Terrain and aerial imagery need no network during play. Outside fine survey
 coverage the coarser terrain stays visible. Other Pocket services have their
 own connectivity settings.
+
+## Local scenery
+
+See [Contributing a town](TOWNS.md) to generate buildings, neighborhood styles and vehicle services from an OpenStreetMap extract or add a small feature-specific detail.

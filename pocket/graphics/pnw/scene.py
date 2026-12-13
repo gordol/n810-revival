@@ -1158,6 +1158,9 @@ class RainierView:
     def refresh_parked_cars(self,x,z):
         from pnw.outings import StreetRide
         from pnw.street_furniture import hire_points
+        from pnw import town
+        from pnw.garage import STOCK
+        dealers=[(a,b) for role,_,a,b in town.nearby(x,z,400) if role=='dealer']
         slots={slot:value for slot,value in self.neighborhood.parking.items() if slot[0]!='surface'}
         surface=((slot,value) for slot,value in self.neighborhood.parking.items()
                  if slot[0]=='surface' and abs(value[0]-x)<350 and abs(value[1]-z)<350)
@@ -1186,6 +1189,9 @@ class RainierView:
                           slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2])
                 car.actor_kind=vehicle_type(identity,household=True)
                 car.paint=vehicle_paint(identity)
+                if (slot[0]=='surface' and len(value)>3 and value[3] in ('lot','stall')
+                        and any(math.hypot(a-u,b-v)<35 for a,b in dealers)):
+                    car.actor_kind,car.paint,_=STOCK[identity%len(STOCK)]
             car.garage_slot=slot
             self.parked_cars.append(car)
 
@@ -2503,7 +2509,9 @@ class RainierView:
         self.pending_tow_test=tow_test
         self.travel_error=''
         separate_worlds=('hoh','scuba','terrain-pack',*town_walk.TOWNS,*market_visit.FLOORS)
-        if not trip and not autopilot and self.world and self.outing and self.outing not in separate_worlds and outing not in separate_worlds:
+        if (not trip and not autopilot and self.world and self.outing
+                and self.outing not in separate_worlds and outing not in separate_worlds
+                and not town_walk.local_visit(self.outing) and not town_walk.local_visit(outing)):
             self.travel_job=Future()
             self.travel_job.set_result((self.world,self.traffic_bridges,self.street_walls,None,None))
             return
@@ -3063,7 +3071,7 @@ class RainierView:
             self.walk_with_controller(owner,dt)
         if self.glider:
             args=(dt,self.walk_height,bounds(self.world[0]))
-            if self.outing=='helicopter':
+            if self.outing=='helicopter' or self.outing in AIRCRAFT:
                 args+=([wall for wall in (self.street_walls,self.nearby_walls) if wall],)
             owner.x,owner.z,owner.yaw,owner.pitch=self.glider.advance(*args)
             if self.glider.landed:
@@ -3675,7 +3683,7 @@ class RainierView:
                 self.traffic_bridges=BridgeRoads(lambda u,v:surface(field,u,v),self.terrain_height)
             end_distance=occupied_roads.end_distance(viewer_deck,x,z) if in_tunnel else 0.
             enclosed=end_distance>=BORE_PORTAL_RANGE
-            terrain=self.elevation if enclosed else self.prepare_flight_elevation(x,z,eye+origin.y,ctx)
+            terrain=self.elevation if enclosed or town_walk.local_visit(self.outing) else self.prepare_flight_elevation(x,z,eye+origin.y,ctx)
             interior=None
             if end_distance>=BORE_PORTAL_RANGE/2 and occupied_roads.lengths[viewer_deck]>2*BORE_PORTAL_RANGE:
                 interior=self.neighborhood.tunnel_interior(x,z,viewer_deck,self.elevation,self.traffic_bridges,enclosed)
@@ -4602,6 +4610,13 @@ class RainierView:
                         ink.label(tag[0]*(w-2)-1,tag[1]*(h-3),'[+]',0x8FEAFB)
             if mission and mission.incoming and 'Motion sensor' in self.career.active:
                 ink.label(1,13.6 if scanning else 10.6,'Motion · '+'  '.join(f'{abs(30-at)/2:.1f}s' for _,at in mission.incoming),0xFFBB66)
+            if self.career.waypoint and not (self.work_order or self.food_order or self.career.target):
+                from pnw.shop_counter import delivery_guide
+                name,direction=delivery_guide(self.career.waypoint,x,z,yaw)
+                if math.dist((x,z),self.career.waypoint[1:])<12:direction='Pause > Career > Garage'
+                ink.fill((.5,7.4,42,2.9),0x122024ED)
+                ink.label(1.5,7.65,name[:40],0xFFD15A)
+                ink.label(1.5,8.9,direction,0xFFF6DA)
             job=self.work_order
             order=(job.name,job.x,job.z) if job else self.food_order or self.career.target
             if self.career.target:job=self.career

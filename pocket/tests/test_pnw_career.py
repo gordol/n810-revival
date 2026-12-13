@@ -21,6 +21,12 @@ class CareerTest(unittest.TestCase):
         flags=patch.dict('os.environ',POCKET_OPEN_MODE='0',POCKET_MAYHEM_MODE='0',POCKET_KID_MODE='0')
         flags.start()
         self.addCleanup(flags.stop)
+        locations=[('dmv','Title desk',0.,0.),('driver','Drivers only',200.,0.),
+                   ('garage','Bays',100.,0.),('dealer','Auto row',300.,0.),('dealer','Annex',500.,0.)]
+        for fixture in (patch('pnw.town.catalog',return_value=(locations,{})),
+                        patch('pnw.seattle_places.service_frontage',side_effect=lambda point:(point,(1.,0.)))):
+            fixture.start()
+            self.addCleanup(fixture.stop)
         self.v=v=RainierView(NS())
         v.regional=True
         v.outing='market'
@@ -295,11 +301,12 @@ class CareerTest(unittest.TestCase):
             second.paint,second.tuned=8,True
             self.choose('Bay 2')
             self.choose('Register')
+            second.x=100.
             self.choose('Bay 1')
             self.choose('Drive')
             self.assertEqual((second.paint,second.fuel,second.damage,second.tuned),(4,.44,.37,False))
             self.assertTrue(second.fuel_use)
-            self.assertTrue(second.at_shop())
+            self.assertEqual(second.x,100.)
             self.assertEqual(v.wallet,20)
             fresh=RainierView(NS())
             fresh.career.load(fresh,path)
@@ -309,8 +316,14 @@ class CareerTest(unittest.TestCase):
             self.assertEqual((bays.cars[1].paint,bays.cars[1].tuned),(8,True))
             self.assertIsNone(bays.cars[2])
             self.choose('Bay 1')
-            self.choose('Remove')
-            self.assertIsNone(self.c.bays.cars[0])
+            self.choose('Store and exit')
+            self.assertIsNone(v.road)
+            self.assertNotIn(second,v.parked_cars)
+            self.assertIsNotNone(self.c.bays.cars[0])
+            v.camera=(100.,0.,0.,0.)
+            self.choose('Bay 1')
+            self.choose('Drive')
+            self.assertEqual((v.road.paint,v.road.damage),(4,.37))
 
     def test_bay_checks_location_ownership_and_clearance(self):
         v=self.v
@@ -326,14 +339,17 @@ class CareerTest(unittest.TestCase):
         bays.confirm(v,0)
         v.parked_cars.append(car)
         other=self.car()
+        other.x=100.
         self.assertIsNone(bays.prepare(v,0)[0])
         v.parked_cars.clear()
+        v.road=None
+        v.camera=(100.,0.,0.,0.)
         v.street_walls=NS(contact=lambda *args:True)
         self.assertIn('blocked',bays.confirm(v,0))
         self.assertEqual(other.actor_kind,10)
         v.street_walls=None
         bays.confirm(v,0)
-        self.assertEqual(other.actor_kind,17)
+        self.assertEqual(v.road.actor_kind,17)
 
     def launch(self):
         v=self.v
@@ -434,3 +450,55 @@ class CareerTest(unittest.TestCase):
         self.assertEqual(d.y,9.5)
         d.touch(v,0,90,24,98,27,0,False)
         self.assertIsNone(v.scout)
+
+    def test_car_lot_title_office_and_remote_garage(self):
+        from pnw.garage import buy
+        v=self.v
+        car=self.car()
+        car.x=200.
+        v.wallet=5000
+        self.assertIsNone(self.c.bays.prepare(v,0)[0])
+        self.assertIn('Visit',buy(v,0))
+        car.x=300.
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'saved.json'
+            self.c.load(v,path)
+            self.choose('Career')
+            self.choose('Garage')
+            self.choose('Car lot')
+            self.choose('Silver Hatchback')
+            self.choose('Buy Hatchback')
+            self.assertEqual(v.wallet,1800)
+            self.assertEqual(self.c.bays.order.actor_kind,22)
+            self.assertIn('previous',buy(v,0))
+            self.c.load(v,path)
+            self.assertEqual(self.c.bays.order.actor_kind,22)
+            self.assertIsNone(self.c.bays.prepare(v,0)[0])
+            car.x=0.
+            self.choose('Bay 1')
+            self.choose('Register purchase')
+            self.assertFalse(self.c.bays.order)
+            self.assertEqual(self.c.bays.homes[0],('Bays',100.,0.))
+            self.assertIsNone(self.c.bays.prepare(v,0)[0])
+            self.assertEqual(car.actor_kind,10)
+
+    def test_title_run_and_damage_sensitive_transfer(self):
+        v=self.v
+        car=self.car()
+        self.assertFalse(missions.start(v,'Title courier'))
+        job=self.c.mission
+        for x in (300.,0.,100.):
+            self.assertEqual(job.target[1],x)
+            car.x=x
+            car.speed=6
+            job.update(v,3)
+            self.assertEqual(job.hold,0)
+            car.speed=0
+            job.update(v,2)
+        self.assertFalse(self.c.mission)
+        self.assertEqual(v.wallet,5420)
+        self.assertFalse(missions.start(v,'Dealer transfer'))
+        car.damage=.1
+        self.c.mission.update(v,.1)
+        self.assertFalse(self.c.mission)
+        self.assertEqual(v.wallet,5420)

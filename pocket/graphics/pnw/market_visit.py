@@ -56,6 +56,8 @@ def arrival(key, scenery=None):
     from pnw.regional_scenery import database_path,outdoor_position
     x,z=outdoor_position((scenery or database_path()).resolve(),*pose[:2])
     if (x,z)==pose[:2]:return pose
+    from pnw import sound_landmarks
+    if key in sound_landmarks.sites():return sound_landmarks.arrival(key,x,z)
     tx,tz=site(key)
     return x,z,math.atan2(tx-x,tz-z),pose[3]
 
@@ -65,6 +67,8 @@ def preferred_arrival(key):
     if key in TOWNS:return x,z,TOWNS[key].heading,0.
     if key=='uw':return -9726.,47642.,.703,-.07
     if key=='fremont-troll':return x,z-15.,0.,-.07
+    from pnw import sound_landmarks
+    if key in sound_landmarks.VISITS:return sound_landmarks.arrival(key,x,z)
     if key in VISITS:return x,z-10.,0.,0.
     if key in ('colman','bainbridge'):
         side=1 if key=='colman' else -1

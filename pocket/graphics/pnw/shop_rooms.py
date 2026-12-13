@@ -82,7 +82,39 @@ class Room:
         lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
         wall(-w+.15,w-.15,0,1.05,3.48,(.43,.44,.41))
         panel(((-w+.15,1.05,3.48),(w-.15,1.05,3.48),(w-.15,1.05,4.16),(-w+.15,1.05,4.16)),(.65,.64,.58))
-        if self.kind=='bank':
+        if self.kind in ('dmv','driver','garage','dealer'):
+            accent=fascia(self.kind,self.name)
+            wall(-w,w,1.12,3.2,4.18,accent)
+            text={'dmv':'VEHICLE LICENSING','driver':'DRIVER SERVICES','garage':'SERVICE BAYS','dealer':'SHOWROOM'}[self.kind]
+            lettering(text,-w+.14,2.61,4.15,.36,panel,(.96,.92,.82),board_width=2*w-.28)
+            if self.kind in ('dmv','driver'):
+                for i in range(3):
+                    x=w*(i-1)*.61
+                    wall(x-.38,x+.38,1.65,2.4,4.11,(.84,.85,.81))
+                    for j in range(4):
+                        wall(x-.29,x+.22,1.79+j*.13,1.82+j*.13,4.09,accent)
+                for side in (-1,1):
+                    x=side*(w-.42)
+                    for d in (1.25,2.08):
+                        panel(((x-.30,.45,d),(x+.30,.45,d),(x+.30,.45,d+.48),(x-.30,.45,d+.48)),accent)
+                        wall(x-.3,x+.3,.44,.95,d+.48,accent)
+                        wall(x-.07,x+.07,0,.44,d+.24,(.32,.34,.36))
+            else:
+                for i in range(3):
+                    x=w*(i-1)*.61
+                    l,r=x-w*.26,x+w*.26
+                    wall(l,r,1.28,2.34,4.12,(.14,.16,.18))
+                    if self.kind=='garage':
+                        for j in range(5):wall(l+.03,r-.03,1.36+.19*j,1.50+.19*j,4.10,(.53,.57,.58))
+                    else:
+                        wall(l+.03,r-.03,1.32,2.28,4.10,(.75,.80,.79))
+                        color=((.45,.48,.52),(.12,.3,.21),(.65,.07,.06))[i]
+                        wall(l+.1,r-.1,1.65,1.86,4.08,color)
+                        wall(x-.19,x+.19,1.86,1.98,4.08,(.13,.21,.24))
+                        for offset in (-.18,.18):wall(x+offset-.07,x+offset+.07,1.59,1.73,4.06,(.10,.11,.12))
+            wall(-.33,.33,1.05,1.52,3.58,(.12,.14,.17))
+            wall(-.28,.28,1.13,1.47,3.56,(.24,.57,.64))
+        elif self.kind=='bank':
             # Recessed steel vault, wheel spokes, hinges and teller terminals.
             wall(-1.08,1.08,1.06,3.02,4.17,(.18,.21,.24))
             for radius,d,tone in ((.92,4.13,(.61,.65,.66)),(.81,4.11,(.31,.37,.40)),

@@ -1,6 +1,9 @@
 """Personal vehicles. A bay follows one car, including when parked outside."""
 from dataclasses import asdict,dataclass
 from itertools import chain
+import math
+
+from pnw import town
 
 from pnw.fleet_meshes import MODELS
 
@@ -47,10 +50,9 @@ class Vehicle:
         car.cruise=False
 
 
-def blocked(view,model):
+def blocked(view,model,car):
     from pnw.traffic import BODY_SIZE
     from pnw.vehicle_impact import Body,contact
-    car=view.road
     x,z=car.x,car.z
     y=view.walk_height(x,z)
     body=Body(x,z,car.heading,0.,0.,0.,1500.,BODY_SIZE[model][0],1.)
@@ -65,11 +67,21 @@ def blocked(view,model):
 class Bays:
     count=3
 
-    def __init__(self,rows=None):
+    def __init__(self,rows=None,homes=None,order=None):
         if rows is None:rows=[None]*self.count
         if not isinstance(rows,list) or len(rows)!=self.count:raise ValueError
         self.cars=[Vehicle(**row) if row is not None else None for row in rows]
         self.out={}
+        self.order=Vehicle(**order) if order is not None else None
+        if homes is None:homes=[None]*self.count
+        if not isinstance(homes,list) or len(homes)!=self.count:raise ValueError
+        self.homes=[]
+        for home in homes:
+            if home is not None:
+                name,x,z=home
+                if not isinstance(name,str) or not math.isfinite(x) or not math.isfinite(z):raise ValueError
+                home=(name,x,z)
+            self.homes.append(home)
 
     def sync(self,view):
         for i,car in list(self.out.items()):
@@ -92,37 +104,108 @@ class Bays:
     def prepare(self,view,i):
         self.sync(view)
         car=view.road
-        if not car or not car.at_shop():return None,'Stop at an auto shop first'
-        if car.taken_paint is not None or car.actor_kind not in PERSONAL or not car.has_cabin:
+        here=(car.x,car.z) if car else view.camera[:2]
+        if car and (car.taken_paint is not None or car.actor_kind not in PERSONAL or not car.has_cabin):
             return None,'Personal cars and vans only'
-        if view.career.mission and getattr(view.career.mission,'car',None) is car:
+        if car and view.career.mission and getattr(view.career.mission,'car',None) is car:
             return None,'Finish the convoy before switching cars'
         if (view.winch and (view.winch.load or view.winch.carrying)
-                or car.patrol and car.pursuit not in ('parked','Clear')):
+                or car and car.patrol and car.pursuit not in ('parked','Clear')):
             return None,'Finish towing or the police encounter first'
-        if i in self.out:
-            if self.out[i] is car:return 'Remove registration','Keep driving without saving this car'
-            return None,'Return to the car parked outside'
-        registered=car in self.out.values()
         if not self.cars[i]:
-            if registered:return None,'This car already has a bay'
+            if not town.present(view,town.nearest('dmv',here)):return None,'Visit vehicle licensing to register'
+            if self.order:return 'Register purchase','Title for '+self.order.model
+            if not car:return None,'Bring your car or buy one at a lot'
+            if car in self.out.values():return None,'This car already has a bay'
             return 'Register car','Keep driving and save this car here'
-        return 'Drive '+self.cars[i].model,('Current car returns to its bay' if registered
-                                           else 'Unsaved car will be replaced')
+        if i in self.out and self.out[i] is not car:return None,'Return to the car parked outside'
+        home=self.homes[i] or town.nearest('garage',here)
+        if i in self.out and town.present(view,town.nearest('dmv',here)) and not town.present(view,home):
+            return 'Remove registration','Free this bay and keep driving'
+        if not town.present(view,home):return None,'Visit '+(home[0] if home else 'a garage')
+        if i in self.out:return 'Store and exit','Leave the car in this garage'
+        if car and car not in self.out.values():return None,'Park and exit your other car first'
+        return 'Drive '+self.cars[i].model,'Collect at '+home[0]
+
+    def collect(self,view,i,home):
+        from copy import copy
+        from pnw.outings import StreetRide
+        from pnw.seattle_places import service_frontage
+        car=view.road
+        if not car:
+            if view.door_transition or view.climb_trip or view.roof_level is not None:return 'Finish moving first'
+            car=StreetRide('sports-car',planned=True)
+            (x,z),(nx,nz)=service_frontage(home[1:])
+            car.heading=car.chase_heading=math.atan2(-nz,nx)
+            car.bridge_roads=copy(view.walk_bridges)
+            if car.bridge_roads:car.bridge_roads.allow_paths=False
+            for offset in (0,6,-6,12,-12):
+                car.x,car.z=x-nx*1.6-nz*offset,z-nz*1.6+nx*offset
+                if not blocked(view,self.cars[i].actor_kind,car):break
+            else:return 'Garage exit blocked · try again shortly'
+            view.road=car
+            view.trip_pose=(car.x,car.z,car.heading,.045)
+            view.cruise=view.trail.guiding=False
+            view.destination=None
+        elif blocked(view,self.cars[i].actor_kind,car):return 'Space blocked · move to a clear spot'
+        self.out={slot:c for slot,c in self.out.items() if c is not car}
+        self.cars[i].apply(car)
+        self.out[i]=car
+        self.homes[i]=home
+        view.pixel_dirty=True
+        return ''
 
     def confirm(self,view,i):
         action,note=self.prepare(view,i)
         if not action:return note
         car=view.road
-        if i in self.out:
-            self.cars[i]=None
+        here=(car.x,car.z) if car else view.camera[:2]
+        home=self.homes[i] or town.nearest('garage',here)
+        if not home:return 'No mapped garage nearby'
+        if not self.cars[i]:
+            self.homes[i]=home
+            if self.order:
+                self.cars[i],self.order=self.order,None
+            else:
+                self.cars[i]=Vehicle.read(car)
+                self.out[i]=car
+        elif action=='Remove registration':
             del self.out[i]
+            self.cars[i]=self.homes[i]=None
+            view.career.save(view)
+            return 'Registration removed'
+        elif i in self.out:
+            view.change_car()
+            if view.road or car not in view.parked_cars:return 'Find a safe exit first'
+            view.parked_cars.remove(car)
+            view.navigation_car=view.patrol_owner=view.door_transition=None
+            del self.out[i]
+            self.homes[i]=home
         else:
-            if self.cars[i]:
-                if blocked(view,self.cars[i].actor_kind):return 'Space blocked · move to a clear spot'
-                self.out={slot:c for slot,c in self.out.items() if c is not car}
-                self.cars[i].apply(car)
-            else:self.cars[i]=Vehicle.read(car)
-            self.out[i]=car
+            issue=self.collect(view,i,home)
+            if issue:return issue
         view.career.save(view)
-        return f'Bay {i+1} · '+('saved' if i in self.out else 'registration removed')
+        return f'Bay {i+1} · '+home[0]
+
+
+STOCK=((22,5,3200),(17,8,7800),(10,0,13500))
+
+
+def inventory():
+    for model,paint,cost in STOCK:
+        yield Vehicle('sports-car',model,paint,False,0.,1.,True),cost
+
+
+def buy(view,index):
+    bays=view.career.bays
+    here=(view.road.x,view.road.z) if view.road else view.camera[:2]
+    if not town.present(view,town.nearest('dealer',here)):return 'Visit a car lot to buy'
+    if bays.order:return 'Register your previous purchase first'
+    if None not in bays.cars:return 'All three bays occupied'
+    vehicle,cost=list(inventory())[index]
+    if view.wallet<cost:return 'Insufficient funds'
+    if not town.nearest('dmv',here) or not town.nearest('garage',here):return 'No nearby licensing or garage'
+    view.wallet-=cost
+    bays.order=vehicle
+    view.career.save(view)
+    return 'Paid · visit vehicle licensing for title'

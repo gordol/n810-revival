@@ -3,9 +3,11 @@ from functools import lru_cache
 import math
 
 from pnw.town_walk import TOWNS
+from pnw import sound_landmarks,town
 
 # OSM places from the regional scenery pack, plus public outdoor arrival points.
 VISITS={
+    **sound_landmarks.VISITS,
     'uw':('UW Quad',47.65732,-122.30780),
     'agua':('Agua Verde Paddle Club',47.651532,-122.314446),
     'ballard-troll':('Frankie Feetsplinters',47.668523,-122.392556),
@@ -21,6 +23,9 @@ VISITS={
 }
 
 VISITS.update({key: (area.name, area.latitude, area.longitude) for key, area in TOWNS.items()})
+
+for key,(name,lat,lon) in town.extension().get('visits',{}).items():
+    VISITS['local-'+key]=(name,lat,lon)
 
 @lru_cache(maxsize=1)
 def lock_leaves():

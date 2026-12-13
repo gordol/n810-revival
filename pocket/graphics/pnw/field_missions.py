@@ -6,7 +6,8 @@ from pnw.street_games import interpolate,obstructed
 from pnw.street_jobs import mayhem_mode,callout
 
 GEAR={'Motion sensor':1200,'Night vision':2800,'Scout drone':4800}
-PAY={'Courier escort':3600,'Police convoy':6400,'Lost operator':5200,'Hold the line':4800,
+RUNS={'Title courier':('dealer','dmv','garage'),'Dealer transfer':('garage','dealer','dealer')}
+PAY={'Title courier':5400,'Dealer transfer':8500,'Courier escort':3600,'Police convoy':6400,'Lost operator':5200,'Hold the line':4800,
      'Relay recovery':4400,'Crew convoy':7200,'Blackout':6800}
 CONVOYS=('Courier escort','Police convoy','Crew convoy')
 RED=('Crew convoy','Blackout')
@@ -61,7 +62,21 @@ def offers(view):
 def start(view,name):
     if name not in PAY or (name in RED and not mayhem_mode()):return 'Mission unavailable'
     if view.career.target or view.sale or view.food_order or view.work_order:return 'Finish your current job first'
-    if name in CONVOYS:
+    if name in RUNS:
+        from pnw import town
+        if not view.road or not view.road.has_cabin:return 'Enter a car first'
+        start=view.road.x,view.road.z
+        mission=Mission(name,start)
+        mission.car=view.road
+        mission.damage=view.road.damage
+        for role in RUNS[name]:
+            site=town.nearest(role,start,40000,exclude=start if mission.stops else None)
+            if not site:return 'Need more mapped vehicle services nearby'
+            start=site[1:]
+            mission.stops.append((site[0],*town.curb(site)))
+        mission.target=mission.stops[0]
+        mission.title='Park at stop 1/3'
+    elif name in CONVOYS:
         if not view.road or not view.road.has_car_camera:return 'Enter a car first'
         mission=Mission(name,(view.road.x,view.road.z))
         view.traffic.formation=[]
@@ -97,6 +112,7 @@ class Mission:
         self.elapsed=0.
         self.down=set()
         self.incoming=[]
+        self.stops=[]
         self.started=False
         self.partner=12.
         self.cover=12.
@@ -163,6 +179,20 @@ class Mission:
         if self.progress>=goal:self.finish(v,True)
 
     def update(self,v,dt):
+        if self.stops:
+            car=v.road
+            if self.name=='Dealer transfer' and (car is not self.car or car.damage>self.damage+.05):
+                return self.finish(v,False)
+            parked=(car and abs(car.speed)<.8 and getattr(car.bridge_roads,'deck',None) in (None,-1)
+                    and math.dist((car.x,car.z),self.target[1:])<15)
+            self.hold=self.hold+dt if parked else 0.
+            if self.hold>=2:
+                self.stage+=1
+                if self.stage==len(self.stops):return self.finish(v,True)
+                self.target=self.stops[self.stage]
+                self.hold=0.
+            self.title=f'Park {self.stage+1}/3 · {self.hold:.1f}/2 s'
+            return
         if self.name in CONVOYS:return self.follow(v,dt)
         x,z,yaw=v.camera[:3]
         foot=v.on_city_foot()

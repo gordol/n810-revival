@@ -7,6 +7,8 @@ from pnw.market_visit import lettering
 
 def style(category):
     key,_,value=category.partition('=')
+    if key=='motor':return value
+    if category=='shop=car':return 'dealer'
     if category=='amenity=fuel':return 'fuel'
     if category=='highway=services':return 'travel_center'
     if category in ('shop=farm','amenity=marketplace'):return 'market'
@@ -48,7 +50,13 @@ class Frontages:
 
     def add(self,x,z,name,category,cuisine='',brand=''):
         kind=style(category)
-        if kind:self.cells[math.floor(x/64),math.floor(z/64)].append((x,z,name,kind,cuisine,brand))
+        if not kind:return
+        tenants=self.cells[math.floor(x/64),math.floor(z/64)]
+        for i,(u,v,label,*_) in enumerate(tenants):
+            if label==name and math.hypot(u-x,v-z)<2:
+                if category.startswith('motor='):tenants[i]=(x,z,name,kind,cuisine,brand)
+                return
+        tenants.append((x,z,name,kind,cuisine,brand))
 
     def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False):
         walls=list(zip(points,points[1:]+points[:1]))
@@ -119,7 +127,7 @@ CHAIN_COLORS={
 
 
 def fascia(kind,name):
-    tones={'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
+    tones={'dmv':(.06,.29,.35),'driver':(.11,.27,.41),'dealer':(.55,.11,.08),'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
            'fire_station':(.52,.13,.10),'police':(.12,.22,.31),'office':(.24,.30,.34),'museum':(.30,.32,.34),'gallery':(.40,.39,.36),'cinema':(.50,.14,.18),'restaurant':(.48,.24,.14),'bar':(.17,.28,.21),'bakery':(.51,.32,.18),'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
            'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),

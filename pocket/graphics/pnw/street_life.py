@@ -11,7 +11,7 @@ import zlib
 from pnw.foot_traffic import OUTDOOR_WALKER
 from pnw.street_memory import StreetMemory,Reply,identity,remember
 from pnw.street_stories import greeting,outlook,plans,story
-from pnw.street_dialogue import Dialogue
+from pnw.street_dialogue import Dialogue,LOCAL
 from pnw.street_games import FoxHunt,RadioCheck,hide_beacon
 from pnw.street_voices import Narrator,SpeechPCM,configured_pack
 from pnw.speech_cache import ClipCache,cache_path
@@ -111,6 +111,7 @@ class StreetLife:
         self.leaving=False
         self.foot=None
         self.listener=None
+        self.setting=''
         self.door=None
         self.weather=0
         self.night=False
@@ -225,6 +226,14 @@ class StreetLife:
         self.selected=0
         self.until=self.last+16.
         self.person=self.who(key)
+        self.setting=''
+        if self.listener:
+            from pnw import town
+            name,counts=town.district(*self.listener)
+            cues=[label for trait,label in (('nightlife','cafes and restaurants'),('parks','parks'),
+                  ('towers','a skyline'),('industry','workshops'),('trees','street trees'),
+                  ('shops','shops'),('flats','apartments')) if counts.get(trait,0)>2]
+            if name:self.setting=', '.join([name,*cues[:3]])
         self.prior=self.memory.people.get(self.person)
         self.asked.clear()
         self.told=False
@@ -240,7 +249,9 @@ class StreetLife:
         if self.hunt:labels.extend(('Hint','End hunt'))
         elif self.result:labels.append('Report back')
         elif self.beacon:labels.append('Fox hunt')
-        if self.narrator and self.dialogue.binary and self.last_reply:labels.append('Tell me more')
+        if self.narrator and self.dialogue.binary:
+            if self.setting:labels.extend(('Around here','What would you change?'))
+            if self.last_reply:labels.append('Tell me more')
         labels.append('Bye')
         return tuple(label for label in labels if label not in self.asked)
 
@@ -285,6 +296,8 @@ class StreetLife:
             return 'hunt','hunt'
         if label=='Tell me more':return 'more',plans(self.person,self.prior,Reply('walk'))
         self.asked.add(label)
+        if label in ('Around here','What would you change?'):
+            return ('neighborhood' if label=='Around here' else 'change'),Reply('walk')
         if label=='Bigfoot':
             self.told=True
             return 'story',story(self.person,self.prior)[0]
@@ -312,14 +325,15 @@ class StreetLife:
             answer=self.choose(label)
             if answer:
                 topic,reply=answer
-                if (self.narrator and topic in ('weather','plans','story','more')
+                if (self.narrator and topic in ('weather','plans','story','more','neighborhood','change')
                         and not getattr(reply,'report',None)):
                     job=self.dialogue.ask(self.person,topic,self.weather,self.night,
-                                          self.partner[1],self.prior,self.last_reply)
+                                          self.partner[1],self.prior,self.last_reply,self.setting)
                     if job:
                         reply=reply if isinstance(reply,Reply) else Reply(reply)
                         self.pending=reply,job
-                self.queue.extend(((0,topic),(self.partner[0],reply)))
+                question=Reply('plans',LOCAL[topic]) if topic in LOCAL else topic
+                self.queue.extend(((0,question),(self.partner[0],reply)))
                 if label in self.asked:self.selected%=len(self.labels)
                 else:self.selected=(self.selected+1)%len(self.labels)
             self.until=self.last+16.

@@ -103,6 +103,9 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
             for feature in geojson_features(source):
                 props=feature['properties'];geometry=feature['geometry']
                 if not geometry:continue
+                source_id=None
+                if props.get('@type') in ('node','way','relation') and str(props.get('@id','')).isdecimal():
+                    source_id=f"{props['@type']}/{props['@id']}"
                 coords=geometry['coordinates'];kind=geometry['type']
                 parking.observe(props,kind,coords,project)
                 name=props.get('name') or (props.get('names') or {}).get('primary','')
@@ -166,7 +169,8 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                             x,z=project(*anchor)
                             cuisine=props.get('cuisine','')
                             brand=props.get('brand','')
-                            store(x,z,'place',[x,z,label,category]+([cuisine,brand] if brand else [cuisine] if cuisine else []))
+                            info=[cuisine,brand,source_id] if source_id else [cuisine,brand] if brand else [cuisine] if cuisine else []
+                            store(x,z,'place',[x,z,label,category]+info)
                 if kind=='Point':
                     if props.get('highway')=='traffic_signals':model='signal'
                     elif props.get('highway')=='street_lamp':
@@ -210,6 +214,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                             tags['use']='industrial'
                         if use in ('house','detached','bungalow','semidetached_house','terrace','cabin'):
                             tags.update(home=use,year=props.get('start_date',''))
+                        if source_id:tags['osm']=source_id
                         if tags:row.append(tags)
                         record=store(x,z,model,row)
                         if use=='yes' and props.get('building')=='yes' and not category and not name and model=='building' and height<=18 and len(polygon)==1:

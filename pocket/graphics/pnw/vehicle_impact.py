@@ -409,3 +409,24 @@ def strike_scenery(ride, previous, height, layers):
         else:
             break
     ride.x,ride.z=x,z
+
+
+def flight_contact(start,end,heading,roll,ground,layers,span):
+    """Sweep the fuselage and banked wings through loaded walls and roof decks."""
+    if not layers:return None
+    count=max(1,math.ceil(math.dist(start,end)/.8))
+    cs,sn=math.cos(heading)*math.cos(roll),math.sin(heading)*math.cos(roll)
+    rise=math.sin(roll)
+    dx,dz,dy=((b-a)/count for a,b in zip(start,end))
+    x,z,y=start
+    probes=[(d*cs,-d*sn,d*rise) for d in (0,-span*.5,span*.5,-span,span)]
+    for _ in range(count):
+        for u,v,h in probes:
+            a,b,c=x+dx+u,z+dz+v,y+dy+h
+            for layer in layers:
+                if layer.contact(a,b,c,1.25):return x,z,y
+                if dy<0:
+                    roof=layer.roof_height(a,b,c-dy+.8)
+                    if c-.8<=roof and roof>ground(a,b)+2:return x,z,y
+        x,z,y=x+dx,z+dz,y+dy
+    return None

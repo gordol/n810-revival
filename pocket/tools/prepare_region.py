@@ -213,7 +213,7 @@ def install(target, region=None, *, road_region=None):
                         'w/parking:lane:both','w/highway=service','w/footway=crossing','n/highway=bus_stop,crossing',
                         'n/emergency=fire_hydrant','nwr/public_transport=station,platform','-o',features], check=True)
         curbs = None if trip_region else cached_inventory()
-        with subprocess.Popen(['osmium', 'export', features, '-f', 'geojsonseq'],
+        with subprocess.Popen(['osmium', 'export', features, '-a', 'type,id', '-f', 'geojsonseq'],
                               stdout=subprocess.PIPE) as export:
             try:
                 counts = build([export.stdout], database, municipal_curbs=curbs)
@@ -245,7 +245,15 @@ if __name__ == '__main__':
     parser.add_argument('--launch', action='store_true', help='reuse an installed pack containing regional roads and woodland')
     parser.add_argument('--scenic',action='store_true',help='also prepare Olympic and mountain highways')
     parser.add_argument('--scenic-only',action='store_true',help='prepare highways with the bundled city pack')
+    parser.add_argument('--region',type=Path,help='Build a standalone scenery pack from a local OSM PBF')
+    parser.add_argument('--output',type=Path,help='New SQLite file for --region')
     args=parser.parse_args()
+    if args.region or args.output:
+        if not (args.region and args.output) or args.launch or args.scenic or args.scenic_only:
+            parser.error('Use --region and --output together without launch or scenic options')
+        if args.output.exists():parser.error('Choose a new scenery filename')
+        install(args.output,args.region)
+        sys.exit(0)
     if not args.scenic_only:prepare(args.launch)
     if args.scenic or args.scenic_only:
         from prepare_scenic_highways import prepare_highways

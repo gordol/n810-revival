@@ -2,6 +2,7 @@
 from functools import lru_cache
 import json
 import math
+import zlib
 from pathlib import Path
 
 from pnw.terrain import location
@@ -113,9 +114,136 @@ def wall_material(tags,style,height,a,b):
     if material=='glass' or style=='curtain_wall':return .229 if abs(b[0]-a[0])>=abs(b[1]-a[1]) else .227
     if material in ('wood','timber'):return .313
     if material=='metal' or (not material and tags.get('use')=='industrial'):return .283
+    if style=='walkup':return .315
+    if style=='civic':return .316
+    if style=='loft':return .317
     if material in ('concrete','stone','plaster','stucco'):return .314
     if style=='warehouse_row':return .310
     if style=='retail' and material!='brick':return .311
     if style=='alpine' and material!='brick':return .314
     default=.229 if height>28 and material!='brick' else .228
     return default if abs(b[0]-a[0])>=abs(b[1]-a[1]) else default-.002
+
+
+def finish(tags,style,x,z,height,seed):
+    from pnw.town import local,accent
+    context,era=local(x,z)[:2]
+    override=mapped_color(accent(x,z,tags.get('osm')).get('wall_color'))
+    if override:return wall_color(tags,override)
+    palette=PALETTES[style]
+    if style=='plain' and context:
+        if height>=28:
+            palette=((.19,.27,.32),(.52,.57,.57),(.24,.37,.41),(.61,.57,.50),
+                     (.32,.32,.37),(.39,.49,.53),(.28,.39,.37),(.43,.33,.28))
+        elif context=='works':palette=PALETTES['warehouse_row']
+        elif context in ('main','courtyard') and era!='new':palette=PALETTES['merchant']
+        elif era=='new':palette=PALETTES['curtain_wall']
+        elif context=='garden':palette=((.44,.49,.44),(.70,.64,.50),(.50,.56,.55),(.60,.47,.37))
+    return wall_color(tags,palette[(seed^(seed>>7))%len(palette)])
+
+
+def skyline(points,top,height,seed,face):
+    """Setbacks and roof plant on broad, flat towers. Stay within the roof."""
+    if height<32 or len(points)>20:return
+    cx=sum(x for x,z in points)/len(points)
+    cz=sum(z for x,z in points)/len(points)
+    radius=math.inf
+    turn=0
+    for (x,z),(u,v) in zip(points,points[1:]+points[:1]):
+        length=math.hypot(u-x,v-z)
+        if length<.1:continue
+        d=((cx-x)*(v-z)-(cz-z)*(u-x))/length
+        if d*turn<0:return
+        turn=d
+        radius=min(radius,abs(d))
+    if not 5<radius<math.inf:return
+    a,b=max(zip(points,points[1:]+points[:1]),key=lambda edge:math.dist(*edge))
+    ux,uz=(b[0]-a[0])/math.dist(a,b),(b[1]-a[1])/math.dist(a,b)
+    for level in range(1+(height>75 and seed%3!=0)):
+        width=radius*(.68 if not level else .42)
+        depth=width*(.48 if seed%2 else .86)
+        rise=min(5.,height*.055) if not level else 2.4
+        def ring(y):
+            return [(cx+u*ux-v*uz,y,cz+u*uz+v*ux) for u,v in
+                    ((-width,-depth),(width,-depth),(width,depth),(-width,depth))]
+        lower=ring(top)
+        top+=rise
+        upper=ring(top)
+        for i in range(4):
+            l,r=lower[i-1],lower[i]
+            s,t=upper[i],upper[i-1]
+            face((l,r,s,l,s,t),(.24,.29,.31) if i%2 else (.35,.38,.38),.283)
+        a,b,c,d=upper
+        face((a,b,c,a,c,d),(.53,.54,.52),0.)
+
+
+def sunshades(points,x,z,top,height,face,tags=None):
+    """Fit fins to each surveyed edge, with a clear ground floor for entrances."""
+    if height<5:return
+    from pnw.town import accent
+    recipe=accent(x,z,(tags or {}).get('osm'))
+    if recipe.get('landmark')=='capitol' and height>15:
+        from pnw.sound_landmarks import capitol
+        capitol(x,z,top,face)
+    tone=mapped_color(recipe.get('fins'))
+    if not tone:return
+    edges=list(zip(points,points[1:]+points[:1]))
+    winding=1 if sum(a*d-b*c for (a,b),(c,d) in edges)>0 else -1
+    bottom=top-min(7.,height-3.35)
+    spacing=max(1.,sum(math.dist(a,b) for a,b in edges)/180)
+    for (u,v),(a,b) in edges:
+        length=math.hypot(a-u,b-v)
+        if length<.6:continue
+        dx,dz=(a-u)/length,(b-v)/length
+        n=max(1,int(length/spacing))
+        for j in range(n):
+            t=(j+.5)*length/n
+            left=u+t*dx+.035*winding*dz,v+t*dz-.035*winding*dx
+            right=left[0]+.35*dx+.32*winding*dz,left[1]+.35*dz-.32*winding*dx
+            l,r=(left[0],bottom,left[1]),(right[0],bottom,right[1])
+            s,t=(right[0],top,right[1]),(left[0],top,left[1])
+            face((l,r,s,l,s,t),tone,0.)
+
+
+PALETTES.update(walkup=((.48,.26,.20),(.58,.45,.34),(.52,.42,.35),(.72,.61,.46)),
+                civic=((.73,.69,.60),(.65,.61,.53),(.75,.68,.54)),
+                loft=((.41,.24,.20),(.55,.33,.24),(.52,.40,.32)))
+COURSES.update(walkup=((.13,.32,(.34,.30,.28)),(.34,.47,(.78,.68,.54))),
+               civic=((.15,.44,(.72,.67,.58)),(.52,.71,(.51,.46,.40))),
+               loft=((.17,.64,(.43,.37,.32)),))
+
+
+def feature_seed(tags,fallback):
+    """Keep inferred choices stable across geometry edits and process restarts."""
+    key=tags.get('osm')
+    return zlib.crc32(key.encode('utf8')) if key else fallback
+
+
+def facade(tags,x,z,height,kind):
+    style=frontage(tags,x,z,height,kind)
+    if kind!='building' or height<4:return style
+    use=tags.get('use')
+    if use in ('government','civic','courthouse','museum','library','university','church'):return 'civic'
+    if use in ('apartments','residential','dormitory','terrace','townhouse'):return 'walkup'
+    if style=='merchant' and height>7:return 'loft'
+    if style!='plain' or height>26 or use or tags.get('wall_material'):return style
+    from pnw.town import local
+    area,era=local(x,z)[:2]
+    if area in ('main','works') or era=='historic':return 'loft'
+    if area in ('courtyard','garden','residential'):return 'walkup'
+    return style
+
+
+def cottage(kind,tags,points,height):
+    if kind=='house' or tags.get('home'):return True
+    if height<=16 and tags.get('use') in ('residential','apartments','townhouse','semidetached_house','duplex'):
+        return True
+    if kind!='building' or tags.get('use') or not 3.6<=height<=9:return False
+    # Old scenery often has only a footprint. Infer modest homes in surveyed
+    # residential blocks, keeping large halls, narrow sheds and businesses out.
+    xs,zs=zip(*points)
+    if max(max(xs)-min(xs),max(zs)-min(zs))>29:return False
+    area=abs(sum(a*d-c*b for (a,b),(c,d) in zip(points,points[1:]+points[:1])))*.5
+    if not 55<=area<=305:return False
+    from pnw.town import local
+    return local(*points[0])[0] in ('garden','residential','courtyard')

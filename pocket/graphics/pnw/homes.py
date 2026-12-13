@@ -33,7 +33,16 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
     # contemporary timber. Surveyed roof shapes take precedence.
     style=(0 if tags.get('home')=='bungalow' or 1890<=year<1945 else
            1 if 1945<=year<=1975 else 2 if year>=1990 else seed%3)
-    if not year and not tags.get('home') and length/(2*half)>2.1 and height<=8:
+    from pnw import town
+    area,era,typical,garden,detached,low=town.local(*a)
+    accent=town.accent(*a,tags.get('osm'))
+    if not shape and typical and seed%3:shape=typical
+    if not year and tags.get('home')!='bungalow' and area:
+        if seed%100<low*70:style=1
+        elif seed%100<detached*50:style=0
+    if not year and tags.get('home')!='bungalow' and era and seed%4:
+        style={'historic':0,'mid':1,'new':2}[era]
+    if not year and tags.get('home')!='bungalow' and length/(2*half)>2.1 and height<=8:
         style=1
     multi=tags.get('use') in ('apartments','residential','terrace','townhouse')
     if not shape and multi:shape='hipped' if height<10 else 'flat'
@@ -43,9 +52,12 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
     entry_ground=ground((a[0]+b[0])*.5,(a[1]+b[1])*.5)
     floor=min(entry_ground+(.65,.40,.55)[style],max(base,eave-2.7))
     top=form.top
-    siding=building_styles.wall_color(tags,SIDING[(seed//7)%len(SIDING)])
+    palette={'main':(0,6,7,10),'urban':(7,9,10,11),'garden':(1,2,4,8),'courtyard':(0,5,6,9),
+             'works':(3,5,7,9)}.get(area,range(len(SIDING)))
+    default=building_styles.mapped_color(accent.get('siding')) or SIDING[palette[(seed//7)%len(palette)]]
+    siding=building_styles.wall_color(tags,default)
     roof=building_styles.roof_color(tags,ROOF[(seed//47)%len(ROOF)])
-    trim=(.85,.83,.74) if style!=2 else (.34,.33,.29)
+    trim=building_styles.mapped_color(accent.get('trim')) or ((.85,.83,.74) if style!=2 else (.34,.33,.29))
     for p,q in edges:
         lo=(p[0],min(floor,ground(*p)-1),p[1]);ro=(q[0],min(floor,ground(*q)-1),q[1])
         lt=(p[0],floor,p[1]);rt=(q[0],floor,q[1])
@@ -106,11 +118,14 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                         panel(center-.95,center+.95,sill+offset,sill+offset+.05,.5,trim)
             if p==a and (i==bays//2 or multi and bays>4 and i in (0,bays-1)):
                 panel(center-.61,center+.61,0,2.2,.045,trim)
-                panel(center-.5,center+.5,0,2.1,.08,(.30,.20,.15))
+                door=((.25,.16,.09),(.44,.11,.08),(.09,.26,.22),(.08,.16,.24))[(seed//17)%4]
+                panel(center-.5,center+.5,0,2.1,.08,door)
+                panel(center-.32,center+.32,1.38,1.91,.10,(.32,.43,.47),.296)
+                panel(center+.32,center+.38,.91,1.02,.12,(.83,.64,.33))
                 # A small covered stoop gives timber houses a sheltered entrance.
                 # Keep the porch and posts within the width of their host wall.
                 outer=.95 if span<6 else 1.35
-                outer=min(outer*(1.30 if style==0 else 1.),center-.2,span-center-.2)
+                outer=min(outer*(1.30 if style==0 else 1.)*(1+.25*detached),center-.2,span-center-.2)
                 for side in (-outer,outer):
                     panel(center+side-.06,center+side+.06,0,2.3,.9,(.76,.73,.64))
                 def canopy(t,depth,h):
@@ -137,7 +152,14 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                 # Stable occupancy, including dark rooms between lit windows.
                 pane=.296 if (seed+3*i)%5<2 else 0.
                 panel(center-.68,center+.68,.94,1.96,.08,(.26,.37,.41),pane)
-                panel(center-.035,center+.035,.94,1.96,.10,(.76,.74,.68))
+                panel(center-.035,center+.035,.94,1.96,.10,trim)
+                if span/bays>2.05 and style==0:
+                    for sign in (-1,1):
+                        at=center+sign*.85
+                        panel(at-.11,at+.11,.87,2.02,.12,(.17,.26,.23))
+                elif (style==1 and seed%2) or (seed+17*i)%100<65*garden or accent.get('planters'):
+                    panel(center-.76,center+.76,.78,.94,.23,(.44,.24,.14))
+                    panel(center-.70,center+.70,.94,1.04,.21,(.35,.47,.19))
 
 
 def front_yard(points,seed,ground,face,blocked,site):

@@ -170,6 +170,7 @@ def build_world(outing,*,require_cache=False,prepare=False):
     from geometry import Vec
     from pnw.summit_detail import RegionalTerrain
     if outing in town_walk.TOWNS:return town_walk.world(outing)
+    if town_walk.local_visit(outing):return town_walk.local_world(outing)
     if outing=='scuba':return dive_world()
     region='hoh' if outing=='hoh' else 'sound'
     if outing in market_visit.FLOORS:return market_visit.indoor(outing,prepare=prepare)
@@ -990,12 +991,14 @@ class StreetRide:
         return road_route(here,point)
 
     def shop_action(self,action):
-        from pnw.seattle_places import repair_shops
         here=self.x,self.z
         if action in ('shop','leave-shop'):self.trip=None
         if action=='shop':
             from pnw.seattle_places import service_frontage
-            name,point=min(repair_shops(),key=lambda shop:math.dist(here,shop[1]))
+            from pnw import town
+            site=town.nearest('garage',here)
+            if not site:return 'No mapped auto shop nearby'
+            name,point=site[0],site[1:]
             curb,_=service_frontage(point)
             self.poi_target=None
             self.shop_target=name,curb
@@ -1776,6 +1779,9 @@ class SoundVehicle(HangGlider):
             self.roll_state='parked'
             self.target_index=3
 
+        self.launch=self.x,self.z,self.altitude,self.heading,self.speed,self.throttle,self.roll_state
+        self.crash_time=0.
+
     def board(self,pose):
         dx,_=BAYS[self.kind]
         self.x,self.z=HANGAR[0]+dx,HANGAR[1]
@@ -1841,7 +1847,36 @@ class SoundVehicle(HangGlider):
         level_up=Vec(-sy*forward.y,horizontal,-cy*forward.y)
         self.roll_angle=math.atan2(dot(canopy,level_right),dot(canopy,level_up))
 
-    def advance(self,dt,height,limits):
+    def advance(self,dt,height,limits,layers=()):
+        if self.crash_time:
+            self.crash_time=max(0.,self.crash_time-dt)
+            if not self.crash_time:
+                (self.x,self.z,self.altitude,self.heading,self.speed,self.throttle,self.roll_state)=self.launch
+                self.roll_angle=self.roll_rate=self.pitch=self.elevation=self.bank=0.
+                self.flaps=0
+                self.motor=True
+                self.gear_down=self.kind!='jet'
+                self.stalled=self.fast=self.descending=False
+                self.clearance=self.altitude-height(self.x,self.z)
+            return self.x,self.z,self.heading,0.
+        start=self.x,self.z,self.altitude
+        state=self.roll_state
+        pose=self.move(dt,height,limits)
+        if self.aircraft and layers and state not in ('boarding','parked') and (self.x,self.z,self.altitude)!=start:
+            from pnw.vehicle_impact import flight_contact
+            hit=flight_contact(start,(self.x,self.z,self.altitude),self.heading,self.roll_angle,
+                               height,layers,5. if self.aircraft is TRAINER else 4.)
+            if hit:
+                self.x,self.z,self.altitude=hit
+                self.speed=self.throttle=0.
+                self.motor=False
+                self.cancel_input()
+                self.crash_time=3.
+                self.menu=False
+                return self.x,self.z,self.heading,0.
+        return pose
+
+    def move(self,dt,height,limits):
         blend=-math.expm1(-8*dt)
         self.look_yaw+=(1.40*self.look[0]-self.look_yaw)*blend
         self.look_pitch+=(.68*self.look[1]-self.look_pitch)*blend
@@ -1989,6 +2024,10 @@ class SoundVehicle(HangGlider):
             if getattr(self,'coastal_target',None):return
             ink.label(1,h-3,name,0xFFF4DC)
             ink.label(1,h-2,f'{distance:.1f} NM  {bearing:03d} deg',0xFFF4DC)
+            return
+        if self.crash_time:
+            ink.fill((w/2-20,h/2-1,40,3),0x231A1BEF)
+            ink.label(w/2-18,h/2,f'Aircraft impact · restarting in {math.ceil(self.crash_time)} s',0xFFE1B1)
             return
         if self.menu:
             for _,_,angle in self.wheel_items():

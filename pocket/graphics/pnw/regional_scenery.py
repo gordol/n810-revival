@@ -311,20 +311,23 @@ def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True):
     if tags.get('clearance'):
         overhead_shell(ring,ground,face,h,tags['clearance'],solid_roof)
         return
-    if (kind=='house' or tags.get('home')) and solid_roof:
+    style_seed=building_styles.feature_seed(tags,cx*73+cz*19)
+    form_seed=style_seed if tags.get('osm') else cx+cz
+    if solid_roof and building_styles.cottage(kind,tags,ring,h):
         from pnw.homes import house
-        house(ring,roof_faces(ring),ground,face,h,cx*73+cz*19,tags,False)
+        house(ring,roof_faces(ring),ground,face,h,style_seed,tags,False)
         return
     triangles=roof_faces(ring) if solid_roof else ()
     if tags.get('use')=='industrial':
-        warehouse(ring,triangles,ground,face,h,cx+cz,tags,False)
+        warehouse(ring,triangles,ground,face,h,form_seed,tags,False)
         return
     top=ground(cx/10,cz/10)+h
     form=mapped_roof(ring,tags,top,h,solid_roof)
     if form:top=form.eave
-    style=building_styles.frontage(tags,cx/10,cz/10,h,kind)
-    palette=building_styles.PALETTES[style]
-    tone=building_styles.wall_color(tags,palette[(cx+cz)%4])
+    style=building_styles.facade(tags,cx/10,cz/10,h,kind)
+    tone=building_styles.finish(tags,style,cx/10,cz/10,h,style_seed)
+    building_styles.sunshades(ring,cx/10,cz/10,top,h,face,tags)
+    if solid_roof and not form:building_styles.skyline(ring,top,h,form_seed,face)
     roof_color=building_styles.roof_color(tags,(.42,.43,.42))
     for a,b in zip(ring,ring[1:]+ring[:1]):
         lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
@@ -374,6 +377,8 @@ def mapped_tree_shape(row, site=0):
     cycle=row[4] if len(row)>4 else ''
     broad=leaf=='broadleaved' or (not leaf and (habitats.hardwood(site,seed) if site else seed%4!=0))
     deciduous=cycle=='deciduous' or (broad and cycle!='evergreen')
+    if not broad and site in (habitats.CASCADE,habitats.RIPARIAN_NW):
+        return seed,broad,deciduous,2.1+seed/115.,10+seed/10.
     return seed,broad,deciduous,(1.7+seed/110.)*(1.25 if broad else 1.),5.8+seed/28.
 
 
@@ -584,7 +589,8 @@ def regional_landmarks(x,z,cell,field,ground,face,mesh,bridges):
     if abs(cell[0]-math.floor(-9702/512))<=1 and abs(cell[1]-math.floor(47670/512))<=1:
         from pnw.quad import lawn_mesh
         lawn_mesh(ground,face)
-    from pnw import fremont_troll
+    from pnw import fremont_troll,sound_landmarks
+    sound_landmarks.draw(x,z,ground,face)
     fremont_troll.append(mesh,x,z,ground,bridges)
     return service_signs(x,z,ground,face)
 
@@ -1226,9 +1232,18 @@ class Neighborhood:
                     display=f'{name} · {label}' if label and label.casefold()!=name.casefold() else name
                     self.places.append((px/10,pz/10,display))
                 brand=tags[2] if len(tags)>2 else ''
+                if len(tags)>3:brand=town.recipes().get(tags[3],{}).get('brand',brand)
                 frontages.add(px/10,pz/10,name,category,tags[1] if len(tags)>1 else '',brand)
                 if local and category in ('amenity=fuel','highway=services','shop=farm'):
                     roadside_sites.add((px/10,pz/10,name,category,brand))
+        from pnw import town
+        if not airborne:
+            for role,name,u,v in town.nearby(x,z,690):
+                frontages.add(u,v,name,'motor='+role)
+                if math.hypot(x-u,z-v)>360:continue
+                from pnw.shop_rooms import Room
+                a,b=town.curb((name,u,v))
+                self.counters.append(Room(name,role,a,b,0.,1.,2.,(),0))
         for tx,tz in nearby:
             if obsolete and obsolete.is_set():return None
             load_places(tx,tz,True)
@@ -1236,11 +1251,25 @@ class Neighborhood:
                 slots=surface_parking(path,revision,tx,tz)
                 self.parking.update(slots)
                 for _,(px,pz,heading,source) in slots:
-                    if source!='curb' or vertex_count()+6>detail_limit:continue
-                    dx,dz=3.2*math.sin(heading),3.2*math.cos(heading)
-                    bay=carriageways.rectangle(px-dx,pz-dz,2*dx,2*dz,1.32)
+                    lot=source in ('lot','stall')
+                    if not lot and source!='curb':continue
+                    if lot and math.hypot(px-x,pz-z)>180:continue
+                    if vertex_count()+(18 if lot else 6)>detail_limit:continue
+                    half=2.6 if lot else 3.2
+                    dx,dz=half*math.sin(heading),half*math.cos(heading)
+                    bay=carriageways.rectangle(px-dx,pz-dz,2*dx,2*dz,1.75 if source=='lot' else 1.32)
                     a,b,c,d=[(u,ground(u,v)+.032,v) for u,v in bay]
                     face((a,b,c,a,c,d),(.27,.28,.28),.249)
+                    if lot:
+                        # Inset paint follows the two edges of the sloping bay.
+                        for first,last,inner in ((a,d,b),(a,b,d)):
+                            def line(t):
+                                return tuple(first[j]+t*(last[j]-first[j])+(.018 if j==1 else 0.)
+                                             for j in range(3))
+                            u,v=line(.025),line(.975)
+                            delta=tuple((inner[j]-first[j])*.1/math.dist(first,inner) for j in range(3))
+                            m,n=[tuple(a+b for a,b in zip(pt,delta)) for pt in (u,v)]
+                            face((u,v,n,u,n,m),(.71,.69,.59),0.)
         woods=[point for key in nearby for point in woodland.get(key,())]
         trees=[];buildings={};yards=[]
         village = math.dist((x,z), front_street.GAZEBO) < 650.
@@ -1312,6 +1341,9 @@ class Neighborhood:
                 y=ground(px,pz)
                 if village and front_street.in_park(px,pz):
                     front_street.tree_lights(face,px,y,pz,shape)
+                if not broad and not deciduous and h>=17:
+                    habitats.draw_crown(habitats.CASCADE,seed,px,y,pz,(False,h,r),True,face)
+                    continue
                 green=(.21,.36+seed/1800,.17) if broad else (.14,.25+seed/1800,.16)
                 bark=(.32,.24,.18)
                 for i in range(6):
@@ -1385,20 +1417,21 @@ class Neighborhood:
                 storefront_vertices+=(len(mesh)-start)//7
                 if authored:continue
             tags=metadata[0] if metadata else {}
-            residential=tags.get('use') in ('residential','apartments','townhouse','semidetached_house','duplex')
-            if (kind=='house' or tags.get('home') or residential and height<=16) and roof and not doors:
+            style_seed=building_styles.feature_seed(tags,cx*73+cz*19)
+            form_seed=style_seed if tags.get('osm') else cx+cz
+            if roof and not doors and building_styles.cottage(kind,tags,points,height):
                 from pnw.homes import house
                 if not airborne and math.hypot(px-x,pz-z)<200:
                     tile=planting.get((tx,tz))
                     site=habitats.at(tile,px,pz)[0] if tile else habitats.GENERIC
-                    yards.append((math.hypot(px-x,pz-z),points,cx*73+cz*19,site))
-                house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0] if metadata else {},
+                    yards.append((math.hypot(px-x,pz-z),points,style_seed,site))
+                house(points,roof_faces(points),ground,face,height,style_seed,tags,
                       not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and vertex_count()<240000)
                 continue
             from pnw.building_exteriors import warehouse
             tags=metadata[0] if metadata else {}
             if tags.get('use')=='industrial' and not doors:
-                warehouse(points,roof_faces(points) if roof else (),ground,face,height,cx+cz,tags,
+                warehouse(points,roof_faces(points) if roof else (),ground,face,height,form_seed,tags,
                           not airborne and math.hypot(px-x,pz-z)<400)
                 continue
             top=ground(px,pz)+height
@@ -1429,13 +1462,17 @@ class Neighborhood:
                 continue
             form=mapped_roof(points,tags,top,height,roof)
             if form:top=form.eave
-            style=building_styles.frontage(tags,px,pz,height,kind)
-            palette=building_styles.PALETTES[style]
+            style=building_styles.facade(tags,px,pz,height,kind)
             alpine=style=='alpine' and roof and not tags.get('roof')
             if alpine:
-                front_street.shopfront(points,top,height,cx+cz,face,tags)
-            tone=building_styles.wall_color(tags,palette[(cx+cz)%4])
+                front_street.shopfront(points,top,height,form_seed,face,tags)
+            tone=building_styles.finish(tags,style,cx/10,cz/10,height,style_seed)
+            if vertex_count()<220000:building_styles.sunshades(points,px,pz,top,height,face,tags)
+            if roof and not form and vertex_count()<220000:
+                building_styles.skyline(points,top,height,form_seed,face)
             courses=building_styles.COURSES.get(style,())
+            if height>28 and not courses:
+                courses=((.18,.82,(.18,.24,.26)),(1.05,1.45,(.59,.62,.60)))
             if airborne or math.hypot(px-x,pz-z)>220 or vertex_count()+24*len(points)>detail_limit:
                 courses=()
             for a,b in zip(points,points[1:]+points[:1]):
@@ -1466,7 +1503,7 @@ class Neighborhood:
                         and min(b for _,b in points)<=sz<=max(b for _,b in points)):continue
                 inside=sum((a[1]>sz)!=(b[1]>sz) and sx<a[0]+(b[0]-a[0])*(sz-a[1])/(b[1]-a[1])
                            for a,b in zip(points,points[1:]+points[:1]))%2
-                if inside:service_bay(points,curb,ground,face)
+                if inside and not any(d.kind=='garage' for d in doors or ()):service_bay(points,curb,ground,face)
             if roof:
                 if not airborne and kind=='building' and not doors and (cx^cz)%7==0:
                     from pnw.city_climbs import escape
@@ -1637,12 +1674,15 @@ def street_name_signs(cells,viewer_x,viewer_z,ground,face,budget):
 
 def service_signs(x,z,ground,face):
     from pnw.market_visit import lettering
-    from pnw.seattle_places import repair_shops,service_frontage
+    from pnw.seattle_places import service_frontage
+    from pnw import town
+    signs={'garage':'AUTO SERVICE','dealer':'CAR SALES','dmv':'VEHICLE LICENSING','driver':'DRIVER SERVICES'}
     services=[]
-    for name,point in repair_shops():
+    for role,name,a,b in town.nearby(x,z,630):
+        point=a,b
         if math.dist((x,z),point)>630:continue
         (u,v),(nx,nz)=service_frontage(point)
-        services.append((point,(u,v)))
+        if role=='garage':services.append((point,(u,v)))
         if face is None:continue
         y=ground(u,v)
         # Place the sign behind the curb; leave the service stop clear.
@@ -1653,7 +1693,7 @@ def service_signs(x,z,ground,face):
         rect(-.12,-.35,.12,3.9,0,(.38,.40,.42))
         rect(-2.4,2.0,2.4,4.1,-.02,(.05,.16,.25))
         rect(-2.4,2.0,2.4,2.18,-.04,(.89,.48,.08))
-        lettering('AUTO SERVICE',-2.3,3.05,-.05,.65,panel,(.96,.96,.86),board_width=4.6)
+        lettering(signs[role],-2.3,3.05,-.05,.65,panel,(.96,.96,.86),board_width=4.6)
         lettering(name.upper()[:32],-2.2,2.38,-.05,.39,panel,(.95,.83,.46),board_width=4.4)
     return services
 

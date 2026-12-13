@@ -31,6 +31,9 @@ def neighborhood(tile_x,tile_z):
     distance,name=min(((math.dist(here,pt),name) for name,kind,pt in localities()
                        if kind in ('suburb','neighbourhood','quarter')),default=(math.inf,''))
     if distance<1350:return name
+    from pnw.town import district
+    area,_=district(*here)
+    if area:return area
     distance,name=min(((math.dist(here,pt),name) for name,kind,pt in localities()
                        if kind in ('city','town','village')),default=(math.inf,''))
     if distance<5000:return 'Near '+name

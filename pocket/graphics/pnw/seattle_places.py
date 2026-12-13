@@ -2507,18 +2507,23 @@ def buildings(height,quad,set_anchor=None):
             if style:
                 from pnw.regional_scenery import building_shell
                 kind,tags,solid=style
-                building_shell(kind,rise,round(cx*10),round(cz*10),points,height,triangles,tags,solid)
+                building_shell(kind,rise,round(cx*10),round(cz*10),points,height,triangles,{'osm':'way/'+way,**tags},solid)
                 continue
             base=height(cx,cz)
             top=base+rise
-            facade=.229 if rise>=45 else .228
-            tone=((.47,.54,.56),(.62,.56,.48),(.53,.43,.36),(.63,.64,.61))[int(way)%4]
+            from pnw import building_styles
+            tags={'osm':'way/'+way}
+            seed=building_styles.feature_seed(tags,int(way))
+            style=building_styles.facade(tags,cx,cz,rise,'building')
+            building_styles.skyline(points,top,rise,seed,triangles)
+            building_styles.sunshades(points,cx,cz,top,rise,triangles,tags)
+            tone=building_styles.finish(tags,style,cx,cz,rise,seed)
             for (x,z),(ex,ez) in zip(points,points[1:]+points[:1]):
                 norm=math.hypot(ex-x,ez-z)
                 if norm==0:continue
                 light=.82+.13*(ex-x)/norm+.09*(ez-z)/norm
                 quad(((x,height(x,z)-1,z),(ex,height(ex,ez)-1,ez),(ex,top,ez),(x,top,z)),
-                     tuple(light*c for c in tone),facade if abs(ex-x)>=abs(ez-z) else facade-.002)
+                     tuple(light*c for c in tone),building_styles.wall_material(tags,style,rise,(x,z),(ex,ez)))
             for a,b,c in zip(roof[::3],roof[1::3],roof[2::3]):
                 quad([(points[k][0],top,points[k][1]) for k in (a,b,c,c)],(.47,.48,.46))
 

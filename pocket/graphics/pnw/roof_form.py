@@ -18,6 +18,10 @@ class RoofForm:
         start,end=min(ends),max(ends)
         planes=[lambda p:(across(p)-mid)/half+1,lambda p:1-(across(p)-mid)/half]
         if not rise:planes=[lambda p:0.]
+        elif shape=='gambrel':
+            # Outer slopes twice as steep, meeting the upper ones halfway up the run.
+            planes=[lambda p:(across(p)-mid)/half*1.5+1.5,lambda p:1.5-(across(p)-mid)/half*1.5,
+                    lambda p:(across(p)-mid)/half*.5+1,lambda p:1-(across(p)-mid)/half*.5]
         elif shape in ('skillion','shed'):planes=[lambda p:(across(p)-mid+half)/(2*half)]
         elif shape in ('hipped','pyramidal'):
             run=(end-start)/2 if shape=='pyramidal' else min(half,(end-start)/2)
@@ -60,7 +64,7 @@ class RoofForm:
 
 def mapped_roof(points,tags,peak,height,solid):
     shape=tags.get('roof')
-    if solid and shape in ('gabled','hipped','pyramidal','shed','skillion'):
+    if solid and shape in ('gabled','gambrel','hipped','pyramidal','shed','skillion'):
         return RoofForm(points,shape,peak,height,.45,minimum_eave=min(3.45,height*.85))
 
 

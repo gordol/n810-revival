@@ -53,3 +53,26 @@ def world(key):
     mesh = terrain_grid_mesh(field, values, None, key)
     count = len(mesh) // 7
     return field, Vec(0, 0, 0), mesh, count, array('I', [0]), (), count, None
+
+
+def local_visit(key):
+    return key=='olympia-capitol' or (isinstance(key,str) and key.startswith('local-'))
+
+
+def local_world(key):
+    """Out-of-region POIs must not be clamped onto the edge of the Sound raster."""
+    from pnw import town
+    from pnw.neighborhood_visits import VISITS
+    from pnw.outings import terrain_grid_mesh
+    from pnw.regional_scenery import database_path
+    _,lat,lon=VISITS[key]
+    x,z=location('sound',lat,lon)
+    values=next((data['relief'][key] for data in reversed(town.geography())
+                 if key in data.get('relief',{})),None)
+    if values is None:values=[1]*(129*129)
+    if len(values)!=129*129:raise ValueError('Expected a 129 by 129 local elevation grid')
+    field=TownTerrain(129,129,Vec(x-2048,0,z-2048),32.,32.,tuple(max(0,v) for v in values),'meters',
+                      database_path().resolve())
+    mesh=terrain_grid_mesh(field,values,None,key)
+    count=len(mesh)//7
+    return field,Vec(0,0,0),mesh,count,array('I',[0]),(),count,None
