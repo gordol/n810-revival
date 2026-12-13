@@ -91,6 +91,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
 
         @property
         def pointer_captured(self):
+            if getattr(self.pixel_scene,'scout',None) and self.pixel_scene.scout.contacts:return True
             flight=getattr(self.pixel_scene,'glider',None) or getattr(self.pixel_scene,'road',None)
             return self.drag_start is not None or bool(flight and flight.contact)
 
@@ -185,6 +186,8 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
 
         def world_touch(self,slot,x,y,width,height,button,released):
             scene=self.pixel_scene
+            if getattr(scene,'scout',None) and not scene.notebook:
+                return scene.scout.touch(scene,slot,x,y,width,height,button,released)
             if (getattr(scene,'glider',None) or getattr(scene,'road',None)) and not scene.notebook:
                 return self.flight_touch(slot,x,y,width,height,button,released)
             if getattr(scene,'ski',None) and not scene.notebook:
@@ -245,6 +248,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
             return True
 
         def cancel_pointer(self):
+            if getattr(self.pixel_scene,'scout',None):self.pixel_scene.scout.contacts.clear()
             flight=getattr(self.pixel_scene,'glider',None)
             if flight:flight.cancel_input()
             if getattr(self.pixel_scene,'road',None):self.pixel_scene.road.cancel_input()
@@ -259,6 +263,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
             self.drag_moved=False
 
         def cancel_keys(self,now=None):
+            if getattr(self.pixel_scene,'scout',None):self.pixel_scene.scout.keys.clear()
             self.cancel_pointer()
             if hasattr(self.pixel_scene,"shift_keys"):self.pixel_scene.shift_keys.clear()
             super().cancel_keys(now)
@@ -280,6 +285,9 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
             if self.needs_grid:
                 return self.key('d') if not released and button==0 and y==2 else False
             if not self._sync():return False
+            scene=self.pixel_scene
+            if getattr(scene,'scout',None) and not scene.notebook:
+                return scene.scout.touch(scene,-1,x,y,width,self.host.window(self.name).h-3,button,released)
             if (getattr(self.pixel_scene,'glider',None) or getattr(self.pixel_scene,'road',None)) and not self.pixel_scene.notebook:
                 return self.flight_touch(-1,x,y,width,self.host.window(self.name).h-3,button,released)
             if getattr(self.pixel_scene,'ski',None) and not self.pixel_scene.notebook:
@@ -436,6 +444,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
         def key_event(self,key,kind,now):
             if self.pause_key(key,kind=='press'):return True
             scene=self.pixel_scene
+            if getattr(scene,'scout',None):return scene.scout.key(scene,key,kind!='release')
             gear=getattr(scene,'winter_gear',None)
             if gear and gear.kind!='Snowshoes' and key in ('space',' '):
                 if kind=='press':scene.toggle_snow_brake()
@@ -489,6 +498,11 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
 
         def key(self,key,now=None):
             if self.pause_key(key):return True
+            scene=self.pixel_scene
+            if getattr(scene,'scout',None):
+                scene.scout.key(scene,key,True)
+                if scene.scout:scene.scout.key(scene,key,False)
+                return True
             if self.flight_key(key) or self.ground_key(key):return True
             climb=getattr(self.pixel_scene,'climb',None)
             if climb and climb.raised and key.lower()=='g':

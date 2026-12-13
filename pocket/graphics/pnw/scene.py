@@ -806,7 +806,7 @@ class RainierView:
     ferry_vehicle=None
     arriving_vehicle=None
     needle_deck=False
-    road=bike=glider=climb=None
+    road=bike=glider=climb=scout=None
     pad_sticks=(0.,0.,0.,0.)
     ground_source='Aerial'
     horizon_range='Auto'
@@ -1027,6 +1027,7 @@ class RainierView:
             elif self.street.target:label='Talk'
             if self.street.partner:label='Leave'
             labels=(label,*labels[1:])
+        if self.scout:labels=('Recall','Down','Up','Pause','Mute' if self.sound else 'Sound')
         width=self.host.window(self.name).w-2
         bounds=[0,width//6,width*3//7,width*4//7,width*3//4,width]
         footer=''.join(label.center(b-a)[:b-a] for label,a,b in zip(labels,bounds,bounds[1:]))
@@ -1576,6 +1577,11 @@ class RainierView:
             self.stair_landing=(*slip.position(slip.length+21.),slip.heading+math.pi,.04)
 
     def footer(self,x,width):
+        if self.scout:
+            if x>=width*3//4:self.sound=not self.sound
+            else:self.scout.action(self,'recall' if x<width//6 else 'drop' if x<width*3//7 else
+                                   'rise' if x<width*4//7 else 'pause')
+            return True
         if self.outing in ferries.SERVICES:
             if self.travel_job:return True
             sailing=ferries.SERVICES[self.outing]
@@ -1985,6 +1991,22 @@ class RainierView:
             self.photo_hint = 'Pedestrian hit · medical assistance requested'
             self.hint_until = self.age + 4.
 
+    def toggle_scout(self):
+        from pnw.scout import Scout
+        if self.scout:
+            self.scout.action(self,'recall')
+            return 'Scout recalled'
+        room=getattr(self.neighborhood,'room',None)
+        if (not self.on_city_foot() or not self.camera or self.door_transition or self.climb_trip
+                or self.travel_job or self.lens or self.binoculars or (room and room.contains(*self.camera[:2]))):
+            return 'Launch outside on foot with optics closed'
+        self.destination=None
+        self.cruise=self.trail.guiding=False
+        if self.street.partner:self.street.stop()
+        self.scout=Scout(self)
+        self.career.active.add('Scout drone')
+        return 'Scout ready · resume to fly'
+
     def pause_game(self):
         self.pause_previous=self.notebook
         if self.glider:self.glider.menu=False
@@ -2005,6 +2027,9 @@ class RainierView:
         if isinstance(self.notebook,PauseMenu):
             self.notebook.button(button)
             self.pixel_dirty=True
+            return
+        if self.scout:
+            self.scout.action(self,{1:'recall',6:'pause',11:'rise',12:'drop'}.get(button))
             return
         if self.street.partner and self.street.button(button):
             self.pixel_dirty=True
@@ -2198,7 +2223,9 @@ class RainierView:
         if self.asset_pool:
             self.asset_pool.shutdown(wait=False,cancel_futures=True)
             self.asset_pool=None
+        if self.scout:self.scout.action(self,'recall')
         self.career.save(self)
+        self.career.bays.out.clear()
         self.career.mission=None
         self.street.memory.save()
         self.street.memory.forget_news()
@@ -2309,6 +2336,7 @@ class RainierView:
         return None
 
     def walk_tools(self,width,height,all_controls=False):
+        if getattr(self,'scout',None):return self.scout.tools(width,height)
         if self.on_city_foot() and self.street.partner:return self.street.tools(width,height)
         sail_buttons=[]
         for index,(key,end) in enumerate(self.dock_services()):
@@ -2454,6 +2482,7 @@ class RainierView:
             self.zoom=1.
 
     def start_outing(self,outing,landing=None,*,autopilot=False,tow_test=False,pack=None,trip=None,rate=1.):
+        if self.scout:self.scout.action(self,'recall')
         if self.winch:self.winch.release(self.age)
         self.winch=None
         self.roof_level=self.climb_trip=None
@@ -3027,7 +3056,10 @@ class RainierView:
                 if along>slip.length+8 and abs(across)<4.4:self.board_ferry(slip.service,slip.end)
                 elif math.dist(slip.shore,(self.road.x,self.road.z))>slip.length+200:self.vehicle_slip=None
         if self.bike:owner.x,owner.z,owner.yaw,owner.pitch=self.bike.advance(dt,self.walk_height)
-        if any(self.pad_sticks) and not (self.road or self.bike or self.ski or self.climb or self.glider or self.notebook or self.album):
+        if self.scout:
+            self.scout.advance(self,dt)
+            self.pixel_dirty=True
+        elif any(self.pad_sticks) and not (self.road or self.bike or self.ski or self.climb or self.glider or self.notebook or self.album):
             self.walk_with_controller(owner,dt)
         if self.glider:
             args=(dt,self.walk_height,bounds(self.world[0]))
@@ -3117,7 +3149,9 @@ class RainierView:
         if self.outing in market_visit.STREETS:
             cx,cz=market_visit.site('gum')
             if abs(owner.x-cx)<2.55 and cz-16<=owner.z<=cz+15:owner.x=max(cx-2.1,min(cx+2.1,owner.x))
-        if self.on_city_foot():
+        if self.scout:
+            owner.x,owner.z=self.scout.home
+        elif self.on_city_foot():
             if self.walk_bridges is None:
                 from pnw.seattle_places import BridgeRoads
                 from copy import copy
@@ -4146,7 +4180,7 @@ class RainierView:
                                          WinterGear.choices.index(gear.kind),math.degrees(math.atan(grade)))]
             if gear.kind=='Sled':eye-=.55
         inside_shop=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z) and self.on_city_foot()
-        scouting=('Scout drone' in self.career.active and local_walk and not (inside_shop or self.lens or self.binoculars))
+        scouting=self.scout is not None
         if (self.third_person or scouting) and not (inside_shop or self.road or self.glider or self.lens or self.binoculars or self.shutter
                                       or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values())):
             foot=(self.roof_level if self.roof_level is not None else ground(x,z))-origin.y+(self.jump_height() if self.on_city_foot() else 0.)
@@ -4218,9 +4252,9 @@ class RainierView:
                     eye-=origin.y
                     pitch=math.atan2(eye+origin.y-target_y,math.hypot(x-camera_x,z-camera_z)+1.)
         if scouting:
-            camera_x,camera_z=x-7*math.sin(yaw),z-7*math.cos(yaw)
-            eye=max(ground(x,z),ground(camera_x,camera_z))-origin.y+18.
-            pitch=1.19
+            camera_x,camera_z=self.scout.x,self.scout.z
+            eye=self.scout.y-origin.y
+            yaw,pitch=self.scout.yaw,self.scout.pitch
         line=None
         if self.winch and (self.winch.carrying or self.winch.load):
             from pnw.player_winch import end_point
@@ -4556,7 +4590,9 @@ class RainierView:
             viewport=(camera_x,eye,camera_z,yaw,pitch),self.frame_camera[1]
             if scouting:
                 ink.label((w-2)/2-2.5,(h-3)/2-.5,'[   ]',0x95F8DF)
-                ink.label((w-2)/2-5,1,'SCOUT  18m',0x95F8DF)
+                status=self.scout.status(self)
+                ink.label((w-2-len(status))/2,1,status,0x95F8DF)
+                if w>=76:ink.label(21,h-5,'Move L / WASD   Look R / arrows   B / R recall',0x95F8DF)
             if mission and self.road:
                 for key in self.traffic.formation:
                     b=self.traffic.bodies.get(key)
@@ -4573,14 +4609,15 @@ class RainierView:
                 room=self.shop_counter()
                 if not self.road and (mission or not room):
                     _,u,v=order
-                    if math.hypot(u-x,v-z)<55:
+                    if math.hypot(u-camera_x,v-camera_z)<55:
                         marker=project_subject(*viewport,1.,('door',u,self.walk_height(u,v)-origin.y+2.4,v,1.))
                         if marker and .04<marker[0]<.96 and .04<marker[1]<.95:
                             bx,by=marker[0]*(w-2),marker[1]*(h-3)
                             ink.fill((bx-1.6,by-1.5,3.2,1.5),0x122024EA)
                             ink.label(bx-.5,by-1.25,'!' if mission else '$',0xFFD15A)
                             ink.fill((bx-.15,by,.3,.7),0xFFD15AFF)
-                draw_delivery(ink,order,job.pay if job else self.delivery_pay,x,z,yaw,room,bool(self.road),w-2,job)
+                ox,oz=(camera_x,camera_z) if scouting else (x,z)
+                draw_delivery(ink,order,job.pay if job else self.delivery_pay,ox,oz,yaw,room,bool(self.road),w-2,job)
             if self.gathering and not self.regional and not self.camp_built:
                 remaining=[(name,px,pz) for i,(name,px,pz) in enumerate(SUPPLIES) if not self.supplies & (1<<i)]
                 name,px,pz=min(remaining,key=lambda item:math.hypot(item[1]-x,item[2]-z)) if remaining else ('Camp',*CAMP)

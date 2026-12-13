@@ -41,7 +41,14 @@ mapped locations, so availability varies.
 * **Garage** finds an auto shop. Park there to pay for damage repairs (up to
   $2,500), paint ($500), a street tune ($3,200) or a return to stock ($350).
   Paint and tuning on personal vehicles carry into future drives of the same
-  model. This is a saved setup per model. It doesn't store individual cars.
+  model. Each of the three bays also saves an individual personal car or
+  van, including its paint, tune, damage, fuel level and fuel-use setting.
+  Stop at an auto shop, choose an empty bay and confirm **Register car**.
+  Keep driving. Select a stored vehicle at a shop to switch. Your current
+  registered car returns to its own bay. Switching replaces an unregistered
+  car, so register it first to keep it. A car parked outside stays there
+  until you go back for it or leave the session. **Remove registration**
+  frees the current bay and leaves you driving that vehicle.
 * **Insurance** sells one roadside repair for $400 or three for $900. Enroll
   in a vehicle with less than 15% damage. Stop in an eligible vehicle with at
   least 15% damage and file a claim here. The deductible is $200 per repair.
@@ -54,7 +61,12 @@ mapped locations, so availability varies.
   of gameplay (10 after three projects). Work orders track completed sites
   without permanently editing the scenery.
 * **Equipment** sells a runner alert sensor ($1,200), low-light boost ($2,800)
-  and overhead scout camera ($4,800). Select an owned item to toggle it.
+  and scout drone ($4,800). Select an owned item to toggle it. Launch the
+  drone outdoors on foot, then resume. Move with WASD or the left stick,
+  look with arrows or the right stick and change altitude with Q/E or
+  D-pad down/up. On touchscreens drag the left half to move and the right
+  half to look. Fly up to 65 metres from the pilot. Press R, B or **Recall**
+  to return to the pilot.
 * **Navigate to assignment** uses the driving route planner for a fixed job
   or construction stop. Update the route after each handoff.
 
@@ -75,7 +87,9 @@ existing traffic, which still chooses its own route.
 On foot, escort the lost operator within six metres, face each relay within
 14 metres for two seconds, or defend a post by getting within three metres
 of incoming runners. A partner covers one side of the post. Change their side
-from **Missions**. These jobs need a mapped walking path.
+from **Missions**. These jobs need a mapped walking path. In **Relay
+recovery** you can also center the drone crosshair on each marker from
+within 24 metres and keep a clear view for two seconds.
 
 **Pause → Pocket** runs a small Pocket window host with the clock, calendar
 and shortcuts to the game menus. Open Pocket again inside it and choose

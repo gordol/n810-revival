@@ -1,5 +1,6 @@
 """Career transactions and field objectives on synthetic streets."""
 from pathlib import Path
+import json
 import sys
 from types import SimpleNamespace as NS
 import tempfile
@@ -275,3 +276,161 @@ class CareerTest(unittest.TestCase):
             self.assertEqual((car.tuned,car.paint,fresh.wallet),(True,1,500))
             self.assertEqual(fresh.career.gear,{'Scout drone'})
             self.assertFalse(fresh.career.active)
+
+    def test_individual_bays_roundtrip_and_swap(self):
+        v=self.v
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'garage.json'
+            self.c.load(v,path)
+            first=self.car()
+            first.paint,first.fuel_use,first.fuel=4,True,.7
+            self.choose('Career')
+            self.choose('Garage')
+            self.choose('Bay 1')
+            self.choose('Register car')
+            first.damage,first.fuel=.37,.44
+            self.choose('Bay 2')
+            self.assertEqual(self.menu.page,'Garage')
+            second=self.car()
+            second.paint,second.tuned=8,True
+            self.choose('Bay 2')
+            self.choose('Register')
+            self.choose('Bay 1')
+            self.choose('Drive')
+            self.assertEqual((second.paint,second.fuel,second.damage,second.tuned),(4,.44,.37,False))
+            self.assertTrue(second.fuel_use)
+            self.assertTrue(second.at_shop())
+            self.assertEqual(v.wallet,20)
+            fresh=RainierView(NS())
+            fresh.career.load(fresh,path)
+            bays=fresh.career.bays
+            self.assertFalse(bays.out)
+            self.assertEqual(bays.cars[0].damage,.37)
+            self.assertEqual((bays.cars[1].paint,bays.cars[1].tuned),(8,True))
+            self.assertIsNone(bays.cars[2])
+            self.choose('Bay 1')
+            self.choose('Remove')
+            self.assertIsNone(self.c.bays.cars[0])
+
+    def test_bay_checks_location_ownership_and_clearance(self):
+        v=self.v
+        car=self.car()
+        bays=self.c.bays
+        car.actor_kind=17
+        car.taken_paint=0
+        self.assertIsNone(bays.prepare(v,0)[0])
+        car.taken_paint=None
+        car.speed=3
+        self.assertIsNone(bays.prepare(v,0)[0])
+        car.speed=0
+        bays.confirm(v,0)
+        v.parked_cars.append(car)
+        other=self.car()
+        self.assertIsNone(bays.prepare(v,0)[0])
+        v.parked_cars.clear()
+        v.street_walls=NS(contact=lambda *args:True)
+        self.assertIn('blocked',bays.confirm(v,0))
+        self.assertEqual(other.actor_kind,10)
+        v.street_walls=None
+        bays.confirm(v,0)
+        self.assertEqual(other.actor_kind,17)
+
+    def launch(self):
+        v=self.v
+        v.terrain_height=v.walk_height
+        v.movement_bounds=lambda:(-100,100,-100,100)
+        v.pad_sticks=(0.,)*4
+        v.wallet=5000
+        self.choose('Career')
+        self.choose('Equipment')
+        self.choose('Scout')
+        self.assertEqual(v.wallet,200)
+        self.assertIsNotNone(v.scout)
+        return v.scout
+
+    def test_scout_keys_sticks_touch_collision_tether_and_recall(self):
+        v=self.v
+        d=self.launch()
+        d.key(v,'w',True)
+        v.street_walls=NS(contact=lambda x,z,y,r:z>2,roof_height=lambda *a:float('-inf'))
+        for _ in range(8):d.advance(v,.1)
+        self.assertTrue(1<=d.z<=2)
+        v.street_walls=None
+        for _ in range(100):d.advance(v,.1)
+        self.assertAlmostEqual(d.z,d.radius)
+        d.key(v,'w',False)
+        v.pad_sticks=(0.,1.,1.,1.)
+        d.advance(v,.1)
+        self.assertLess(d.z,d.radius)
+        self.assertGreater(d.yaw,0)
+        d.touch(v,1,89,5,98,27,0,False)
+        self.assertEqual(d.height,16)
+        self.assertEqual(v.camera,(0,0,0,0))
+        v.controller_button(1)
+        self.assertFalse(v.scout)
+        self.assertFalse(self.c.active)
+        self.choose('Scout')
+        self.assertEqual(v.wallet,200)
+        self.assertTrue(v.scout)
+
+    def test_scout_relay_requires_aim_and_clear_view(self):
+        v=self.v
+        d=self.launch()
+        self.assertFalse(missions.start(v,'Relay recovery'))
+        m=self.c.mission
+        d.pitch=0.
+        m.update(v,.5)
+        self.assertEqual(m.hold,0)
+        d.pitch=1.52
+        v.street_walls=NS(contact=lambda *a:True)
+        m.update(v,.5)
+        self.assertEqual(m.hold,0)
+        v.street_walls=None
+        for z in (0.,30.,60.):
+            d.z=z
+            for _ in range(4):m.update(v,.5)
+        self.assertEqual(v.wallet,4600)
+        self.assertIsNone(self.c.mission)
+        self.assertEqual(v.camera[:2],(0.,0.))
+
+    def test_pre_bay_profile_and_invalid_records(self):
+        v=self.v
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'garage.json'
+            self.c.load(v,path)
+            self.c.garage={'10':[3,True]}
+            self.c.save(v)
+            profile=json.loads(path.read_text())
+            del profile['bays']
+            path.write_text(json.dumps(profile))
+            fresh=RainierView(NS())
+            fresh.career.load(fresh,path)
+            self.assertEqual(fresh.career.bays.cars,[None]*3)
+            self.assertEqual(fresh.career.garage,self.c.garage)
+            self.car()
+            self.c.bays.confirm(v,0)
+            profile=json.loads(path.read_text())
+            profile['bays'][0]['fuel']=1.5
+            original=json.dumps(profile)
+            path.write_text(original)
+            fresh.career.load(fresh,path)
+            self.assertTrue(fresh.career.warning)
+            fresh.career.save(fresh)
+            self.assertEqual(path.read_text(),original)
+
+    def test_scout_two_thumb_controls_and_roof_clearance(self):
+        v=self.v
+        d=self.launch()
+        v.street_walls=NS(contact=lambda *a:False,roof_height=lambda *a:9.)
+        for slot,x,y in ((0,10,14),(1,55,14),(0,10,10),(1,63,14)):
+            d.touch(v,slot,x,y,98,27,0,False)
+        d.advance(v,.1)
+        self.assertGreater(d.z,0)
+        self.assertGreater(d.yaw,0)
+        for slot in (0,1):d.touch(v,slot,-1,-1,98,27,0,True)
+        self.assertFalse(d.contacts)
+        d.key(v,'q',True)
+        for _ in range(20):d.advance(v,.1)
+        self.assertEqual(d.y,9.5)
+        d.touch(v,0,90,24,98,27,0,False)
+        self.assertIsNone(v.scout)

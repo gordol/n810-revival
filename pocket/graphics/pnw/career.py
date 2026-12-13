@@ -8,6 +8,7 @@ import tempfile
 
 from pnw.street_jobs import Callout,accept
 from pnw import field_missions
+from pnw.garage import Bays,paint_name
 
 
 def site(value):
@@ -64,6 +65,7 @@ class Career:
         self.gear=set()
         self.active=set()
         self.garage={}
+        self.bays=Bays()
         self.mission=None
         self.warning=''
 
@@ -84,6 +86,7 @@ class Career:
                         or not 0<=project.remaining<=60):raise ValueError
             gear=set(data['gear'])
             garage=data['garage']
+            bays=Bays(data.get('bays'))
             if type(data['owner'])!=bool or not gear.issubset(field_missions.GEAR):raise ValueError
             if not isinstance(garage,dict):raise ValueError
             for key,(paint,tuned) in garage.items():
@@ -94,13 +97,15 @@ class Career:
             self.warning='Cannot read career · saving disabled'
             return
         view.wallet,self.policy,self.claims,self.profit=numbers
+        self.bays=bays
         self.owner,self.gear,self.garage=data['owner'],gear,garage
         self.built,self.project,view.completed_work=built,project,work
 
     def save(self,view):
+        self.bays.sync(view)
         if not self.path:return
         data=dict(wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
-                  profit=self.profit,garage=self.garage,gear=sorted(self.gear),
+                  profit=self.profit,garage=self.garage,bays=self.bays.records(),gear=sorted(self.gear),
                   built=sorted(self.built),project=asdict(self.project) if self.project else None,
                   work=sorted((w.name,w.x,w.z,w.vault) for w in view.completed_work))
         try:
@@ -217,7 +222,7 @@ class Career:
 
 class Office:
     """Snapshot the bids and displayed prices while the world is paused."""
-    pages=('Career','Construction','Insurance','Missions','Equipment','Garage')
+    pages=('Career','Construction','Insurance','Missions','Equipment','Garage','Vehicle bay')
 
     def __init__(self,view):
         self.view=view
@@ -248,6 +253,10 @@ class Office:
                 if self.view.road.at_shop():
                     rows=[label for _,label in c.service_options(self.view.road)]
                 else:rows=['Find auto shop']
+            rows.extend(c.bays.rows(self.view))
+        elif page=='Vehicle bay':
+            action,_=c.bays.prepare(self.view,self.bay)
+            rows=[action] if action else []
         elif page=='Construction':
             if c.project:
                 p=c.project
@@ -270,6 +279,10 @@ class Office:
         else:rows=list(self.missions)
         return (*rows,'Back')
 
+    def bay_index(self,index):
+        car=self.view.road
+        return index-(3 if car.at_shop() else 1) if car else index
+
     def footer(self,page,index):
         c=self.c
         v=self.view
@@ -286,14 +299,19 @@ class Office:
             lines.extend((f'Claims left {c.policy}   Used {c.claims}',
                           'Stopped vehicle · at least 15% damage',
                           f'Instant roadside repair · ${c.deductible} deductible'))
-        elif page=='Garage':
-            lines.append('Shop paint and tune saved by vehicle model')
-            if v.road:lines.append(f'Paint {v.road.paint}   Damage {v.road.damage:.0%}   '+('Street' if v.road.tuned else 'Factory'))
-            else:lines.append('Enter a vehicle to find an auto shop')
-            lines.append(f'Customized models   {len(c.garage)}')
+        elif page in ('Garage','Vehicle bay'):
+            if page=='Vehicle bay':lines.append(c.bays.prepare(v,self.bay)[1])
+            elif v.road and v.road.at_shop():lines.append('Select a bay to register or switch cars')
+            else:lines.append('Drive to an auto shop to manage bays')
+            if v.road:
+                lines.append(f'Driving · {paint_name(v.road)}   Damage {v.road.damage:.0%}   '+('Street' if v.road.tuned else 'Factory'))
+            bay=self.bay if page=='Vehicle bay' else self.bay_index(index)
+            if 0<=bay<c.bays.count and c.bays.cars[bay]:
+                car=c.bays.cars[bay]
+                lines.append(f'Bay {bay+1} · Fuel {car.fuel:.0%}   Damage {car.damage:.0%}   '+('Street' if car.tuned else 'Factory'))
         elif page=='Equipment':
             lines.extend(('Motion sensor · detect approaching runners','Night vision · low-light boost on foot',
-                          'Scout drone · overhead view on foot','Select owned gear to toggle it'))
+                          'Scout · fly on foot · D-pad or Q/E altitude','Select owned gear to toggle it'))
         elif page=='Missions':
             if c.mission:lines.extend((c.mission.name,c.mission.title))
             elif self.busy():lines.append('Finish your current job first')
@@ -313,7 +331,8 @@ class Office:
         menu.selected=0
         self.note=''
         if label=='Back':
-            menu.page='Paused' if menu.page in ('Career','Missions') else 'Career'
+            if menu.page=='Vehicle bay':menu.page='Garage'
+            else:menu.page='Paused' if menu.page in ('Career','Missions') else 'Career'
             return
         if label in self.pages:
             menu.page=label
@@ -341,7 +360,17 @@ class Office:
                 else:self.note=field_missions.start(v,mission)
             if not self.note:v.resume_game()
             return
+        if menu.page=='Vehicle bay':
+            self.note=c.bays.confirm(v,self.bay)
+            menu.page='Garage'
+            return
         if menu.page=='Garage':
+            if self.bay_index(i)>=0:
+                self.bay=self.bay_index(i)
+                action,message=c.bays.prepare(v,self.bay)
+                if action:menu.page='Vehicle bay'
+                else:self.note=message
+                return
             self.note=c.service(v,'shop' if label=='Find auto shop' else ('repair','paint','tune')[i])
             if label=='Find auto shop':
                 v.photo_hint=self.note
@@ -356,7 +385,8 @@ class Office:
                     return
                 v.wallet-=price
                 c.gear.add(name)
-            c.active.symmetric_difference_update({name})
+            if name=='Scout drone':self.note=v.toggle_scout()
+            else:c.active.symmetric_difference_update({name})
             menu.selected=i
         elif label=='Register firm   $4500':
             if v.wallet<4500:self.note='Insufficient funds'

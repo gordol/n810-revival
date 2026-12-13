@@ -205,11 +205,15 @@ class Mission:
             target=self.target[1:]
             angle=math.atan2(target[0]-x,target[1]-z)
             walls=tuple(w for w in (v.street_walls,v.nearby_walls) if w)
-            if (foot and near<14 and (near<2 or math.cos(angle-yaw)>.91)
-                    and not obstructed(here,target,near,v.walk_height,walls)):
-                self.hold+=dt
-            else:self.hold=0.
-            self.title=f'Aim on foot · {self.hold:.1f}/2 s'
+            if v.scout:
+                aimed=self.name=='Relay recovery' and v.scout.scanning(v,target,walls)
+                prompt='Scan relay' if self.name=='Relay recovery' else 'Recall scout'
+            else:
+                aimed=(foot and near<14 and (near<2 or math.cos(angle-yaw)>.91)
+                       and not obstructed(here,target,near,v.walk_height,walls))
+                prompt='Aim on foot'
+            self.hold=self.hold+dt if aimed else 0.
+            self.title=f'{prompt} · {self.hold:.1f}/2 s'
             if self.hold<2:return
             if self.name=='Blackout':self.down.add(target)
             self.stage+=1
