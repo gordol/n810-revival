@@ -60,11 +60,77 @@ and synthesis failures.
 
 The files live under `$XDG_DATA_HOME/pocket/rainier-walk/kokoro-v1-sherpa-1.12.20`
 (default `~/.local/share/pocket/rainier-walk/kokoro-v1-sherpa-1.12.20`).
-To revert to the bundled voices, close Pocket and move this directory aside.
+For bundled voices only, launch with `POCKET_TTS=bundled make explore`.
 The optional installer obtains the [Kokoro v1.0 model](https://huggingface.co/hexgrad/Kokoro-82M)
 in [sherpa-onnx's int8 conversion](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)
 and the [sherpa-onnx 1.12.20 runtime](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.20).
 Keep these local dependencies and generated audio outside source and release archives.
+
+#### Neighborhood memory
+
+Talk to a pedestrian, finish the greeting and visit them again. **Weather**
+can recall a change since your last meeting. **Plans** can bring up a
+commute, a wreck or a tow truck. These are short, rule-based conversations.
+The bundled recordings cover the original topics and returning greetings.
+The extra lines require a speech helper.
+
+Nearby pedestrians on foot can see incidents in front of them on their
+level within 18 m. When a witness finishes speaking, listeners within 7 m
+can remember it as hearsay. Walls block both checks. Reports stay within
+120 m, expire after three minutes of game time and clear on world changes.
+Only pedestrians simulated near the player take part.
+
+A successful delivery counts at its destination. New jobs favor less
+frequently served shops within 50 m of the shortest available trip. A
+customer in the room at handoff can recognize you later. On leaving the
+world, the game saves the last 256 acquaintances and 256 shop records
+in `rainier-people.json` under the shell state directory. It stores hashed
+game identities, counts, previous weather and activity, without transcripts.
+To start fresh, close Pocket and remove that file.
+
+#### Try another voice engine
+
+Set `POCKET_TTS` to the absolute path of a **trusted** local folder with
+an executable named `speak` and a `voices.json` file. The helper runs as
+your user. Example manifest for an engine with five numbered voices follows.
+
+```json
+{"version":"example-v1","cast":[[0,1],[2,3]],"player":4}
+```
+
+Each nonempty cast list supplies voices for one pedestrian model. A
+single-voice engine can use zero in both lists and for the player.
+Increment the version when replacing model weights or changing speaker IDs.
+
+The helper starts in its folder and stays alive between lines. Read one
+UTF-8 line from stdin, for example `2 1.03 Good to see you.` with a final
+newline. The first two fields are the voice number and speed multiplier.
+Write a native-endian unsigned 32-bit byte count to stdout followed by
+that many bytes of mono signed 16-bit native-endian PCM at 22,050 Hz,
+at most five seconds. Flush each response. Log to stderr. See
+`native/street_tts.c` for the default implementation.
+
+```sh
+export POCKET_TTS=/absolute/path/to/voice-pack
+make npc-benchmark
+make npc-voice-preview
+make voice-cache
+make explore
+```
+
+The first two commands time three identical phrases per distinct voice
+in isolation, including the player. The preview also writes dry WAVs and
+a JSON index to a fresh folder under the cache. Timings measure complete
+line generation and separate SQLite reads. They exclude playback and
+game frame time. Neither command downloads a model or fills the game cache.
+
+The game reuses complete lines keyed by engine, voice, pace and text.
+The worker keeps up to 64 MiB of audio plus SQLite overhead in
+`${XDG_CACHE_HOME:-~/.cache}/pocket/rainier-walk/speech-v1.sqlite3`.
+Optional `make voice-cache` fills player prompts and first greetings at all
+character speaking rates ahead of time. This can take several minutes
+and can be interrupted and resumed. Delete the cache with the game closed
+to reclaim space. This leaves acquaintance and shop history intact.
 
 ### Scene lighting
 

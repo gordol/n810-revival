@@ -8,7 +8,9 @@ import struct
 import zlib
 
 from pnw.foot_traffic import OUTDOOR_WALKER
-from pnw.street_voices import Narrator,SpeechPCM,phrase,voice_directory
+from pnw.street_memory import StreetMemory,Reply,identity
+from pnw.street_voices import Narrator,SpeechPCM,configured_pack
+from pnw.speech_cache import ClipCache,cache_path
 
 
 @lru_cache(maxsize=1)
@@ -37,8 +39,14 @@ def voice_bank():
 
 
 def load_voices():
-    directory=voice_directory()
-    return voice_bank(),Narrator(directory) if (directory/'speak').is_file() else None
+    try:
+        pack=configured_pack()
+        if pack:
+            disk=ClipCache(cache_path(),pack.version)
+            return voice_bank(),Narrator(pack,disk=disk)
+    except (OSError,ValueError) as error:
+        print(f'Speech pack unavailable, using bundled voices ({error})',file=sys.stderr)
+    return voice_bank(),None
 
 
 def spatial(dx,dz,yaw):
@@ -77,6 +85,10 @@ class StreetLife:
         self.narrator=None
         self.target=self.partner=None
         self.activity={}
+        self.origins={}
+        self.memory=StreetMemory()
+        self.playing=None
+        self.prior=None
         self.gestures={}
         self.delays={}
         self.last=None
@@ -113,11 +125,14 @@ class StreetLife:
         self.partner=None
         self.leaving=False
         self.queue.clear()
+        self.playing=None
         self.cancel=self.cancel or self.speaker is not None
         self.speaker=None
 
     def prepare(self,age,load,sound):
         self.activity.clear()
+        self.origins.clear()
+        if self.last is not None and age<self.last:self.memory.forget_news()
         self.gestures.clear()
         if self.last is not None and (age<self.last or age-self.last>2.):self.reset()
         self.dt=min(.25,max(0.,age-self.last)) if self.last is not None else 0.
@@ -139,11 +154,26 @@ class StreetLife:
 
     def synthesized(self,key,line):
         if not self.narrator:return None
-        try:return self.narrator.request(phrase(key,line,self.weather,self.night))
+        try:
+            reply=line if isinstance(line,Reply) else Reply(line)
+            return self.narrator.line(key,reply.cue,self.weather,self.night,reply.text)
         except (OSError,EOFError,ValueError) as error:
-            print(f'Kokoro unavailable, using bundled street voices ({error})',file=sys.stderr)
+            print(f'Speech helper unavailable, using bundled street voices ({error})',file=sys.stderr)
             self.narrator.close()
             self.narrator=None
+
+    def who(self,key):
+        way=self.activity.get(key,('',0,None))[2]
+        return identity(key,way,self.origins.get(key,(0.,0.)))
+
+    def neighbors(self,crowd):
+        return {self.who(key):p[1:5] for key,(p,*_) in crowd.items() if key in self.activity}
+
+    def delivered(self,room):
+        # Only the customer actually inside the shop saw this handoff.
+        witness=next((self.who(key) for key,p in self.previous.items()
+                      if self.activity.get(key,(None,None,None))[2]==room and room.contains(p[1],p[3])),None)
+        self.memory.delivered(room,witness)
 
     def begin(self):
         if not self.target or not self.enabled or not (self.bank or self.narrator):return False
@@ -153,7 +183,9 @@ class StreetLife:
         key,_,_=self.partner
         self.selected=0
         self.until=self.last+16.
-        self.queue=[(0,'greet'),(key,'hello2' if key&4 else 'hello')]
+        self.person=self.who(key)
+        self.prior=self.memory.people.get(self.person)
+        self.queue=[(0,'greet'),(key,self.memory.greet(self.person,self.partner[2]))]
         return True
 
     def button(self,button):
@@ -168,6 +200,10 @@ class StreetLife:
             key,purpose,_=self.partner
             sky=('night' if self.night else 'sun','mist','rain','cloudy','mist','rain','snow')
             topic,reply=(('weather',sky[self.weather]),('plans',purpose),('leave','bye'))[self.selected]
+            if topic=='weather':
+                reply=self.memory.weather(self.prior,self.weather,reply)
+            elif topic=='plans' and key in self.previous:
+                reply=self.memory.plans(self.person,self.previous[key][1:4],self.last,purpose,self.prior)
             self.queue.extend(((0,topic),(key,reply)))
             self.until=self.last+16.
             self.leaving=topic=='leave'
@@ -179,7 +215,7 @@ class StreetLife:
         return [('speak'+str(i),('> ' if i==self.selected else '')+label,(width-14,height-11+3*i,14,3))
                 for i,label in enumerate(self.labels)]
 
-    def update(self,ctx,poses,camera,level,walls,room,weather,night,sound,can_talk,foot=None):
+    def update(self,ctx,poses,camera,level,walls,room,weather,night,sound,can_talk,foot=None,events=()):
         age=self.last
         self.weather,self.night=weather,night
         x,z,yaw,_=camera
@@ -213,11 +249,14 @@ class StreetLife:
                     bell=(gain*(1-pan),gain*(1+pan))
             crowd[key]=(p,i,dist,gain,pan)
 
+        if age>=self.memory.next_observation:
+            self.memory.observe(age,self.neighbors(crowd) if events else {},events,walls)
         speaking=sound and self.enabled and (self.bank or self.narrator)
         if self.partner:
             key=self.partner[0]
             if self.queue or self.speaker is not None:self.until=age+16.
-            if not can_talk or key not in crowd or age>self.until or crowd[key][2]>4:
+            if (not can_talk or key not in crowd or age>self.until or crowd[key][2]>4
+                    or self.who(key)!=self.person):
                 self.stop()
         if speaking and can_talk and not self.partner:
             closest=3.21
@@ -239,7 +278,12 @@ class StreetLife:
                 heading=math.degrees(math.atan2(q[1]-p[1],q[3]-p[3]))
                 if speaking and dist<8 and not self.partner and age>=self.quiet and not self.queue and self.speaker is None:
                     line='dry' if weather in (2,5) else ('coffee','late','lunch')[int(age//15+key)%3]
-                    self.queue=[(key,line),(friend,line+'_reply')]
+                    report=self.memory.local(self.who(key),p[1:4],age)
+                    if self.narrator and report and report.firsthand:
+                        news=self.memory.plans(self.who(key),p[1:4],age,'wait',None)
+                        self.queue=[(key,news),(friend,Reply('late_reply',"Oh, I hope everyone's okay."))]
+                    else:
+                        self.queue=[(key,line),(friend,line+'_reply')]
                     self.quiet=age+24
             elif dist<1.6 and not self.partner:
                 # Briefly acknowledge a passerby, but keep the feet moving.
@@ -269,10 +313,12 @@ class StreetLife:
             if self.speaker is None and (clip or not self.narrator):
                 self.speaker,_=self.queue.pop(0)
                 voice=('slt' if key&1 else 'rms') if key else 'awb'
-                pcm=clip or self.bank.get(voice+'/'+line,b'')
+                cue=line.cue if isinstance(line,Reply) else line
+                pcm=clip or self.bank.get(voice+'/'+cue,b'')
+                self.playing=line if pcm else None
         elif self.target and self.narrator:
             key=self.target[0]
-            self.synthesized(key,'hello2' if key&4 else 'hello')
+            self.synthesized(key,self.memory.greet(self.who(key),self.target[2]))
         gain,pan=.94,0.
         if self.speaker:
             if self.speaker not in crowd:
@@ -284,6 +330,13 @@ class StreetLife:
         if self.speaker is not None or pcm is None or steps[0] or bell[0]:
             playing=submit(ctx,pcm,gain,pan,steps,bell)
             if playing<=0:
+                if playing==0 and isinstance(self.playing,Reply) and self.speaker in crowd:
+                    if self.partner and self.playing.cue in ('hello','hello2'):
+                        self.memory.met(self.person,self.weather,self.partner[1])
+                    if self.playing.report and self.narrator:
+                        source=crowd[self.speaker][0][1:4]
+                        self.memory.overhear(self.playing.report,source,self.neighbors(crowd),walls,age)
+                self.playing=None
                 self.speaker=None
                 if playing<0:
                     self.stop()

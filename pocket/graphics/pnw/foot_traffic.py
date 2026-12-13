@@ -244,7 +244,7 @@ def neighborhood_routes(path,cx,cz):
                       for route in destination_paths(path,i,j)))
 
 
-def actors(x,z,age,ground,path=None,routes=None,sailing=None,activity=None,delays=None):
+def actors(x,z,age,ground,path=None,routes=None,sailing=None,activity=None,delays=None,origins=None):
     from pnw.market_life import shopper
     if routes is None:routes=neighborhood_routes(path,math.floor(x/512),math.floor(z/512))
     if isinstance(routes,WalkingRoutes):routes=routes.nearby(x,z)
@@ -350,6 +350,7 @@ def actors(x,z,age,ground,path=None,routes=None,sailing=None,activity=None,delay
                     purpose='wait'
             elif wave is not None:purpose='wait'
             activity[key]=purpose,partner,way
+            if origins is not None:origins[key]=line[0]
         walkers.append((distance,way,u,v,heading,pose))
     return [(0,u,ground(u,v),v,heading,pose,OUTDOOR_WALKER|shopper('footway',way))
             for _,way,u,v,heading,pose in sorted(walkers)[:28]]

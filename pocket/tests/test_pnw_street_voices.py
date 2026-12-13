@@ -10,7 +10,7 @@ from unittest.mock import Mock,patch
 
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'graphics'))
-from pnw.street_voices import CAST,Narrator,SpeechPCM,phrase,style
+from pnw.street_voices import CAST,Narrator,VoicePack,SpeechPCM,phrase,style
 from pnw.street_life import StreetLife,OUTDOOR_WALKER
 
 
@@ -27,7 +27,7 @@ class VoiceTests(unittest.TestCase):
 
     def test_stale_clip_cannot_take_over_next_turn(self):
         with tempfile.TemporaryDirectory() as directory:
-            n=Narrator(Path(directory))
+            n=Narrator(VoicePack(Path(directory),'test'))
             self.addCleanup(n.close)
             stale,fresh=Future(),Future()
             first,second=phrase(1,'hello'),phrase(2,'bye')
@@ -44,7 +44,7 @@ class VoiceTests(unittest.TestCase):
 
     def test_idle_model_released_but_cached_speech_retained(self):
         with tempfile.TemporaryDirectory() as directory:
-            n=Narrator(Path(directory))
+            n=Narrator(VoicePack(Path(directory),'test'))
             self.addCleanup(n.close)
             n.process=proc=Mock()
             hello=phrase(2,'hello')
@@ -63,7 +63,7 @@ class VoiceTests(unittest.TestCase):
         st.bank={'awb/greet':b'fallback'}
         st.last=0.
         st.narrator=n=Mock()
-        n.request.return_value=None
+        n.line.return_value=None
         def frame():
             st.update(None,[(0,0.,0.,2.,0.,3.,key)],(0.,0.,0.,0.),0.,(),None,0,False,True,True)
         with patch('pnw.street_life.submit',return_value=0) as play:
@@ -76,7 +76,7 @@ class VoiceTests(unittest.TestCase):
             play.assert_not_called()
             st.target=(key,'walk',None)
             st.begin()
-            n.request.side_effect=EOFError('worker exited')
+            n.line.side_effect=EOFError('worker exited')
             with patch('sys.stderr'):frame()
             n.close.assert_called_once()
             self.assertIsNone(st.narrator)

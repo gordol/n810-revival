@@ -151,3 +151,37 @@ class CityActionTests(unittest.TestCase):
     def test_public_venues_get_distinct_interiors(self):
         categories=('amenity=pub','amenity=restaurant','shop=bakery','tourism=museum','tourism=gallery','amenity=cinema')
         self.assertEqual(len(set(map(style,categories))),len(categories))
+
+
+class LocalDeliveryTests(unittest.TestCase):
+    def test_only_completed_deliveries_affect_local_work_and_recognition(self):
+        import tempfile
+        from pnw.street_life import StreetLife
+        from pnw.street_memory import StreetMemory
+        origin=Room('Cafe','cafe',0,0,1,0,2,(),0)
+        first=Room('Gallery','gallery',27,0,1,0,2,(),0)
+        second=Room('Library','library',40,0,1,0,2,(),0)
+        v=SimpleNamespace(neighborhood=SimpleNamespace(doors=[origin,first,second]),
+                          wallet=0,food_order=None,age=1,street=StreetLife())
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'people.json'
+            st=v.street
+            st.memory=StreetMemory(path)
+            menu=CounterMenu(v,origin)
+            menu.tap_xy(0,menu.lines(80).index(menu.offer))
+            self.assertEqual(st.memory.deliveries(first),0)
+            st.activity={1:('shop',0,first)}
+            st.previous={1:(0,26.,0.,0.,0.,0.,1)}
+            menu=CounterMenu(v,first)
+            menu.tap_xy(0,menu.lines(80).index('Hand over order'))
+            st.memory.save()
+            st.memory=StreetMemory(path)
+            self.assertEqual(st.memory.deliveries(first),1)
+            self.assertEqual(st.memory.deliveries(second),0)
+            self.assertEqual(CounterMenu(v,origin).destination,second)
+            self.assertIn('drop',st.memory.greet(st.who(1),first).text)
+            self.assertEqual(st.memory.greet(st.who(1),second).cue,'hello')
+            st.previous[1]=(0,29.,0.,0.,0.,0.,1)
+            st.memory=StreetMemory()
+            st.delivered(first)
+            self.assertEqual(st.memory.greet(st.who(1),first).cue,'hello')

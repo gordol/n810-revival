@@ -32,8 +32,14 @@ class CounterMenu(HikeMenu):
         self.items={f'{item}  ${price}':(item,price) for item,price in menu_for(room)}
         cargo=ERRANDS.get(room.kind,'lunch' if self.items else None)
         self.offer=None
-        self.destination=min((d for d in view.neighborhood.doors if 18<math.dist((d.x,d.z),(room.x,room.z))<400),
-                             key=lambda d:math.dist((d.x,d.z),(room.x,room.z)),default=None)
+        # Rotate work among nearby shops. Prefer an unserved door only
+        # within a short walk of the closest available destination.
+        street=getattr(view,'street',None)
+        options=[(math.hypot(d.x-room.x,d.z-room.z),d) for d in view.neighborhood.doors]
+        nearest=min((dist for dist,_ in options if 18<dist<400),default=400)
+        self.destination=min(((dist,d) for dist,d in options if 18<dist<400 and dist<=nearest+50),
+                             key=lambda pair:(street.memory.deliveries(pair[1]) if street else 0,pair[0]),
+                             default=(0,None))[1]
 
         if cargo and self.destination:self.offer=f'Deliver {cargo} to {self.destination.name} (+$8)'
 
@@ -59,6 +65,7 @@ class CounterMenu(HikeMenu):
                 message=f'Enjoyed {meal.lower()} · ${v.wallet} left'
         elif label=='Hand over order' and v.food_order:
             v.wallet+=8;v.food_order=None
+            if getattr(v,'street',None):v.street.delivered(self.room)
             message=f'Delivered · earned $8 · balance ${v.wallet}'
         elif label==self.offer and not v.food_order:
             d=self.destination

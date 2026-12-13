@@ -2168,6 +2168,8 @@ class RainierView:
         if self.asset_pool:
             self.asset_pool.shutdown(wait=False,cancel_futures=True)
             self.asset_pool=None
+        self.street.memory.save()
+        self.street.memory.forget_news()
         self.street.reset()
         self.person_jobs.clear()
         self.vehicle_jobs.clear()
@@ -3876,7 +3878,7 @@ class RainierView:
                     sailing=(self.outing,self.ride_time) if self.outing in ferries.SERVICES else None
                     reserved.extend(foot_trips(x,z,self.age,pedestrian_ground,routes=self.neighborhood.foot_routes,
                                                sailing=sailing,activity=street.activity if local_walk else None,
-                                               delays=street.delays))
+                                               delays=street.delays,origins=street.origins if local_walk else None))
                     reserved.extend(neighbors(x,z,self.age,self.season,pedestrian_ground,self.outing=='gameday'))
                 reserved.extend(coastal_sites.actors(x,z,self.age,terrain,(self.street_walls,self.nearby_walls)))
                 from pnw.airport_traffic import aircraft_near
@@ -3945,9 +3947,16 @@ class RainierView:
         if local_walk:
             can_talk=not (self.lens or self.binoculars or self.roof_level is not None or self.shop_counter())
             foot=int(self.gait.phase/6) if self.gait.weight>.12 and not self.jump_height() else None
+            events=[]
+            if self.age>=street.memory.next_observation:
+                events=[('wreck',(body.x,body.elevation,body.z)) for body in self.traffic.wrecks.values()
+                        if abs(body.x-x)<32 and abs(body.z-z)<32]
+                events.extend(('tow',(tow.truck.x,tow.truck.elevation,tow.truck.z))
+                              for tow in self.traffic.tows.values() if tow.truck
+                              and abs(tow.truck.x-x)<32 and abs(tow.truck.z-z)<32)
             street.update(ctx,poses,self.camera,pedestrian_ground(x,z),layers,
                           self.neighborhood.room if self.neighborhood else None,self.weather,
-                          daylight<.25,self.sound and not (paused or book),can_talk,foot)
+                          daylight<.25,self.sound and not (paused or book),can_talk,foot,events)
         if self.road:
             road=self.road
             sound=ctx.lib.pocket_scene_road_sound

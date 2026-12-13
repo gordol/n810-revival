@@ -271,6 +271,7 @@ def main():
         spec_provider=importlib.util.spec_from_file_location('graphical_gpu_effects',effect_root/'provider.py')
         provider_module=importlib.util.module_from_spec(spec_provider);spec_provider.loader.exec_module(provider_module)
         gpu_effects=provider_module.Provider();restore_effects=gpu_effects.install(platform)
+    platform.state_directory=state
     if window:window.platform=platform
     start=time.monotonic();base_events=platform.events;resize_stage=0
     open_explorer=args.explore or args.outing

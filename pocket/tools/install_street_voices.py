@@ -11,7 +11,7 @@ import tarfile
 import tempfile
 from urllib.request import urlopen
 
-from pnw.street_voices import PLAYER,Narrator,phrase,voice_directory
+from pnw.street_voices import PLAYER,Narrator,VoicePack,phrase,voice_directory
 
 REPO='https://github.com/k2-fsa/sherpa-onnx/releases/download/'
 VERSION='v1.12.20'
@@ -94,10 +94,10 @@ def install():
         unpack(archive,MODEL,out,{'model.int8.onnx','voices.bin','tokens.txt','lexicon-us-en.txt','LICENSE','README.md'})
         # Exercise the real protocol and make the player's prompts available
         # immediately, even when the model is still loading on the next run.
-        reader=Narrator(out)
+        reader=Narrator(VoicePack(out,root.name))
         try:
             for key in PLAYER:
-                clip=reader._render(phrase(0,key))
+                clip=reader.render(phrase(0,key))
                 if len(clip)<5000:raise ValueError('Voice synthesis check failed')
                 (out/(key+'.pcm')).write_bytes(clip)
         finally:

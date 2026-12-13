@@ -1,12 +1,17 @@
-"""Offline Kokoro voice casting and bounded, asynchronous speech requests."""
+"""Offline voice casting and bounded, asynchronous speech requests."""
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import hashlib
+import json
 import os
 import select
 from pathlib import Path
 import subprocess
 import sys
 import time
+
+from pnw.speech_cache import MAX_BYTES
 
 
 def voice_directory():
@@ -56,16 +61,52 @@ CAST=(
 )
 
 
-def style(key):
-    if not key:return 18,100
-    cast=CAST[key&1]
+@dataclass(frozen=True)
+class VoicePack:
+    directory: Path
+    version: str
+    cast: tuple=CAST
+    player: int=18
+    player_clips: bool=False
+
+
+def configured_pack():
+    """Only run a custom executable when explicitly selected by absolute path."""
+    selected=os.getenv('POCKET_TTS','')
+    if selected=='bundled':return None
+    if not selected:
+        directory=voice_directory()
+        return VoicePack(directory,directory.name,player_clips=True) if (directory/'speak').is_file() else None
+    directory=Path(selected)
+    if not directory.is_absolute() or not (directory/'speak').is_file():
+        raise ValueError('POCKET_TTS must name an absolute directory containing speak')
+    data=json.loads((directory/'voices.json').read_text(encoding='utf-8'))
+    if not isinstance(data,dict):raise ValueError('Expected a voice manifest')
+    version=data.get('version')
+    cast=data.get('cast')
+    player=data.get('player')
+    if not (isinstance(version,str) and version and isinstance(cast,list) and len(cast)==2
+            and all(isinstance(group,list) and group for group in cast)
+            and all(type(v) is int and 0<=v<=65535 for v in [player,*cast[0],*cast[1]])):
+        raise ValueError('Invalid version, cast or player in voices.json')
+    # Distinguish helpers even if both manifests say '1.0'. Model-only
+    # updates must bump the manifest version.
+    with (directory/'speak').open('rb') as f:
+        digest=hashlib.file_digest(f,'sha256')
+    digest.update(os.fsencode(directory))
+    return VoicePack(directory,f'{version}@{digest.hexdigest()}',tuple(map(tuple,cast)),player)
+
+
+def style(key,pack=None):
+    if not key:return (pack.player if pack else 18),100
+    cast=(pack.cast if pack else CAST)[key&1]
     # Ignore outfit and gesture flags. Keep a person's pace across topics.
     seed=key&0x7fff
     return cast[(seed>>1)%len(cast)],94+((seed>>6)%13)
 
 
-def phrase(key,line,weather=0,night=False):
-    speaker,pace=style(key)
+def phrase(key,line,weather=0,night=False,pack=None):
+    speaker,pace=style(key,pack)
     text=(STREET if key else PLAYER)[line]
     if key and line=='food':
         text="I'm looking for somewhere to get "+("dinner." if night else "a bite.")
@@ -84,8 +125,9 @@ class SpeechPCM(bytes):
 
 class Narrator:
     """One in-flight line. Never queue stale exchanges behind a slow speaker."""
-    def __init__(self,directory):
-        self.directory=directory
+    def __init__(self,pack,*,disk=None):
+        self.pack=pack
+        self.disk=disk
         self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='speech')
         self.process=None
         self.closed=False
@@ -93,15 +135,25 @@ class Narrator:
         self.idle_since=None
         self.cache=OrderedDict()
         self.player={}
+        if not pack.player_clips:return
         for line in PLAYER:
             try:
-                with (directory/(line+'.pcm')).open('rb') as f:data=f.read(5*44100+1)
+                with (pack.directory/(line+'.pcm')).open('rb') as f:data=f.read(MAX_BYTES+1)
             except OSError:continue
             if data and len(data)%2==0:self.player[phrase(0,line)]=SpeechPCM(data)
 
-    def _render(self,request):
+    def _resolve(self,request):
+        if self.disk:
+            cached=self.disk.get(request)
+            if cached is not None:return SpeechPCM(cached)
+        pcm=self.render(request)
+        if pcm and self.disk:self.disk.put(request,pcm)
+        return pcm
+
+    def render(self,request):
+        """Blocking helper protocol for the worker and offline tools only."""
         if not self.process:
-            self.process=subprocess.Popen([self.directory/'speak'],cwd=self.directory,
+            self.process=subprocess.Popen([self.pack.directory/'speak'],cwd=self.pack.directory,
                 stdin=subprocess.PIPE,stdout=subprocess.PIPE,bufsize=0)
         proc=self.process
         if self.closed:
@@ -109,7 +161,7 @@ class Narrator:
             return None
         speaker,pace,text=request
         data=f'{speaker} {pace/100:.2f} {text}\n'.encode()
-        if len(data)>510 or b'\n' in data[:-1] or b'\r' in data:raise ValueError('Invalid speech request')
+        if len(data)>510 or b'\n' in data[:-1] or b'\r' in data or b'\0' in data:raise ValueError('Invalid speech request')
         if proc.stdin.write(data)!=len(data):raise OSError('Incomplete speech request')
         deadline=time.monotonic()+30
         def read(size):
@@ -122,8 +174,12 @@ class Narrator:
                 result.extend(part)
             return result
         size=int.from_bytes(read(4),sys.byteorder)
-        if size%2 or not 0<size<=5*44100:raise ValueError('Invalid speech response')
+        if size%2 or not 0<size<=MAX_BYTES:raise ValueError('Invalid speech response')
         return SpeechPCM(read(size))
+
+    def line(self,key,line,weather,night,text=''):
+        speaker,pace,default=phrase(key,line,weather,night,self.pack)
+        return self.request((speaker,pace,text or default))
 
     def request(self,request):
         if request in self.player:return self.player[request]
@@ -137,7 +193,7 @@ class Narrator:
         if not self.job:
             self.idle_since=None
             self.pending=request
-            self.job=self.pool.submit(self._render,request)
+            self.job=self.pool.submit(self._resolve,request)
         return None
 
     def release_idle(self):

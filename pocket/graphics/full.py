@@ -71,7 +71,11 @@ class Platform:
     from pnw.scene import RainierView
     from pnw import native_geometry
     native_geometry.configure(ctx.lib)
-    view=RainierView(host);owner=original_rainier(host,pixel_scene=view,**options)
+    from pnw.street_memory import StreetMemory
+    view=RainierView(host)
+    if getattr(self,'state_directory',None):
+     view.street.memory=StreetMemory(self.state_directory/'rainier-people.json')
+    owner=original_rainier(host,pixel_scene=view,**options)
     view.pause_owner=owner;view.app_context=options.get('app_context')
     owner.yaw=0.;owner.pitch=-.14
     self.register_pixel_view(view);return owner

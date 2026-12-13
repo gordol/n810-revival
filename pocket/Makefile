@@ -204,7 +204,10 @@ termux-gui mobile:
 mobile: override EXTRA += --mobile-shell
 mobile: mobile-map-deps mobile-api-deps
 
-.PHONY: street-voices
+.PHONY: street-voices voice-cache npc-benchmark npc-voice-preview
+voice-cache npc-benchmark npc-voice-preview:
+	PYTHONPATH=graphics $(PYTHON) tools/voice_lab.py $@
+
 street-voices:
 	PYTHONPATH=graphics $(PYTHON) tools/install_street_voices.py
 
