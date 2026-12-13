@@ -1,5 +1,6 @@
 """Nearby pedestrians and listener-relative street sounds, in game time."""
 import ctypes as C
+from collections import OrderedDict,deque
 from functools import lru_cache
 import math
 from pathlib import Path
@@ -8,7 +9,9 @@ import struct
 import zlib
 
 from pnw.foot_traffic import OUTDOOR_WALKER
-from pnw.street_memory import StreetMemory,Reply,identity
+from pnw.street_memory import StreetMemory,Reply,identity,remember
+from pnw.street_stories import greeting,outlook,plans,story
+from pnw.street_games import FoxHunt,RadioCheck,hide_beacon
 from pnw.street_voices import Narrator,SpeechPCM,configured_pack
 from pnw.speech_cache import ClipCache,cache_path
 
@@ -77,7 +80,6 @@ def submit(ctx,pcm,gain,pan,steps,bell):
 
 
 class StreetLife:
-    labels=('Weather','Plans','Bye')
 
     def __init__(self):
         self.bank=None
@@ -106,6 +108,14 @@ class StreetLife:
         self.weather=0
         self.night=False
         self.enabled=True
+        self.routes=()
+        self.hunt=self.beacon=self.radio=None
+        self.yaw=0.
+        self.result=self.told=False
+        self.notice=''
+        self.asked=set()
+        self.recent=deque(maxlen=4)
+        self.pairs=OrderedDict()
 
     def reset(self):
         if self.narrator:
@@ -119,10 +129,12 @@ class StreetLife:
         self.delays.clear()
         self.quiet=0.
         self.foot=None
+        self.routes=()
         self.stop()
 
     def stop(self):
         self.partner=None
+        self.radio=None
         self.leaving=False
         self.queue.clear()
         self.playing=None
@@ -132,7 +144,9 @@ class StreetLife:
     def prepare(self,age,load,sound):
         self.activity.clear()
         self.origins.clear()
-        if self.last is not None and age<self.last:self.memory.forget_news()
+        if self.last is not None and age<self.last:
+            self.memory.forget_news()
+            self.pairs.clear()
         self.gestures.clear()
         if self.last is not None and (age<self.last or age-self.last>2.):self.reset()
         self.dt=min(.25,max(0.,age-self.last)) if self.last is not None else 0.
@@ -185,8 +199,74 @@ class StreetLife:
         self.until=self.last+16.
         self.person=self.who(key)
         self.prior=self.memory.people.get(self.person)
-        self.queue=[(0,'greet'),(key,self.memory.greet(self.person,self.partner[2]))]
+        self.asked.clear()
+        self.told=False
+        self.beacon=hide_beacon(self.listener,self.routes,int(self.person[:8],16)+(self.prior or (0,))[0]) if self.listener else None
+        self.greeting=greeting(self.memory,self.person,self.partner[2])
+        self.queue=[(0,'greet'),(key,self.greeting)]
         return True
+
+    @property
+    def labels(self):
+        if self.radio:return ('Echo','Lima','Tango','Replay','Bye')
+        labels=['Weather','Plans','And then?' if self.told else 'Bigfoot','Radio check']
+        if self.hunt:labels.extend(('Hint','End hunt'))
+        elif self.result:labels.append('Report back')
+        elif self.beacon:labels.append('Fox hunt')
+        labels.append('Bye')
+        return tuple(label for label in labels if label not in self.asked)
+
+    def choose(self,label):
+        key,purpose,_=self.partner
+        if label=='Bye':
+            self.leaving=True
+            return 'leave','bye'
+        if self.radio:
+            if label=='Replay':
+                self.radio.index=0
+                self.queue.extend((key,word) for word in self.radio.code)
+            else:
+                word=label.lower()
+                self.queue.append((0,word))
+                answer=self.radio.copy(word)
+                if answer:
+                    self.radio=None
+                    self.queue.append((key,answer))
+                    self.selected=0
+            return
+        if label=='Radio check':
+            self.radio=RadioCheck()
+            self.queue.extend(((0,'radio'),(key,'repeat')))
+            self.queue.extend((key,word) for word in self.radio.code)
+            self.selected=0
+            return
+        if label=='Hint':return 'hint',self.hunt.hint(self.listener,self.yaw)
+        if label=='End hunt':
+            self.hunt=None
+            self.notice=''
+            self.leaving=True
+            return 'leave','bye'
+        if label=='Report back':
+            self.result=False
+            self.notice=''
+            return 'result','win'
+        if label=='Fox hunt':
+            self.hunt=FoxHunt(self.listener,self.beacon,self.person)
+            self.notice=''
+            self.leaving=True
+            return 'hunt','hunt'
+        self.asked.add(label)
+        if label=='Bigfoot':
+            self.told=True
+            return 'story',story(self.person,self.prior)[0]
+        if label=='And then?':return 'more',story(self.person,self.prior)[1]
+        if label=='Weather':
+            sky=('night' if self.night else 'sun','mist','rain','cloudy','mist','rain','snow')
+            reply=self.memory.weather(self.prior,self.weather,sky[self.weather])
+            return 'weather',outlook(self.person,self.prior,self.weather,reply)
+        if label=='Plans':
+            reply=self.memory.plans(self.person,self.previous[key][1:4],self.last,purpose,self.prior)
+            return 'plans',plans(self.person,self.prior,reply)
 
     def button(self,button):
         if not self.partner:return False
@@ -195,27 +275,52 @@ class StreetLife:
         elif button in (11,12):
             self.selected=(self.selected+(1 if button==12 else -1))%len(self.labels)
         elif button in (0,14):
-            # Buffer one choice during a greeting without stacking repeats.
-            if self.leaving or (len(self.queue)>1 and self.queue[0]!=(0,'greet')):return True
-            key,purpose,_=self.partner
-            sky=('night' if self.night else 'sun','mist','rain','cloudy','mist','rain','snow')
-            topic,reply=(('weather',sky[self.weather]),('plans',purpose),('leave','bye'))[self.selected]
-            if topic=='weather':
-                reply=self.memory.weather(self.prior,self.weather,reply)
-            elif topic=='plans' and key in self.previous:
-                reply=self.memory.plans(self.person,self.previous[key][1:4],self.last,purpose,self.prior)
-            self.queue.extend(((0,topic),(key,reply)))
+            # Allow one buffered question during the greeting. Never let
+            # an early guess skip part of the spoken code.
+            if self.leaving or (self.queue and self.queue[0]!=(0,'greet')):return True
+            if self.radio and self.speaker is not None:return True
+            label=self.labels[self.selected]
+            answer=self.choose(label)
+            if answer:
+                topic,reply=answer
+                self.queue.extend(((0,topic),(self.partner[0],reply)))
+                if label in self.asked:self.selected%=len(self.labels)
+                else:self.selected=(self.selected+1)%len(self.labels)
             self.until=self.last+16.
-            self.leaving=topic=='leave'
-            self.selected=(self.selected+1)%len(self.labels)
         else:return False
         return True
 
     def tools(self,width,height):
-        return [('speak'+str(i),('> ' if i==self.selected else '')+label,(width-14,height-11+3*i,14,3))
-                for i,label in enumerate(self.labels)]
+        labels=self.labels
+        row=min(3.,(height-2)/len(labels))
+        return [('speak'+str(i),('> ' if i==self.selected else '')+label,
+                 (width-14,height-2-row*(len(labels)-i),14,row))
+                for i,label in enumerate(labels)]
 
-    def update(self,ctx,poses,camera,level,walls,room,weather,night,sound,can_talk,foot=None,events=()):
+    def chatter(self,key,friend,p,age,weather):
+        who=self.who(key)
+        pair=tuple(sorted((who,self.who(friend))))
+        report=self.memory.local(who,p[1:4],age)
+        if report and report.firsthand and self.narrator:
+            item=(report.kind,report.position)
+            if item not in self.recent:
+                news=self.memory.plans(who,p[1:4],age,'wait',None)
+                self.queue=[(key,news),(friend,Reply('late_reply',"Oh, I hope everyone's okay."))]
+                self.recent.append(item)
+                return
+        # A pair talks once per encounter. Nearby pairs don't share a script.
+        if age-self.pairs.get(pair,-1e6)<120:return
+        topics=['coffee','late','lunch','signal','trail']
+        n=key%len(topics)
+        topics=topics[n:]+topics[:n]
+        if weather in (2,5):topics.insert(0,'dry')
+        line=next((t for t in topics if t not in self.recent),None)
+        if line:
+            self.queue=[(key,line),(friend,line+'_reply')]
+            self.recent.append(line)
+            remember(self.pairs,pair,age)
+
+    def update(self,ctx,poses,camera,level,walls,room,weather,night,sound,can_talk,foot=None,events=(),ground=None):
         age=self.last
         self.weather,self.night=weather,night
         x,z,yaw,_=camera
@@ -230,6 +335,18 @@ class StreetLife:
                 bell=(.8,.8)
         self.foot=foot
         self.listener=(x,z)
+        self.yaw=yaw
+        if self.hunt and not self.partner and can_talk:
+            if math.dist(self.listener,self.hunt.start)>500:
+                self.hunt=None
+                self.notice=''
+            else:
+                self.notice,done=self.hunt.update(self.listener,yaw,self.dt,ground,walls)
+                if done:
+                    self.memory.found(self.hunt.host)
+                    self.result=True
+                    self.notice=f'Fox found · {self.hunt.elapsed:.1f}s · Talk to report'
+                    self.hunt=None
         if self.door!=room:
             self.door=room
             self.previous.clear()
@@ -277,13 +394,7 @@ class StreetLife:
                 q=other[0]
                 heading=math.degrees(math.atan2(q[1]-p[1],q[3]-p[3]))
                 if speaking and dist<8 and not self.partner and age>=self.quiet and not self.queue and self.speaker is None:
-                    line='dry' if weather in (2,5) else ('coffee','late','lunch')[int(age//15+key)%3]
-                    report=self.memory.local(self.who(key),p[1:4],age)
-                    if self.narrator and report and report.firsthand:
-                        news=self.memory.plans(self.who(key),p[1:4],age,'wait',None)
-                        self.queue=[(key,news),(friend,Reply('late_reply',"Oh, I hope everyone's okay."))]
-                    else:
-                        self.queue=[(key,line),(friend,line+'_reply')]
+                    self.chatter(key,friend,p,age,weather)
                     self.quiet=age+24
             elif dist<1.6 and not self.partner:
                 # Briefly acknowledge a passerby, but keep the feet moving.
@@ -291,7 +402,9 @@ class StreetLife:
                 angle=(look-heading+180)%360-180
                 if 15<abs(angle)<105:self.gestures[key]=1<<(20 if angle>0 else 21)
                 if speaking and dist<.95 and age>=self.quiet and not self.queue and self.speaker is None:
-                    self.queue=[(key,'excuse')]
+                    if age-self.pairs.get(self.who(key),-1e6)>120:
+                        self.queue=[(key,'excuse')]
+                        remember(self.pairs,self.who(key),age)
                     self.quiet=age+18
             if self.speaker==key:self.gestures[key]=self.gestures.get(key,0)|(1<<22)
             if key in self.previous:
@@ -318,7 +431,7 @@ class StreetLife:
                 self.playing=line if pcm else None
         elif self.target and self.narrator:
             key=self.target[0]
-            self.synthesized(key,self.memory.greet(self.who(key),self.target[2]))
+            self.synthesized(key,greeting(self.memory,self.who(key),self.target[2]))
         gain,pan=.94,0.
         if self.speaker:
             if self.speaker not in crowd:
@@ -331,7 +444,7 @@ class StreetLife:
             playing=submit(ctx,pcm,gain,pan,steps,bell)
             if playing<=0:
                 if playing==0 and isinstance(self.playing,Reply) and self.speaker in crowd:
-                    if self.partner and self.playing.cue in ('hello','hello2'):
+                    if self.partner and self.playing is self.greeting:
                         self.memory.met(self.person,self.weather,self.partner[1])
                     if self.playing.report and self.narrator:
                         source=crowd[self.speaker][0][1:4]

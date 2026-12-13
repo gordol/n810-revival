@@ -57,11 +57,17 @@ class StreetMemory:
         self.people=OrderedDict()
         self.shops=OrderedDict()
         self.dirty=False
+        self.finds=OrderedDict()
         self.forget_news()
         if path:
             try:
                 rows=json.loads(path.read_bytes())
                 if isinstance(rows,dict) and isinstance(rows.get('people'),dict) and isinstance(rows.get('shops'),dict):
+                    finds=rows.get('finds')
+                    if isinstance(finds,dict):
+                        for key,count in finds.items():
+                            if len(key)==24 and type(count) is int and 0<count<=255:
+                                remember(self.finds,key,count)
                     for key,row in rows['shops'].items():
                         if (len(key)==24 and isinstance(row,list) and len(row)==2 and
                                 type(row[0]) is int and 0<row[0]<=255 and
@@ -80,7 +86,7 @@ class StreetMemory:
         try:
             with tempfile.TemporaryDirectory(dir=self.path.parent) as tmp:
                 path=Path(tmp)/'people.json'
-                path.write_text(json.dumps(dict(people=self.people,shops=self.shops)))
+                path.write_text(json.dumps(dict(people=self.people,shops=self.shops,finds=self.finds)))
                 path.replace(self.path)
             self.dirty=False
         except OSError:
@@ -117,6 +123,10 @@ class StreetMemory:
                 if not old or (not old.firsthand and old.observed<report.observed):
                     remember(self.news,who,Report(report.kind,report.position,report.observed,False))
 
+    def found(self,host):
+        remember(self.finds,host,min(255,self.finds.get(host,0)+1))
+        self.dirty=True
+
     def met(self,who,weather,purpose):
         count=self.people.get(who,(0,))[0]
         remember(self.people,who,(min(255,count+1),weather,purpose))
@@ -132,6 +142,9 @@ class StreetMemory:
         self.dirty=True
 
     def greet(self,who,way=None):
+        if who in self.finds:
+            count=self.people.get(who,(0,))[0]
+            if count%2:return Reply('back',"Hey, it's the fox hunter! Ready for another round?")
         if hasattr(way,'x'):
             _,witness=self.shops.get(identity(0,way,None),(0,''))
             if who==witness:return Reply('hello2','Hey, I saw you drop that off!')
@@ -153,7 +166,7 @@ class StreetMemory:
                 text='I saw a tow truck nearby.' if report.firsthand else 'I heard a tow truck came by.'
             else:
                 text='I saw a wreck nearby.' if report.firsthand else 'Someone mentioned a wreck nearby.'
-            return Reply(purpose,text,report)
+            return Reply(report.kind,text,report)
         if prior and prior[2]=='work' and purpose=='home':
             return Reply(purpose,'Just finished my shift.')
         if prior and prior[2]=='home' and purpose=='work':

@@ -2170,6 +2170,9 @@ class RainierView:
             self.asset_pool=None
         self.street.memory.save()
         self.street.memory.forget_news()
+        self.street.hunt=None
+        self.street.result=False
+        self.street.notice=''
         self.street.reset()
         self.person_jobs.clear()
         self.vehicle_jobs.clear()
@@ -3954,9 +3957,10 @@ class RainierView:
                 events.extend(('tow',(tow.truck.x,tow.truck.elevation,tow.truck.z))
                               for tow in self.traffic.tows.values() if tow.truck
                               and abs(tow.truck.x-x)<32 and abs(tow.truck.z-z)<32)
+            street.routes=self.neighborhood.foot_routes if self.neighborhood else ()
             street.update(ctx,poses,self.camera,pedestrian_ground(x,z),layers,
                           self.neighborhood.room if self.neighborhood else None,self.weather,
-                          daylight<.25,self.sound and not (paused or book),can_talk,foot,events)
+                          daylight<.25,self.sound and not (paused or book),can_talk,foot,events,pedestrian_ground)
         if self.road:
             road=self.road
             sound=ctx.lib.pocket_scene_road_sound
@@ -4398,6 +4402,12 @@ class RainierView:
                 area=getattr(field,'area_name','') or neighborhood(math.floor(x/32),math.floor(z/32))
                 lat,lon=coordinates(x,z)
                 ink.label(1,4,f'{area}  {lat:.4f}, {lon:.4f}'[:w-4],0xEEE8CC)
+            if self.on_city_foot():
+                if street.radio:
+                    status='Listen' if street.queue or street.speaker is not None else f'Copy · Word {street.radio.index+1} of 3'
+                    ink.label(1,6,status,0xFFD15A)
+                elif street.notice and not street.partner:
+                    ink.label(1,6,street.notice[:w-18],0xFFD15A)
             if sound_region and patrol and patrol.patrol and patrol.pursuit in ('following','Traffic stop'):
                 label='* WANTED - POLICE PURSUIT' if patrol.pursuit=='following' else '* WANTED - TRAFFIC STOP'
                 ink.label(1,3,label[:w-4],0xFFD15A)

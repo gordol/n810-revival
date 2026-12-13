@@ -35,6 +35,18 @@ the arrow keys and Enter, or tap it. **Bye** ends with a spoken farewell.
 B, Escape, **Leave**, or walking away ends the exchange immediately.
 Traffic keeps moving.
 
+* **Bigfoot** opens a local tall tale. Ask **And then?** for the punchline.
+  Hikers, skeptics, radio fans and food lovers have different stories.
+* **Radio check** plays a three-word sequence. Wait for **Copy** and
+  repeat the words in order with the topic buttons. **Replay** starts the
+  same code over. A miss lets you try a fresh code.
+* **Fox hunt** appears beside a mapped walking path with a suitable target.
+  Turn to peak the signal, walk toward it, get within 4 m, then return to
+  the starting point. The reading drops behind buildings and hills. Talk
+  to someone for a **Hint** or to **End hunt**. Choose **Report back**
+  after returning. Both radio games are fictional and entirely offline.
+  A hunt lasts for this outing. The host remembers a successful return.
+
 The short exchanges use offline synthetic voices and depend on the weather
 and the pedestrian's current activity. Turn off **Street voices** on the
 pause screen to keep footsteps and street sounds without speech. The setting
@@ -50,7 +62,7 @@ during installation. Close and restart an existing game to use the voices.
 No graphics quality setting or online service is required to play.
 
 The installer checks the SHA-256 of each download, builds a small native
-helper and uses it to generate the four player prompts locally. Pedestrians
+helper and uses it to generate the player prompts locally. Pedestrians
 use 16 voices with stable pacing per character. A background process speaks
 the game's short contextual lines using Kokoro on the CPU. A new line may
 take a moment when the model is cold. Walking away cancels the exchange.
@@ -71,8 +83,11 @@ Keep these local dependencies and generated audio outside source and release arc
 Talk to a pedestrian, finish the greeting and visit them again. **Weather**
 can recall a change since your last meeting. **Plans** can bring up a
 commute, a wreck or a tow truck. These are short, rule-based conversations.
-The bundled recordings cover the original topics and returning greetings.
-The extra lines require a speech helper.
+The bundled voices cover both games, stories and core topics. A speech
+helper adds more personal greetings, opinions, plans and local memories.
+The helper reads authored lines. There is no language model generating
+dialogue. Nearby pairs take a break for two game minutes after an exchange
+and avoid the last four ambient topics.
 
 Nearby pedestrians on foot can see incidents in front of them on their
 level within 18 m. When a witness finishes speaking, listeners within 7 m
@@ -83,7 +98,7 @@ Only pedestrians simulated near the player take part.
 A successful delivery counts at its destination. New jobs favor less
 frequently served shops within 50 m of the shortest available trip. A
 customer in the room at handoff can recognize you later. On leaving the
-world, the game saves the last 256 acquaintances and 256 shop records
+world, the game saves up to 256 acquaintances, 256 hunt hosts and 256 shop records
 in `rainier-people.json` under the shell state directory. It stores hashed
 game identities, counts, previous weather and activity, without transcripts.
 To start fresh, close Pocket and remove that file.
