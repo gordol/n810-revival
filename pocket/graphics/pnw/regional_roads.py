@@ -11,6 +11,12 @@ WIDTHS={'motorway':8.,'trunk':6.,'primary':6.,'secondary':5.,'tertiary':4.5,
         'track':2.,'road':3.}
 
 
+@lru_cache(maxsize=16)
+def center_dividers(lanes):
+    """Unspecified odd two-way layouts reserve the middle lane for turns."""
+    return frozenset((lanes//2,(lanes+1)//2)) if lanes>1 else frozenset()
+
+
 @lru_cache(maxsize=1)
 def available(path):
     with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True) as db:

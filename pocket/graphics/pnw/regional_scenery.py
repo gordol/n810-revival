@@ -986,7 +986,7 @@ class Neighborhood:
             if not segments and not road_quads and flight_local is None:continue
             style_row=self.db.execute('SELECT data FROM road_styles WHERE tx=? AND tz=?',(tx,tz)).fetchone() if self.road_styles and (local or flight_local is False) else None
             styles=zlib.decompress(style_row[0]) if style_row else ()
-            from pnw.regional_roads import motorway_edges,road_joints
+            from pnw.regional_roads import center_dividers,motorway_edges,road_joints
             edge_directions=motorway_edges(path,tx,tz) if styles else {}
             joints,mouths=road_joints(path,tx,tz)
             from pnw.seattle_places import cut_edges
@@ -1008,11 +1008,12 @@ class Neighborhood:
                     directed=styles[index]&16
                     direction=edge_directions.get(index) if directed else None
                     dividers=range(lanes+1) if direction and lanes else range(1,lanes)
+                    centers=() if directed else center_dividers(lanes)
                     for divider in dividers:
                         edge=divider in (0,lanes)
                         offset=-1+2*divider/lanes
                         if edge:offset*=1.-.24/w
-                        center=not directed and divider==lanes//2
+                        center=divider in centers
                         yellow=center or (edge and divider==(0 if direction==1 else lanes))
                         solid=center or edge
                         if not local and not solid:continue

@@ -5,6 +5,7 @@ from itertools import chain
 import math
 from pnw.seattle_places import corridor_path, freeway_data, freeway_lines, street_lines, overpasses
 from pnw.regional_scenery import database_path
+from pnw.regional_roads import center_dividers
 from pnw.terrain import location
 from pnw.road_signals import GREEN,AMBER
 from pnw.vehicle_impact import Body, blocks_pull, collide, contact, native_space
@@ -120,6 +121,7 @@ def local_streets():
 class Route(tuple):
     def __new__(cls,spans,ends,cells,motorway=False,local=False):
         route=super().__new__(cls,(spans,ends,cells))
+        route.center_buffer=0.
         route.multilane=any(span[5]>=2 for span in spans)
         route.continuation=None
         route.local=local
@@ -151,7 +153,8 @@ def mapped_paths(way,directions,blob):
     import json,zlib
     points=json.loads(zlib.decompress(blob))
     count=directions&3
-    lanes=((directions&255)>>2) if count==1 else 0
+    total=(directions&255)>>2
+    lanes=total if count==1 else 0
     points=[p for i,p in enumerate(points) if not i or p!=points[i-1]]
     decks=mapped_decks()
     # A sub-tolerance edge at a junction has no reliable tangent after map
@@ -182,6 +185,10 @@ def mapped_paths(way,directions,blob):
         for end in (*cuts,len(line)-1):
             route=make_route(line[start:end+1],lane_count=lanes,decks=decks,
                              motorway=bool(directions&256),local=bool(directions&512))
+            # Two-way routes keep span[5] == 0 (no passing). Offset each
+            # direction half a lane away from the shared middle turn lane.
+            if count==2 and len(center_dividers(total))==2 and not route.local:
+                route.center_buffer=1.8
             route.direction=direction if not start else (start<<40) | direction
             if end<len(line)-1:route.continuation=(end<<40) | direction
             result.append(route)
@@ -322,6 +329,7 @@ _native_point=getattr(native_space,'lane_point',None)
 def point(route,at,lane,taper=None,*,span_index=None):
     spans,ends,_=route
     i=min(bisect_left(ends,at),len(spans)-1) if span_index is None else span_index
+    lane+=getattr(route,'center_buffer',0.)
     if _native_point and not taper and isinstance(spans,list):
         return _native_point(spans,i,ends[i],at,lane)
     x,z,dx,dz,start,lanes,_=spans[i]
@@ -1911,6 +1919,25 @@ class Traffic:
                     return False
         return True
 
+    def through_lane(self,pilot):
+        # A route leg can start halfway along a traffic span. Match its
+        # centerline and travel direction, never a parallel frontage road.
+        a,b=pilot.route[pilot.leg:pilot.leg+2]
+        length=math.dist(a,b)
+        if length<.01:return pilot.home_offset
+        cell=tuple(math.floor((u+v)*.5/256) for u,v in zip(a,b))
+        for direction in self.by_cell.get(cell,()):
+            path=self.network[direction]
+            if not getattr(path,'center_buffer',0.):continue
+            for i in path[2].get(cell,()):
+                x,z,sn,cs,start,_,_=path[0][i]
+                if (b[0]-a[0])*sn+(b[1]-a[1])*cs<.995*length:continue
+                if all(abs((u-x)*cs-(v-z)*sn)<=ROUTE_MATCH_METERS and
+                       -ROUTE_MATCH_METERS<=(u-x)*sn+(v-z)*cs<=path[1][i]-start+ROUTE_MATCH_METERS
+                       for u,v in (a,b)):
+                    return lane_offset(0)+path.center_buffer
+        return pilot.home_offset
+
     def choose_passing_lane(self,road,height,parked,length,load=None,walls=(),ground=None):
         pilot=road.autopilot
         section=pilot.pass_section
@@ -1920,7 +1947,7 @@ class Traffic:
         pilot.merge_speed=math.inf
         if section is None or pilot.pickup:
             pilot.passing=False
-            pilot.lane_target=pilot.home_offset
+            pilot.lane_target=pilot.home_offset if pilot.pickup else self.through_lane(pilot)
             if road.bridge_roads and not pilot.pickup:
                 deck=pilot.mapped_deck(road.bridge_roads)
                 if deck is not None:
