@@ -1,0 +1,234 @@
+"""Assignments on live roads and walking paths. No separate simulation clock."""
+from bisect import bisect_right
+import math
+
+from pnw.street_games import interpolate,obstructed
+from pnw.street_jobs import mayhem_mode,callout
+
+GEAR={'Motion sensor':1200,'Night vision':2800,'Scout drone':4800}
+PAY={'Courier escort':3600,'Police convoy':6400,'Lost operator':5200,'Hold the line':4800,
+     'Relay recovery':4400,'Crew convoy':7200,'Blackout':6800}
+CONVOYS=('Courier escort','Police convoy','Crew convoy')
+RED=('Crew convoy','Blackout')
+
+
+def path_near(view):
+    """Find a continuous 60 m section, reachable from the current block."""
+    here=view.camera[:2]
+    routes=getattr(view.neighborhood,'foot_routes',())
+    if hasattr(routes,'nearby'):routes=routes.nearby(*here)
+    best=None
+    for _,line,ends,*_ in routes:
+        if not ends or ends[-1]<60:continue
+        for i,(a,b) in enumerate(zip(line,line[1:])):
+            length=ends[i+1]-ends[i]
+            if length<.1:continue
+            t=max(0.,min(1.,sum((p-u)*(v-u) for p,u,v in zip(here,a,b))/length**2))
+            distance=math.dist(here,interpolate(a,b,t))
+            if distance<180 and (not best or distance<best[0]):
+                base=max(0.,min(ends[-1]-60,ends[i]+t*length-30))
+                best=distance,line,ends,base
+    return best
+
+
+def formation(view):
+    car=view.road
+    if not car:return []
+    nearby=[]
+    level=view.walk_height(car.x,car.z)
+    for key,b in view.traffic.bodies.items():
+        dx,dz=b.x-car.x,b.z-car.z
+        along=dx*math.sin(car.heading)+dz*math.cos(car.heading)
+        across=dx*math.cos(car.heading)-dz*math.sin(car.heading)
+        if (5<along<95 and abs(across)<7 and math.cos(car.heading-b.heading)>.8
+                and abs(b.elevation-level)<2.7 and math.hypot(b.vx,b.vz)>1):
+            nearby.append((along,key))
+    return [key for _,key in sorted(nearby)[:2]]
+
+
+def offers(view):
+    result={}
+    for name,pay in PAY.items():
+        if name in RED and not mayhem_mode():continue
+        result[f'{name}   +${pay}']=name
+    if mayhem_mode():
+        doors=sorted(getattr(view.neighborhood,'doors',()),key=lambda d:math.dist(view.camera[:2],(d.x,d.z)))
+        bank=next((callout(d) for d in doors if d.kind=='bank' and callout(d).available(view)),None)
+        if bank:result[f'Vault heist   +${bank.pay}   {bank.name}']=bank
+    return result
+
+
+def start(view,name):
+    if name not in PAY or (name in RED and not mayhem_mode()):return 'Mission unavailable'
+    if view.career.target or view.sale or view.food_order or view.work_order:return 'Finish your current job first'
+    if name in CONVOYS:
+        if not view.road or not view.road.has_car_camera:return 'Enter a car first'
+        mission=Mission(name,(view.road.x,view.road.z))
+        view.traffic.formation=[]
+        mission.damage=view.road.damage
+        mission.car=view.road
+        mission.follow(view,0.)
+    elif name=='Blackout':
+        if view.time_mode!=2:return 'Choose Night under Time of day'
+        lamps=sorted(set((u,v) for u,_,v,_ in getattr(view.neighborhood,'lamps',())),
+                     key=lambda p:math.dist(p,view.camera[:2]))
+        if len(lamps)<3:return 'Find a street with three lamps'
+        mission=Mission(name,view.camera[:2])
+        mission.lamps=lamps[:3]
+        mission.target=('Lamp 1/3',*lamps[0])
+    else:
+        path=path_near(view)
+        if not path:return 'Move closer to a longer footpath'
+        mission=Mission(name,view.camera[:2])
+        mission.path=path
+        mission.target=(name,*mission.point(mission.station()))
+    view.career.mission=mission
+    return ''
+
+
+class Mission:
+    def __init__(self,name,origin):
+        self.name=name
+        self.origin=origin
+        self.target=None
+        self.pay=PAY[name]
+        self.progress=self.lost=self.hold=0.
+        self.stage=0
+        self.elapsed=0.
+        self.down=set()
+        self.incoming=[]
+        self.started=False
+        self.partner=12.
+        self.cover=12.
+        self.path=None
+        self.title={'Lost operator':'Meet the operator','Hold the line':'Reach the command post',
+                     'Relay recovery':'Face the relay','Blackout':'Face each lamp'}.get(name,'Join the convoy')
+
+    def point(self,at):
+        _,line,ends,base=self.path
+        at+=base
+        i=min(len(line)-2,bisect_right(ends,at)-1)
+        return interpolate(line[i],line[i+1],(at-ends[i])/max(.001,ends[i+1]-ends[i]))
+
+    def station(self):
+        if self.name=='Lost operator':return self.progress
+        if self.name=='Relay recovery':return (0,30,60)[self.stage]
+        return 30
+
+    def finish(self,v,won):
+        if v.career.mission is not self:return
+        v.career.mission=None
+        v.traffic.formation=[]
+        if won:
+            v.wallet+=self.pay
+            v.career.save(v)
+        v.photo_hint=self.name+(' · +$'+str(self.pay) if won else ' · assignment lost')
+        v.hint_until=v.age+5
+
+    def follow(self,v,dt):
+        if v.road is not self.car or self.car.damage>self.damage+.1:return self.finish(v,False)
+        if not v.traffic.formation:
+            count=1 if self.name=='Courier escort' else 2
+            self.target=(self.name,self.car.x,self.car.z)
+            self.title='Follow moving traffic to join'
+            self.elapsed-=dt
+            if self.elapsed>0:return
+            self.elapsed=.5
+            keys=formation(v)
+            if len(keys)<count:return
+            v.traffic.formation=keys[:count]
+            self.origin=self.car.x,self.car.z
+        group=[v.traffic.bodies.get(k) for k in v.traffic.formation]
+        if not group or not all(group):return self.finish(v,False)
+        car=self.car
+        lead=group[0]
+        self.target=(self.name,lead.x,lead.z)
+        gaps=[math.hypot(b.x-car.x,b.z-car.z) for b in group]
+        distance=math.dist(self.origin,(car.x,car.z))
+        self.origin=car.x,car.z
+        level=v.walk_height(car.x,car.z)
+        if min(gaps)<5 or max(gaps)>110 or any(abs(b.elevation-level)>3 for b in group):
+            self.lost+=dt
+            self.title=f'Regroup · {max(0,12-int(self.lost))} s'
+            if self.lost>=12:self.finish(v,False)
+            return
+        self.lost=0.
+        # Credit only distance driven together, never a teleport or a stationary lead.
+        self.progress+=min(distance,dt*max(0,car.speed),dt*math.hypot(lead.vx,lead.vz))
+        goal=250 if len(group)==1 else 500
+        self.title=f'Escort {int(self.progress)}/{goal} m'
+        if self.name=='Crew convoy' and self.progress>=goal/2 and not self.started:
+            self.started=True
+            car.alert_patrol(theft=True)
+        if self.progress>=goal:self.finish(v,True)
+
+    def update(self,v,dt):
+        if self.name in CONVOYS:return self.follow(v,dt)
+        x,z,yaw=v.camera[:3]
+        foot=v.on_city_foot()
+        here=x,z
+        near=math.dist(here,self.target[1:])
+        if self.name=='Hold the line':
+            if not self.started:
+                if foot and near<5:self.started=True
+                else:return
+            self.elapsed+=dt
+            self.partner+=max(-2*dt,min(2*dt,self.cover-self.partner))
+            while self.stage<4 and self.elapsed>=self.stage*7:
+                self.incoming.append((self.stage,60. if self.stage%2 else 0.))
+                self.stage+=1
+            active=[]
+            for index,at in self.incoming:
+                at+=dt*(2 if at<30 else -2)
+                if abs(at-self.partner)<2:continue
+                if foot and math.dist(here,self.point(at))<3:continue
+                if abs(at-30)<1.5:return self.finish(v,False)
+                active.append((index,at))
+            self.incoming=active
+            if not active and self.stage==4:return self.finish(v,True)
+            if active:
+                at=min(active,key=lambda item:abs(item[1]-30))[1]
+                self.target=('Runner',*self.point(at))
+                self.title=f'Intercept · wave {self.stage}/4'
+            else:
+                self.target=('Command post',*self.point(30))
+                self.title='Regroup'
+        elif self.name=='Lost operator':
+            if foot and near<6:
+                self.started=True
+                self.progress=min(60.,self.progress+dt*1.65)
+                self.target=('Operator',*self.point(self.progress))
+                self.title=f'Escort · {int(60-self.progress)} m left'
+                if self.progress>=60:self.finish(v,True)
+            elif self.started:self.title='Operator waiting · stay within 6 m'
+        else:
+            target=self.target[1:]
+            angle=math.atan2(target[0]-x,target[1]-z)
+            walls=tuple(w for w in (v.street_walls,v.nearby_walls) if w)
+            if (foot and near<14 and (near<2 or math.cos(angle-yaw)>.91)
+                    and not obstructed(here,target,near,v.walk_height,walls)):
+                self.hold+=dt
+            else:self.hold=0.
+            self.title=f'Aim on foot · {self.hold:.1f}/2 s'
+            if self.hold<2:return
+            if self.name=='Blackout':self.down.add(target)
+            self.stage+=1
+            self.hold=0.
+            if self.stage==3:return self.finish(v,True)
+            if self.name=='Blackout':self.target=(f'Lamp {self.stage+1}/3',*self.lamps[self.stage])
+            else:self.target=(f'Relay {self.stage+1}/3',*self.point(self.station()))
+
+    def actors(self,x,z,ground):
+        from pnw.market_life import shopper
+        if not self.path:return
+        if self.name=='Lost operator':people=[(0,self.progress)]
+        elif self.name=='Hold the line':people=[*self.incoming,(4,self.partner)]
+        else:return
+        for index,at in people:
+            u,v=self.point(at)
+            if math.hypot(x-u,z-v)>110:continue
+            a,b=self.point(at+(-.5 if index%2 else .5))
+            moving=self.name=='Hold the line' or self.title.startswith('Escort')
+            if index==4:moving=abs(at-self.cover)>.05
+            yield (0,u,ground(u,v),v,math.degrees(math.atan2(a-u,b-v)),
+                   (at*8)%12 if moving else 12.5,shopper(self.name,index))

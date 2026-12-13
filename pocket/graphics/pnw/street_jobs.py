@@ -11,6 +11,7 @@ def mayhem_mode():
 
 
 def offers(view):
+    if getattr(view,'career',None) and view.career.target:return ('Track career job','Back')
     if view.sale:
         return ('Hand over vehicle','Cancel sale','Back')
     if view.food_order:return ('Track delivery','Cancel delivery','Back')
@@ -85,6 +86,7 @@ class Sale:
 
 def accept(view,label,choices):
     if label=='Hand over vehicle' and view.sale:return view.sale.handover(view)
+    if label=='Track career job':return 'Open Pause > Career to continue'
     if label=='Cancel sale':
         view.sale=None
         return 'Sale cancelled'
@@ -97,7 +99,7 @@ def accept(view,label,choices):
     if label in ('Track delivery','Track job'):return 'Use Counter at the marked entrance'
     if not isinstance(choices,dict) or label not in choices:return 'No contract here'
     job=choices[label]
-    if view.sale or view.food_order or view.work_order:return 'Finish your current job first'
+    if view.sale or view.food_order or view.work_order or (getattr(view,'career',None) and view.career.target):return 'Finish your current job first'
     if isinstance(job,Callout):
         if not job.available(view):return 'Job closed'
         view.work_order=job

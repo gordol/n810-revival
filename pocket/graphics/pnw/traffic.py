@@ -794,6 +794,7 @@ class Traffic:
         self.by_cell={}
         self.sections=[]
         self.cars={}
+        self.formation=[]
         self.offsets={}
         self.lanes={}
         self.last=None
@@ -1074,6 +1075,7 @@ class Traffic:
             del self.cars[key]
             self.cars[new]=(min(network[outgoing][1][-1],start+min(at-station,speed*.15)),speed,blocked)
             previous[new]=previous.pop(key)
+            if key in self.formation:self.formation[self.formation.index(key)]=new
             self.offsets.pop(key,None)
             self.lanes.pop(key,None)
             self.lanes[new]=receiving_lane

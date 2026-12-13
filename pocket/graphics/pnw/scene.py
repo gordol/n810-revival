@@ -894,6 +894,8 @@ class RainierView:
         self.city_tools_open=False
         from pnw.field_radio import Scanner
         self.scanner=Scanner()
+        from pnw.career import Career
+        self.career=Career()
         self.wallet=20
         self.completed_work=set()
         self.work_order=None
@@ -1795,7 +1797,7 @@ class RainierView:
                 self.hint_until=self.age+4
             elif action=='navigate':self.open_places(search=True)
             elif action in ('shop','repair','paint','tune','leave-shop'):
-                self.photo_hint=self.road.shop_action(action)
+                self.photo_hint=self.career.service(self,action)
                 self.hint_until=self.age+2
             elif action=='pedal':self.bike.pedaling=not self.bike.pedaling
             elif action=='dismount':self.dismount_bike()
@@ -2196,6 +2198,8 @@ class RainierView:
         if self.asset_pool:
             self.asset_pool.shutdown(wait=False,cancel_futures=True)
             self.asset_pool=None
+        self.career.save(self)
+        self.career.mission=None
         self.street.memory.save()
         self.street.memory.forget_news()
         self.scanner.tune(0,None)
@@ -2315,8 +2319,9 @@ class RainierView:
             sail_buttons=[] if self.vehicle_slip.unloading else [('sail-now','Board now',(0,4,13,3))]
         if self.road:
             if self.road.kind in ('bicycle','scooter'):return sail_buttons
-            options=(('repair','Repair'),('paint','Paint'),('tune','Factory tune' if self.road.tuned else 'Street tune'),
-                     ('leave-shop','Done')) if self.road.at_shop() else (('leave-shop','Cancel shop'),) if self.road.shop_target else (('shop','Auto shop'),)
+            if self.road.at_shop():
+                options=(*self.career.service_options(self.road),('leave-shop','Done'))
+            else:options=(('leave-shop','Cancel shop'),) if self.road.shop_target else (('shop','Auto shop'),)
             options = (('navigate','Navigate'), *options)
             if self.road.fuel_use:
                 from pnw.fuel import at_pump
@@ -2817,6 +2822,7 @@ class RainierView:
                 if is_road_ride(kind):
                     if departure:self.road,self.flight_horizon=departure
                     else:self.road=StreetRide(kind)
+                    self.career.restore(self.road)
                     self.trip_roaming=self.road.trip is not None
                     if self.road.bridge_roads:
                         if self.road.trip and self.flight_horizon:
@@ -3177,7 +3183,10 @@ class RainierView:
                 self.gait=FootGait(camera[2])
             else:
                 self.gait.advance(camera[0]-self.camera[0],camera[1]-self.camera[1],camera[2],elapsed,camera[3])
+            if not self.notebook:self.career.tick(elapsed)
             self.camera=camera;self.age=age;self.pixel_dirty=True
+            if not self.notebook and self.career.mission and elapsed>0:
+                self.career.mission.update(self,min(elapsed,.5))
 
     @property
     def elevation(self):
@@ -3563,6 +3572,7 @@ class RainierView:
             focal=max(focal,min(12.,horizontal*min(1.,rect[2]/rect[3])/(size*2.8)))
             break
         photo_index=next((i for i,p in enumerate(self.subjects) if p[0]==self.shutter),-1)
+        if 'Night vision' in self.career.active and self.on_city_foot():daylight=max(.52,daylight)
         sun_angle=(.64,-.82,.64,.64-self.age*math.tau/720)[self.time_mode]
         center=(0,0)
         if self.upload:self.present_city_tiles(ctx,())
@@ -3894,6 +3904,7 @@ class RainierView:
             street.reset()
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=crossing_walkers
+            if local_walk:reserved.extend(self.career.actors(x,z,pedestrian_ground))
             craft=self.parked_helicopter
             if not deep and craft and math.hypot(craft.x-x,craft.z-z)<450:
                 reserved.append((20,craft.x,craft.altitude,craft.z,math.degrees(craft.heading),0.,0))
@@ -4135,7 +4146,8 @@ class RainierView:
                                          WinterGear.choices.index(gear.kind),math.degrees(math.atan(grade)))]
             if gear.kind=='Sled':eye-=.55
         inside_shop=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z) and self.on_city_foot()
-        if self.third_person and not (inside_shop or self.road or self.glider or self.lens or self.binoculars or self.shutter
+        scouting=('Scout drone' in self.career.active and local_walk and not (inside_shop or self.lens or self.binoculars))
+        if (self.third_person or scouting) and not (inside_shop or self.road or self.glider or self.lens or self.binoculars or self.shutter
                                       or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values())):
             foot=(self.roof_level if self.roof_level is not None else ground(x,z))-origin.y+(self.jump_height() if self.on_city_foot() else 0.)
             if self.bike:
@@ -4205,6 +4217,10 @@ class RainierView:
                     camera_x,eye,camera_z=clipped
                     eye-=origin.y
                     pitch=math.atan2(eye+origin.y-target_y,math.hypot(x-camera_x,z-camera_z)+1.)
+        if scouting:
+            camera_x,camera_z=x-7*math.sin(yaw),z-7*math.cos(yaw)
+            eye=max(ground(x,z),ground(camera_x,camera_z))-origin.y+18.
+            pitch=1.19
         line=None
         if self.winch and (self.winch.carrying or self.winch.load):
             from pnw.player_winch import end_point
@@ -4359,8 +4375,9 @@ class RainierView:
         fog(ctx.handle,marine_fog(camera_x,camera_z,eye+origin.y,self.age,self.weather) if sound_region else 0.)
         street_lamps=[]
         if sound_region and self.neighborhood and not deep and daylight<.64:
+            dark=self.career.mission.down if self.career.mission else ()
             nearby=((math.hypot(u-x,v-z),u,y,v,height) for u,y,v,height in self.neighborhood.lamps
-                    if abs(u-x)<100. and abs(v-z)<100.)
+                    if abs(u-x)<100. and abs(v-z)<100. and (u,v) not in dark)
             for _,u,y,v,height in sorted(nearby)[:8]:
                 street_lamps.extend((u-origin.x,y-origin.y,v-origin.z,height))
         lights=ctx.lib.pocket_scene_street_lamps
@@ -4530,23 +4547,38 @@ class RainierView:
                 ink.fill((1,5,len(label)+1,1.2),0x1E352CDB)
                 ink.label(1.5,5,label,0xFFF6DA)
             if scanning and not (street.partner or self.lens or self.binoculars):
-                radio.draw(ink,w-2,10.6 if self.food_order or self.sale or self.work_order else 7.5)
+                radio.draw(ink,w-2,10.6 if self.food_order or self.sale or self.work_order or self.career.target else 7.5)
             if self.sale and (self.road or self.on_city_foot()) and not self.food_order:
                 ink.fill((1,7.4,min(w-18,45),2.9),0x122024ED)
                 ink.label(1.5,7.65,f'Chop shop · ${self.sale.value()}',0xFFD15A)
                 ink.label(1.5,8.9,self.sale.status(self)[:w-20],0xFFF6DA)
+            mission=self.career.mission
+            viewport=(camera_x,eye,camera_z,yaw,pitch),self.frame_camera[1]
+            if scouting:
+                ink.label((w-2)/2-2.5,(h-3)/2-.5,'[   ]',0x95F8DF)
+                ink.label((w-2)/2-5,1,'SCOUT  18m',0x95F8DF)
+            if mission and self.road:
+                for key in self.traffic.formation:
+                    b=self.traffic.bodies.get(key)
+                    if not b:continue
+                    tag=project_subject(*viewport,1.,('car',b.x,b.elevation-origin.y+2.6,b.z,1.))
+                    if tag and .04<tag[0]<.96 and .04<tag[1]<.95:
+                        ink.label(tag[0]*(w-2)-1,tag[1]*(h-3),'[+]',0x8FEAFB)
+            if mission and mission.incoming and 'Motion sensor' in self.career.active:
+                ink.label(1,13.6 if scanning else 10.6,'Motion · '+'  '.join(f'{abs(30-at)/2:.1f}s' for _,at in mission.incoming),0xFFBB66)
             job=self.work_order
-            order=(job.name,job.x,job.z) if job else self.food_order
+            order=(job.name,job.x,job.z) if job else self.food_order or self.career.target
+            if self.career.target:job=self.career
             if order and (self.road or self.on_city_foot()) and not (self.lens or self.binoculars):
                 room=self.shop_counter()
-                if not self.road and not room:
+                if not self.road and (mission or not room):
                     _,u,v=order
                     if math.hypot(u-x,v-z)<55:
-                        marker=project_subject(*self.frame_camera,1.,('door',u,self.walk_height(u,v)-origin.y+2.4,v,1.))
+                        marker=project_subject(*viewport,1.,('door',u,self.walk_height(u,v)-origin.y+2.4,v,1.))
                         if marker and .04<marker[0]<.96 and .04<marker[1]<.95:
                             bx,by=marker[0]*(w-2),marker[1]*(h-3)
                             ink.fill((bx-1.6,by-1.5,3.2,1.5),0x122024EA)
-                            ink.label(bx-.5,by-1.25,'$',0xFFD15A)
+                            ink.label(bx-.5,by-1.25,'!' if mission else '$',0xFFD15A)
                             ink.fill((bx-.15,by,.3,.7),0xFFD15AFF)
                 draw_delivery(ink,order,job.pay if job else self.delivery_pay,x,z,yaw,room,bool(self.road),w-2,job)
             if self.gathering and not self.regional and not self.camp_built:

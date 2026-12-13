@@ -33,8 +33,54 @@ Regular play is family friendly by default. Press Escape or Start, or tap
 lighting repair ($2,000). Follow the name, bearing and distance. Park, get out,
 walk through the marked entrance and use **Counter**. A delivery to an outdoor
 counter can be completed beside it. For repairs, cycle pairs of lights until
-all three are green. Each location pays for one repair per session. Jobs use
-nearby mapped locations, so availability varies. The wallet lasts for this game.
+all three are green. Each location pays once per profile. Jobs use nearby
+mapped locations, so availability varies.
+
+**Pause → Career** shows your wallet and links to the following services.
+
+* **Garage** finds an auto shop. Park there to pay for damage repairs (up to
+  $2,500), paint ($500), a street tune ($3,200) or a return to stock ($350).
+  Paint and tuning on personal vehicles carry into future drives of the same
+  model. This is a saved setup per model. It doesn't store individual cars.
+* **Insurance** sells one roadside repair for $400 or three for $900. Enroll
+  in a vehicle with less than 15% damage. Stop in an eligible vehicle with at
+  least 15% damage and file a claim here. The deductible is $200 per repair.
+* **Construction** offers storefront retrofits and cleanup near active wrecks.
+  Survey the site on foot, collect supplies from the marked entrance, return
+  to install them, resume for eight seconds and sign off. Use this page within
+  six metres or visit the counter. Costs come out of the invoice. After one
+  project, $4,500 registers your own firm for larger jobs. At the site, you can
+  send a crew for $2,400 from the invoice. Return for sign-off after 20 seconds
+  of gameplay (10 after three projects). Work orders track completed sites
+  without permanently editing the scenery.
+* **Equipment** sells a runner alert sensor ($1,200), low-light boost ($2,800)
+  and overhead scout camera ($4,800). Select an owned item to toggle it.
+* **Navigate to assignment** uses the driving route planner for a fixed job
+  or construction stop. Update the route after each handoff.
+
+Career is the default. Use `POCKET_OPEN_MODE=1 make explore` for free auto
+shop service. The two profiles use separate local files, `rainier-career.json`
+and `rainier-open.json`, in the app state directory. The wallet, completed
+sites, construction project, firm, coverage, equipment and garage setups
+persist. Traffic, active field missions and ordinary deliveries are temporary.
+Mayhem is a separate opt-in in either profile.
+
+**Pause → Missions** starts assignments in the 3D world. For the courier
+escort or police convoy, drive behind one or two moving traffic vehicles on
+your level. Follow the blue markers for 250 or 500 metres. Keep between
+5 and 110 metres away and avoid damage. Losing formation for 12 seconds,
+losing a tracked vehicle or changing cars ends the job. The convoy uses
+existing traffic, which still chooses its own route.
+
+On foot, escort the lost operator within six metres, face each relay within
+14 metres for two seconds, or defend a post by getting within three metres
+of incoming runners. A partner covers one side of the post. Change their side
+from **Missions**. These jobs need a mapped walking path.
+
+**Pause → Pocket** runs a small Pocket window host with the clock, calendar
+and shortcuts to the game menus. Open Pocket again inside it and choose
+**Rainier walk** to return to the same game. Use arrows and Enter, a D-pad
+and A, or tap. Back or Escape steps out.
 
 **Scanner** monitors simulated incidents and tow assignments on channel 01.
 Near a walking path, choose 02 to find a hiker or 03 to record Bigfoot knocks.
@@ -55,7 +101,10 @@ Launch with the environment flag for this session. For example, run
 POCKET_MAYHEM_MODE=1 make explore
 ```
 
-* Look in **Jobs** near a bank with a walk-in lobby. Its vault challenge pays
+* **Missions** adds a crew convoy with a patrol alert halfway through, plus
+  Blackout. At night, aim at three mapped lamps on foot for two seconds each
+  to interrupt their local lighting during the mission.
+* Look in **Jobs** or **Missions** near a bank with a walk-in lobby. Its vault challenge pays
   $12,000 once per location. Use the counter to play the six-move light puzzle.
 * Take a car and open **Jobs** near mapped parking to find a chop shop buyer.
   Damage reduces the offer. A different paint color adds $750. Stop at the

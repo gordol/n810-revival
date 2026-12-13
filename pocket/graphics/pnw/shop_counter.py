@@ -64,6 +64,8 @@ class CounterMenu(HikeMenu):
             target=v.food_order
             if (self.room.x,self.room.z)==target[1:]:rows.insert(1,'Hand over order')
             else:rows.append('Cancel delivery')
+        elif getattr(v,'career',None) and v.career.target:
+            if v.career.project and v.career.target[1:]==(self.room.x,self.room.z):rows.insert(1,v.career.title)
         elif not getattr(v,'sale',None):
             if self.job and self.job.available(v) and v.work_order in (None,self.job):
                 rows.append(self.job.label)
@@ -125,6 +127,9 @@ class CounterMenu(HikeMenu):
             elif self.board.left:return True
             else:message='Out of moves · try again'
             self.board=None
+        elif getattr(v,'career',None) and v.career.target and label==v.career.title:
+            message=v.career.work(v)
+            v.career.save(v)
         elif self.job and label==self.job.label:
             from pnw.street_jobs import LightBoard
             self.board=LightBoard(self.job)
@@ -167,10 +172,18 @@ def delivery_guide(order,x,z,yaw,room=None,driving=False):
 
 def draw_delivery(ink,order,pay,x,z,yaw,room,driving,width,job=None):
     name,action=delivery_guide(order,x,z,yaw,room,driving)
-    if job:
+    if getattr(job,'target',None):
+        if job.mission:
+            distance=math.dist((x,z),order[1:])
+            _,guide=delivery_guide(order,x,z,yaw)
+            action=job.title if distance<1 else job.title+(f' · {distance:.0f} m' if distance<3 else ' · '+guide)
+        elif math.dist((x,z),order[1:])<=6:
+            action='Park and exit' if driving else 'Career > Construction'
+        else:action=job.title+' · '+action
+    elif job:
         if room and (room.x,room.z)==order[1:]:action='Counter > '+job.title
         elif driving and math.dist((x,z),order[1:])<15:action='Park and enter the shop'
-    size=min(width-16,max(len(name)+8,len(action)+2,24))
+    size=min(width-16,max(len(name)+len(str(pay))+6,len(action)+2,24))
     ink.fill((.5,7.4,size,2.9),0x122024ED)
     ink.fill((.5,7.4,.3,2.9),0xF0CC78FF)
     ink.label(1.5,7.65,(f'+${pay}  '+name)[:size-2],0xFFD15A)

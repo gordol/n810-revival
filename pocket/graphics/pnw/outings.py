@@ -1258,8 +1258,12 @@ class PauseMenu:
         self.search_message=''
         self.route_job=None
         self.choices=[]
+        from pnw.career import Office
+        self.phone=None
+        self.office=Office(view) if getattr(view,'career',None) else None
 
     def rows(self):
+        if self.office and self.page in self.office.pages:return self.office.rows(self.page)
         if self.page=='Jobs':return (*self.jobs,'Back') if isinstance(self.jobs,dict) else self.jobs
         if self.page=='Scanner':return self.view.scanner.rows(self.site)
         if self.page=='Winter gear':
@@ -1312,7 +1316,7 @@ class PauseMenu:
              'Scene lighting: '+quality,'Weather: '+WEATHER[getattr(self.view,'weather',0)],
              'Season: '+SEASONS[getattr(self.view,'season',0)])
         if getattr(self.view,'scanner',None) and (self.view.road or self.view.on_city_foot()):
-            sky=('Scanner','Jobs',*sky)
+            sky=('Scanner','Jobs',*(('Missions','Career','Pocket') if self.office else ()),*sky)
         if getattr(self.view,'street',None) and self.view.on_city_foot():
             street=self.view.street
             mode='Off' if not street.enabled else ('Local AI' if street.narrator and street.dialogue.binary else 'On')
@@ -1329,8 +1333,10 @@ class PauseMenu:
         return ()
 
     def draw(self,ink,width,height):
+        if self.phone:return self.phone.draw(ink,width,height)
+        career=self.office and self.page in self.office.pages
         searching=self.page in ('Find destination','Search results','Planning route','Choose route')
-        panel=min(width,64 if searching else 36)
+        panel=min(width,64 if searching else 52 if career else 36)
         ink.fill((0,0,width,height),0x10192378)
         ink.fill((0,0,panel,height),0x122024EF)
         title=self.page if self.page!='Flight guide' else f'Flight guide  {self.guide_page+1}/3'
@@ -1343,7 +1349,7 @@ class PauseMenu:
             elif self.page=='Choose route' and not self.choices:title='No mapped driving route'
         ink.label(1,.4,title,0xF6EFCE)
         rows=self.rows()
-        self.spacing=min(2.,(height-2)/len(rows))
+        self.spacing=min(2.,(height-(8 if career else 2))/len(rows))
         for i,label in enumerate(rows):
             y=2+i*self.spacing
             if i==self.selected:
@@ -1358,6 +1364,7 @@ class PauseMenu:
                    ('RT / LT: climb / descend','Release triggers to hover','L3: cruise speed   R3: view'),
                    ('Top face: exit after landing','Top face near cabin: board','Start: pause / navigation'))
         footer=hints[self.guide_page] if self.page=='Flight guide' else ('A: select   B: back',)
+        if career:footer=self.office.footer(self.page,self.selected)
         if self.page=='Jobs':
             footer=(f'Wallet ${self.view.wallet}', 'Enter the shop and use Counter' if self.jobs else 'Try a busier shopping district')
             if mayhem_mode():footer+=('Chop shop · bring a taken car','Repaint bonus +$750','Exit at buyer, return to Jobs')
@@ -1367,19 +1374,26 @@ class PauseMenu:
         if self.page=='Find destination':footer=('Type a place, city or street address','Enter to search')
         if self.page=='Controller':
             footer=('Hold RB + tap Back: UI pointer','Left stick: move   A: click/drag','D-pad up/down: scroll','Repeat RB + Back to resume')
+        if self.page=='Places' and self.office and self.view.road.at_shop():
+            c=self.view.career
+            footer=(*[label for _,label in c.service_options(self.view.road)],self.office.note)
         if self.page=='Driving controls':
             footer=('W/S or up/down: gas / brake','A/D or left/right: steer','Space or Go: hold accelerator')
             if self.view.road.has_car_camera:footer+=('H / L3: horn',)
             if self.view.road.actor_kind==9:footer+=('J / X: lights and siren','K / RB: stop or release car ahead')
             if self.view.road.has_cabin:footer+=('R / LB / tap mirror to look back',)
             if self.view.road.has_car_camera:footer+=('0 or View: switch camera','E / top face: enter or exit',)
-        y=2+2*len(self.rows())
+        y=2+self.spacing*len(rows)
         for i,line in enumerate(footer):
             if y+i<height:ink.label(1,y+i,line[:panel-1],0xC3D2CA)
 
     def tap_xy(self,x,y):
+        if self.phone:
+            self.phone.tap(x+.5,y+.5)
+            return True
         index=math.floor((y-2)/getattr(self,"spacing",2))
         panel=64 if self.page in ('Find destination','Search results','Planning route','Choose route') else 36
+        if self.office and self.page in self.office.pages:panel=52
         if 0<=x<panel and 0<=index<len(self.rows()):
             self.selected=index
             self.activate()
@@ -1387,6 +1401,13 @@ class PauseMenu:
 
     def activate(self,direction=1):
         label=self.rows()[self.selected]
+        if self.page=='Paused' and label=='Pocket':
+            from pnw.pocket_phone import Handset
+            self.phone=Handset(self)
+            return
+        if self.office and (self.page in self.office.pages or self.page=='Paused' and label in ('Career','Missions')):
+            self.office.activate(self,label)
+            return
         if label=='Jobs':
             from pnw.street_jobs import offers
             self.jobs=offers(self.view)
@@ -1464,7 +1485,10 @@ class PauseMenu:
                 self.choose_destination((*point,name))
                 return
             elif label in actions:
-                self.view.photo_hint=road.shop_action(actions[label])
+                if self.office:
+                    self.office.note=self.view.career.service(self.view,actions[label])
+                    self.view.photo_hint=self.office.note
+                else:self.view.photo_hint=road.shop_action(actions[label])
                 self.view.hint_until=self.view.age+3.
             else:
                 self.choose_destination(self.destinations[self.selected-1])
@@ -1612,6 +1636,12 @@ class PauseMenu:
         return True
 
     def button(self,button):
+        if self.phone:
+            self.phone.button(button)
+            return
+        if button in (1,13) and self.office and self.page in self.office.pages:
+            self.office.activate(self,'Back')
+            return
         if button in (11,12):
             self.selected=(self.selected+(1 if button==12 else -1))%len(self.rows())
         elif button==0:self.activate()
