@@ -48,6 +48,16 @@ def interpolate(a,b,t):
     return tuple(u+(v-u)*t for u,v in zip(a,b))
 
 
+def obstructed(start,end,distance,ground,walls):
+    a,b=ground(*start)+1.5,ground(*end)+1.5
+    steps=min(128,math.ceil(distance))
+    for i in range(1,steps):
+        x,z=interpolate(start,end,i/steps)
+        y=a+(b-a)*i/steps
+        if ground(x,z)>y or any(w.contact(x,z,y,.15) for w in walls):return True
+    return False
+
+
 @dataclass
 class FoxHunt:
     start: tuple
@@ -76,15 +86,7 @@ class FoxHunt:
         # walking, and a building attenuates the signal without silencing it.
         if self.sampled and math.dist(self.sampled,position)<1.:return self.obstructed
         self.sampled=position
-        a,b=ground(*position)+1.5,ground(*self.beacon)+1.5
-        steps=min(128,math.ceil(distance))
-        self.obstructed=False
-        for i in range(1,steps):
-            x,z=interpolate(position,self.beacon,i/steps)
-            y=a+(b-a)*i/steps
-            if ground(x,z)>y or any(w.contact(x,z,y,.15) for w in walls):
-                self.obstructed=True
-                break
+        self.obstructed=obstructed(position,self.beacon,distance,ground,walls)
         return self.obstructed
 
     def update(self,position,yaw,dt,ground=None,walls=()):

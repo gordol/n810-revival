@@ -33,6 +33,11 @@ class CounterMenu(HikeMenu):
         super().__init__(view)
         self.boxes=[]
         self.room=room
+        self.board=None
+        self.job=None
+        if getattr(room,'edge',None) and hasattr(view,'completed_work'):
+            from pnw.street_jobs import callout
+            self.job=callout(room)
         self.items={f'{item}  ${price}':(item,price) for item,price in menu_for(room)}
         cargo=ERRANDS.get(room.kind,'lunch' if self.items else None)
         self.offers={}
@@ -53,12 +58,16 @@ class CounterMenu(HikeMenu):
 
     def lines(self,width):
         v=self.view
+        if self.board:return self.board.rows()
         rows=[f'{self.room.name} · ${v.wallet}',*self.items]
         if v.food_order:
             target=v.food_order
             if (self.room.x,self.room.z)==target[1:]:rows.insert(1,'Hand over order')
             else:rows.append('Cancel delivery')
-        else:rows.extend(self.offers)
+        elif not getattr(v,'sale',None):
+            if self.job and self.job.available(v) and v.work_order in (None,self.job):
+                rows.append(self.job.label)
+            if not getattr(v,'work_order',None):rows.extend(self.offers)
         return (*rows,'Back')
 
     def draw(self,ink,width,height):
@@ -70,10 +79,12 @@ class CounterMenu(HikeMenu):
         ink.fill((left,top,panel,4+step*(len(rows)-1)),0x122024F5)
         ink.fill((left,top,panel,.16),0xF0CC78FF)
         cash=f'${self.view.wallet}'
-        ink.label(left+1,top+.6,self.room.name[:panel-len(cash)-3],0xFFF6DA)
+        title=rows[0] if self.board else self.room.name
+        ink.label(left+1,top+.6,title[:panel-len(cash)-3],0xFFF6DA)
         ink.label(left+panel-len(cash)-1,top+.6,cash,0xA7E3C0)
         target=self.view.food_order
-        if target:
+        if self.board:note=self.board.note()
+        elif target:
             note='Order for '+target[0]
         elif self.offer:note=f'Paid work   Deliver {self.cargo}'
         else:note='Menu'
@@ -86,6 +97,9 @@ class CounterMenu(HikeMenu):
             selected=i==(self.selected_row or 1)
             ink.fill(box,0x3E6159FF if selected else 0x20352FFF)
             if selected:ink.fill((box[0],y,.3,step-.1),0xF0CC78FF)
+            if self.board and i<=3:
+                color=(0x75E4ABFF,0xFFCF58FF,0xFA625CFF)[self.board.lights[i-1]]
+                ink.fill((left+panel-3,y+.4,1.6,step-.9),color)
             if label in self.offers:
                 dest,metres,pay=self.offers[label]
                 label=f'+${pay:<2}  {metres:>3} m   {dest.name}'
@@ -102,7 +116,20 @@ class CounterMenu(HikeMenu):
         rows=self.lines(80)
         if not 0<index<len(rows):return True
         label=rows[index];v=self.view
-        if label in self.items:
+        if self.board:
+            if label=='Back':
+                self.board=None
+                return True
+            self.board.press(index-1)
+            if not any(self.board.lights):message=self.board.job.finish(v)
+            elif self.board.left:return True
+            else:message='Out of moves · try again'
+            self.board=None
+        elif self.job and label==self.job.label:
+            from pnw.street_jobs import LightBoard
+            self.board=LightBoard(self.job)
+            return True
+        elif label in self.items:
             meal,price=self.items[label]
             if v.wallet<price:message='Insufficient funds'
             else:
@@ -138,8 +165,11 @@ def delivery_guide(order,x,z,yaw,room=None,driving=False):
     return name,action
 
 
-def draw_delivery(ink,order,pay,x,z,yaw,room,driving,width):
+def draw_delivery(ink,order,pay,x,z,yaw,room,driving,width,job=None):
     name,action=delivery_guide(order,x,z,yaw,room,driving)
+    if job:
+        if room and (room.x,room.z)==order[1:]:action='Counter > '+job.title
+        elif driving and math.dist((x,z),order[1:])<15:action='Park and enter the shop'
     size=min(width-16,max(len(name)+8,len(action)+2,24))
     ink.fill((.5,7.4,size,2.9),0x122024ED)
     ink.fill((.5,7.4,.3,2.9),0xF0CC78FF)

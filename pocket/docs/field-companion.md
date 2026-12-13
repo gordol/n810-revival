@@ -699,9 +699,12 @@ along the freeway to the Tacoma exit. With Aerial selected, driving requests a
 512-meter USGS photo tile at 0.25 meters per pixel and a surrounding
 1,024-meter tile at 0.5 meters per pixel. Source resolution varies by location.
 The optional flower run ends when you stop at the destination.
-Set `POCKET_KID_MODE=1` before launching to follow the delivery route at up to
+Set `POCKET_DRIVE_ASSIST=1` before launching to follow the delivery route at up to
 5 m/s with automatic steering and a stop at the handoff. This switch currently
-affects city rides.
+affects city rides. The older `POCKET_KID_MODE=1` still enables assistance
+and blocks Mayhem mode. Family play is the default without any flags.
+See [Jobs and optional Mayhem mode](../graphics/README.md#jobs-scanner-and-driving)
+for paid work, the scanner and vehicle options.
 
 **Explore → On the water → Puget Sound kelp dive** opens an illustrative
 underwater site. Toggle Swim, steer left/right, and use up/down to change

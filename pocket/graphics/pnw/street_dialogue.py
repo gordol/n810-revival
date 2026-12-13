@@ -37,7 +37,7 @@ def prompt(who,question,weather,night,purpose,prior,last):
     return (f'<|im_start|>system\nRoleplay {TRAITS[character(who)]}. '
             f'It is {"night" if night else "day"}, {WEATHER[weather]}. Your plan is {purpose}. {past} '
             f'Work {detail} into a first-person anecdote. Skip generic weather comments. {history} '
-            'Answer with one vivid sentence, 6 to 9 words. No narration or labels.<|im_end|>\n'
+            'Answer with one vivid, family-friendly sentence, 6 to 9 words. No narration or labels.<|im_end|>\n'
             f'<|im_start|>user\n{question}<|im_end|>\n<|im_start|>assistant\n')
 
 

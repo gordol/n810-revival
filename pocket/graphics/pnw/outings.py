@@ -500,7 +500,7 @@ class StreetRide:
         self.overhead=kind in TRAIL_RIDES.values() or self.kind in ('bicycle','motorcycle','scooter')
         self.scenic=SCENIC_DRIVES.get(kind)
         if kind in fleet or self.scenic:self.kind='sports-car'
-        self.assist=os.environ.get('POCKET_KID_MODE')=='1'
+        self.assist=os.environ.get('POCKET_DRIVE_ASSIST')=='1' or os.environ.get('POCKET_KID_MODE')=='1'
         if self.tunnel_drive:
             self.route = SR99_DRIVES[kind]
             self.assist = False
@@ -560,6 +560,13 @@ class StreetRide:
         self.rate_wall=self.rate_world=0.
         self.effective_rate=None
         self.autopilot_max=False
+        self.aggressive=False
+        self.taken_paint=None
+        self.hidden_time=0.
+        self.seen_at_shop=False
+        self.can_see_driver=True
+        self.fuel_use=False
+        self.fuel=1.
         self.poi_target=None
         self.cruise=self.delivered=False
         self.keys=set()
@@ -577,8 +584,8 @@ class StreetRide:
             self.pursuit='parked'
             self.tracks=deque()
 
-    def alert_patrol(self,traffic=(),incident=False):
-        if self.patrol is None and incident:
+    def alert_patrol(self,traffic=(),incident=False,*,theft=False):
+        if self.patrol is None and (incident or theft):
             from pnw.coastal_sites import sites
             here=(self.x,self.z)
             self.patrol=min(((u,v) for kind,_,u,v,_ in sites() if kind=='police' and math.dist((u,v),here)>250),
@@ -588,6 +595,8 @@ class StreetRide:
             self.tracks=deque()
         if not self.patrol or self.pursuit in ('reported','responding','following'):return
         if incident and self.pursuit=='At collision' and math.dist((self.x,self.z),self.report)<35:return
+        self.hidden_time=0.
+        self.seen_at_shop=False
         self.collision_report=incident
         # Dispatch to the reported location. Never convert a nearby civilian
         # into a cruiser or move an officer into view at the moment of a theft.
@@ -663,9 +672,19 @@ class StreetRide:
         if self.pursuit=='parked':
             if gap>24 or self.speed<24:return
             self.pursuit='following'
+        if self.pursuit=='Traffic stop' and abs(self.speed)>1:self.pursuit='following'
         if self.pursuit!='following':return
-        if gap>160 or (gap<6 and abs(self.speed)<1):
-            self.pursuit='Clear' if gap>160 else 'Traffic stop'
+        if gap>160 or not self.can_see_driver:
+            # Search the last visible trail. Never append a hidden player's position.
+            self.hidden_time+=dt
+            self.move_patrol(dt*16.)
+            if self.hidden_time>=12.:
+                self.pursuit='Clear'
+                self.tracks.clear()
+            return
+        self.hidden_time=0.
+        if gap<6 and abs(self.speed)<1:
+            self.pursuit='Traffic stop'
             self.tracks.clear()
             return
         here=(self.x,self.z)
@@ -815,7 +834,8 @@ class StreetRide:
     def advance(self,dt,sticks,traffic_speed=math.inf):
         steer=max(-1.,min(1.,sticks[0]+self.drag[0]+('right' in self.keys)-('left' in self.keys)))
         pedal=max(-1.,min(1.,-sticks[1]+self.drag[1]+('up' in self.keys)-('down' in self.keys)))
-        if self.disabled:
+        empty=self.fuel_use and self.fuel<=0.
+        if self.disabled or empty:
             self.autopilot=None
             self.cruise=False
             pedal=min(0.,pedal)
@@ -868,7 +888,13 @@ class StreetRide:
             change=max(change,-dt*(11.-4.*self.wetness))
         if self.has_cabin and (self.wetness or self.loose or self.ice):
             change=max(-braking_limit*dt,min(8.5*grip*dt,change))
+        if empty:
+            # No powered reverse through a brake input at zero fuel.
+            change=max(-self.speed,min(0.,change)) if self.speed>=0 else min(-self.speed,2.*dt)
         self.speed+=change
+        if self.fuel_use:
+            from pnw.fuel import consume
+            consume(self,self.speed*dt)
         self.steer+=(steer-self.steer)*(-math.expm1(-dt*6))
         distance=self.speed*dt
         two_wheels=self.actor_kind in (13,19,40,43,57)
@@ -905,7 +931,7 @@ class StreetRide:
             position=corridor_position(self.x,self.z)
             if position:
                 self.leg=min(len(self.route)-1,1+bisect_right(corridor_path()[1],position[0]+8.))
-        if self.patrol and self.kind=='sports-car' and not self.assist and not self.scenic:
+        if self.patrol and self.has_car_camera and not self.assist and not self.scenic:
             self.advance_patrol(dt)
         if not self.tunnel_drive and abs(self.speed)<.5 and math.dist((self.x,self.z),self.route[-1])<6:self.delivered=True
         if two_wheels and dt>0:
@@ -985,6 +1011,12 @@ class StreetRide:
             return 'Repaired'
         if action=='paint':
             self.paint=(self.paint+1)%10
+            if self.patrol and self.pursuit=='following':
+                if self.hidden_time>0 and not self.seen_at_shop:
+                    self.tracks.clear()
+                    self.pursuit='Clear'
+                    return 'Paint changed · pursuit lost'
+                return 'Paint changed · patrol saw you'
             return 'Paint changed'
         if action=='tune':
             self.tuned=not self.tuned
@@ -1220,6 +1252,7 @@ class PauseMenu:
         self.page='Paused'
         self.selected=0
         self.guide_page=0
+        self.site=None
         self.query=''
         self.matches=[]
         self.search_message=''
@@ -1227,6 +1260,8 @@ class PauseMenu:
         self.choices=[]
 
     def rows(self):
+        if self.page=='Jobs':return (*self.jobs,'Back') if isinstance(self.jobs,dict) else self.jobs
+        if self.page=='Scanner':return self.view.scanner.rows(self.site)
         if self.page=='Winter gear':
             from pnw.winter_gear import WinterGear
             return (*WinterGear.choices,'Walk in boots','Back')
@@ -1260,7 +1295,13 @@ class PauseMenu:
             if road.has_car_camera:
                 pilot=(('Disengage autopilot' if road.autopilot else 'Engage autopilot'),) if road.shop_route and not road.assist else ()
                 rate=(f'Simulation speed · {road.simulation_rate:g}×',) if pilot else ()
-                return (*rate,*pilot,'Autopilot speed · '+('Vehicle max' if road.autopilot_max else 'Route speed'),'Beam spread: '+BEAM_PATTERNS[road.beam_setting],'Resume','Back')
+                from pnw.fuel import EXCLUDED,at_pump
+                from pnw.street_jobs import mayhem_mode
+                style=('Driving style · '+('Aggressive' if road.aggressive else 'Normal'),) if mayhem_mode() else ()
+                fuel=() if road.actor_kind in EXCLUDED else ('Fuel use · '+('On' if road.fuel_use else 'Off'),)
+                if fuel and road.fuel_use and at_pump(self.view):fuel+=('Refuel · $4/gal',)
+                return (*rate,*pilot,'Autopilot speed · '+('Vehicle max' if road.autopilot_max else 'Route speed'),
+                        *style,*fuel,'Beam spread: '+BEAM_PATTERNS[road.beam_setting],'Resume','Back')
             return ('Resume','Back')
         if self.page=='Flight guide':
             return ('Next page','Back')
@@ -1270,6 +1311,8 @@ class PauseMenu:
         sky=('Time of day: '+TIMES[getattr(self.view,'time_mode',0)],
              'Scene lighting: '+quality,'Weather: '+WEATHER[getattr(self.view,'weather',0)],
              'Season: '+SEASONS[getattr(self.view,'season',0)])
+        if getattr(self.view,'scanner',None) and (self.view.road or self.view.on_city_foot()):
+            sky=('Scanner','Jobs',*sky)
         if getattr(self.view,'street',None) and self.view.on_city_foot():
             street=self.view.street
             mode='Off' if not street.enabled else ('Local AI' if street.narrator and street.dialogue.binary else 'On')
@@ -1291,6 +1334,9 @@ class PauseMenu:
         ink.fill((0,0,width,height),0x10192378)
         ink.fill((0,0,panel,height),0x122024EF)
         title=self.page if self.page!='Flight guide' else f'Flight guide  {self.guide_page+1}/3'
+        if self.page in ('Paused','Jobs'):
+            from pnw.street_jobs import mayhem_mode
+            if mayhem_mode():title+=' · Mayhem mode'
         if searching:
             if self.page=='Find destination':title=self.query[-(panel-4):]+'_'
             elif self.page=='Search results':title=self.search_message or self.page
@@ -1312,6 +1358,12 @@ class PauseMenu:
                    ('RT / LT: climb / descend','Release triggers to hover','L3: cruise speed   R3: view'),
                    ('Top face: exit after landing','Top face near cabin: board','Start: pause / navigation'))
         footer=hints[self.guide_page] if self.page=='Flight guide' else ('A: select   B: back',)
+        if self.page=='Jobs':
+            footer=(f'Wallet ${self.view.wallet}', 'Enter the shop and use Counter' if self.jobs else 'Try a busier shopping district')
+            if mayhem_mode():footer+=('Chop shop · bring a taken car','Repaint bonus +$750','Exit at buyer, return to Jobs')
+        if self.page=='Scanner':
+            footer=('01   Local wrecks and tows','02   Find the distress beacon','03   Face the sound for 3 seconds',
+                    'Return within 30 m of your start','with clear reception to report.')
         if self.page=='Find destination':footer=('Type a place, city or street address','Enter to search')
         if self.page=='Controller':
             footer=('Hold RB + tap Back: UI pointer','Left stick: move   A: click/drag','D-pad up/down: scroll','Repeat RB + Back to resume')
@@ -1335,7 +1387,32 @@ class PauseMenu:
 
     def activate(self,direction=1):
         label=self.rows()[self.selected]
-        if label.startswith('Street voices:'):
+        if label=='Jobs':
+            from pnw.street_jobs import offers
+            self.jobs=offers(self.view)
+            self.selected=0
+            self.page='Jobs'
+        elif self.page=='Jobs' and label!='Back':
+            from pnw.street_jobs import accept
+            self.view.photo_hint=accept(self.view,label,self.jobs)
+            self.view.hint_until=self.view.age+4
+            self.view.resume_game()
+        elif label=='Scanner':
+            from pnw.field_radio import search_site
+            v=self.view
+            self.page='Scanner'
+            self.selected=0
+            if not v.scanner.link:
+                routes=getattr(v.neighborhood,'foot_routes',())
+                self.site=search_site(v.camera[:2],routes,v.scanner.completed)
+        elif self.page=='Scanner' and label!='Back':
+            v=self.view
+            if label.startswith('Move closer'):return
+            if not label.startswith('Track '):
+                channel=int(label[:2]) if label[:2].isdigit() else 0
+                v.scanner.tune(channel,v.camera[:2],self.site)
+            v.resume_game()
+        elif label.startswith('Street voices:'):
             self.view.street.enabled=not self.view.street.enabled
         elif self.page=='Winter gear' and label!='Back':
             self.view.equip_winter_gear(label)
@@ -1386,7 +1463,9 @@ class PauseMenu:
                 name,point=road.poi_target
                 self.choose_destination((*point,name))
                 return
-            elif label in actions:road.shop_action(actions[label])
+            elif label in actions:
+                self.view.photo_hint=road.shop_action(actions[label])
+                self.view.hint_until=self.view.age+3.
             else:
                 self.choose_destination(self.destinations[self.selected-1])
                 return
@@ -1436,6 +1515,17 @@ class PauseMenu:
             road.simulation_rate=rates[(rates.index(road.simulation_rate)+direction)%len(rates)]
         elif label.startswith('Autopilot speed ·'):
             self.view.road.toggle_autopilot_speed()
+        elif label.startswith('Fuel use ·'):
+            self.view.road.fuel_use=not self.view.road.fuel_use
+        elif label.startswith('Refuel ·'):
+            from pnw.fuel import refuel
+            self.view.photo_hint=refuel(self.view)
+            self.view.hint_until=self.view.age+4
+            self.view.resume_game()
+        elif label.startswith('Driving style ·'):
+            road=self.view.road
+            road.aggressive=not road.aggressive
+            if road.autopilot:road.autopilot.lane_check=0.
         elif label.startswith('Beam spread:'):
             from pnw.traffic import BEAM_PATTERNS
             self.view.road.beam_setting=(self.view.road.beam_setting+direction)%len(BEAM_PATTERNS)

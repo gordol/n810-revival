@@ -82,7 +82,26 @@ class Room:
         lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
         wall(-w+.15,w-.15,0,1.05,3.48,(.43,.44,.41))
         panel(((-w+.15,1.05,3.48),(w-.15,1.05,3.48),(w-.15,1.05,4.16),(-w+.15,1.05,4.16)),(.65,.64,.58))
-        if self.kind=='laundry':
+        if self.kind=='bank':
+            # Recessed steel vault, wheel spokes, hinges and teller terminals.
+            wall(-1.08,1.08,1.06,3.02,4.17,(.18,.21,.24))
+            for radius,d,tone in ((.92,4.13,(.61,.65,.66)),(.81,4.11,(.31,.37,.40)),
+                                  (.69,4.09,(.47,.53,.55)),(.28,4.04,(.15,.18,.20))):
+                for i in range(24):
+                    a,b=i*math.tau/24,(i+1)*math.tau/24
+                    hub=(0,2.03,d)
+                    panel((hub,(radius*math.cos(a),2.03+radius*math.sin(a),d),
+                           (radius*math.cos(b),2.03+radius*math.sin(b),d),hub),tone)
+            for i in range(6):
+                a=i*math.tau/6
+                panel(tuple((r*math.cos(a)-s*math.sin(a),2.03+r*math.sin(a)+s*math.cos(a),4.01)
+                            for r,s in ((0,-.03),(.41,-.03),(.41,.03),(0,.03))),(.87,.74,.46))
+            for y in (1.5,2.36):wall(.79,1.02,y,y+.2,4.05,(.70,.72,.72))
+            for s in (-1,1):
+                x=s*(w-.44)
+                wall(x-.18,x+.18,1.06,1.45,3.54,(.13,.19,.23))
+                wall(x-.14,x+.14,1.15,1.38,3.53,(.42,.69,.67))
+        elif self.kind=='laundry':
             for i in range(max(1,int(2*w)-1)):
                 center=-w+1+i
                 for k in range(8):

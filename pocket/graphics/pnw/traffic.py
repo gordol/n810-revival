@@ -704,7 +704,7 @@ def merge_clearance(speed,leader,follower):
     return front,rear
 
 
-def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,clearance):
+def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,clearance,*,clear_red=None):
     for lx,lz,bearing,red,height in signals:
         if abs(py-height)>2.5:continue
         cosine=math.cos(bearing-angle)
@@ -727,6 +727,11 @@ def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,cl
         # Vehicles too close for comfortable braking clear the amber.
         if amber and along-bar<speed*speed/7.+.5*speed:continue
         if bar-.15<along<85 and left_edge-6.5<across<right_edge+6.5:
+            # Only paired lights qualify. Never bypass a pedestrian stop,
+            # ramp meter or incident control, even at the same junction.
+            if (clear_red and isinstance(red,tuple) and not amber and
+                    along-bar<=6. and clear_red(lx,lz)):
+                continue
             clearance=min(clearance,along-bar)
     return clearance
 
@@ -1986,7 +1991,10 @@ class Traffic:
             pilot.continuing_lane=(None,0)
         desired=road.maximum_speed()
         if not pilot.vehicle_max:desired=min(desired,pilot.limits[pilot.leg])
-        horizon=max(40.,road.speed*(4. if pilot.vehicle_max else 2.5))
+        eager=road.aggressive and not load
+        horizon=max(40.,road.speed*(5.5 if eager else 4. if pilot.vehicle_max else 2.5))
+        advantage=.75 if eager else 1.5
+        settled=station>max(20.,road.speed*1.5) if eager else station>max(45.,road.speed*3.)
         front,pace,rear,rear_pace=self.passing_gaps(road,height,parked,length,path,station,deck,centers,horizon)
         if load:
             tail=math.hypot(road.x-load.x,road.z-load.z)+BODY_SIZE.get(load.actor_kind,(2.2,1.45))[0]
@@ -2026,9 +2034,9 @@ class Traffic:
                 if clear(adjacent):target=adjacent
             elif not transition and not shift and target>0 and (front[target-1]>horizon or pace[target-1]>=desired) and clear(target-1):
                 target-=1
-            elif (not finishing and target+1<count and (queued or station>max(45.,road.speed*3.)) and
-                  front[target]<horizon and pace[target]+1.5<desired and clear(target+1) and
-                  (front[target+1]>horizon or pace[target+1]>pace[target]+1.5)):
+            elif (not finishing and target+1<count and (queued or settled) and
+                  front[target]<horizon and pace[target]+advantage<desired and clear(target+1) and
+                  (front[target+1]>horizon or pace[target+1]>pace[target]+advantage)):
                 target+=1
         if transition:pilot.continuing_lane=(legs.stop,target+lane_change)
         pilot.passing=target>0
@@ -2046,7 +2054,26 @@ class Traffic:
             safe=following_speed(road.speed,max(0.,pace[target]),front[target]-4.)
             pilot.merge_speed=min(pilot.merge_speed,safe)
 
-    def driving_speed_limit(self,road,height,parked,load=None,walls=(),ground=None):
+    def open_junction(self,road,height,x,z,parked,walkers):
+        """Only roll a red on a clear, straight approach with room to exit."""
+        sn,cs=math.sin(road.heading),math.cos(road.heading)
+        path=road.autopilot.lane_ahead(road.x,road.z,32.,road.speed)
+        if not path or path[-1][4]+path[-1][5]<32.:return False
+        if any(dx*sn+dz*cs<.96 for _,_,dx,dz,_,_ in path):return False
+        if any(s[3] is None and abs(s[4]-height)<2.5 and math.hypot(s[0]-x,s[1]-z)<18.
+               for s in self.signals):return False
+        for body in walkers:
+            if abs(body.elevation-height)<2.5 and math.hypot(body.x-x,body.z-z)<20.:return False
+        for group in (self.bodies.values(),self.wrecks.values(),parked):
+            for body in group:
+                if abs(body.elevation-height)>2.7:continue
+                # Reject anyone in the box or headed into it within six seconds.
+                u,v=body.x-x,body.z-z
+                t=max(0.,min(6.,-(u*body.vx+v*body.vz)/max(.01,body.vx**2+body.vz**2)))
+                if math.hypot(u+t*body.vx,v+t*body.vz)<16.+body.length:return False
+        return True
+
+    def driving_speed_limit(self,road,height,parked,load=None,walls=(),ground=None,walkers=()):
         if self.pickup_space:parked=(*parked,*self.pickup_space)
         length=BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0]
         pilot=road.autopilot
@@ -2072,8 +2099,20 @@ class Traffic:
                     pilot.lane_target=outer+offset
                     pilot.merge_speed=min(pilot.merge_speed,5.)
                 break
-        bar=signal_clearance(self.signals,road.x,road.z,height,road.heading,road.speed,length,0.,0.,math.inf)
-        limit=min(pilot.merge_speed,math.sqrt(5.*max(0.,bar-2.)))
+        clear_red=None
+        roll_limit=math.inf
+        if (road.aggressive and self.signals and not load and not pilot.pickup and
+                0.<=road.speed<=5. and not road.wetness and road.ice<.05 and not self.control.arrived):
+            parked=tuple(parked)
+            walkers=tuple(walkers)
+            def clear_red(x,z):
+                nonlocal roll_limit
+                if not self.open_junction(road,height,x,z,parked,walkers):return False
+                roll_limit=4.
+                return True
+        bar=signal_clearance(self.signals,road.x,road.z,height,road.heading,road.speed,length,0.,0.,math.inf,
+                             clear_red=clear_red)
+        limit=min(roll_limit,pilot.merge_speed,math.sqrt(5.*max(0.,bar-2.)))
         reach=max(35.,road.speed**2/5.+15.)
         lane=road.autopilot.lane_ahead(road.x,road.z,reach,road.speed)
         deck=getattr(road.bridge_roads,'deck',None)

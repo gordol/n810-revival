@@ -892,7 +892,12 @@ class RainierView:
         self.airport_traffic=RunwayTraffic()
         self.roof_level=self.climb_trip=None
         self.city_tools_open=False
+        from pnw.field_radio import Scanner
+        self.scanner=Scanner()
         self.wallet=20
+        self.completed_work=set()
+        self.work_order=None
+        self.sale=None
         self.food_order=None
         self.delivery_pay=0
         self.navigation_car=None
@@ -1402,9 +1407,16 @@ class RainierView:
                 return True
             from pnw.outings import StreetRide
             x,z=self.camera[:2]
+            from pnw.street_jobs import mayhem_mode
+            mayhem=mayhem_mode()
+            new_theft=False
             level=self.walk_height(x,z)
             parked=min((car for car in self.parked_cars if (not self.winch or car is not self.winch.load) and abs(self.parked_level(car)-level)<1.5),key=lambda r:math.hypot(x-r.x,z-r.z),default=None)
-            distance,key,body=self.traffic.nearest_car(x,z,level)
+            # Keep the roadside loaner available when a trip car breaks down.
+            recovery=self.navigation_car and self.navigation_car.disabled
+            distance,key,body=self.traffic.nearest_car(x,z,level) if mayhem or recovery else (math.inf,None,None)
+            if not mayhem and body and (math.hypot(body.vx,body.vz)>.1 or key in self.traffic.wrecks):
+                distance=math.inf
             parked_dist=math.inf if parked is None else math.hypot(x-parked.x,z-parked.z)
             patrol=self.patrol_owner
             patrol_dist=math.dist((x,z),patrol.patrol) if patrol and patrol.patrol else math.inf
@@ -1426,7 +1438,7 @@ class RainierView:
                     tow.truck=None
                 else:self.release_recovery(wreck,job_key)
                 self.road=road
-            elif patrol_dist<=min(5.,parked_dist,distance):
+            elif mayhem and patrol_dist<=min(5.,parked_dist,distance):
                 road=StreetRide('sports-car')
                 road.x,road.z=patrol.patrol
                 road.heading=road.chase_heading=patrol.patrol_heading
@@ -1435,12 +1447,14 @@ class RainierView:
                 self.patrol_owner=None
                 self.road=road
             elif min(distance,parked_dist)>5.:
-                self.photo_hint='Move closer to a vehicle'
+                self.photo_hint='Move closer to a vehicle' if mayhem else 'Move closer to a parked vehicle'
                 self.hint_until=self.age+2.
             elif parked_dist<=distance or self.near_rental():
                 parked=self.near_rental() or parked
                 slot=getattr(parked,'garage_slot',None)
                 if slot is not None:
+                    new_theft=mayhem and parked.has_car_camera
+                    if new_theft:parked.taken_paint=parked.paint
                     self.garage_taken.add(slot)
                     parked.garage_slot=None
                 parked.recovery=parked.tow_job=None
@@ -1457,7 +1471,8 @@ class RainierView:
                 road.actor_kind=vehicle_type(key[0]+key[2])
                 road.paint=vehicle_paint(key[0]+key[2])
                 self.road=road
-                road.alert_patrol(self.traffic.bodies.values())
+                new_theft=mayhem
+                if new_theft:road.taken_paint=road.paint
             if self.road:
                 previous=self.navigation_car
                 if previous and previous is not self.road:
@@ -1466,6 +1481,7 @@ class RainierView:
                     road=self.road
                     road.trip,road.shop_route=previous.trip,previous.shop_route
                     road.poi_target,road.shop_target=previous.poi_target,previous.shop_target
+                    road.aggressive=previous.aggressive
                     road.simulation_rate,road.autopilot_max=previous.simulation_rate,previous.autopilot_max
                     if road.trip:
                         road.assist=False
@@ -1488,9 +1504,11 @@ class RainierView:
                 self.road.pursuit=patrol.pursuit
                 self.road.patrol_motion=patrol.patrol_motion
                 self.road.tracks=patrol.tracks
-                for field in ('report','dispatch_delay','search_time','collision_report'):
+                for field in ('report','dispatch_delay','search_time','collision_report','hidden_time','seen_at_shop','can_see_driver'):
                     if hasattr(patrol,field):setattr(self.road,field,getattr(patrol,field))
                 patrol.patrol=None
+            if self.road and new_theft:
+                self.road.alert_patrol(self.traffic.bodies.values(),theft=True)
             self.destination=None
             self.cruise=False
         else:return False
@@ -1771,6 +1789,10 @@ class RainierView:
             elif action=='mirror':self.toggle_rear_view()
             elif action in ('horn','siren','stop-car'):
                 self.vehicle_signal({'horn':'h','siren':'j','stop-car':'k'}[action])
+            elif action=='refuel':
+                from pnw.fuel import refuel
+                self.photo_hint=refuel(self)
+                self.hint_until=self.age+4
             elif action=='navigate':self.open_places(search=True)
             elif action in ('shop','repair','paint','tune','leave-shop'):
                 self.photo_hint=self.road.shop_action(action)
@@ -2176,6 +2198,9 @@ class RainierView:
             self.asset_pool=None
         self.street.memory.save()
         self.street.memory.forget_news()
+        self.scanner.tune(0,None)
+        self.sale=None
+        self.work_order=None
         self.street.hunt=None
         self.street.result=False
         self.street.notice=''
@@ -2293,6 +2318,9 @@ class RainierView:
             options=(('repair','Repair'),('paint','Paint'),('tune','Factory tune' if self.road.tuned else 'Street tune'),
                      ('leave-shop','Done')) if self.road.at_shop() else (('leave-shop','Cancel shop'),) if self.road.shop_target else (('shop','Auto shop'),)
             options = (('navigate','Navigate'), *options)
+            if self.road.fuel_use:
+                from pnw.fuel import at_pump
+                if at_pump(self):options+=(('refuel','Refuel'),)
             buttons=[(action,label,(width-15,3*i,15,3)) for i,(action,label) in enumerate(options)]
             if self.road.has_car_camera:
                 buttons.append(('horn','Horn',(width-15,height-4,15,3)))
@@ -2485,13 +2513,14 @@ class RainierView:
         spans=road.bridge_roads.regional_spans.get(road.bridge_roads.deck) if self.weather==6 and road.bridge_roads else None
         exposed=bool(spans and spans[0][1] not in ('cut','tunnel','footway'))
         road.road_condition(self.weather,self.season==2,covered,exposed,dt)
-        if road.patrol and road.pursuit=='responding' and math.dist(road.patrol,old)<48:
-            # Sample the sightline only within recognition distance.
-            dx,dz=road.x-road.patrol[0],road.z-road.patrol[1]
-            steps=max(1,math.ceil(math.hypot(dx,dz)/2.))
-            road.can_see_driver=not any(w.contact(u,v,self.walk_height(u,v)+1.2,.1)
-                for i in range(1,steps) for u,v in [(road.patrol[0]+dx*i/steps,road.patrol[1]+dz*i/steps)]
-                for w in (self.street_walls,self.nearby_walls) if w)
+        if road.patrol and road.pursuit in ('responding','following','Traffic stop'):
+            from pnw.street_games import obstructed
+            gap=math.dist(road.patrol,old)
+            walls=tuple(w for w in (self.street_walls,self.nearby_walls) if w)
+            road.can_see_driver=(gap<=(48 if road.pursuit=='responding' else 160)
+                                 and not obstructed(old,road.patrol,gap,self.walk_height,walls))
+            if not road.shop_target or math.dist(old,road.shop_target[1])>35:road.seen_at_shop=False
+            elif road.can_see_driver:road.seen_at_shop=True
         previous_damage=road.damage
         entering=self.door_transition and self.door_transition[3] and self.age-self.door_transition[0]<.85
         patrol_before=road.patrol
@@ -2508,7 +2537,8 @@ class RainierView:
             load=self.winch.load if self.winch and self.winch.truck is road else None
             parked=(b for car,b in self.service_bodies(*old,max(65.,road.speed**2/5.+15.))
                     if load is None or car is not load)
-            traffic_speed=self.traffic.driving_speed_limit(road,self.walk_height(*old),parked,load,walls,self.walk_height)
+            traffic_speed=self.traffic.driving_speed_limit(road,self.walk_height(*old),parked,load,walls,self.walk_height,
+                                                            self.foot_contacts.people.values())
         owner.x,owner.z,owner.yaw,owner.pitch=road.advance(0. if entering else dt,self.pad_sticks,traffic_speed)
         if (road.actor_kind==62 and -2.<=road.speed<-.05 and self.age>=self.hook_retry
                 and not (self.winch and self.winch.load)):
@@ -2961,9 +2991,9 @@ class RainierView:
             owner.yaw+=current[2]-previous[2]
         patrol=self.road or self.patrol_owner
         if patrol and patrol.patrol:patrol.patrol_blocked=self.patrol_blocked
-        if not self.road and self.patrol_owner and self.patrol_owner.pursuit in ('reported','responding'):
-            self.patrol_owner.can_see_driver=False
-            self.patrol_owner.advance_patrol(dt)
+        if not self.road and patrol and patrol.patrol and patrol.pursuit in ('reported','responding','following'):
+            patrol.can_see_driver=False
+            patrol.advance_patrol(dt)
         road=self.road
         stepped_trip=False
         self.trip_traffic=None
@@ -3940,6 +3970,30 @@ class RainierView:
                                 (candidates[i][1]-x)**2+(candidates[i][3]-z)**2)
                 candidates=[candidates[i] for i in sorted(priority[:slots])]
             poses=poses[:protected]+candidates
+        radio=self.scanner
+        scanning=radio.channel and (local_walk or self.road) and not (paused or book)
+        if scanning:
+            if radio.channel==1:
+                chirp=radio.incidents((x,z),self.traffic)
+            else:
+                walls=tuple(w for w in (self.street_walls,self.nearby_walls) if w)
+                reward=radio.update((x,z),yaw,self.age,local_walk,pedestrian_ground,walls)
+                if reward:
+                    self.wallet+=reward
+                    self.photo_hint=f'Report received · +${reward} · Wallet ${self.wallet}'
+                    self.hint_until=self.age+5.
+                chirp=self.age>=radio.next_audio
+                if radio.channel==2 and not radio.captured and len(poses)<actor_limit:
+                    rx,rz=radio.link.beacon
+                    if math.hypot(rx-x,rz-z)<90:
+                        from pnw.market_life import shopper
+                        poses.append((0,rx,pedestrian_ground(rx,rz),rz,
+                                      math.degrees(math.atan2(x-rx,z-rz)),12.5,shopper('lost hiker',0)))
+            if chirp and self.sound and not (street.partner or street.queue or street.speaker is not None):
+                from pnw.field_radio import burst
+                from pnw.street_life import submit
+                submit(ctx,burst(radio.channel),.13+.44*radio.strength,0.,(0.,0.),(0.,0.))
+                radio.next_audio=self.age+2.4-1.8*radio.strength
         if sound_region and self.outing not in (*ferries.SERVICES,*market_visit.FLOORS):
             from pnw.vehicle_impact import Body
             walker=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
@@ -4420,9 +4474,14 @@ class RainierView:
                     ink.label(1,6,street.notice[:w-18],0xFFD15A)
             if sound_region and patrol and patrol.patrol and patrol.pursuit in ('following','Traffic stop'):
                 label='* WANTED - POLICE PURSUIT' if patrol.pursuit=='following' else '* WANTED - TRAFFIC STOP'
+                if patrol.pursuit=='following' and patrol.hidden_time:
+                    label=f'* SEARCHING · stay hidden {math.ceil(12-patrol.hidden_time)}s'
                 ink.label(1,3,label[:w-4],0xFFD15A)
             if self.road:
                 ink.label(1,1,self.road.hint(),0xFFEDBF)
+                if self.road.fuel_use:
+                    from pnw.fuel import gauge
+                    ink.label(1,2,gauge(self)[:w-18],0xFFD15A if self.road.fuel<.15 else 0xFFEDBF)
                 if self.vehicle_slip:
                     instruction='Drive down the ramp to shore' if self.vehicle_slip.unloading else 'Drive up the striped ferry ramp'
                     ink.label(1,3,instruction,0xFFEDBF)
@@ -4430,7 +4489,7 @@ class RainierView:
                     label='Traffic stop active' if self.road.stop_target is not None else 'Siren on' if self.road.siren else 'J: siren   K: stop car ahead'
                     ink.label(1,6,label[:w-4],0xFFEDBF)
                 self.road.draw_minimap(ink,w-2,h-3,getattr(self.neighborhood,"scenery_path",None))
-                if self.neighborhood and abs(self.road.speed)<12:
+                if self.neighborhood and abs(self.road.speed)<12 and not self.road.fuel_use:
                     place=self.neighborhood.nearby(x,z)
                     if place:ink.label(1,2,place[:w-4],0xEEE8CC)
             if sound_region and not self.road and (self.glider or self.outing in (*ferries.SERVICES,*rail.RIDES.values())):
@@ -4470,10 +4529,18 @@ class RainierView:
                 label=NAMES.get(self.focus_key.split('#')[0],self.focus_key)[:w-4]
                 ink.fill((1,5,len(label)+1,1.2),0x1E352CDB)
                 ink.label(1.5,5,label,0xFFF6DA)
-            if self.food_order and (self.road or self.on_city_foot()) and not (self.lens or self.binoculars):
+            if scanning and not (street.partner or self.lens or self.binoculars):
+                radio.draw(ink,w-2,10.6 if self.food_order or self.sale or self.work_order else 7.5)
+            if self.sale and (self.road or self.on_city_foot()) and not self.food_order:
+                ink.fill((1,7.4,min(w-18,45),2.9),0x122024ED)
+                ink.label(1.5,7.65,f'Chop shop · ${self.sale.value()}',0xFFD15A)
+                ink.label(1.5,8.9,self.sale.status(self)[:w-20],0xFFF6DA)
+            job=self.work_order
+            order=(job.name,job.x,job.z) if job else self.food_order
+            if order and (self.road or self.on_city_foot()) and not (self.lens or self.binoculars):
                 room=self.shop_counter()
                 if not self.road and not room:
-                    _,u,v=self.food_order
+                    _,u,v=order
                     if math.hypot(u-x,v-z)<55:
                         marker=project_subject(*self.frame_camera,1.,('door',u,self.walk_height(u,v)-origin.y+2.4,v,1.))
                         if marker and .04<marker[0]<.96 and .04<marker[1]<.95:
@@ -4481,7 +4548,7 @@ class RainierView:
                             ink.fill((bx-1.6,by-1.5,3.2,1.5),0x122024EA)
                             ink.label(bx-.5,by-1.25,'$',0xFFD15A)
                             ink.fill((bx-.15,by,.3,.7),0xFFD15AFF)
-                draw_delivery(ink,self.food_order,self.delivery_pay,x,z,yaw,room,bool(self.road),w-2)
+                draw_delivery(ink,order,job.pay if job else self.delivery_pay,x,z,yaw,room,bool(self.road),w-2,job)
             if self.gathering and not self.regional and not self.camp_built:
                 remaining=[(name,px,pz) for i,(name,px,pz) in enumerate(SUPPLIES) if not self.supplies & (1<<i)]
                 name,px,pz=min(remaining,key=lambda item:math.hypot(item[1]-x,item[2]-z)) if remaining else ('Camp',*CAMP)

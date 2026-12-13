@@ -398,6 +398,57 @@ class TrafficDriveTests(unittest.TestCase):
             self.assertIsNone(contact(player,peer))
         self.assertGreater(road.z,80.)
 
+    def test_aggressive_driver_prepares_pass_early_but_checks_fast_rear_traffic(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=((0.,0.),(0.,1200.))
+        ride.x,ride.z,ride.heading,ride.speed=1.8,140.,0.,24.
+        ride.toggle_autopilot()
+        ride.autopilot.limits=[36.]
+        sim=traffic.Traffic()
+        path=traffic.make_route(ride.shop_route,lane_count=2,motorway=True)
+        sim.network={7:path}
+        sim.by_cell={cell:[7] for cell in path[2]}
+        sim.bodies={0:Body(1.8,248.,0.,0.,17.,0.,1500.,2.3,.95)}
+        sim.choose_passing_lane(ride,0.,(),2.3)
+        self.assertFalse(ride.autopilot.passing)
+        ride.aggressive=True
+        sim.bodies[1]=Body(-1.8,110.,0.,0.,39.,0.,1500.,2.3,.95)
+        sim.choose_passing_lane(ride,0.,(),2.3)
+        self.assertFalse(ride.autopilot.passing)
+        del sim.bodies[1]
+        sim.choose_passing_lane(ride,0.,(),2.3)
+        self.assertTrue(ride.autopilot.passing)
+
+    def test_aggressive_driver_rolls_clear_red_only_and_never_bypasses_a_crossing(self):
+        from pnw.road_signals import RED,GREEN
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=((0.,0.),(0.,240.))
+        ride.x,ride.z,ride.heading,ride.speed=1.4,0.,0.,0.
+        ride.toggle_autopilot()
+        sim=traffic.Traffic()
+        sim.signals=[(0.,8.,0.,(RED,GREEN),0.)]
+        def limit(walkers=()):
+            return sim.driving_speed_limit(ride,0.,(),walkers=walkers)
+        self.assertEqual(limit(),0)
+        ride.aggressive=True
+        self.assertAlmostEqual(limit(),4.)
+        cross=Body(-51.,8.,math.pi/2,17.,0.,0.,1500.,2.3,.95)
+        sim.bodies[0]=cross
+        self.assertEqual(limit(),0)
+        sim.bodies.clear()
+        self.assertEqual(limit([Body(5.,8.,0.,0.,0.,0.,75.,.32,.32)]),0)
+        ride.wetness=.5
+        self.assertEqual(limit(),0)
+        ride.wetness=0.
+        sim.signals.append((0.,10.,0.,None,0.))
+        self.assertLess(limit(),4.)
+        sim.signals=[(0.,8.,0.,'meter',0.)]
+        self.assertEqual(limit(),0)
+
     def test_autopilot_waits_for_fast_passer_then_overtakes_and_returns(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

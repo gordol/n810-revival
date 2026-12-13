@@ -26,6 +26,47 @@ and other outings. Use `make gui` to open the full desktop. Both commands set up
 SDL2 and a local Python environment on the Mac. Apple Silicon uses the GPU for
 map and background effects by default. The 3D scene uses OpenGL.
 
+### Jobs, scanner and driving
+
+Regular play is family friendly by default. Press Escape or Start, or tap
+**Pause**. Use **Jobs** to pick an express delivery ($1,500 or $3,000) or a
+lighting repair ($2,000). Follow the name, bearing and distance. Park, get out,
+walk through the marked entrance and use **Counter**. A delivery to an outdoor
+counter can be completed beside it. For repairs, cycle pairs of lights until
+all three are green. Each location pays for one repair per session. Jobs use
+nearby mapped locations, so availability varies. The wallet lasts for this game.
+
+**Scanner** monitors simulated incidents and tow assignments on channel 01.
+Near a walking path, choose 02 to find a hiker or 03 to record Bigfoot knocks.
+Follow the signal on foot. For a recording, face the sound for three seconds.
+Return near your starting point with a clear signal to collect the reward.
+The scanner uses no real radio or live feed.
+
+In a car, **Driving controls → Fuel use** enables consumption for that vehicle.
+Stop within nine metres of a mapped pump and use **Refuel**. Fuel costs $4 per
+US gallon and the pump sells a partial fill if funds are short. Turn fuel use
+off to continue a trip with an empty tank.
+
+### Optional Mayhem mode
+
+Launch with the environment flag for this session. For example, run
+
+```sh
+POCKET_MAYHEM_MODE=1 make explore
+```
+
+* Look in **Jobs** near a bank with a walk-in lobby. Its vault challenge pays
+  $12,000 once per location. Use the counter to play the six-move light puzzle.
+* Take a car and open **Jobs** near mapped parking to find a chop shop buyer.
+  Damage reduces the offer. A different paint color adds $750. Stop at the
+  buyer, exit, stay beside the car and choose **Jobs → Hand over vehicle**.
+* Patrols respond where mapped units and routes are available. A buyer waits
+  during a pursuit. When the search countdown appears, staying hidden for
+  12 simulation seconds clears it. A repaint at **Auto shop** can end a search
+  early if the patrol did not see the car arrive.
+* **Driving controls → Driving style** lets the autopilot attempt earlier
+  passes and roll through some clear red lights. Normal remains the default.
+
 ### Talking to people on foot
 
 Face a nearby sidewalk pedestrian. When **Talk** appears, tap it, press
