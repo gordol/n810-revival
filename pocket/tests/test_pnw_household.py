@@ -46,6 +46,49 @@ class HomeTests(unittest.TestCase):
         m.selected_row=next(i for i,row in enumerate(lines) if label in row)
         m.menu_button(0)
 
+    def test_reduce_wallpaper_to_matching_accent_without_another_kit(self):
+        from pnw import decor
+        v=self.view
+        self.h.stock[life.INDEX['Midnight vine']]=1
+        v.change_car()
+        self.press('Decorate')
+        self.press('Living area')
+        self.press('Walls')
+        self.press('All walls · Midnight')
+        self.press('DIY')
+        self.press('Fit and finish')
+        self.assertEqual(self.h.count('Midnight vine'),0)
+        self.assertEqual(decor.chosen(v.career.edits[0],0,'Walls'),1)
+        self.press('Walls')
+        self.press('Accent · Fern')
+        self.assertIn('Buy',v.notebook.note)
+        self.press('Back')
+        self.press('Accent · Midnight')
+        self.press('DIY')
+        self.press('Fit and finish')
+        v.career.load(v,v.career.path)
+        self.assertEqual(decor.chosen(v.career.edits[0],0,'Walls'),9)
+        self.assertEqual(v.wallet,2500)
+        with self.assertRaises(ValueError):
+            edits.decode(edits.encode([edits.Edit('lot',0.,0.,0.,6,12<<40)]))
+
+    def test_accent_and_ceiling_paper_only_cover_selected_faces(self):
+        from pnw import decor
+        plain=edits.Edit('lot',0.,0.,0.,6,edits.ROOMS)
+        def paper_points(tile,style):
+            return [tuple(tile[i:i+3]) for i in range(0,len(tile),7)
+                    if abs(tile[i+6]-.299)<.0001 and round(tile[i+5]*16)==style]
+        lot=plain
+        for room in range(3):
+            lot=decor.preview(lot,room,'Walls',9+room)
+        tile=edits.mesh([lot],flat)
+        for style,depth in enumerate((2.83,-2.83,-.19),1):
+            points=paper_points(tile,style)
+            self.assertEqual({round(z,2) for x,y,z in points},{depth})
+        ceiling=decor.preview(plain,2,'Ceiling',2)
+        points=paper_points(edits.mesh([ceiling],flat),2)
+        self.assertEqual({round(y,2) for x,y,z in points},{8.43})
+
     def test_hardware_aisles_and_room_finishes(self):
         from pnw import decor
         v=self.view

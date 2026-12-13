@@ -8,12 +8,22 @@ FLOOR=(('Harbor check',110),('Fired rosette',160),('Honey oak',140))
 AISLES={'Paint':PAINT,'Wallpaper':PAPER,'Tile & flooring':FLOOR}
 HARDWARE=('Paint','Wallpaper','Tile & flooring','Home & garden')
 COLORS=((.48,.58,.60),(.11,.31,.32),(.71,.37,.26),(.44,.17,.25),(.88,.81,.67))
-SURFACES={'Walls':(0,15,PAPER+PAINT,95),'Ceiling':(4,3,PAPER,125),'Floor':(6,3,FLOOR,185)}
+# Wall IDs 1–8 keep existing saves. IDs 9–11 reuse the same rolls on one wall.
+ACCENT=8
+FEATURES=('fireplace','headboard','vanity')
+WALLS=PAPER+PAINT+PAPER
+SURFACES={'Walls':(0,15,WALLS,95),'Ceiling':(4,3,PAPER,125),'Floor':(6,3,FLOOR,185)}
 
 
 def chosen(lot,room,surface):
     shift,mask,_,_=SURFACES[surface]
     return (lot.key>>(40+room*8+shift))&mask
+
+
+def needs_kit(lot,room,surface,index):
+    if not index:return False
+    # Stripping back an existing installation leaves its feature wall intact.
+    return not (surface=='Walls' and index>ACCENT and chosen(lot,room,surface)==index-ACCENT)
 
 
 def preview(lot,room,surface,index):
@@ -31,7 +41,7 @@ def install(view,lot,room,surface,index,hire):
     if chosen(lot,room,surface)==index:return 'Already installed'
     cost=fee if hire and not view.career.open_mode else 0
     if view.wallet<cost:return f'Need ${cost} for labor'
-    if index and not view.career.open_mode:
+    if needs_kit(lot,room,surface,index) and not view.career.open_mode:
         product=INDEX[goods[index-1][0]]
         if not view.career.household.stock[product]:return 'Buy materials at a hardware store'
         view.career.household.stock[product]-=1
@@ -47,9 +57,12 @@ def install(view,lot,room,surface,index,hire):
 def surfaces(lot,point,quad,divided):
     # Coordinates on each face are in local metres. Adjacent wall sections
     # share a repeat, including across the lintel and sill of a window.
-    def wall(room,l,r,b,t,d,side=False):
+    def wall(room,l,r,b,t,d,side=False,feature=False):
         def p(a,y):return point(d,a,y) if side else point(a,d,y)
         style=chosen(lot,room,'Walls')
+        if style>ACCENT:
+            if not feature:return
+            style-=ACCENT
         if style>3:quad(p(l,b),p(r,b),p(r,t),p(l,t),COLORS[style-4])
         elif style:quad(p(l,b),p(r,b),p(r,t),p(l,t),(style,int(side),0),.299)
     def plane(room,l,r,a,b):
@@ -67,7 +80,7 @@ def surfaces(lot,point,quad,divided):
         l,r=sorted((1.24*sign,3.83*sign))
         plane(room,l,r,-2.84,-.12)
         wall(0,l,r,.43,3.43,-.048)
-        wall(room,l,r,.43,3.43,-.19)
+        wall(room,l,r,.43,3.43,-.19,feature=room==2)
         for face,zone in ((1.31,room),(1.17,0)):
             for a,b,h in ((-2.84,-2.25,.43),(-.70,-.19,.43),(-2.25,-.70,2.68)):
                 wall(zone,a,b,h,3.43,sign*face,True)

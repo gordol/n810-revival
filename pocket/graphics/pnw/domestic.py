@@ -291,15 +291,26 @@ class LifeMenu(HikeMenu):
                     if i and not lot.key&world_edits.ROOMS:break
                     yield name,'area',i
         elif self.page=='Surfaces':
-            for surface in decor.SURFACES:yield surface,'page',surface
+            for surface in decor.SURFACES:
+                label='Walls · accent or whole room' if surface=='Walls' else surface
+                yield label,'page',surface
         elif self.page in decor.SURFACES:
             lot=world_edits.inside(self.view.career.edits,*self.view.camera[:2])
             if lot:
                 current=decor.chosen(lot,self.area,self.page)
                 products=decor.SURFACES[self.page][2]
-                for i,(name,cost) in enumerate((('Original',0),*products)):
-                    status='Installed' if i==current else 'Available' if not i or self.view.career.open_mode else f'Pack {h.count(name)}'
-                    yield f'{name:<18} {status}','sample',(lot,self.page,i)
+                # Offer a single wall first. Product IDs stay in save order.
+                order=range(1,len(products)+1)
+                if self.page=='Walls':order=(*range(decor.ACCENT+1,len(products)+1),*range(1,decor.ACCENT+1))
+                for i in (0,*order):
+                    name=products[i-1][0] if i else 'Original'
+                    label=name
+                    if self.page=='Walls' and (0<i<=len(decor.PAPER) or i>decor.ACCENT):
+                        label=('Accent · ' if i>decor.ACCENT else 'All walls · ')+name
+                    if i==current:status='Installed'
+                    elif self.view.career.open_mode or not decor.needs_kit(lot,self.area,self.page,i):status='Available'
+                    else:status=f'Pack {h.count(name)}'
+                    yield f'{label:<26} {status}','sample',(lot,self.page,i)
         elif self.page=='Sample':pass
         elif self.page=='Install':
             _,surface,index=self.selection
@@ -414,7 +425,8 @@ class LifeMenu(HikeMenu):
             self.selection=value
             lot,surface,index=value
             if decor.chosen(lot,self.area,surface)==index:self.note='Already installed'
-            elif index and not v.career.open_mode and not h.count(decor.SURFACES[surface][2][index-1][0]):
+            elif (not v.career.open_mode and decor.needs_kit(lot,self.area,surface,index)
+                  and not h.count(decor.SURFACES[surface][2][index-1][0])):
                 self.note='Buy at a hardware store · one kit per surface'
                 self.page='Sample'
             else:self.page='Install'
@@ -522,9 +534,11 @@ class LifeMenu(HikeMenu):
         if h.order>=0:hint='Serve at home · '+RECIPES[h.order][0]
         if self.page=='Decorate':hint='Get supplies at a hardware or paint store'
         if self.page in decor.SURFACES or self.page=='Surfaces':hint=decor.ROOM_NAMES[self.area]+' · one kit per surface'
+        if self.page=='Walls':hint='Accent · '+decor.FEATURES[self.area]+' wall only'
         if self.page in ('Install','DIY','Sample'):
             _,surface,index=self.selection
             label=decor.SURFACES[surface][2][index-1][0] if index else 'Original'
+            if surface=='Walls' and index>decor.ACCENT:surface=decor.FEATURES[self.area]+' wall'
             hint=f'{decor.ROOM_NAMES[self.area]} · {surface} · {label}'
         if self.page=='Finishes' and self.view.career.open_mode:hint='Open mode · changes are free'
         if self.page=='Furnish':hint='Buy at a home store · face the placement spot'

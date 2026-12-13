@@ -57,13 +57,16 @@ def encode(items):
 def decode(value):
     if not isinstance(value,str) or not value.startswith('W1') or len(value)>2+LIMIT*25:
         raise ValueError('Invalid world edits')
+    from pnw.decor import WALLS
     data=b85decode(value[2:])
     if len(data)%RECORD.size:raise ValueError('Partial edit')
     items=[]
     for i,n,x,z,yaw,key in RECORD.iter_unpack(data):
         if i>=len(KINDS) or abs(yaw)>31416 or max(abs(x),abs(z))>300000000:
             raise ValueError('Invalid location')
-        if n>(6 if i==0 else 1 if KINDS[i]=='repair' else 0) or (i==0 and (any((key>>shift)&15>8 for shift in (40,48,56)) or key&CROP_MASK and not key&FARM)):
+        if i==0 and (any(((key>>shift)&15)>len(WALLS) for shift in (40,48,56)) or key&CROP_MASK and not key&FARM):
+            raise ValueError('Invalid lot finish')
+        if n>(6 if i==0 else 1 if KINDS[i]=='repair' else 0):
             raise ValueError('Invalid build stage')
         items.append(Edit(KINDS[i],x/10,z/10,yaw/10000,n,key))
     if encode(items)!=value:raise ValueError('Noncanonical edits')
@@ -466,14 +469,14 @@ def draw(o,ground,face,opened=True,meal=None):
                         quad(lining(l,y),lining(r,y),lining(r,y+height),lining(l,y+height),plaster)
                         d=end*(2.83 if front else 3.82)
                         b,t=max(.41,y),min(3.43,y+height)
-                        if not o.key&ROOMS:finish(0,l,r,b,t,d,not front)
+                        if not o.key&ROOMS:finish(0,l,r,b,t,d,not front,feature=front and end>0)
                         elif front:
                             room=0 if end>0 else 1 if u<0 else 2
                             if room and l<1.24 and r> -1.24:
                                 finish(0,max(l,-1.24),min(r,1.24),b,t,d)
                                 if u<0:r=min(r,-1.24)
                                 else:l=max(l,1.24)
-                            if l<r:finish(room,l,r,b,t,d)
+                            if l<r:finish(room,l,r,b,t,d,feature=end>0 or room==1)
                         else:
                             if l<-.12:finish(1 if end<0 else 2,l,min(r,-.12),b,t,d,True)
                             if r>-.12:finish(0,max(l,-.12),r,b,t,d,True)
