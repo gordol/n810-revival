@@ -1030,6 +1030,9 @@ class Neighborhood:
             nearby=cells if flight_local else []
         from pnw.waterways import draw_channel
         wet=set()
+        from pnw import valley_link
+        if flight_local is None:
+            valley_link.draw(cell,ground,face,wet)
         for tx,tz in sorted(nearby,key=lambda ij:math.dist(ij,cell[:2])):
             for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='waterway'",(tx,tz)):
                 if len(mesh)//7>=18000:break
@@ -1194,6 +1197,8 @@ class Neighborhood:
                     points=[(tx*512+(i%8)*64+32,tz*512+(i//8)*64+32) for i in range(64) if tile[2*i+1]==10]
                 else:
                     points=worldcover.trees(canopy_folder,tx,tz)
+            if not points and not packed and not any(tile[1::2]):
+                points=valley_link.forest(tx,tz)
             if points:woodland[tx,tz]=points
         weights={cell_key:4 if cell_key in nearby else 1 for cell_key in woodland}
         total=sum(weights.values())
@@ -1508,7 +1513,7 @@ class Neighborhood:
                             from dataclasses import replace
                             self.room=replace(self.room,lounge=top-3.6)
                             self.room.render_lounge(face)
-                            upper=self.room.lounge
+                            upper=self.room.lounge-(3.6 if self.room.gallery() else 0.)
                         hi=(u[0],upper,u[1]);far=(v[0],upper,v[1])
                         if i==1 and upper<=max(low[1],end[1]):continue
                         building_styles.wall_face(low,end,hi,far,tone,material,courses,face)

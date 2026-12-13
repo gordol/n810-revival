@@ -1,10 +1,11 @@
 """Counter menus and a single active local delivery for the current game."""
 import math
 from pnw.hiking import HikeMenu
+from pnw.domestic import LifeMenu,SHOPS
 from pnw.river_overlay import hit
 
-MENUS={'cafe':(('Coffee',3),('Pastry',4)), 'restaurant':(('Lunch special',12),('Soup and bread',7)),
-       'bakery':(('Fresh bread',5),('Pastry',4)), 'bar':(('Fish and chips',12),('Ginger beer',4)),
+MENUS={'cafe':(('Coffee',3),('Pastry',4)), 'restaurant':(('Lunch special',12),('Seattle dog',6),('Soup and bread',7)),
+       'bakery':(('Fresh bread',5),('Pastry',4)), 'bar':(('Fish and chips',12),('Rainier',5),('Ginger beer',4)),
        'brewery':(('Pretzel',5),('Ginger beer',4)), 'market':(('Fresh fruit',2),('Deli sandwich',6),('Trail mix',3)),
        'fuel':(('Travel mug refill',2),('Trail mix',3)), 'travel_center':(('Hot coffee',2),('Breakfast wrap',6)),
        'cinema':(('Popcorn',4),)}
@@ -60,7 +61,11 @@ class CounterMenu(HikeMenu):
         v=self.view
         if self.board:return self.board.rows()
         rows=[f'{self.room.name} · ${v.wallet}',*self.items]
-        if getattr(self.room,'lounge',None) is not None:rows.append('Lift to sky lounge')
+        if getattr(self.room,'lounge',None) is not None:
+            rows.append('Lift to sky lounge')
+            if self.room.gallery():rows.append('Lift to gallery · stairs to lounge')
+        if self.room.kind in SHOPS:rows.append(SHOPS[self.room.kind])
+        if self.room.kind=='climbing':rows.append('Climb the wall')
         if self.room.kind=='arcade':rows.append('Play Switchyard')
         if self.room.kind in ('dmv','garage','dealer'):
             rows.append('Car lot' if self.room.kind=='dealer' else 'Garage')
@@ -122,9 +127,18 @@ class CounterMenu(HikeMenu):
         rows=self.lines(80)
         if not 0<index<len(rows):return True
         label=rows[index];v=self.view
-        if not self.board and label=='Lift to sky lounge':
-            v.use_lift(self.room)
+        if not self.board and label==SHOPS.get(self.room.kind):
+            v.notebook=LifeMenu(v,self.room)
+            return True
+        if not self.board and label.startswith('Lift to '):
+            v.use_lift(self.room,gallery=label.startswith('Lift to gallery'))
             return False
+        if not self.board and label=='Climb the wall':
+            from pnw.bouldering import Climb
+            v.notebook=None
+            v.pause_game()
+            v.notebook.game=Climb(v,self.room)
+            return True
         if not self.board and label=='Play Switchyard':
             from pnw.pocket_arcade import Switchyard
             v.notebook=None

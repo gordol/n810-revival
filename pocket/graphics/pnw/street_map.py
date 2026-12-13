@@ -37,6 +37,8 @@ def neighborhood(tile_x,tile_z):
     distance,name=min(((math.dist(here,pt),name) for name,kind,pt in localities()
                        if kind in ('city','town','village')),default=(math.inf,''))
     if distance<5000:return 'Near '+name
+    from pnw.valley_link import local
+    if max(map(abs,local(*here)))<=1024:return 'Ohanapecosh'
     from pnw.destination_search import routing_pack
     pack=routing_pack()
     if pack.parent.parent.name=='regions':

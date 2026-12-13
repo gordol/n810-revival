@@ -19,6 +19,8 @@ from bake_walkways import sidewalk_quads,row_trees
 def place_type(props):
     if props.get('amenity')=='fuel':return 'amenity=fuel'
     if props.get('highway')=='services':return 'highway=services'
+    if props.get('sport')=='climbing' and props.get('leisure') in ('fitness_centre','sports_centre'):
+        return 'sport=climbing'
     for key in ('shop','amenity','tourism','office','craft','leisure','public_transport'):
         if props.get(key):
             return key+'='+str(props[key])

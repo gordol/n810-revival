@@ -87,12 +87,15 @@ static GLuint rainier_program(void){
   "vec3 miss=d-ray*t;float width=.16+.044*t;"
   "vec3 q=miss*vec3(1.,.23,1.)/width;float blur=1.+dot(q,q);"
   "return 1./(blur*blur*(1.+.0015*t*t));}"
-  "vec3 streetLight(vec3 surfaceColor,vec3 mirror,float wet){vec3 light=vec3(0.),shine=vec3(0.);for(int i=0;i<8;i++){if(i>=streetLampCount)break;"
+  "vec3 streetLight(vec3 surfaceColor,vec3 mirror,float wet){vec3 fire=vec3(0.),light=vec3(0.),shine=vec3(0.);for(int i=0;i<8;i++){if(i>=streetLampCount)break;"
   "vec4 lamp=streetLamps[i];vec3 d=(lamp.xyz-waterEye)-relativePos;float height=abs(lamp.w);"
+  /* Height zero reserves a warm omnidirectional light for the indoor hearth. */
+  "if(height==0.){float r2=dot(d,d);float pulse=.88+.08*sin(waterTime*7.)+.12*noise(vec2(waterTime*10.,3.));"
+  "fire=surfaceColor*vec3(1.,.42,.12)*pulse*(1.-smoothstep(3.,20.,r2))*2.2/(1.+.95*r2);continue;}"
   "if(d.y<0. || d.y>height+1.2)continue;float pool=1.-smoothstep(.12,1.,length(d.xz)/max(1.,d.y*1.8));"
   "vec3 hue=lamp.w>0.?vec3(1.,.63,.30):vec3(.88,.92,1.);"
   "light+=pool*pool*hue;if(wet>0.)shine+=hue*streak(d,mirror);}"
-  "return (surfaceColor*min(light,vec3(1.))+wet*shine)*(1.-smoothstep(.32,.64,daylight));}"
+  "return fire+(surfaceColor*min(light,vec3(1.))+wet*shine)*(1.-smoothstep(.32,.64,daylight));}"
   "uniform int headlampCount;uniform vec4 headlights[8];"
   "vec3 roadLight(vec3 surfaceColor,vec3 mirror,float wet){float light=0.,shine=0.;for(int i=0;i<4;i++){if(i>=headlampCount)break;"
   "vec4 source=headlights[2*i],aim=headlights[2*i+1];vec3 d=relativePos-(source.xyz-waterEye);"
@@ -429,6 +432,24 @@ static GLuint rainier_program(void){
   "float churn=exp(-crosswake*.42)*exp(-max(astern,0.)*.08);"
   "float foam=trail*(.40*exp(-ridge*ridge)+.53*churn)*wakeGain;"
   "col=mix(col,vec3(.76,.85,.83),foam*(.45+.55*noise(pos.xz*.85+waterTime*.65)));}}"
+  /* Glazing. Keep the real view through the window and add a grazing
+   * reflection of the procedural sky. The glass draw never writes depth. */
+  "if(regional==2 && animal==0 && abs(tint.a-.298)<.0001){"
+  "vec3 n=normalize(cross(dFdx(relativePos),dFdy(relativePos)));"
+  "vec3 ray=normalize(relativePos);vec3 r=reflect(ray,n);"
+  "float edge=pow(1.-clamp(abs(dot(n,ray)),0.,1.),4.);"
+  "vec3 env=richLight!=0?skyColor(r):horizon();"
+  "gl_FragColor=vec4(mix(tint.rgb*(.32+.68*daylight),env,.72),.13+.57*edge);return;}"
+  "if(regional==2 && animal==0 && abs(tint.a-.297)<.0001){"
+  /* Firebox coordinates travel with the house, even across terrain rebases. */
+  "float t=waterTime,x=tint.r*2.-1.,h=tint.g;"
+  "float u=x+h*(.13*sin(9.*h-t*5.)+.105*sin(t*7.+8.*x));"
+  "float f=noise(vec2(5.*u,3.*h-t*3.))+.32*noise(vec2(12.*u,7.*h-t*5.));"
+  "float heat=(1.-u*u)*(.36+.64*f)-h-.12;"
+  "float sparks=step(.94,noise(vec2(36.*x,26.*h-t*11.)));"
+  "if(heat<0. && sparks==0.)discard;"
+  "vec3 ember=mix(vec3(1.,.19,.025),vec3(1.,.79,.21),smoothstep(0.,.32,heat));"
+  "gl_FragColor=vec4(mix(ember,vec3(1.,.97,.72),smoothstep(.32,.64,heat)),1.);return;}"
   /* Front Street holiday bulbs. */
   "if(regional==2 && animal==0 && abs(tint.a-.291)<.0001){if(season!=2)discard;"
   "float fog=1.-exp(-distanceToEye*hazeDensity);gl_FragColor=vec4(mix(tint.rgb*(1.-.22*daylight),horizon(),fog),1.);return;}"
@@ -1134,8 +1155,11 @@ int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,con
   glBufferData(GL_ARRAY_BUFFER,bytes,mesh,GL_STATIC_DRAW);
   glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&allocated);
   if(allocated!=bytes){glBindBuffer(GL_ARRAY_BUFFER,0);return SDL_SetError("Could not allocate regional tile buffer");}
+  /* A tile can end in a small batch of glass triangles. */
+  tile->panes=0;
+  while(count && mesh[(count-1)*7+6]==.298f){count-=3;tile->panes+=3;}
   river_bounds_build(&tile->bounds,mesh,count);
-  tile->extent=river_vertex_bounds(mesh,count);tile->count=count;
+  tile->extent=river_vertex_bounds(mesh,count+tile->panes);tile->count=count;
  }
  s->city_draw_count=0;
  for(unsigned slot=0;slot<capacity;slot++)if(visible[slot])s->city_draw_slots[s->city_draw_count++]=slot;
@@ -2222,7 +2246,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   beacon[3]=(car[5]<.5f?1.f:-1.f)*(1.f-.65f*daylight)*fminf(1.f,(90.f-range)/20.f);
  }
  glUniform4fv(glGetUniformLocation(s->rainier_program,"beacon"),1,beacon);
- glUniform1i(glGetUniformLocation(s->rainier_program,"streetLampCount"),daylight>=.64f?0:s->street_lamp_count);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"streetLampCount"),s->street_lamp_count);
  if(s->street_lamp_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"streetLamps[0]"),s->street_lamp_count,&s->street_lamps[0][0]);
  glUniform1i(glGetUniformLocation(s->rainier_program,"headlampCount"),s->headlamp_count);
  if(s->headlamp_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"headlights[0]"),2*s->headlamp_count,&s->headlamps[0][0]);
@@ -2476,6 +2500,16 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glEnd();
  glDepthMask(GL_TRUE);
  glDepthRange(0.,.99998);glUniform1i(sky_pass,0);
+ for(unsigned i=0;i<s->city_draw_count;i++){
+  struct city_tile *tile=&s->city_tiles[s->city_draw_slots[i]];
+  if(!tile->panes || river_outside_view(&frustum,&tile->extent,0))continue;
+  glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
+  glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
+  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
+  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
+  glDrawArrays(GL_TRIANGLES,tile->count,tile->panes);
+  glDepthMask(GL_TRUE);glDisable(GL_BLEND);
+ }
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  if(high){
   glUseProgram(0);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);

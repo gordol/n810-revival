@@ -25,6 +25,46 @@ class Room:
         v=-self.nx*dx-self.nz*dz
         return self.point(max(.38-self.width,min(self.width-.38,u)),max(.48,min(3.1,v)))
 
+    def has_aisles(self):
+        return self.width>=3.05 and self.kind in ('market','fuel','travel_center','pet','hardware')
+
+    def shelf(self,x,z):
+        # Walk up to the inner or outer face of either numbered gondola.
+        if not self.has_aisles() or self.kind not in ('market','fuel','travel_center'):return
+        dx,dz=x-self.x,z-self.z
+        u=-self.nz*dx+self.nx*dz
+        d=-self.nx*dx-self.nz*dz
+        if .56<=abs(u)<=2.52 and 1.03<=d<=2.78:
+            return (0 if u<0 else 2)+int(abs(u)>1.52)
+
+    def aisle_clearance(self,x,z):
+        if not self.has_aisles():return x,z
+        dx,dz=x-self.x,z-self.z
+        u=-self.nz*dx+self.nx*dz
+        d=-self.nx*dx-self.nz*dz
+        if .95<d<2.86 and .96<abs(u)<2.08:
+            step,edge=min((abs(delta),pos) for pos,delta in ((.96,.96-abs(u)),(2.08,2.08-abs(u))))
+            if min(d-.95,2.86-d)<step:return self.point(u,.95 if d<1.9 else 2.86)
+            return self.point(math.copysign(edge,u),d)
+        return x,z
+
+    def gallery(self):
+        return self.lounge is not None and self.width>=3.85
+
+    def upper_move(self,x,z,previous,drop):
+        if not self.gallery():return *self.constrain(x,z),0.
+        # The rear 1.5 m is a stairwell. Access only at the landing on
+        # the right upstairs, or the left downstairs. Keep the rail solid.
+        dx,dz=x-self.x,z-self.z
+        u=max(.38-self.width,min(self.width-.38,-self.nz*dx+self.nx*dz))
+        d=max(.48,min(3.86,-self.nx*dx-self.nz*dz))
+        was_back=previous and -(previous[0]-self.x)*self.nx-(previous[1]-self.z)*self.nz>=2.6
+        if was_back:
+            if abs(u)<2.8:d=max(d,2.75)
+        elif d>=2.36 and (u<2.8 if drop==0 else u>-2.8):d=2.36
+        if d>=2.6:drop=max(0,min(20,math.floor((2.8-u)/.28)))*.18
+        return *self.point(u,d),drop
+
     def render_lounge(self,face):
         w=self.width
         def panel(corners,color,material=0.):
@@ -41,18 +81,56 @@ class Room:
         stone=(.63,.59,.52)
         for side in (-w,w):
             panel(((side,0,0),(side,0,4.2),(side,3.6,4.2),(side,3.6,0)),stone)
-        for j in range(14):
+        gallery=self.gallery()
+        for j in range(9 if gallery else 14):
             flat(-w,w,.3*j,.3*j+.3,0,(.48+(j%3)*.03,.32,.20))
+        if gallery:
+            for side in (-w,w):
+                panel(((side,-3.6,0),(side,-3.6,4.2),(side,0,4.2),(side,0,0)),stone)
+            flat(-w,w,0,4.2,-3.6,(.29,.36,.34))
+            flat(2.8,w,2.7,4.2,0,stone)
+            flat(-w,-2.8,2.7,4.2,0,stone)
+            across(-w,w,-3.6,0,4.2,bronze)
+            across(-w,w,-3.6,-2.82,0,stone)
+            across(-w,w,-.45,0,0,bronze)
+            for u in (-w+.05,-w*.55,0,w*.55,w-.05):
+                across(u-.05,u+.05,-2.83,-.43,0,bronze)
+            # Treads, risers, edge nosings, sloped handrail and upper balustrade.
+            for j in range(20):
+                a=-2.8+j*.28
+                h=-3.6+(j+1)*.18
+                flat(a,a+.28,2.7,4.2,h,stone)
+                flat(a,a+.04,2.7,4.2,h+.008,(.96,.76,.38))
+                panel(((a,h-.18,2.7),(a,h-.18,4.2),(a,h,4.2),(a,h,2.7)),bronze)
+                if j%2==0:
+                    across(a,a+.036,h,h+.94,2.71,bronze)
+                    across(a,a+.036,0,1.,2.61,bronze)
+            panel(((-2.8,-2.56,2.72),(-2.8,-2.48,2.72),(2.8,1.12,2.72),(2.8,1.04,2.72)),bronze)
+            across(-w,2.8,.94,1.02,2.61,bronze)
+            across(-2.8,w,-3.6,-2.69,2.6,(.31,.23,.17))
+            for j in range(5):
+                a=-2.45+1.08*j
+                across(a,a+.81,-2.6,-1.51,2.61,bronze)
+                across(a+.06,a+.75,-2.54,-1.57,2.60,(.16,.29+j*.046,.32))
+                across(a+.06,a+.75,-2.54,-2.12+.05*(j%3),2.58,(.39,.55,.45))
+                across(a+.1,a+.7,-2.79,-2.71,2.57,(.94,.85,.63))
+            flat(-w+.22,w-.22,1.4,1.55,-.05,(.95,.8,.51),.293)
         flat(-w,w,0,4.2,3.55,(.84,.82,.73))
         flat(-w+.25,w-.25,1.7,1.85,3.54,(1.,.83,.54),.293)
         across(-w,w,0,3.6,4.2,bronze)
-        across(-.72,.72,0,2.54,4.18,(.48,.46,.41))
-        across(-.032,.032,0,2.54,4.16,bronze)
-        across(-.2,.2,2.65,2.79,4.16,(1.,.71,.34),.293)
-        for a,b in ((-w,-.88),(.88,w)):
-            across(a,b,0,.46,3.5,bronze)
-            flat(a,b,3.5,4.2,.46,(.17,.35,.32))
-            across(a,b,.46,.91,4.1,(.14,.29,.26))
+        if gallery:
+            side=-w+.04
+            for bottom in (0,-3.6):
+                panel(((side,bottom,.74),(side,bottom,2.28),(side,bottom+2.54,2.28),(side,bottom+2.54,.74)),(.48,.46,.41))
+                panel(((side+.01,bottom,1.49),(side+.01,bottom,1.53),(side+.01,bottom+2.54,1.53),(side+.01,bottom+2.54,1.49)),bronze)
+        else:
+            across(-.72,.72,0,2.54,4.18,(.48,.46,.41))
+            across(-.032,.032,0,2.54,4.16,bronze)
+            across(-.2,.2,2.65,2.79,4.16,(1.,.71,.34),.293)
+            for a,b in ((-w,-.88),(.88,w)):
+                across(a,b,0,.46,3.5,bronze)
+                flat(a,b,3.5,4.2,.46,(.17,.35,.32))
+                across(a,b,.46,.91,4.1,(.14,.29,.26))
         across(-w,w,0,.63,0,stone)
         flat(-w,w,0,.21,.63,bronze)
         across(-w,w,3.,3.6,0,bronze)
@@ -124,7 +202,17 @@ class Room:
         lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
         wall(-w+.15,w-.15,0,1.05,3.48,(.43,.44,.41))
         panel(((-w+.15,1.05,3.48),(w-.15,1.05,3.48),(w-.15,1.05,4.16),(-w+.15,1.05,4.16)),(.65,.64,.58))
-        if self.kind=='arcade':
+        if self.kind=='climbing':
+            from pnw.bouldering import COLS,holds
+            wall(-w,w,1.06,3.23,4.15,(.18,.26,.28))
+            for j,row in enumerate(holds(round(self.x+self.z))):
+                for i in row:
+                    u=w*((2*i+1)/COLS-1)
+                    y=1.27+j*.29
+                    tone=((.95,.54,.14),(.27,.77,.59),(.86,.33,.24))[(i+j)%3]
+                    panel(((u-.1,y,4.14),(u+.095,y-.04,4.14),(u+.07,y+.08,4.),(u-.05,y+.085,4.)),tone)
+                    panel(((u-.05,y+.085,4.),(u+.07,y+.08,4.),(u+.08,y+.14,4.14),(u-.09,y+.13,4.14)),tone)
+        elif self.kind=='arcade':
             wall(-w,w,1.1,3.2,4.17,(.08,.12,.23))
             lettering('SWITCHYARD',-w+.24,2.65,4.12,.38,panel,(.31,.93,.79),board_width=2*w-.48)
             for i in range(-1,2):
@@ -241,7 +329,7 @@ class Room:
             elif self.kind=='museum':
                 wall(-.48,.48,0,.96,2.35,(.56,.54,.48))
                 wall(-.25,.25,.96,1.68,2.48,(.57,.39,.23))
-        elif self.kind in ('market','hardware','retail','health','garden','fuel','travel_center'):
+        elif self.kind in ('pet','shelter','market','outdoor','hardware','retail','health','garden','fuel','travel_center'):
             colors=((.66,.25,.17),(.85,.68,.25),(.36,.49,.28),(.38,.49,.56),(.72,.55,.37))
             def carton(l,r,b,t,d,color):
                 wall(l,r,b,t,d,color)
@@ -254,6 +342,28 @@ class Room:
                 for i in range(count):
                     l=-w+.30+i*.34
                     carton(l,l+.25,h+.09,h+.28+.045*(i%3),3.94,colors[(i//3+round(h*4))%len(colors)])
+            if self.has_aisles():
+                for sign in (-1,1):
+                    u=1.52*sign
+                    wall(u-.27,u+.27,.04,1.44,1.23,(.23,.35,.34))
+                    wall(u-.27,u+.27,.04,1.44,2.58,(.23,.35,.34))
+                    wall(u-.27,u+.27,1.46,1.8,1.23,(.12,.27,.26))
+                    lettering('01' if sign<0 else '02',u-.21,1.52,1.21,.21,panel,(1.,.9,.61),board_width=.42)
+                    for level in range(5):
+                        h=.13+.32*level
+                        panel(((u-.27,h,1.22),(u+.27,h,1.22),(u+.27,h,2.59),(u-.27,h,2.59)),(.65,.63,.56))
+                        for side in (-1,1):
+                            a=u+.265*side
+                            panel(((a,h,1.22),(a,h,2.59),(a,h-.045,2.59),(a,h-.045,1.22)),(.82,.78,.67))
+                            if level==4:continue
+                            for j in range(6):
+                                d=1.25+j*.22
+                                t=h+.21+.03*((level+j)%3)
+                                color=colors[(j//2+level+sign)%5]
+                                panel(((a,h,d),(a,h,d+.19),(a,t,d+.19),(a,t,d)),color)
+                                panel(((a,t,d),(a,t,d+.19),(u,t,d+.19),(u,t,d)),color)
+                                b=a+.003*side
+                                panel(((b,h+.09,d),(b,h+.09,d+.19),(b,h+.13,d+.19),(b,h+.13,d)),(.95,.86,.62))
             if self.kind in ('market','fuel','travel_center'):
                 # Register, checkout belt and a lit refrigerated case against
                 # the side wall, clear of the central entry and customer path.
@@ -282,6 +392,7 @@ class Room:
         length=2*max(.16,min(1.25,self.width-.65)-radius)
         offset=(round(self.x)+round(self.z))%97
         depth,side,turn,phase,identity=stroll(self.name,index,age+offset,length)
+        if self.has_aisles() and not outside:side=max(-.87,min(.87,side))
         x,z=self.point(side,depth+(-1.65 if outside else 2.45))
         yaw=math.degrees(math.atan2(-self.nz,self.nx)-turn)
         return (0,x,ground(x,z),z,yaw,phase,identity)

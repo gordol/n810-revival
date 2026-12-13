@@ -1215,7 +1215,7 @@ class ExploreMenu(HikeMenu):
                     'Vegetation regions: US EPA Level III (2015)','','Back')
         if v.party:return ('Explore','Local trails and activities','Credits','Back')
         if self.group:return (self.group,'',*self.groups[self.group],'','Back',v.travel_error[:width])
-        return ('Explore','',*self.groups,'Credits','','Return to Ohanapecosh' if v.regional else 'Back',v.travel_error[:width])
+        return ('Explore','',*self.groups,'Pocket field radio','Ohanapecosh regional trails','Credits','','Return to Ohanapecosh' if v.regional else 'Back',v.travel_error[:width])
 
     def tap_xy(self,x,y):
         v=self.view
@@ -1238,6 +1238,10 @@ class ExploreMenu(HikeMenu):
             elif available and v.road and not ferries.SERVICES[key].accepts(v.road):
                 v.travel_error='This passenger service accepts walkers and bicycles.'
             else:v.start_outing(key)
+        elif label=='Pocket field radio':
+            from pnw.field_trips import FieldRadio
+            v.notebook=FieldRadio(v)
+        elif label=='Ohanapecosh regional trails':v.regional_trails()
         elif label=='Local trails and activities':
             if v.outing:v.return_to_valley()
             v.notebook=HikeMenu(v)

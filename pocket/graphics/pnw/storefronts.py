@@ -9,6 +9,11 @@ def style(category):
     key,_,value=category.partition('=')
     if category=='leisure=amusement_arcade':return 'arcade'
     if key=='motor':return value
+    if category=='sport=climbing':return 'climbing'
+    if category in ('shop=outdoor','shop=camping'):return 'outdoor'
+    if category=='shop=pet':return 'pet'
+    if category=='amenity=animal_shelter':return 'shelter'
+    if category=='shop=furniture':return 'hardware'
     if category=='shop=car':return 'dealer'
     if category=='amenity=fuel':return 'fuel'
     if category=='highway=services':return 'travel_center'
@@ -92,7 +97,7 @@ class Frontages:
             nx,nz=direction*dz,-direction*dx
             for index,(t,name,kind,cuisine,brand) in enumerate(sorted(shops)):
                 span=length/len(shops)
-                width=min(4.8,span*.46)
+                width=min(7.2 if kind in ('market','hardware') else 4.8,span*.46)
                 if width<1.35:continue
                 t=max(span*index+width,min(t,span*(index+1)-width))
                 x,z=a[0]+dx*t,a[1]+dz*t
@@ -128,7 +133,7 @@ CHAIN_COLORS={
 
 
 def fascia(kind,name):
-    tones={'arcade':(.1,.22,.37),'dmv':(.06,.29,.35),'driver':(.11,.27,.41),'dealer':(.55,.11,.08),'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
+    tones={'climbing':(.11,.33,.36),'outdoor':(.18,.32,.21),'pet':(.15,.42,.42),'shelter':(.39,.26,.15),'arcade':(.1,.22,.37),'dmv':(.06,.29,.35),'driver':(.11,.27,.41),'dealer':(.55,.11,.08),'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
            'fire_station':(.52,.13,.10),'police':(.12,.22,.31),'office':(.24,.30,.34),'museum':(.30,.32,.34),'gallery':(.40,.39,.36),'cinema':(.50,.14,.18),'restaurant':(.48,.24,.14),'bar':(.17,.28,.21),'bakery':(.51,.32,.18),'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
            'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),

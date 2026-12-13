@@ -4,14 +4,20 @@ from base64 import b85decode,b85encode
 from dataclasses import dataclass,replace
 import math
 import struct
+import time
 
 # Append only. Coordinates are signed decimetres in the regional projection.
-KINDS=('lot','bench','planter','fence','fir','lamp','arcade','repair','sofa','table','shelf','bed')
+KINDS=('lot','bench','planter','fence','fir','lamp','arcade','repair','sofa','table','shelf','bed','carport','garage','path','hedge','camp')
 RECORD=struct.Struct('<BBiihQ')
 LIMIT=256
 STAGES=('deed','grade','utilities','foundation','walls','roof','finish')
 COSTS=(8500,800,1500,2300,3200,2500,1800)
-PRICES=dict(bench=95,planter=40,fence=65,fir=75,lamp=150,arcade=750,sofa=380,table=130,shelf=110,bed=420)
+PRICES=dict(bench=95,planter=40,fence=65,fir=75,lamp=150,arcade=750,sofa=380,table=130,shelf=110,bed=420,carport=1400,garage=5800,path=45,hedge=65)
+OUTBUILDINGS=('carport','garage')
+# Low two bits hold the siding color. Existing W1 lots retain their appearance.
+VERTICAL,HEARTH,PORCH,ROOMS,SPENT,FARM=4,8,16,32,64,128
+CROP_TIME=180  # Real seconds, including time away from the game.
+UPGRADES={'siding':(VERTICAL,350),'fireplace':(HEARTH,0),'porch':(PORCH,550),'rooms':(ROOMS,900)}
 FINISHES=('cedar','sage','blue','brick')
 COLORS=((.58,.33,.18),(.37,.51,.39),(.23,.39,.49),(.53,.265,.17))
 
@@ -54,7 +60,7 @@ def decode(value):
     for i,n,x,z,yaw,key in RECORD.iter_unpack(data):
         if i>=len(KINDS) or abs(yaw)>31416 or max(abs(x),abs(z))>300000000:
             raise ValueError('Invalid location')
-        if n>(6 if i==0 else 1 if KINDS[i]=='repair' else 0) or (i==0 and key>=len(COLORS)):
+        if n>(6 if i==0 else 1 if KINDS[i]=='repair' else 0) or (i==0 and (key>=1<<40 or key>=256 and not key&FARM)):
             raise ValueError('Invalid build stage')
         items.append(Edit(KINDS[i],x/10,z/10,yaw/10000,n,key))
     if encode(items)!=value:raise ValueError('Noncanonical edits')
@@ -69,24 +75,32 @@ def closest(items,x,z,kinds,radius):
 def site_clear(view,obj):
     from pnw import carriageways,inland_water,regional_scenery
     lot=obj.kind=='lot'
-    r=6. if lot else 1.45
+    r=6. if lot else 4. if obj.kind in OUTBUILDINGS else 1.45
     x,z=obj.x,obj.z
     for o in view.career.edits:
+        if o.kind=='lot' and not lot and obj.kind in ('path','hedge','fence','lamp','planter') and o.stage==6:
+            u,v=o.local(x,z)
+            # Treat the grade as a square, so a path can meet the edge.
+            if max(abs(u),abs(v))>=6.36:continue
         if o.kind=='lot' and not lot and o.distance(x,z)<7.5:
-            if o.stage!=6 or obj.kind in ('fir','lamp','fence'):return False
+            if o.stage!=6 or obj.kind not in ('bed','table','sofa','shelf','arcade','bench','planter'):return False
             u,v=o.local(x,z)
             # Reserve an aisle from the entry. Keep the rotated prop inside the walls.
-            if not (1.4<abs(u)<2.45 and abs(v)<1.55):return False
+            if o.key&ROOMS or not (1.4<abs(u)<2.45 and -.95<v<.58):return False
             continue
-        if o.distance(x,z)<r+(6 if o.kind=='lot' else 1.45):return False
+        if obj.kind==o.kind and obj.kind in ('path','hedge','fence'):
+            if o.distance(x,z)<{'path':2.67,'hedge':2.3,'fence':2.0}[obj.kind]:return False
+            continue
+        if o.distance(x,z)<r+(6 if o.kind=='lot' else 4 if o.kind in OUTBUILDINGS else 1.45):return False
     path=view.neighborhood.scenery_path
     ring=[obj.point(u,v) for u,v in ((-r,-r),(r,-r),(r,r),(-r,r))]
     if any(carriageways.overlaps(ring,road) for road in carriageways.footprints(ring,path)):return False
     west,east,south,north=view.movement_bounds()
     base=view.terrain_height(x,z)
     layers=(view.street_walls,view.nearby_walls)
-    for u in range(-6,7,2) if lot else (-1,0,1):
-        for v in range(-6,7,2) if lot else (-1,0,1):
+    samples=range(-int(r),int(r)+1,2) if r>=4 else (-1,0,1)
+    for u in samples:
+        for v in samples:
             a,b=obj.point(u,v)
             if not (west<a<east and south<b<north) or inland_water.wet(a,b):return False
             y=view.terrain_height(a,b)
@@ -105,10 +119,14 @@ def build(view,command):
     items=career.edits
     x,z,yaw=view.camera[:3]
     def commit(o,new,price,message):
-        cost=0 if career.open_mode else price
+        from pnw.domestic import INDEX
+        goods=INDEX.get(new.kind.title()) if o is None else None
+        prepaid=goods is not None and career.household.stock[goods]
+        cost=0 if career.open_mode or prepaid else price
         if cost>view.wallet:return f'Need ${cost:,} · wallet ${view.wallet:,}'
         if o is None:
             if len(items)>=LIMIT:return 'World edit limit reached'
+            if prepaid:career.household.stock[goods]-=1
             items.append(new)
         elif new is None:items.remove(o)
         else:items[items.index(o)]=new
@@ -116,12 +134,25 @@ def build(view,command):
         career.edition+=1
         career.save(view)
         return message+(f'  -${cost:,}' if cost else '')
+    if command in ('pitch camp','pack camp'):
+        tent=closest(items,x,z,('camp',),math.inf)
+        if command=='pack camp':
+            if not tent or tent.distance(x,z)>6:return 'Walk up to your tent'
+            return commit(tent,None,0,'Tent packed')
+        if tent:return 'Pack your first tent before moving'
+        from pnw.field_trips import ROWAN,CAMPING
+        if career.circle.guest!=ROWAN and not career.open_mode and not career.household.count('Tent'):return 'Buy a tent · Outdoor supplies'
+        tent=Edit('camp',round(x+3*math.sin(yaw),1),round(z+3*math.cos(yaw),1),yaw)
+        if len(items)>=LIMIT:return 'World edit limit reached'
+        if not site_clear(view,tent):return 'Face a clear, level spot off the road'
+        career.circle.remember(CAMPING)
+        return commit(None,tent,0,'Camp ready · field radio for supper')
     if command=='buy lot' or command.startswith('place '):
         kind='lot' if command=='buy lot' else command[6:]
         if kind!='lot' and kind not in PRICES:return 'Unknown decoration'
         if kind=='lot' and command!='buy lot':return 'Use buy lot'
         interior=inside(items,x,z)
-        d=10 if kind=='lot' else (2. if interior else 3.5)
+        d=10 if kind=='lot' else 6. if kind in OUTBUILDINGS else (2. if interior else 3.5)
         o=Edit(kind,round(x+d*math.sin(yaw),1),round(z+d*math.cos(yaw),1),yaw)
         if not site_clear(view,o):
             if interior:return 'Face an empty side of your room · keep the entry clear'
@@ -137,11 +168,50 @@ def build(view,command):
         return commit(o,None,450,'Repaired · original facade restored')
     o=closest(items,x,z,('lot',),16)
     if not o:return 'Move within 16 m of your lot'
+    if command=='garden':
+        from pnw.domestic import INDEX
+        if o.stage!=6 or inside(items,x,z)!=o:return 'Visit your finished home'
+        if not o.key&FARM:
+            return commit(o,replace(o,key=o.key|FARM),650,'Greenhouse, chicken coop and goat pen ready')
+        # The upper bytes record when this plot is ready. No per-frame farm ticks.
+        now=int(time.time())
+        ready=o.key>>8
+        stock=career.household.stock
+        if not ready:
+            if not stock[INDEX['Seed & feed']]:return 'Buy Seed & feed · Outdoor supplies'
+            stock[INDEX['Seed & feed']]-=1
+            return commit(o,replace(o,key=o.key|((now+CROP_TIME)<<8)),0,'Watered & fed · ready in 3 minutes')
+        if now<ready:return f'Growing · {ready-now} seconds left'
+        harvest=(('Tomato',3),('Milk',1),('Eggs',2))
+        if any(stock[INDEX[k]]+n>99 for k,n in harvest):return 'Make space in your pantry'
+        for k,n in harvest:stock[INDEX[k]]+=n
+        return commit(o,replace(o,key=o.key&255),0,'Harvested 3 tomatoes, milk and 2 eggs')
+    if command in UPGRADES:
+        if o.stage!=6:return 'Finish the house first'
+        flag,cost=UPGRADES[command]
+        if flag==HEARTH and inside(items,x,z)!=o:return 'Step inside to tend the fire'
+        on=not o.key&flag
+        key=o.key^flag
+        if flag==ROOMS and on:
+            if any(p.kind in PRICES and inside((o,),p.x,p.z) for p in items):
+                return 'Remove indoor furniture before remodeling'
+            u,v=o.local(x,z)
+            if abs(u)>.8 and -3.1<v<.3:return 'Stand in the hallway to remodel'
+        if flag==HEARTH:
+            if not on:key|=SPENT
+            elif key&SPENT and not career.open_mode:
+                from pnw.domestic import INDEX
+                wood=INDEX['Dry firewood']
+                if not career.household.stock[wood]:return 'Buy dry firewood · Outdoor supplies'
+                career.household.stock[wood]-=1
+        label={'rooms':('Open plan','Bedroom and bath fitted'),'siding':('Lap siding','Board and batten'),'fireplace':('Fire out','Fire lit'),
+               'porch':('Porch removed','Porch extended')}[command][on]
+        return commit(o,replace(o,key=key),0 if flag in (PORCH,ROOMS) and not on else cost,label)
     if command.startswith('paint '):
         tone=command[6:]
         if tone not in FINISHES or o.stage<4:return 'Finish the walls first, then choose a siding'
-        if FINISHES[o.key]==tone:return 'Already '+tone
-        return commit(o,replace(o,key=FINISHES.index(tone)),200,'New siding · '+tone)
+        if FINISHES[o.key&3]==tone:return 'Already '+tone
+        return commit(o,replace(o,key=(o.key&~3)|FINISHES.index(tone)),200,'New siding · '+tone)
     if command=='inspect':
         next_step='' if o.stage==6 else f' · next {STAGES[o.stage+1]} ${0 if career.open_mode else COSTS[o.stage+1]:,}'
         return f'Your lot · {STAGES[o.stage]}{next_step}'
@@ -217,7 +287,18 @@ def floor(lots,ground,x,z):
             return ground(o.x,o.z)+(.4 if slab or step else .2)
 
 
-def draw(o,ground,face):
+def open_doors(items,x,z):
+    result=[]
+    for o in items:
+        if o.kind not in ('lot','garage') or o.distance(x,z)>9:continue
+        u,v=o.local(x,z)
+        if o.kind=='garage':
+            if abs(u)<2.8 and abs(v+3.15)<5:result.append(o)
+        elif abs(u)<2.1 and abs(v+3)<2.45:result.append(o)
+    return tuple(result)
+
+
+def draw(o,ground,face,opened=True):
     """All geometry is regenerated from the small record in local metres."""
     base=ground(o.x,o.z)
     def point(u,v,h):
@@ -231,12 +312,33 @@ def draw(o,ground,face):
         quad(*hi,color,mat)
         for i in range(4):
             quad(lo[i-1],lo[i],hi[i],hi[i-1],color,mat)
+    def turn(u,v,rx,rz,profile,color,mat=0.):
+        # Revolve a radius/height profile around a vertical axis.
+        last=None
+        for radius,y in profile:
+            ring=[point(u+radius*rx*math.cos(i*math.pi/6),v+radius*rz*math.sin(i*math.pi/6),y) for i in range(12)]
+            if last:
+                for i in range(12):quad(last[i-1],last[i],ring[i],ring[i-1],color,mat)
+            last=ring
     wood=(.46,.27,.13)
     cream=(.9,.83,.68)
     dark=(.14,.18,.19)
     gold=(.96,.58,.12)
     glass=(.22,.36,.43)
     stone=(.52,.51,.47)
+    if o.kind=='camp':
+        # Arched flysheet with a dark inset entry and contrasting pole sleeves.
+        def arc(i,k):
+            angle=i*math.pi/12
+            return point(math.cos(angle)*1.18*(1-.12*abs(k)),k,.08+math.sin(angle)*(1.4-.21*k*k))
+        for j in range(12):
+            for k in range(-4,4):
+                a,b=k*.28,(k+1)*.28
+                quad(arc(j,a),arc(j+1,a),arc(j+1,b),arc(j,b),gold if j in (1,10) else (.12,.45,.47))
+            for end in (-1.12,1.12):
+                face((point(0,end,.08),arc(j,end),arc(j+1,end)),dark if end<0 and 2<=j<=9 else gold,0.)
+        box(0,0,.02,2.06,2.22,.1,dark)
+        return
     if o.kind=='repair':
         box(0,-.135,.08,2.65,.06,2.25,(.12,.11,.10))
         for i in range(6):box(0,-.21,.19+i*.35,2.42,.08,.25,wood)
@@ -294,6 +396,23 @@ def draw(o,ground,face):
         box(0,-.57,.96,1.32,.46,.13,dark)
         for u in (-.37,.25,.43):box(u,-.68,1.07,.11,.11,.1,gold)
         for i in range(5):box(.17*(i-2),-.58,1.45+.2*math.cos(i),.12,.07,.11,cream)
+    elif o.kind=='path':
+        for j in (-1,0,1):box(0,.92*j,-.22,1.55,.904,.29,(.58,.56,.51),.260)
+    elif o.kind=='hedge':
+        for j in range(-3,4):
+            box(.33*j,0,-.25,.39,.61,1.25+.06*(j%3),(.12,.29+.03*(j%3),.115))
+    elif o.kind in OUTBUILDINGS:
+        box(0,0,-.38,4.88,6.6,.47,stone)
+        box(0,0,3.,5.12,6.92,.23,dark)
+        for side in (-1,1):
+            for v in (-3.,3.):box(side*2.24,v,.05,.21,.23,3.,wood)
+            box(side*2.46,0,2.83,.14,6.83,.28,cream)
+            if o.kind=='garage':box(side*2.24,0,.09,.16,6.38,2.9,COLORS[1],.284)
+        if o.kind=='garage':
+            box(0,3.18,.09,4.56,.15,2.9,COLORS[1],.284)
+            box(0,-3.13,2.64,4.62,.18,.36,cream)
+            if not opened:
+                for j in range(8):box(0,-3.13,.09+.32*j,4.32,.11,.31,cream if j!=6 else glass)
     elif o.kind=='lot':
         if o.stage<6:
             for u in (-5,5):
@@ -307,23 +426,56 @@ def draw(o,ground,face):
         if o.stage<3:return
         box(0,0,.17,8.,6.,.23,stone)
         if o.stage<4:return
-        siding=COLORS[o.key]
-        for side in (-1,1):
-            box(side*3.92,0,.38,.16,6.,3.12,siding,.284)
-            box(side*2.5,-2.93,.38,3.,.16,3.12,siding,.284)
-        box(0,2.93,.38,8.,.16,3.12,siding,.284)
+        siding=COLORS[o.key&3]
+        # Wall panels stop at the openings. Glazing is submitted after the opaque shell.
+        complete=o.stage==6
+        for end in (-1,1):
+            for front in (True,False):
+                span=4 if front else 2.88
+                mat=(.285 if front else .286) if o.key&VERTICAL else .284
+                def wall(u,y,width,height,tone,depth=.16,material=mat):
+                    if front:box(u,end*2.93,y,width,depth,height,tone,material)
+                    else:box(end*3.92,u,y,depth,width,height,tone,material)
+                    if complete and material==mat:
+                        plaster=(.8,.76,.65) if front else (.64,.69,.62)
+                        def lining(a,h):
+                            return point(a,end*2.84,h) if front else point(end*3.83,a,h)
+                        l,r=u-width/2,u+width/2
+                        quad(lining(l,y),lining(r,y),lining(r,y+height),lining(l,y+height),plaster)
+                for side in (-1,1):
+                    mid=side*(2.54 if front else 1.47)
+                    u=abs(mid)
+                    start=1 if front and end==-1 else 0
+                    left,right=u-.78,u+.78
+                    wall(side*(left+start)/2,.38,left-start,3.12,siding)
+                    wall(side*(span+right)/2,.38,span-right,3.12,siding)
+                    wall(mid,.38,1.56,.89,siding)
+                    wall(mid,2.65,1.56,.85,siding)
+                    if not complete:continue
+                    for offset in (-.78,0,.78):wall(mid+offset,1.23,.07,1.46,cream,.23,0.)
+                    for y in (1.22,2.22,2.63):wall(mid,y,1.65,.07,cream,.24,0.)
+                    def pane(x,h):
+                        return point(x,end*2.93,h) if front else point(end*3.92,x,h)
+                    quad(pane(mid-.78,1.27),pane(mid+.78,1.27),pane(mid+.78,2.65),pane(mid-.78,2.65),glass,.298)
         box(0,-2.93,2.85,2.,.16,.65,siding,.284)
         if o.stage<5:return
         for side in (-1,1):
             face((point(-4,side*3,3.48),point(4,side*3,3.48),point(0,side*3,5.7)),siding,.284)
             quad(point(side*4.5,-3.45,3.23),point(side*4.5,3.45,3.23),
                  point(0,3.45,5.7),point(0,-3.45,5.7),dark,.001)
-        if o.stage<6:return
+        if not complete:return
+        # Split sliding entry. Retract into the jambs on approach from either side.
         for side in (-1,1):
-            for v in (-3.06,3.06):
-                u=side*2.54
-                box(u,v,1.23,1.65,.13,1.48,cream)
-                for du in (-.38,.38):box(u+du,v,1.34,.67,.17,1.25,glass,.296)
+            if not opened:
+                box(side*.5,-2.94,.4,.987,.15,2.45,wood)
+                for y in (.61,1.57):
+                    box(side*.5,-2.94,y,.71,.185,.83,(.29,.155,.065))
+                    box(side*.5,-2.94,y+.045,.63,.194,.74,wood)
+                box(side*.14,-2.94,1.43,.07,.36,.27,gold)
+            for j in range(15):
+                t=j/14
+                box(side*(.1+4.35*t),-3.51,5.49-2.4*t,.102,.088,.14,
+                    ((1.,.38,.16),(.94,.89,.5),(.21,.8,.65),(.98,.2,.17))[j%4],.291)
             box(side*1.04,-3.08,.4,.13,.21,2.48,cream)
             box(side*3.95,0,3.32,.28,6.8,.17,cream)
         # Fascia follows both roof pitches. The entrance stays open for walking.
@@ -345,14 +497,129 @@ def draw(o,ground,face):
         box(0,0,3.36,.71,.71,.08,cream,.293)
         for i in range(15):box(0,-2.8+i*.4,.39,7.8,.392,.018,(.57,.36+.03*(i%3),.22))
         box(0,-3.55,.2,2.5,1.1,.18,wood)
-        box(2.9,1.2,3.76,.64,.72,1.68,stone)
+        if o.key&FARM:
+            # Compact structures fit inside the graded rear yard.
+            from pnw.roadside_places import farm_detail
+            for u in (-4.65,-1.65):
+                for v in (3.23,4.81):box(u,v,.19,.09,.09,1.88,cream)
+                quad(point(u,3.23,.26),point(u,4.81,.26),point(u,4.81,2.),point(u,3.23,2.),glass,.298)
+            for v in (3.23,4.81):
+                box(-3.15,v,1.97,3.13,.1,.12,cream)
+                box(-3.15,v,.21,3.08,.11,.3,wood)
+                quad(point(-4.65,v,.51),point(-1.65,v,.51),point(-1.65,v,2.),point(-4.65,v,2.),glass,.298)
+                quad(point(-4.65,v,2.),point(-1.65,v,2.),point(-1.65,4.02,2.46),point(-4.65,4.02,2.46),glass,.298)
+            box(-3.15,4.02,2.4,3.1,.09,.1,cream)
+            for j in range(5):
+                u=-4.32+.58*j
+                turn(u,4.01,.26,.26,((.76,.2),(1.,.62),(0.,.62)),(.56,.22,.12))
+                if o.key>>8:
+                    box(u,4.01,.61,.055,.055,.81,(.15,.36,.13))
+                    for k in range(3):
+                        side=(-1)**k
+                        quad(point(u,4,1.1+k*.13),point(u+.12*side,3.89,1+k*.13),
+                             point(u+.3*side,4,1.24+k*.13),point(u+.12*side,4.13,1.1+k*.13),(.18,.46,.17))
+                        turn(u+.1*side,4.13,.081,.081,((0.,.81+.2*k),(1.,.89+.2*k),(0.,.97+.2*k)),(.82,.16,.07))
+            for u in (-1.25,1.62,4.48):
+                for v in (3.29,4.86):box(u,v,.16,.11,.11,1.,wood)
+                for y in (.58,1.):box(u,4.07,y,.08,1.56,.08,wood)
+            for y in (.58,1.):box(1.62,4.86,y,5.8,.08,.08,wood)
+            box(-.54,3.63,.23,1.12,.76,.76,(.57,.19,.13))
+            box(-.54,3.63,.99,1.31,.91,.12,dark)
+            box(-.54,4.03,.25,.34,.05,.46,dark)
+            for u,v,kind in ((.44,4.04,'chickens'),(1.,4.33,'chickens'),(3.,4.,'goats')):
+                farm_detail(*o.point(u,v),kind,lambda x,z:base+.2,face)
+        if o.key&ROOMS:
+            # Leave a through hallway and a full-height opening on either side.
+            for side in (-1,1):
+                box(2.55*side,-.12,.4,2.68,.13,3.04,cream)
+                box(2.55*side,-.04,.41,2.68,.06,.13,wood)
+                for v in (-2.55,-.4):
+                    box(1.24*side,v,.4,.13,.61,3.04,cream)
+                box(1.24*side,-1.47,2.68,.16,1.58,.76,cream)
+                for v in (-2.25,-.7):box(1.24*side,v,.4,.2,.08,2.34,wood)
+                box(1.24*side,-1.47,2.65,.2,1.64,.09,wood)
+            # Fir bed, quilt, reading light and a woven rug.
+            box(-2.98,-1.48,.41,1.46,2.15,.33,wood)
+            box(-2.98,-2.57,.41,1.5,.12,.83,wood)
+            box(-2.98,-1.48,.74,1.46,2.12,.24,cream)
+            box(-2.98,-1.14,.98,1.5,1.54,.09,(.16,.42,.44))
+            for j in range(4):box(-2.98,-.6-.11*j,1.07,1.5,.05,.01,(.84,.56,.26))
+            for u in (-3.34,-2.63):turn(u,-2.22,.33,.24,((.68,.98),(1.,1.06),(.75,1.15),(0,1.18)),cream)
+            box(-1.84,-2.47,.41,.56,.56,.54,wood)
+            turn(-1.84,-2.47,.18,.18,((1.,.95),(.19,1.03),(.19,1.29)),gold)
+            turn(-1.84,-2.47,.21,.21,((1.,1.21),(.58,1.54),(0.,1.54)),cream,.293)
+            turn(-1.82,-1.38,.37,.77,((1.,.42),(0.,.42)),(.49,.21,.16))
+            # Tile, recessed bath, porcelain basin, vanity mirror and toilet.
+            tile=(.56,.69,.69)
+            for i in range(6):
+                for j in range(6):box(1.52+i*.42,-2.6+j*.435,.41,.414,.429,.03,tile)
+            bowl=((.77,.45),(1.,.97),(.88,.98),(.76,.57),(0.,.57))
+            turn(3.31,-1.53,.46,1.06,bowl,cream)
+            box(3.68,-1.53,.57,.07,.08,.59,dark)
+            box(3.56,-1.53,1.13,.28,.08,.05,dark)
+            box(2.,-.48,.45,.91,.54,.71,wood)
+            turn(2.,-.48,.38,.24,((.43,1.16),(1.,1.35),(.82,1.35),(0.,1.22)),cream)
+            box(2.,-.26,1.17,.065,.07,.35,dark)
+            box(2.,-.34,1.47,.065,.18,.05,dark)
+            box(2.,-.21,1.58,.81,.05,.92,glass)
+            box(2.,-2.67,.44,.49,.24,.79,cream)
+            turn(2.,-2.33,.26,.32,((.6,.45),(.58,.71),(1.,.87),(.97,.93),(.73,.93),(0.,.66)),cream)
+        # Kitchen along the back wall, off the main aisle.
+        for j in range(5):
+            u=-3.24+j*.84
+            box(u,2.41,.4,.82,.76,.9,(.24,.36,.34))
+            box(u,2.,.47,.72,.06,.77,(.31,.43,.4))
+            box(u,1.953,1.11,.32,.05,.05,gold)
+        box(-1.56,2.39,1.3,4.31,.91,.083,cream)
+        box(-2.66,2.38,1.39,1.13,.62,.024,stone)
+        box(-2.66,2.68,1.39,.07,.09,.34,dark)
+        box(-2.66,2.56,1.68,.07,.32,.046,dark)
+        box(-.76,2.,.52,.81,.18,.72,dark)
+        box(-.76,1.89,.64,.68,.03,.38,glass)
+        for u in (-1.,-.54):
+            for v in (2.22,2.59):box(u,v,1.39,.32,.28,.04,dark)
+        # Slate chimney breast behind the mantel, plus a framed print.
+        box(2.57,2.49,3.53,.64,.72,1.22,stone)
+        box(2.57,2.69,1.92,1.86,.38,1.54,(.36,.39,.38))
+        box(2.57,2.47,2.36,1.1,.09,.75,wood)
+        box(2.57,2.41,2.42,.96,.05,.63,(.59,.72,.72))
+        for j in range(2):
+            u=2.39+j*.32
+            face((point(u-.31,2.37,2.43),point(u+.31,2.37,2.43),point(u+.04,2.37,2.94-.18*j)),(.15,.32+.08*j,.32),0.)
+        box(2.57,2.58,.4,1.9,.58,1.53,stone)
+        box(2.57,2.4,.4,1.99,.85,.22,stone)
+        box(2.57,2.26,.61,1.4,.08,1.03,(.075,.07,.064))
+        box(2.57,2.5,1.93,2.1,.83,.13,wood)
+        for j in range(3):
+            u,v,h=2.57,2.08+.04*j,.70+j*.117
+            bark=(.28,.15,.075)
+            def log(end,k):
+                return point(u+end*.57,v+.084*math.sin(k*math.pi/4),h+.084*math.cos(k*math.pi/4))
+            for i in range(8):
+                quad(log(-1,i),log(1,i),log(1,i+1),log(-1,i+1),bark)
+        if o.key&HEARTH:
+            quad(point(1.92,1.99,.79),point(3.22,1.99,.79),point(3.22,1.99,1.68),point(1.92,1.99,1.68),gold,.297)
+        if o.key&PORCH:
+            box(0,-4.02,.16,7.9,1.92,.17,wood)
+            for side in (-1,1):
+                box(side*2.56,-4.86,1.21,2.68,.12,.11,cream)
+                for i in range(11):box(side*(1.25+i*.26),-4.86,.32,.078,.1,.92,cream)
+        for j in range(6):box(0,-4.19-.30*j,.15,1.94,.288,.078,stone,.260)
 
 
-def mesh(items,ground,hood=None):
+
+def mesh(items,ground,hood=None,doors=None):
     from pnw.regional_scenery import FlightTile,mesh_writer
     from pnw.vehicle_impact import StreetObstacles
     data=array('f')
-    face=mesh_writer(data)
+    panes=array('f')
+    opaque,glazing=mesh_writer(data),mesh_writer(panes)
+    def face(vertices,color,material):
+        if material==.297:
+            for p,uv in zip(vertices,((0,0),(1,0),(1,1),(0,0),(1,1),(0,1))):
+                data.extend((*p,*uv,0.,material))
+            return
+        (glazing if material==.298 else opaque)(vertices,color,material)
     lots=[o for o in items if o.kind=='lot' and o.stage>=1]
     for o in items:
         if hood and o.kind=='repair':
@@ -361,9 +628,11 @@ def mesh(items,ground,hood=None):
             if not found:continue
             o=replace(found,stage=o.stage)
         house=inside(lots,o.x,o.z) if o.kind in PRICES else None
-        draw(o,(lambda x,z:ground(house.x,house.z)+.4) if house else ground,face)
+        draw(o,(lambda x,z:ground(house.x,house.z)+.4) if house else ground,face,doors is None or o in doors)
+    data.extend(panes)
     tile=FlightTile(memoryview(data))
     tile.items=items
+    tile.entries=[o for o in items if o.kind in ('lot','garage')]
     tile.lots=lots
     tile.obstacles=StreetObstacles(tile,len(tile)//7)
     return tile

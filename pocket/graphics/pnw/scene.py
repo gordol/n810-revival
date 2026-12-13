@@ -801,6 +801,7 @@ MAX_TRIP_FRAME_SECONDS=3.
 class RainierView:
     edit_tile=edit_key=edit_walls=None
     upper_room=None
+    upper_drop=0.
     freight_decks=()
     riding=ride_level=None
     god_mode=False
@@ -913,6 +914,7 @@ class RainierView:
         self.flight_imagery=None
         self.flight_horizon=None
         self.travel_job=self.travel_pool=None
+        self.trail_exit=None
         self.meadow_site=None
         self.flower_sites=[]
         self.meadow_arrival=False
@@ -921,6 +923,9 @@ class RainierView:
         self.travel_error=''
         self.debug_overlay=False
         self.supplies=0
+        self.fly_start=None
+        self.path_search=None
+        self.path_steps=[]
         self.camp_built=False
         self.gathering=False
         self.fishing=Fishing()
@@ -1072,9 +1077,10 @@ class RainierView:
             if self.upper_room:label='Lift down'
             elif self.riding:label='Hop off'
             elif self.near_cabinet():label='Play Switchyard'
+            elif self.home_site():label='Home'
             elif self.near_helicopter():label='Board helicopter'
             elif climb:label=climb[2]
-            elif self.shop_counter():label='Counter'
+            elif self.shop_counter():label=self.shelf_department() or 'Counter'
             elif rental:label='Rent bike' if rental.kind=='bicycle' else 'Rent scooter'
             elif self.street.target:label='Talk'
             if self.street.partner:label='Leave'
@@ -1198,6 +1204,13 @@ class RainierView:
         self.destination=None
         self.cruise=False
         self.pixel_dirty=True
+
+    def shelf_department(self):
+        room=self.neighborhood.room if self.neighborhood else None
+        if room and self.camera:
+            from pnw.domestic import GROCERY
+            index=room.shelf(*self.camera[:2])
+            if index is not None:return GROCERY[index]
 
     def shop_counter(self):
         room=self.neighborhood.room if self.neighborhood else None
@@ -1390,19 +1403,27 @@ class RainierView:
             tow=self.traffic.tows.pop(key)
             wreck.dropped_by_driver=tow.driver is not None
 
+    def home_site(self):
+        if self.edit_tile and self.camera and self.on_city_foot():
+            from pnw.world_edits import inside
+            lot=inside(self.edit_tile.lots,*self.camera[:2])
+            if lot and lot.stage==6:return lot
+
     def near_cabinet(self):
         if not self.edit_tile or not self.camera:return False
         from pnw.sandbox import outside
         from pnw.world_edits import closest
         return outside(self) and closest(self.edit_tile.items,*self.camera[:2],('arcade',),2.8)
 
-    def use_lift(self,room):
+    def use_lift(self,room,gallery=False):
         up=self.upper_room is None
         self.upper_room=room if up else None
+        self.upper_drop=3.6 if up and gallery else 0.
         self.trip_pose=(*room.point(0.,2.),math.atan2(room.nx,room.nz),.06)
         self.cruise=False
         self.destination=None
-        self.photo_hint='Sky lounge · E for the lift down' if up else 'Ground floor'
+        name='Gallery' if gallery else 'Sky lounge'
+        self.photo_hint=name+' · E for the lift down' if up else 'Ground floor'
         self.hint_until=self.age+4
         self.pixel_dirty=True
 
@@ -1428,6 +1449,11 @@ class RainierView:
             self.pause_game()
             self.notebook.game=Switchyard()
             return True
+        if self.home_site():
+            from pnw.domestic import LifeMenu
+            self.notebook=LifeMenu(self)
+            self.pixel_dirty=True
+            return True
         if self.near_helicopter():
             self.glider,self.parked_helicopter=self.parked_helicopter,None
             self.outing='helicopter'
@@ -1445,7 +1471,13 @@ class RainierView:
         if self.roof_level is not None:return False
         if not self.road and self.on_city_foot() and self.shop_counter():
             from pnw.shop_counter import CounterMenu
-            self.notebook=CounterMenu(self,self.shop_counter());self.pixel_dirty=True
+            department=self.shelf_department()
+            if department:
+                from pnw.domestic import LifeMenu
+                self.notebook=LifeMenu(self,self.shop_counter())
+                self.notebook.page=department
+            else:self.notebook=CounterMenu(self,self.shop_counter())
+            self.pixel_dirty=True
             return True
         if self.door_transition and self.age-self.door_transition[0]<.85:return True
         if self.road:
@@ -1822,6 +1854,20 @@ class RainierView:
             if not self.shutter:self.photo_hint='Aim at wildlife';self.hint_until=self.age+2.
         self.pixel_dirty=True
 
+    def camp_action(self,index):
+        from pnw.field_trips import CAMPING
+        if index is not None:
+            self.supplies|=1<<index
+            self.photo_hint='Camp supplies '+str(self.supplies.bit_count())+'/3'
+        else:
+            self.gathering=False
+            self.camp_built=self.tent=True
+            self.photo_hint='Camp is ready'
+            if self.career.circle.remember(CAMPING):
+                self.career.save(self)
+                self.photo_hint='First camp together · Explore for field radio'
+        self.hint_until=self.age+3.
+
     def scene_tap(self,x,y,width,height):
         if self.album:
             action=next((a for a,_,box in album_tools(width,height) if hit(box,x,y)),None)
@@ -1933,15 +1979,8 @@ class RainierView:
                 self.destination=None
                 self.zoom=8.
             elif action in ('camera','binoculars','zoom','shutter','fish','keep','book'):self.field_action(action)
-            elif action.startswith('gather'):
-                self.supplies|=1<<int(action[-1])
-                self.photo_hint='Camp supplies '+str(self.supplies.bit_count())+'/3'
-                self.hint_until=self.age+2.
-            elif action=='build':
-                self.gathering=False
-                self.camp_built=self.tent=True
-                self.photo_hint='Camp is ready'
-                self.hint_until=self.age+2.
+            elif action.startswith('gather'):self.camp_action(int(action[-1]))
+            elif action=='build':self.camp_action(None)
             elif action in ('deck','ground'):self.visit_lookout(deck=action=='deck')
             elif action=='map':
                 self.notebook=ValleyMap(self)
@@ -2199,7 +2238,7 @@ class RainierView:
                 self.change_car()
                 return
             if button==0 and self.on_city_foot() and not self.lens:
-                if (self.upper_room or self.riding or self.near_cabinet() or self.near_helicopter()
+                if (self.upper_room or self.riding or self.home_site() or self.near_cabinet() or self.near_helicopter()
                         or self.near_rental() or self.shop_counter() or self.climb_target()):self.change_car()
                 else:self.jump()
                 return
@@ -2309,6 +2348,11 @@ class RainierView:
 
     def release(self):
         self.winter_gear=None
+        self.trail_exit=None
+        self.career.household.visit(None)
+        self.career.household.trail=self.career.circle.last=None
+        self.path_search=None
+        self.path_steps=[]
         if self.asset_pool:
             self.asset_pool.shutdown(wait=False,cancel_futures=True)
             self.asset_pool=None
@@ -2602,6 +2646,9 @@ class RainierView:
             self.travel_job=Future()
             self.travel_job.set_result((self.world,self.traffic_bridges,self.street_walls,None,None))
             return
+        if outing=='transit-stop' and self.trail_exit and not self.regional:
+            self.travel_job,self.trail_exit=self.trail_exit,None
+            return
         self.travel_pool=ThreadPoolExecutor(max_workers=1)
         self.travel_job=self.travel_pool.submit(prepare_outing,outing,self.ground_source,autopilot,pack,trip,rate)
 
@@ -2614,7 +2661,32 @@ class RainierView:
         from pnw.river_scene_cache import summit_world
         self.travel_job=self.travel_pool.submit(summit_world)
 
+    def check_trail_edge(self,owner):
+        if self.party or self.notebook or self.travel_job or self.travel_error or not self.camera:return
+        edge=max(abs(owner.x),abs(owner.z))
+        if edge>=1016:
+            self.regional_trails((owner.x,owner.z,owner.yaw,owner.pitch))
+            self.notebook=ExploreMenu(self)
+        elif edge>=916 and self.trail_exit is None:
+            self.trail_exit=self.submit_asset(prepare_outing,'transit-stop',self.ground_source)
+        elif edge<800 and self.trail_exit:
+            self.trail_exit.cancel()
+            self.trail_exit=None
+
+    def regional_trails(self,at=None):
+        from pnw.valley_link import pose
+        here=(0.,0.,0.,.04) if self.regional or not self.camera else self.camera
+        self.start_outing('transit-stop',pose(*(at or here)))
+
     def return_to_valley(self):
+        if self.camera and self.on_city_foot():
+            from pnw.valley_link import pose
+            landing=pose(*self.camera,inverse=True)
+            if max(map(abs,landing[:2]))<=1024:self.valley_pose=landing
+        if self.valley_pose:
+            x,z,yaw,pitch=self.valley_pose
+            # Step back inside the transfer band on re-entry.
+            self.valley_pose=(min(1012,max(-1012,x)),min(1012,max(-1012,z)),yaw,pitch)
         self.release()
         self.regional=False
         self.outing=None
@@ -3185,6 +3257,9 @@ class RainierView:
             before_landing=self.ski.landings
             owner.x,owner.z,owner.yaw,owner.pitch=self.ski.advance(dt,self.walk_height)
             if self.sound and self.ski.landings>before_landing:self.landing_sound=True
+        if (self.path_steps or self.path_search) and not self.notebook:
+            from pnw.field_trips import guide_step
+            guide_step(self,owner.x,owner.z)
         if self.destination is not None:
             self.destination=walk_to(owner,self.destination,dt,face_path=not self.trail.free_look,speed=3.2*self.pace)
             if self.destination is None and self.stair_goal:
@@ -3203,7 +3278,11 @@ class RainierView:
                     self.hint_until=self.age+2.5
         before=len(self.trail.picked)
         fed=self.trail.fed
-        if not self.regional:self.trail.advance(owner,dt,local_pick=self.party is None)
+        if not self.regional:
+            self.trail.advance(owner,dt,local_pick=self.party is None)
+            # Transfer at the survey boundary. Multiplayer stays in the
+            # valley until all peers support the regional coordinate system.
+            self.check_trail_edge(owner)
         if self.party:
             self.party.step(owner.x,owner.z)
             shared=self.party.trail
@@ -3264,7 +3343,7 @@ class RainierView:
                 self.upper_room=None
             else:
                 self.upper_room=room
-                owner.x,owner.z=room.constrain(owner.x,owner.z)
+                owner.x,owner.z,self.upper_drop=room.upper_move(owner.x,owner.z,None if arriving else self.camera,self.upper_drop)
         elif self.riding:
             age=now-owner.started-owner.paused_total+self.world_time_offset
             pose=self.freight_pose(self.riding,age)
@@ -3302,6 +3381,9 @@ class RainierView:
                 from pnw.vehicle_impact import walk_past_obstacles
                 layers=[w for w in self.wall_layers if w]
                 owner.x,owner.z=walk_past_obstacles(self.camera[:2],(owner.x,owner.z),self.walk_height,layers)
+                room=self.neighborhood.room if self.neighborhood else None
+                if room and room.contains(owner.x,owner.z):
+                    owner.x,owner.z=room.aisle_clearance(owner.x,owner.z)
             support=self.walk_bridges
             bed=self.terrain_height(owner.x,owner.z)
             if arriving or self.roof_level is not None or self.climb_trip:
@@ -3336,6 +3418,11 @@ class RainierView:
             if self.regional or math.dist(camera[:2],TROUT_POOL)>12:self.fishing.state='idle'
             else:
                 self.update_fishing(age)
+        if self.fly_start is not None and self.fly_start is not False and age-self.fly_start>=4.5:
+            self.fly_start=False
+            if not (self.regional or self.notebook or self.travel_job or self.party or self.destination):
+                from pnw.field_trips import WalkerMenu
+                self.notebook=WalkerMenu(self)
         if stepped_trip or self.camera!=camera or age-self.age>=1/20:
             step=math.dist(camera[:2],self.camera[:2]) if self.camera else 0.
             elapsed=age-self.age
@@ -3590,7 +3677,7 @@ class RainierView:
             ground+=ride_pose(self.outing,self.ride_time)[4]
             if self.outing in ferries.SERVICES and self.cabin_walk and self.cabin_walk.standing_spot:ground-=.27
         if getattr(self,"roof_level",None) is not None:ground=self.roof_level
-        if self.upper_room:ground=self.upper_room.lounge
+        if self.upper_room:ground=self.upper_room.lounge-self.upper_drop
         if self.riding:ground=self.ride_level
         if self.glider:ground=self.glider.altitude
         if getattr(self,"ski",None):ground+=self.ski.lift
@@ -3599,7 +3686,10 @@ class RainierView:
     def draw_rainier(self,ctx):
         self.pixel_dirty=False
         from pnw.shop_counter import CounterMenu,draw_delivery
-        paused=isinstance(self.notebook,(PauseMenu,CounterMenu))
+        from pnw.domestic import LifeMenu
+        from pnw.field_trips import WalkerMenu
+        choosing=isinstance(self.notebook,WalkerMenu)
+        paused=isinstance(self.notebook,(PauseMenu,CounterMenu,LifeMenu,WalkerMenu))
         book=isinstance(self.notebook,DiscoveryBook)
         if self.world is None or self.camera is None or (self.notebook and not paused and not book and not isinstance(self.notebook,(ReliefMap,market_visit.DistrictMap))):return ()
         field,origin,data,terrain_count,indices,spans,base_count,shadows=self.world
@@ -3857,13 +3947,19 @@ class RainierView:
             # A separate, retained mesh keeps local edits out of survey caches.
             key=None
             if self.career.edits and not deep:
-                key=(self.career.edition,math.floor(x/128),math.floor(z/128),terrain)
+                from pnw.world_edits import open_doors
+                doors=open_doors(self.edit_tile.entries,x,z) if self.edit_tile else ()
+                key=(self.career.edition,math.floor(x/128),math.floor(z/128),terrain,doors)
             changed=key!=self.edit_key
             if changed:
                 from pnw.world_edits import mesh
                 self.edit_key=key
                 visible=[o for o in self.career.edits if o.distance(x,z)<520] if key else []
-                self.edit_tile=mesh(visible,terrain,self.neighborhood) if visible else None
+                if visible:
+                    doors=open_doors(visible,x,z)
+                    self.edit_key=(*key[:-1],doors)
+                    self.edit_tile=mesh(visible,terrain,self.neighborhood,doors)
+                else:self.edit_tile=None
                 self.edit_walls=self.edit_tile.obstacles if self.edit_tile else None
             if changed or stand is not None or magnified or self.optic_tiles_visible:
                 if self.edit_tile:
@@ -4140,6 +4236,8 @@ class RainierView:
                         air_gain=gain
                         air_pitch=(83. if jet else 49.)*343./(343.+max(-130.,min(130.,radial)))
                 self.aircraft_ranges=ranges
+            if local_walk:
+                reserved.extend(self.career.household.actors(self,x,z,yaw,ground))
             if self.neighborhood and self.neighborhood.room:
                 room=self.neighborhood.room
                 reserved.append(room.walker(self.age,pedestrian_ground))
@@ -4336,11 +4434,15 @@ class RainierView:
                                          WinterGear.choices.index(gear.kind),math.degrees(math.atan(grade)))]
             if gear.kind=='Sled':eye-=.55
         inside_shop=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z) and self.on_city_foot()
+        if self.career.circle.guest is not None and not self.party and (local_walk or not self.regional):
+            friend=self.career.circle.walker(self,x,z,yaw)
+            if friend and not choosing:
+                poses=poses[:actor_limit-2]+[(*friend[:2],friend[2]-origin.y,*friend[3:])]
         if self.edit_tile and self.on_city_foot():
             from pnw.world_edits import inside
             inside_shop=inside_shop or inside(self.edit_tile.lots,x,z)
         scouting=self.scout is not None
-        if (self.third_person or scouting) and not (inside_shop or self.road or self.glider or self.lens or self.binoculars or self.shutter
+        if (self.third_person or scouting or choosing) and not (inside_shop or self.road or self.glider or self.lens or self.binoculars or self.shutter
                                       or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values())):
             foot=(self.ride_level if self.riding else self.roof_level if self.roof_level is not None else ground(x,z))-origin.y+(self.jump_height() if self.on_city_foot() else 0.)
             if self.bike:
@@ -4350,7 +4452,9 @@ class RainierView:
             else:
                 body_heading=yaw if gear else self.gait.heading
                 phase=40. if gear and gear.kind=='Sled' else 12. if gear and gear.kind=='Skis' else self.gait.phase
-                identity=65538
+                from pnw.field_trips import IDENTITIES
+                identity=65536|IDENTITIES[self.notebook.choice if choosing else self.career.circle.look]
+                if choosing:body_heading,phase=yaw+math.pi,12.5
                 if gear:
                     foot=ground(gx,gz)-origin.y+.06
                     if gear.kind!='Snowshoes':identity=2  # Use the planted or seated pose.
@@ -4365,6 +4469,9 @@ class RainierView:
             camera_z=z-4.2*math.cos(yaw)
             eye=max(foot+2.35,ground(camera_x,camera_z)-origin.y+1.1)
             pitch=math.atan2(eye-foot-1.,5.2)
+            if choosing:
+                camera_x,camera_z=x-3.3*math.sin(yaw),z-3.3*math.cos(yaw)
+                eye,pitch=foot+1.3,.075
         if self.door_transition:
             start,car,outside,entering=self.door_transition
             t=min(1.,max(0.,(self.age-start)/.85))
@@ -4386,7 +4493,7 @@ class RainierView:
                 pz=outside[1]+(seat_z-outside[1])*blend
                 seat_drop=.40 if car.has_car_camera and car.actor_kind!=19 else 0.
                 sill_height=ground(px,pz)-origin.y-seat_drop*blend
-                poses=[p for p in poses if not (p[0]==0 and int(p[6])==65538)]
+                poses=[p for p in poses if not (p[0]==0 and int(p[6])&65536)]
                 poses=poses[:actor_limit-1]+[(0,px,sill_height,pz,math.degrees(car.heading),12*t if seat<.6 else 40.,2)]
                 # Hold a view outside the door while the driver steps across the sill.
                 yaw=car.heading-side*.80
@@ -4410,6 +4517,26 @@ class RainierView:
                     camera_x,eye,camera_z=clipped
                     eye-=origin.y
                     pitch=math.atan2(eye+origin.y-target_y,math.hypot(x-camera_x,z-camera_z)+1.)
+        if self.fly_start is None:
+            # Only introduce fresh, local starts. Explicit visits keep their camera.
+            self.fly_start=(self.age if not (self.notebook or self.regional or self.party or self.travel_job or self.valley_pose)
+                            and self.career.path and not self.career.path.exists() else False)
+        if self.fly_start is not False:
+            elapsed=self.age-self.fly_start
+            if (elapsed>=4.5 or self.regional or self.notebook or self.destination or self.third_person
+                    or self.lens or self.binoculars or math.hypot(x,z)>.15):
+                self.fly_start=False
+            else:
+                t=1.-elapsed/4.5
+                f=t*t*(3.-2.*t)
+                yaw-=.78*f
+                camera_x+=f*(15.-112.*f*math.sin(yaw))
+                camera_z-=112.*f*f*math.cos(yaw)
+                eye+=285.*f*f+27.*f
+                pitch+=(.86-.39*f-pitch)*min(1.,f*5.)
+                self.frame_camera=((camera_x,eye,camera_z,yaw,pitch),rect[2]/rect[3])
+                self.photo_hint='Ohanapecosh · Explore · Pocket field radio'
+                self.hint_until=self.age+7
         if scouting:
             camera_x,camera_z=self.scout.x,self.scout.z
             eye=self.scout.y-origin.y
@@ -4547,6 +4674,7 @@ class RainierView:
             commands=animals(sightings,spans,self.age,x,z,lambda u,v:self.terrain_height(u,v)-origin.y,
                              self.neighborhood.encounters.alerts,moving)
         needed=set(range(min(2,len(hikers)//3)))
+        if self.fly_start is not False or choosing:needed.update((0,1))
         if actor_count:needed.update(int(p[6])%2 if p[0]==0 else 0 for p in poses if p[0]<=1 or p[0]==67)
         if any(p[0] in (13,19,39,40,41,42,43,57) and int(p[5])&32 for p in poses):needed.add(0)
         for slot in sorted(needed-self.person_slots):
@@ -4567,6 +4695,12 @@ class RainierView:
         fog.restype=None
         fog(ctx.handle,marine_fog(camera_x,camera_z,eye+origin.y,self.age,self.weather) if sound_region else 0.)
         street_lamps=[]
+        if sound_region and self.edit_tile and not deep and inside_shop:
+            from pnw.world_edits import HEARTH,inside
+            home=inside(self.edit_tile.lots,x,z)
+            if home and home.key&HEARTH:
+                hx,hz=home.point(2.57,1.94)
+                street_lamps.extend((hx-origin.x,terrain(home.x,home.z)+1.18-origin.y,hz-origin.z,0.))
         if sound_region and self.neighborhood and not deep and daylight<.64:
             dark=self.career.mission.down if self.career.mission else ()
             nearby=((math.hypot(u-x,v-z),u,y,v,height) for u,y,v,height in self.neighborhood.lamps
@@ -4769,6 +4903,12 @@ class RainierView:
                 ink.fill((.5,7.4,42,2.9),0x122024ED)
                 ink.label(1.5,7.65,name[:40],0xFFD15A)
                 ink.label(1.5,8.9,direction,0xFFF6DA)
+            elif (self.career.household.order>=0 and (self.on_city_foot() or self.road)
+                  and not (self.work_order or self.food_order or self.career.target or self.sale or scanning or self.notebook)):
+                title,step=self.career.household.guide(self,x,z,yaw)
+                ink.fill((.5,7.4,46,2.9),0x122024ED)
+                ink.label(1.5,7.65,title[:44],0xFFD15A)
+                ink.label(1.5,8.9,step[:44],0xFFF6DA)
             job=self.work_order
             order=(job.name,job.x,job.z) if job else self.food_order or self.career.target
             if self.career.target:job=self.career
@@ -4785,7 +4925,11 @@ class RainierView:
                             ink.fill((bx-.15,by,.3,.7),0xFFD15AFF)
                 ox,oz=(camera_x,camera_z) if scouting else (x,z)
                 draw_delivery(ink,order,job.pay if job else self.delivery_pay,ox,oz,yaw,room,bool(self.road),w-2,job)
-            if self.gathering and not self.regional and not self.camp_built:
+            if self.path_search or self.path_steps:
+                tip='Finding a trail…' if self.path_search else f'{self.path_name.capitalize()} · {math.dist(self.path_steps[-1],(x,z)):.0f} m'
+                ink.fill((1,7,len(tip)+1,1.3),0x254137EE)
+                ink.label(1.5,7,tip,0xFFF6DA)
+            elif self.gathering and not self.regional and not self.camp_built:
                 remaining=[(name,px,pz) for i,(name,px,pz) in enumerate(SUPPLIES) if not self.supplies & (1<<i)]
                 name,px,pz=min(remaining,key=lambda item:math.hypot(item[1]-x,item[2]-z)) if remaining else ('Camp',*CAMP)
                 dist=math.hypot(px-x,pz-z)

@@ -26,6 +26,61 @@ and other outings. Use `make gui` to open the full desktop. Both commands set up
 SDL2 and a local Python environment on the Mac. Apple Silicon uses the GPU for
 map and background effects by default. The 3D scene uses OpenGL.
 
+### A first outing with a friend
+
+On a fresh profile, let the camera descend into Ohanapecosh. Choose a
+walker with the arrows and **Start walk**. Walking during the descent skips
+it. **Explore → Pocket field radio** lets you change walkers in the valley.
+
+* Choose **Walk to base camp**. At camp, open the radio again to meet
+  Rowan or Jules. Choose **Camp supplies** to walk to a missing item.
+  Use the nearby **Gather** buttons and **Build camp** when you have all
+  three. The same actions are available by radio when you are close.
+  Rowan lends a tent and stove, and Jules highlights a route to the top
+  in pink during a climb. **Rescue to base camp** returns you to the clearing.
+* Choose **Map**, tap a waypoint and choose **Walk here**. The valley
+  guide prefers surveyed trails and checks the slope and river on the
+  way. If it cannot find a dry route, choose a closer point on your bank.
+* Within 8 m of camp, use the radio for a fast-travel airlift to Thun
+  Field. On foot in town, the radio offers fast travel to Pike Place or
+  Thun Field and access to the transit departure board.
+* Walk to the edge of the survey to continue on the regional map, or
+  choose **Explore → Ohanapecosh regional trails**. There is a loading
+  transition. **Return to Ohanapecosh** preserves your location within
+  the survey. LAN parties stay on the original valley map.
+* Bring a tent, camp stove and trail mix from **Outdoor supplies**. On
+  foot, face a flat clearing off the street. Use the field radio to pitch
+  one tent, have supper nearby and pack the tent before moving camp.
+  In Open mode you can pitch a tent without buying one.
+
+### At home and in town
+
+* Press **E** in a finished house. Under **Neighbors**, invite a visitor,
+  share a meal or give flowers. Invite friends again by radio. Friendships
+  persist between sessions. Current invitations end when you quit.
+* Practice climbing with a visitor, or choose **Climb the wall** at a
+  mapped indoor climbing center. Newly prepared scenery recognizes
+  OpenStreetMap sports and fitness centers tagged `sport=climbing`.
+  Move left or right and press A to reach a hold in the next row. Down
+  undoes a move. You can also tap a hold or the row below you.
+* At a grocery or fuel counter, choose **Shop with cart**. Try **Supper
+  job** for a shopping list. Add starred ingredients and use **Cart →
+  Pay** before leaving. **Push cart** returns to the floor. In larger
+  stores, press **E** beside the shelves to pick goods. At home, cook
+  in **Kitchen**, then **Serve family** to finish the job. Eating restores
+  stamina. A meal has two portions.
+* **Companions** at home offers adoption and care. Mapped shelters have
+  cats and dogs. Pet shops have guinea pigs and fish. Bring the right
+  food. Each walk with a cat or dog uses one feeding.
+* Choose **Paint, siding and porch → Bedroom & bath** from the hall
+  to fit a furnished layout. Remove freestanding indoor furniture first.
+  Remove the layout to furnish the open room again. The first fireplace
+  bundle is included. Buy dry firewood for later fires in Career.
+* **Add greenhouse & livestock** puts a greenhouse, chickens and a goat
+  behind the house. Buy **Seed & feed** in Outdoor supplies. Use **Plant,
+  water & feed** at home. After three real minutes, including time away,
+  collect tomatoes, eggs and milk for your kitchen.
+
 ### Sandbox and construction
 
 Press the backtick key or choose **Pause → Sandbox**. Type a command and
@@ -58,7 +113,9 @@ to flip it and its neighbors. Clear every light to advance. Also try
 counter. The game works offline without ROMs.
 
 At eligible tall, flat-roofed storefronts, choose **Counter → Lift to sky
-lounge**. Use E for the return trip. In the seaplane, switch between chase
+lounge**. Wider buildings also have a gallery one floor below. Take
+the rear stairs from the left side of the gallery to the right side of the
+lounge. Use E upstairs for the return trip to street level. In the seaplane, switch between chase
 and instruments with **0** or **Pause → Flight controls → View**. Beside a
 moving freight container, use **Jump** to board and again to hop off over
 clear ground. In a helicopter, match speed and direction, descend gently

@@ -10,7 +10,7 @@ TABS={
     'Spawn':tuple('spawn '+kind for kind in VEHICLES),
     'World':('time day','time dusk','time night','time cycle','weather clear','weather fog',
              'weather rain','weather snow','season summer','season autumn','season winter','season spring'),
-    'Build':('buy lot','inspect','build next','home','rebuild',*('paint '+c for c in edits.FINISHES),'reset'),
+    'Build':('buy lot','inspect','build next','home','rebuild',*edits.UPGRADES,*('paint '+c for c in edits.FINISHES),'reset'),
     'Decor':(*('place '+k for k in edits.PRICES),'remove','arcade')
 }
 HELP='Type a command or select a preset · arrows browse · Enter runs · Esc closes'
@@ -107,6 +107,8 @@ def execute(v,line):
     if line=='reset confirm':
         if v.career.waypoint and v.career.waypoint[0]=='Your lot':v.career.waypoint=None
         v.career.edits.clear()
+        v.career.household.walking=False
+        v.career.household.order=-1
         v.career.edition+=1
         v.career.save(v)
         return 'Removed local lots, decor and damage · wallet and garage kept'

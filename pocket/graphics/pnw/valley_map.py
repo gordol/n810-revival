@@ -125,8 +125,8 @@ class ValleyMap(ReliefMap):
                 self.local=not self.local
                 self.prepare(self.selected or self.view.camera[:2])
             elif self.selected:
-                self.view.destination=self.selected
-                self.view.trail.free_look=False
+                from pnw.field_trips import guide
+                guide(self.view,'waypoint',self.selected)
                 return False
             return True
         left,top,rw,rh=self.frame(w,h)

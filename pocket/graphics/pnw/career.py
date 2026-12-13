@@ -6,8 +6,9 @@ import math
 from pathlib import Path
 import tempfile
 
+from pnw.field_trips import Circle
 from pnw.street_jobs import Callout,accept
-from pnw import field_missions,town,world_edits
+from pnw import domestic,field_missions,town,world_edits
 from pnw.garage import Bays,paint_name,buy,inventory
 
 
@@ -56,6 +57,8 @@ class Career:
     def __init__(self):
         self.path=None
         self.edits=[]
+        self.household=domestic.Household()
+        self.circle=Circle()
         self.edition=0
         self.project=None
         self.built=set()
@@ -78,6 +81,8 @@ class Career:
             data=json.loads(path.read_text())
             if not isinstance(data,dict):raise ValueError
             edits=world_edits.decode(data.get("edits","W1"))
+            circle=Circle(data.get("circle"))
+            household=domestic.Household(data.get("household"))
             numbers=[data[k] for k in ('wallet','policy','claims','profit')]
             if any(type(n)!=int or n<0 for n in numbers) or data['policy']>3:raise ValueError
             built={site(row) for row in data['built']}
@@ -103,6 +108,8 @@ class Career:
             return
         view.wallet,self.policy,self.claims,self.profit=numbers
         self.edits=edits
+        self.circle=circle
+        self.household=household
         self.edition+=1
         self.bays=bays
         self.owner,self.gear,self.garage=data['owner'],gear,garage
@@ -111,7 +118,7 @@ class Career:
     def save(self,view):
         self.bays.sync(view)
         if not self.path:return
-        data=dict(edits=world_edits.encode(self.edits),wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
+        data=dict(circle=self.circle.record(),household=self.household.record(),edits=world_edits.encode(self.edits),wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
                   profit=self.profit,garage=self.garage,bays=self.bays.records(),homes=self.bays.homes,
                   order=asdict(self.bays.order) if self.bays.order else None,gear=sorted(self.gear),
                   built=sorted(self.built),project=asdict(self.project) if self.project else None,

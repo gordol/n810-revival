@@ -1,0 +1,426 @@
+"""Offline household, shop, gallery and regional trail integration checks."""
+import math
+from pathlib import Path
+from types import SimpleNamespace as NS
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+root=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(root/'graphics'),str(root/'shell'),str(root/'shell/apps/landscape-lab')]
+from pnw import domestic as life,world_edits as edits,valley_link as valley
+from pnw.career import Career
+from pnw.outings import ExploreMenu
+from pnw.scene import RainierView
+from pnw.shop_counter import CounterMenu
+from pnw.shop_rooms import Room
+from pnw.storefronts import style
+
+
+def flat(x,z):return 5.
+
+
+class HomeTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.view=v=RainierView(NS())
+        v.career.open_mode=False
+        v.career.load(v,Path(tmp.name)/'career.json')
+        v.wallet=2500
+        v.regional=True
+        v.outing='market'
+        v.camera=(0.,0.,0.,0.)
+        v.walk_height=v.terrain_height=flat
+        self.home=edits.Edit('lot',0.,0.,0.,6)
+        v.career.edits.append(self.home)
+        v.edit_tile=edits.mesh(v.career.edits,flat)
+        self.room=Room('Market','market',120,0,0,-1,4.8,(),0)
+        v.neighborhood=NS(room=None,doors=[],escapes=[])
+        self.h=v.career.household
+
+    def press(self,label):
+        m=self.view.notebook
+        lines=m.lines(80)
+        m.selected_row=next(i for i,row in enumerate(lines) if label in row)
+        m.menu_button(0)
+
+    def test_shop_cook_serve_reload(self):
+        v=self.view
+        v.notebook=CounterMenu(v,self.room)
+        self.press('Shop with cart')
+        self.press('Supper job')
+        self.assertEqual(self.h.order,0)
+        self.assertIn("Salmon",self.h.guide(v,100,0,0)[1])
+        for aisle,item in [('Produce','Lemon'),('Seafood','Salmon'),('Dairy','Butter'),('Bakery','Rice')]:
+            self.press(aisle)
+            self.press(item)
+            self.press('Back')
+        self.assertFalse(any(self.h.stock))
+        self.press('Review')
+        self.press('Pay')
+        self.assertEqual(v.wallet,2484)
+        self.assertIn("Home",self.h.guide(v,100,0,0)[1])
+        self.press('Back')
+        self.assertTrue(v.change_car())
+        self.press('Kitchen')
+        self.press('Lemon butter')
+        self.assertEqual(self.h.servings,2)
+        self.assertIn("Serve family",self.h.guide(v,0,0,0)[1])
+        self.assertFalse(any(self.h.stock))
+        self.press('Serve family')
+        self.assertEqual((self.h.jobs,self.h.served,self.h.order,v.wallet),(1,1,-1,2515))
+        saved=Career()
+        saved.load(v,v.career.path)
+        self.assertEqual(saved.household.record(),self.h.record())
+        self.assertFalse(saved.household.basket)
+        v.stamina=.1
+        self.press('Eat')
+        self.assertEqual((v.stamina,self.h.servings,self.h.meal),(1.,0,-1))
+        self.h.serve(v,True)
+        self.assertEqual(v.wallet,2515)
+
+    def test_cart_reservation_capacity_and_departure(self):
+        v=self.view
+        v.notebook=life.LifeMenu(v,self.room)
+        self.press('Produce')
+        for i in range(15):self.press('Potato')
+        self.assertEqual(len(self.h.basket),12)
+        v.wallet=10
+        self.h.checkout(v)
+        self.assertEqual((v.wallet,self.h.count('Potato')),(10,0))
+        self.h.visit(self.room)
+        self.assertEqual(self.h.total(),12)
+        self.h.visit(None)
+        self.assertFalse(self.h.basket)
+        self.assertFalse(any(self.h.stock))
+        for name in ('ff','a'*1000,'11 11'):
+            with self.assertRaises(ValueError):life.Household([name,*self.h.record()[1:]])
+        with self.assertRaises(ValueError):life.Household(['',10,0,-1,-1,0,0,0])
+
+    def test_all_recipes_and_pets(self):
+        v=self.view
+        for i,(dish,ingredients) in enumerate(life.RECIPES):
+            self.assertIn('Need',self.h.cook(i))
+            self.h.basket.extend(ingredients)
+            self.h.checkout(v)
+            self.assertIn(dish,self.h.cook(i))
+            self.h.serve(v,False)
+            self.h.serve(v,False)
+        for i,(name,cost,food) in enumerate(life.PETS):
+            h=life.Household()
+            before=v.wallet
+            h.adopt(v,i)
+            h.adopt(v,i)
+            self.assertEqual(v.wallet,before-cost)
+            self.assertIn('Need',h.feed())
+            h.basket.append(food)
+            h.checkout(v)
+            self.assertIn(name,h.feed())
+            self.assertEqual((h.count(food),h.fed),(0,2))
+            self.assertEqual(list(h.actors(v,0,0,0,flat))[0][6],i+1)
+        self.assertEqual(style('amenity=animal_shelter'),'shelter')
+        self.assertEqual(style('shop=pet'),'pet')
+
+    def test_go_for_a_walk(self):
+        v=self.view
+        v.notebook=life.LifeMenu(v)
+        self.press('Companions')
+        self.press('Adopt Dog')
+        self.press('Go for a walk')
+        list(self.h.actors(v,0,0,0,flat))
+        actor,=self.h.actors(v,0,3,0,flat)
+        self.assertAlmostEqual(actor[3],1.65)
+        self.assertTrue(self.h.walking)
+        self.assertEqual(self.h.fed,0)
+        self.assertFalse(life.Household(self.h.record()).walking)
+
+    def test_paid_goods_only_consumed_on_valid_placement(self):
+        v=self.view
+        self.h.basket.append('Sofa')
+        self.h.checkout(v)
+        for allowed in (False,True):
+            with patch.object(edits,'site_clear',return_value=allowed):
+                edits.build(v,'place sofa')
+            self.assertEqual((v.wallet,self.h.count('Sofa')),(2120,int(not allowed)))
+        self.assertEqual(v.career.edits[-1].kind,'sofa')
+
+    def test_entry_glass_and_finishes(self):
+        v=self.view
+        for command in ('siding','paint blue','fireplace','porch'):edits.build(v,command)
+        lot,=edits.decode(edits.encode(v.career.edits))
+        self.assertEqual(lot.key,edits.VERTICAL|edits.PORCH|edits.HEARTH|2)
+        self.assertFalse(edits.open_doors([lot],0,-9))
+        self.assertEqual(edits.open_doors([lot],0,-2),(lot,))
+        closed=edits.mesh([lot],flat,doors=())
+        opened=edits.mesh([lot],flat,doors=(lot,))
+        self.assertLess(len(opened),len(closed))
+        materials=[round(float(m),3) for m in closed[6::7]]
+        self.assertEqual(materials[-48:],[.298]*48)
+        self.assertIn(.297,materials)
+        self.assertIn(.291,materials)
+
+    def test_shop_shelf_collision_and_cart(self):
+        v=self.view
+        v.neighborhood.room=r=self.room
+        for side,index in ((-.9,0),(-2.1,1),(.9,2),(2.1,3)):
+            v.camera=(*r.point(side,1.5),0.,0.)
+            self.assertTrue(v.change_car())
+            self.assertEqual(v.notebook.page,life.GROCERY[index])
+        self.assertNotEqual(r.aisle_clearance(*r.point(1.5,2)),r.point(1.5,2))
+        self.h.basket.append('Milk')
+        cart,=self.h.actors(v,r.x,1.,0,flat)
+        self.assertEqual((cart[0],cart[-1]),(70,1))
+        self.assertFalse(list(self.h.actors(v,0,0,0,flat)))
+        self.assertEqual(self.h.total(),0)
+
+    def test_gallery_stairs_and_lift(self):
+        from dataclasses import replace
+        v=self.view
+        v.neighborhood.room=r=replace(self.room,lounge=42.)
+        self.assertTrue(r.gallery())
+        v.notebook=CounterMenu(v,r)
+        self.press('Lift to gallery')
+        self.assertEqual(v.upper_drop,3.6)
+        prev=r.point(0,1)
+        x,z,drop=r.upper_move(*r.point(0,3),prev,3.6)
+        self.assertEqual(drop,3.6)
+        self.assertLess(z,2.6)
+        for offsets,goal in ((range(-31,32),0.),(range(31,-32,-1),3.6)):
+            for step in offsets:
+                x,z,new=r.upper_move(*r.point(step/10,3),prev,drop)
+                self.assertLessEqual(abs(new-drop),.181)
+                prev=x,z
+                drop=new
+            self.assertAlmostEqual(drop,goal)
+        self.assertTrue(v.change_car())
+        self.assertIsNone(v.upper_room)
+        self.assertFalse(replace(r,width=3.).gallery())
+
+
+    def test_homestead_meal_supply_once_per_cycle(self):
+        v=self.view
+        self.assertIn('Greenhouse',edits.build(v,'garden'))
+        self.assertEqual(v.wallet,1850)
+        self.assertIn('Buy Seed',edits.build(v,'garden'))
+        self.h.basket.append('Seed & feed')
+        self.h.checkout(v)
+        with patch('time.time',return_value=1000):
+            self.assertIn('Watered',edits.build(v,'garden'))
+            self.assertIn('180 seconds',edits.build(v,'garden'))
+            edits.build(v,'paint sage')
+        self.assertEqual(v.wallet,1646)
+        v.career.load(v,v.career.path)
+        h=v.career.household
+        self.assertEqual(h.count('Seed & feed'),0)
+        self.assertTrue(edits.mesh(v.career.edits,flat))
+        with patch('time.time',return_value=1180):
+            h.stock[life.INDEX['Milk']]=99
+            self.assertIn('space',edits.build(v,'garden'))
+            self.assertEqual(h.count('Eggs'),0)
+            h.stock[life.INDEX['Milk']]=0
+            self.assertIn('Harvested',edits.build(v,'garden'))
+            v.career.load(v,v.career.path)
+            self.assertIn('Buy Seed',edits.build(v,'garden'))
+        self.assertEqual([v.career.household.count(k) for k in ('Milk','Tomato','Eggs')],[1,3,2])
+
+    def test_room_and_hearth_upgrades(self):
+        v=self.view
+        v.career.edits.append(edits.Edit('bed',2,0,0))
+        self.assertIn('Remove',edits.build(v,'rooms'))
+        v.career.edits.pop()
+        self.assertIn('fitted',edits.build(v,'rooms'))
+        self.assertEqual(v.wallet,1600)
+        self.assertIn('lit',edits.build(v,'fireplace'))
+        self.assertIn('out',edits.build(v,'fireplace'))
+        self.assertIn('Buy dry',edits.build(v,'fireplace'))
+        self.h.basket.append('Dry firewood')
+        self.h.checkout(v)
+        self.assertIn('lit',edits.build(v,'fireplace'))
+        self.assertEqual(self.h.count('Dry firewood'),0)
+        tile=edits.mesh(v.career.edits,flat)
+        self.assertEqual(sum(abs(m-.297)<.0001 for m in tile[6::7]),6)
+        from pnw.vehicle_impact import walk_past_obstacles
+        pos=(0.,-5.)
+        for z in range(-49,9):
+            pos=walk_past_obstacles(pos,(0.,z/10),lambda x,z:5.4,[tile.obstacles])
+        self.assertAlmostEqual(pos[1],.8)
+        for side in (-1,1):
+            pos=walk_past_obstacles((0,-1.5),(1.68*side,-1.5),lambda x,z:5.4,[tile.obstacles])
+            self.assertAlmostEqual(pos[0],1.68*side)
+
+    def test_neighbor_trip_tent_and_memories(self):
+        from pnw.field_trips import FieldRadio
+        v=self.view
+        self.h.basket.extend(('Flowers','Camp stove','Trail mix','Tent'))
+        self.h.checkout(v)
+        v.notebook=life.LifeMenu(v)
+        self.press('Neighbors')
+        self.press('Invite Rowan')
+        self.press('Give Rowan')
+        self.assertEqual(self.h.count('Flowers'),0)
+        self.press('Say goodbye')
+        v.career.load(v,v.career.path)
+        self.assertIsNone(v.career.circle.guest)
+        v.notebook=ExploreMenu(v)
+        self.press('Pocket field')
+        self.assertIsInstance(v.notebook,FieldRadio)
+        self.press('Invite Rowan')
+        self.assertEqual(v.career.circle.guest,0)
+        v.camera=(120.,0.,0.,0.)
+        with patch.object(edits,'site_clear',return_value=False):
+            self.assertIn('clear',edits.build(v,'pitch camp'))
+        with patch.object(edits,'site_clear',return_value=True):
+            v.notebook=FieldRadio(v)
+            self.press('Pitch')
+            self.assertIn('Pack',edits.build(v,'pitch camp'))
+        self.assertTrue(edits.mesh(v.career.edits,flat))
+        v.stamina=.3
+        v.notebook=FieldRadio(v)
+        self.press('Camp supper')
+        self.assertEqual(v.stamina,1.)
+        self.assertEqual(v.career.household.count('Trail mix'),0)
+        self.assertEqual(v.career.circle.memories,[7,0])
+        v.camera=(120.,10.,0.,0.)
+        self.assertIn('Walk',edits.build(v,'pack camp'))
+        v.camera=(120.,1.,0.,0.)
+        self.assertIn('packed',edits.build(v,'pack camp'))
+        self.assertEqual(v.career.household.count('Tent'),1)
+
+    def test_gym_and_practice(self):
+        from pnw.bouldering import Climb,ROWS
+        from pnw.field_trips import Circle
+        from bake_region import place_type
+        from dataclasses import replace
+        self.assertEqual(style(place_type(dict(leisure='sports_centre',sport='climbing'))),'climbing')
+        v=self.view
+        v.career.circle.invite(1)
+        gym=replace(self.room,kind='climbing')
+        geometry=[]
+        gym.render(flat,lambda *args:geometry.append(args))
+        self.assertTrue(geometry)
+        for room in (None,gym):
+            game=Climb(v,room)
+            for _ in range(20):
+                paths=[game.path]
+                for row in game.holds[1:]:
+                    paths=[p+[col] for p in paths for col in row if abs(p[-1]-col)<=2]
+                self.assertTrue(paths)
+                for step in range(ROWS-1):
+                    self.assertIsNotNone(game.hint())
+                    game.move(game.hint())
+                self.assertEqual(len(game.path),ROWS)
+                self.assertEqual(v.career.circle.memories,[0,16 if room else 0])
+                game.move(0)
+        for bad in ([],[0,0,0,1],[0,True,0],[6,0,0],[-1,1,0]):
+            with self.assertRaises(ValueError):Circle(bad)
+
+    def test_first_camp_by_controller(self):
+        from pnw.field_trips import WalkerMenu,FieldRadio,CAMP,SUPPLIES,CAMPING,HIKE,ROWAN
+        v=self.view
+        v.regional=False
+        v.outing=None
+        v.notebook=WalkerMenu(v)
+        v.notebook.menu_button(14)
+        v.notebook.menu_button(0)
+        v.camera=(*CAMP,0.,0.)
+        v.notebook=FieldRadio(v)
+        self.press('Meet Rowan')
+        for name,x,z in SUPPLIES:
+            v.camera=(x,z,0.,0.)
+            v.notebook=FieldRadio(v)
+            self.press('Gather '+name)
+        v.camera=(*CAMP,0.,0.)
+        v.notebook=FieldRadio(v)
+        self.press('Build camp')
+        self.assertTrue(v.camp_built and v.tent)
+        v.career.load(v,v.career.path)
+        self.assertEqual(v.career.circle.record(),[1,CAMPING|HIKE,0])
+        v.notebook=FieldRadio(v)
+        self.press('Invite Rowan')
+        self.assertEqual(v.career.circle.guest,ROWAN)
+
+    def test_radio_walk_and_airlift(self):
+        from pnw.field_trips import FieldRadio,guide_step,route,CAMP
+        from pnw.river_explore import walk_to
+        from pnw.river_walk import channel
+        v=self.view
+        v.regional=False
+        v.outing=None
+        owner=NS(x=0.,z=0.,yaw=0.)
+        v.notebook=FieldRadio(v)
+        self.press('Walk to base')
+        for _ in range(100):
+            guide_step(v,owner.x,owner.z)
+            if v.destination:v.destination=walk_to(owner,v.destination,.1)
+        self.assertLess(math.dist(CAMP,(owner.x,owner.z)),.28)
+        self.assertFalse(v.path_steps)
+        v.camera=owner.x,owner.z,owner.yaw,0.
+        v.notebook=FieldRadio(v)
+        with patch.object(v,'start_outing') as ride:
+            self.press('Airlift')
+            ride.assert_called_once_with('hangar')
+        for end in ((-40.,113.),(15.,8.)):
+            job=route((0.,0.),end)
+            with self.assertRaises(StopIteration) as result:
+                for _ in range(301):next(job)
+            points=result.exception.value
+            self.assertEqual(bool(points),end[0]<0)
+            for point in points:self.assertIsNone(channel().water_height(*point))
+
+
+class ValleyTests(unittest.TestCase):
+    def test_coordinates_and_return(self):
+        from pnw.street_map import coordinates
+        lat,lon=coordinates(*valley.project(0,0))
+        self.assertAlmostEqual(lat,46.73561964,6)
+        self.assertAlmostEqual(lon,-121.57003939,6)
+        v=RainierView(NS())
+        v.camera=(47.,62.,-.87,.12)
+        with patch.object(v,'start_outing') as start:
+            m=ExploreMenu(v)
+            m.activate_row(m.lines(80).index('Ohanapecosh regional trails'))
+        outing,landing=start.call_args.args
+        self.assertEqual(outing,'transit-stop')
+        v.regional=True
+        v.outing=outing
+        original=v.camera
+        v.camera=landing
+        with patch.object(v,'release'):v.return_to_valley()
+        for recovered,wanted in zip(v.valley_pose,original):self.assertAlmostEqual(recovered,wanted)
+
+    def test_walking_to_edge_reuses_prefetch_and_honors_party(self):
+        from concurrent.futures import Future
+        v=RainierView(NS())
+        v.camera=(0.,0.,0.,0.)
+        owner=NS(x=950,z=48,yaw=.5,pitch=.2)
+        prepared=Future()
+        with patch.object(v,'submit_asset',return_value=prepared) as submit:
+            v.party=True
+            v.check_trail_edge(owner)
+            submit.assert_not_called()
+            v.party=None
+            v.check_trail_edge(owner)
+            owner.x=1018
+            v.check_trail_edge(owner)
+            submit.assert_called_once()
+        self.assertIs(v.travel_job,prepared)
+        self.assertEqual(v.stair_landing,valley.pose(1018,48,.5,.2))
+
+    def test_survey_matches_usgs_and_parent(self):
+        from geometry import HeightField,Vec
+        from pnw.river_walk import site
+        from pnw.elevation import surface
+        base=HeightField(2,2,Vec(0.,0.,0.),10.,10.,(400.,)*4,'meters')
+        rgb,(grid,mesh)=valley.survey(base)
+        self.assertEqual(len(rgb),512*512*3)
+        self.assertEqual(len(mesh),129*129*7)
+        self.assertAlmostEqual(surface(grid,valley.X,valley.Z),surface(site()[0],0,0))
+        self.assertEqual(surface(grid,valley.X-1024,valley.Z),400.)
+        marks=set()
+        cell=math.floor(valley.X/512),math.floor(valley.Z/512)
+        valley.draw(cell,flat,lambda vertices,color,m:marks.add(m),set())
+        self.assertEqual(marks,{.192,.53})
+        self.assertTrue(valley.forest(*cell))
+        self.assertFalse(valley.forest(0,0))

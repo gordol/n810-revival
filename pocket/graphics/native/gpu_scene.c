@@ -89,7 +89,7 @@ struct gpu_scene {
  Uint32 last_exposure;
  GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed,bloom_shader_failed;
  GLuint land_indices,survey_anchors;unsigned land_saved;
- struct city_tile {GLuint buffer;unsigned count;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
+ struct city_tile {GLuint buffer;unsigned count,panes;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
  unsigned short city_draw_slots[CITY_TILE_CAPACITY];unsigned city_draw_count;
  struct crown_batch {GLuint buffer;unsigned vertices,count;struct river_bounds *bounds;} crowns[2];
  void (APIENTRY *draw_instances)(GLenum,GLint,GLsizei,GLsizei);

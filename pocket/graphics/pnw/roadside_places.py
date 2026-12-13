@@ -143,6 +143,19 @@ def farm_detail(x,z,kind,ground,face):
             u,_,v=point(.01,0,side)
             box(u-x,v-z,.023,.025,0,.15,(.68,.47,.22))
         return
+    if kind=='goats':
+        coat=(.72,.65,.52)
+        oval(0,.66,0,.52,.29,.21,coat)
+        oval(.42,.87,0,.15,.27,.135,coat)
+        oval(.57,1.,0,.21,.14,.12,coat)
+        oval(.7,.94,0,.11,.09,.09,(.26,.21,.16))
+        for side in (-1,1):
+            oval(.49,1.04,.13*side,.12,.045,.078,coat)
+            oval(.63,1.04,.1*side,.02,.02,.02,(.09,.06,.03))
+            face((point(.43,1.09,.08*side),point(.53,1.09,.08*side),point(.34,1.34,.07*side)),(.4,.31,.19),0.)
+            for u in (-.34,.32):
+                oval(u,.3,.12*side,.054,.31,.053,coat)
+        return
     cow=kind=='cattle'
     size=1. if cow else .55
     hide=rng.choice(((.35,.20,.12),(.14,.12,.10),(.50,.29,.17))) if cow else (.80,.79,.71)

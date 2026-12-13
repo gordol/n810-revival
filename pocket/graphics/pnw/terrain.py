@@ -808,13 +808,19 @@ class FlightHorizon:
                         if not fine_available(key,width):continue
                     prediction=(slot,(key,width))
                     earliest=arrival
-        neighborhood=(west,east,south,north,radius,local_landmarks,(medium,medium_width,fine,prediction) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
+        # Keep the offline 3DEP survey on the same priority layer when
+        # changing transport. Installed live surveys retain precedence.
+        from pnw import valley_link
+        valley=not stream and max(abs(x-valley_link.X),abs(z-valley_link.Z))<1850
+        neighborhood=(west,east,south,north,radius,valley,local_landmarks,(medium,medium_width,fine,prediction) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
         if self.settled==neighborhood:return [],None
         self.settled=None
         wanted={} if street_key is None else {
             110:(street_key,512),
             109:(tuple(round(v/1024)/4 for v in (x,z)),1024),
         }
+        if valley:
+            wanted={109:((valley_link.X/PATCH_STEP,valley_link.Z/PATCH_STEP),valley_link.WIDTH)}
         if stream:
             wanted={109:(medium,medium_width)}
             if fine:wanted[110]=fine
@@ -876,7 +882,9 @@ class FlightHorizon:
                 self.pending_parent=wanted.get(109) if stream and slot==110 else None
                 self.pending=slot,entry
                 self.submitted_at=now
-                if stream and slot>=109:
+                if valley and slot==109:
+                    self.job=self.pool.submit(valley_link.survey,field)
+                elif stream and slot>=109:
                     parent=self.stream_parent if slot==110 else field
                     if slot==110 and self.departure_fine and self.departure_fine[:2]==(entry,self.pending_parent):
                         self.job=Future()
