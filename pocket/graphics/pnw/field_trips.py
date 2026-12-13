@@ -9,8 +9,14 @@ from pnw.river_walk import channel,hiking_segments,site
 
 NEIGHBORS=('Rowan','Jules')
 ROWAN,JULES=range(2)
+PERSONALITIES=('Rowan, a patient camper who identifies birds by ear and experiments with camp recipes',
+               'Jules, a playful climber who thinks in puzzles and quietly cheers on beginners')
 # Stable profile flags for shared firsts.
 FLOWERS,CAMPING,SUPPER,MEAL,CLIMB,HIKE=1,2,4,8,16,32
+PRACTICE,RIDE=64,128
+MEMORIES={FLOWERS:'getting flowers',CAMPING:'pitching a tent',SUPPER:'sharing a camp supper',
+          MEAL:'eating together at home',CLIMB:'topping out at the gym',HIKE:'hiking at Rainier',
+          PRACTICE:'solving a climbing puzzle',RIDE:'taking a road trip'}
 LOOKS=('Cranberry','Trail guide','City walker','Weekend hiker')
 IDENTITIES=(2,1057,18764,23341)
 
@@ -24,6 +30,10 @@ class Circle:
         self.look,*self.memories=record
         self.guest=self.last=None
         self.phase=0.
+        self.offer=None
+        self.next_offer=75.
+        self.round=0
+        self.ride_start=None
 
     def record(self):
         return [self.look,*self.memories]
@@ -36,12 +46,77 @@ class Circle:
 
     def invite(self,index):
         self.last=None
+        self.offer=self.ride_start=None
+        self.next_offer=150.
         self.guest=index
         return NEIGHBORS[index]+' joined you' if index is not None else 'Heading home'
 
-    def walker(self,view,x,z,yaw):
+    def shared(self):
+        if self.guest is None:return ()
+        return tuple(label for flag,label in MEMORIES.items() if self.memories[self.guest]&flag)
+
+    def update(self,v,elapsed):
+        # Only count free time on foot. Invitations never take focus, start
+        # travel or change a destination until the player accepts.
+        if self.guest is not None:
+            if not v.road or not v.road.has_cabin:self.ride_start=None
+            elif self.ride_start is None:self.ride_start=v.camera[:2]
+            elif math.dist(self.ride_start,v.camera[:2])>150 and self.remember(RIDE):v.career.save(v)
+            return
+        if (not any(self.memories) or v.party or v.travel_job or v.radio_ride or v.scout
+                or v.street.partner or v.destination or v.path_search or v.path_steps or v.cruise
+                or v.career.mission or (v.regional and not v.on_city_foot())):return
+        self.next_offer-=max(0.,elapsed)
+        if self.next_offer>0:return
+        if self.offer:
+            self.defer()
+            return
+        friends=[i for i,bits in enumerate(self.memories) if bits]
+        i=friends[self.round%len(friends)]
+        self.propose(v,i,self.round//len(friends))
+        self.round+=1
+
+    def propose(self,v,i,turn):
+        # The conversation and the radio use the same playable suggestion.
+        if i==JULES:plan='Pocket climbing' if turn%2==0 else 'Game night'
+        elif not v.regional:
+            at_camp=math.dist(v.camera[:2],CAMP)<5
+            trout=math.dist(v.camera[:2],(7.,7.))<5
+            plan='Trout bank walk' if at_camp or (not trout and (turn%2 or v.camp_built)) else 'Base camp hike'
+        else:plan='Camping trip' if turn%2==0 else 'Game night'
+        self.offer=i,plan
+        self.next_offer=90.
+        v.photo_hint=f'{NEIGHBORS[i]} · {plan} · Explore → Pocket field radio'
+        v.hint_until=v.age+8.
+        return plan
+
+    def defer(self):
+        self.offer=None
+        self.next_offer=240.
+
+    def join(self,v):
+        i,plan=self.offer
+        if self.guest==i:self.defer()
+        else:self.invite(i)
+        if plan in ('Pocket climbing','Game night'):
+            from pnw.bouldering import Climb
+            from pnw.pocket_arcade import Switchyard
+            v.notebook=None
+            v.pause_game()
+            v.notebook.game=Climb(v) if plan=='Pocket climbing' else Switchyard()
+            return True
+        if plan=='Camping trip':
+            v.photo_hint='Rowan brought gear · find a clearing and use the radio'
+            v.hint_until=v.age+7
+        else:guide(v,plan,CAMP if plan=='Base camp hike' else (7.,7.))
+        return False
+
+    @property
+    def appearance(self):
         from pnw.market_life import shopper
-        i=self.guest
+        if self.guest is not None:return shopper(NEIGHBORS[self.guest],self.guest)
+
+    def walker(self,view,x,z,yaw):
         if self.last is None or math.dist(self.last,(x,z))>7:
             # Arrive in sight, on the same side of walls and streams.
             self.last=None
@@ -69,7 +144,7 @@ class Circle:
                 target=walk_past_obstacles(self.last,target,view.walk_height,layers)
             elif channel().water_height(*target) is not None:target=self.last
             self.last=a,b=target
-        return 0,a,view.walk_height(a,b),b,math.degrees(math.atan2(x-a,z-b)),self.phase if moving else 12.5,shopper(NEIGHBORS[i],i)
+        return 0,a,view.walk_height(a,b),b,math.degrees(math.atan2(x-a,z-b)),self.phase if moving else 12.5,self.appearance
 
 
 @lru_cache(maxsize=1)
@@ -173,7 +248,12 @@ class FieldRadio(HikeMenu):
         v=self.view
         here=v.camera[:2]
         circle=v.career.circle
+        if circle.offer:
+            i,plan=circle.offer
+            yield f'Join {NEIGHBORS[i]} · {plan}','join',None
+            yield 'Maybe later','defer',None
         if not v.regional:
+            if not v.party:yield 'Request airlift to Thun Field','airlift',None
             yield 'Walk to base camp', 'guide', CAMP
             needed=[(i,name,(x,z)) for i,(name,x,z) in enumerate(SUPPLIES) if not v.supplies&(1<<i)]
             if needed:
@@ -190,12 +270,16 @@ class FieldRadio(HikeMenu):
                 if circle.guest is None:
                     for i,name in enumerate(NEIGHBORS):
                         if not circle.memories[i]:yield 'Meet '+name+' · hike together','meet',i
-                yield 'Airlift to Thun Field · fast travel','ride','hangar'
-            else:yield 'Airlift · walk to pickup at camp','guide',CAMP
             yield 'Rescue to base camp','rescue',None
         elif v.on_city_foot():
-            yield 'Taxi to Pike Place · fast travel','ride','market'
-            yield 'Ride to Thun Field · fast travel','ride','hangar'
+            from pnw.destination_search import router_available
+            from pnw.radio_rides import taxi_stops
+            if router_available() and not (v.riding or v.scout or v.roof_level is not None or v.needle_deck):
+                for stop in taxi_stops():
+                    if math.dist(here,stop[2])>350:
+                        yield 'Taxi to '+stop[0]+' · ride along','taxi',stop
+            yield 'Pike Place · fast travel','ride','market'
+            yield 'Thun Field · fast travel','ride','hangar'
             yield 'Transit · choose a stop','board',None
             from pnw.sandbox import outside
             if outside(v):
@@ -209,6 +293,8 @@ class FieldRadio(HikeMenu):
                     yield tent,'camp','pitch camp'
         if circle.guest is not None:
             name=NEIGHBORS[circle.guest]
+            if v.sound and v.street.companion:
+                yield 'Talk with '+name,'talk',None
             yield 'Say goodbye to '+name,'leave',None
             if not v.regional and v.tent and math.dist(here,CAMP)<8:
                 yield 'Camp supper','supper',None
@@ -234,6 +320,19 @@ class FieldRadio(HikeMenu):
         name,action,value=rows[int(y)-1]
         club=v.career.circle
         v.travel_error=''
+        if action=='join':return club.join(v)
+        if action=='defer':
+            club.defer()
+            return True
+        if action=='talk':
+            if v.street.begin_companion(club):
+                v.destination=v.path_search=None
+                v.path_steps=[]
+                v.cruise=False
+            else:
+                v.photo_hint='Wait for your friend to catch up'
+                v.hint_until=v.age+4.
+            return False
         if action=='back':
             from pnw.outings import ExploreMenu
             v.notebook=ExploreMenu(v)
@@ -253,6 +352,14 @@ class FieldRadio(HikeMenu):
             return True
         if action=='collect':
             v.camp_action(value)
+            return False
+        if action=='airlift':
+            from pnw.radio_rides import Airlift
+            Airlift().request(v)
+            return False
+        if action=='taxi':
+            from pnw.radio_rides import Taxi
+            Taxi(*value).request(v)
             return False
         if action=='ride':
             v.start_outing(value)
@@ -307,7 +414,7 @@ class WalkerMenu(HikeMenu):
                 self.view.career.circle.look=self.choice
                 self.view.career.save(self.view)
             self.view.notebook=None
-            self.view.photo_hint='Explore · Pocket field radio · Walk to base camp'
+            self.view.photo_hint='Explore · Pocket field radio · Request airlift or hike'
             self.view.hint_until=self.view.age+8
 
     def draw(self,ink,width,height):

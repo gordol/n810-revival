@@ -11,7 +11,9 @@ from pnw.street_voices import PLAYER,STREET,voice_directory
 from pnw.weather import WEATHER
 
 MODEL='qwen2.5-0.5b-instruct-q4_k_m.gguf'
-LOCAL={'neighborhood':'What do you like about this neighborhood?',
+LOCAL={'together':'What do you remember about our time together?',
+       'next_trip':'What should we try together next?',
+       'neighborhood':'What do you like about this neighborhood?',
        'change':'What would you change around here?'}
 TRAITS=('an enthusiastic trail runner who collects odd footprints',
         'a dry, skeptical coffee addict with a bad knee',
@@ -30,7 +32,7 @@ def model_path():
     return voice_directory().parent/MODEL
 
 
-def prompt(who,question,weather,night,purpose,prior,last,setting=""):
+def prompt(who,question,weather,night,purpose,prior,last,setting="",persona=""):
     past=f'Last time it was {WEATHER[prior[1]]} and your plan was {prior[2]}.' if prior else ''
     detail=DETAILS[(int(who[-4:],16)+(prior[0] if prior else 0))%len(DETAILS)]
     history=f'You just said "{last}" Continue without repeating yourself.' if last else ''
@@ -38,9 +40,14 @@ def prompt(who,question,weather,night,purpose,prior,last,setting=""):
         question+=' What did you personally do differently today because of it? Give one concrete detail.'
     if setting:
         history+=f' Setting: {setting}. Give a personal opinion. Do not invent names or addresses.'
-    return (f'<|im_start|>system\nRoleplay {TRAITS[character(who)]}. '
+    anecdote=('Use a shared memory. Do not invent past events.' if persona else
+              f'Work {detail} into a first-person anecdote.')
+    if persona and question==LOCAL['next_trip']:
+        anecdote='Invite your friend to this activity. Use its name.'
+        question+=f' Suggest {purpose} and tell me why.'
+    return (f'<|im_start|>system\nRoleplay {persona or TRAITS[character(who)]}. '
             f'It is {"night" if night else "day"}, {WEATHER[weather]}. Your plan is {purpose}. {past} '
-            f'Work {detail} into a first-person anecdote. Skip generic weather comments. {history} '
+            f'{anecdote} Skip generic weather comments. {history} '
             'Answer with one vivid, family-friendly sentence, 6 to 9 words. No narration or labels.<|im_end|>\n'
             f'<|im_start|>user\n{question}<|im_end|>\n<|im_start|>assistant\n')
 
@@ -78,10 +85,10 @@ class Dialogue:
         self.worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix='street-dialogue')
         self.job=None
 
-    def ask(self,who,topic,weather,night,purpose,prior,last,setting=''):
+    def ask(self,who,topic,weather,night,purpose,prior,last,setting='',persona=''):
         # Never queue work behind an abandoned conversation.
         if not self.binary or (self.job and not self.job.done()):return None
         question=LOCAL.get(topic) or PLAYER.get(topic) or STREET[topic]
-        text=prompt(who,question,weather,night,purpose,prior,last,setting)
+        text=prompt(who,question,weather,night,purpose,prior,last,setting,persona)
         self.job=self.worker.submit(complete,self.binary,self.model,text)
         return self.job

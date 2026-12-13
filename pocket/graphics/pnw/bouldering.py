@@ -1,7 +1,7 @@
 """Short untimed climbing problems for the gym and the Pocket practice board."""
 import random
 
-from pnw.field_trips import NEIGHBORS,JULES,CLIMB
+from pnw.field_trips import NEIGHBORS,JULES,CLIMB,PRACTICE
 from pnw.river_overlay import hit
 
 ROWS=7
@@ -56,9 +56,9 @@ class Climb:
         circle=self.view.career.circle
         if len(self.path)==ROWS:
             self.message='Top! · A for the next route'
-            if self.gym and circle.remember(CLIMB):
+            if circle.remember(CLIMB if self.gym else PRACTICE):
                 self.view.career.save(self.view)
-                self.message='First climb with '+NEIGHBORS[circle.guest]+' · A for another'
+                if self.gym:self.message='First climb with '+NEIGHBORS[circle.guest]+' · A for another'
         elif not any(abs(c-column)<=2 for c in self.holds[len(self.path)]):
             self.message='No way up here · step back'
 

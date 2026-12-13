@@ -456,6 +456,11 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
         def key_event(self,key,kind,now):
             if self.pause_key(key,kind=='press'):return True
             scene=self.pixel_scene
+            if getattr(scene,'radio_ride',None) and not scene.notebook:
+                if kind=='press':
+                    if key in ('enter','\r','space',' '):scene.radio_ride.action(scene)
+                    elif key=='0' and scene.glider:scene.toggle_ground_view()
+                if kind!='release':return True
             if getattr(scene,'scout',None):return scene.scout.key(scene,key,kind!='release')
             gear=getattr(scene,'winter_gear',None)
             if gear and gear.kind!='Snowshoes' and key in ('space',' '):

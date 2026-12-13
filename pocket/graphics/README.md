@@ -41,9 +41,19 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
 * Choose **Map**, tap a waypoint and choose **Walk here**. The valley
   guide prefers surveyed trails and checks the slope and river on the
   way. If it cannot find a dry route, choose a closer point on your bank.
-* Within 8 m of camp, use the radio for a fast-travel airlift to Thun
-  Field. On foot in town, the radio offers fast travel to Pike Place or
-  Thun Field and access to the transit departure board.
+* To leave the valley right away, choose **Request airlift to Thun Field**
+  on the radio. The guide walks you to the pickup clearing if necessary.
+  The helicopter lifts you above the trees, crosses the Sound region
+  on a compressed clock and drops you at the airfield on foot. Use
+  **View** (0 or controller A) in flight. Enter, controller B or the top
+  right button cancels the approach walk or skips the flight once boarding
+  begins. If the stream blocks your route, try **Rescue to base camp**
+  before requesting the lift.
+* In town, use the radio for fast travel to Pike Place or Thun Field or
+  to see the transit departure board. With the offline road router and
+  a pack covering both ends, choose **Taxi** for a ride through traffic.
+  Use **Skip ride** to finish early or if the driver gets stuck. Taxi
+  pickup and drop-off use nearby roads within 300 m of each stop.
 * Walk to the edge of the survey to continue on the regional map, or
   choose **Explore → Ohanapecosh regional trails**. There is a loading
   transition. **Return to Ohanapecosh** preserves your location within
@@ -58,6 +68,17 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
 * Press **E** in a finished house. Under **Neighbors**, invite a visitor,
   share a meal or give flowers. Invite friends again by radio. Friendships
   persist between sessions. Current invitations end when you quit.
+* Friends follow on foot and sit beside you in cars with a cabin. Look
+  right with the right stick to see them. With sound on, stand near your
+  friend and choose **Talk with** on the radio. The optional local speech
+  and dialogue models add **Remember?** and **Next trip?**. Each friend
+  remembers their own outings, including drives and climbing practice.
+  **Next trip?** puts a playable invitation on the radio. End the chat
+  and open the radio to accept it.
+* While exploring alone on foot, look for invitations from friends you've
+  spent time with. Choose **Join** or **Maybe later** on the radio. Rowan
+  likes trail walks and camping. Jules suggests climbing practice. Either
+  can invite you to play Switchyard on Pocket.
 * Practice climbing with a visitor, or choose **Climb the wall** at a
   mapped indoor climbing center. Newly prepared scenery recognizes
   OpenStreetMap sports and fitness centers tagged `sport=climbing`.

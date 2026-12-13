@@ -290,7 +290,7 @@ class HomeTests(unittest.TestCase):
 
     def test_gym_and_practice(self):
         from pnw.bouldering import Climb,ROWS
-        from pnw.field_trips import Circle
+        from pnw.field_trips import Circle,CLIMB,PRACTICE
         from bake_region import place_type
         from dataclasses import replace
         self.assertEqual(style(place_type(dict(leisure='sports_centre',sport='climbing'))),'climbing')
@@ -311,7 +311,7 @@ class HomeTests(unittest.TestCase):
                     self.assertIsNotNone(game.hint())
                     game.move(game.hint())
                 self.assertEqual(len(game.path),ROWS)
-                self.assertEqual(v.career.circle.memories,[0,16 if room else 0])
+                self.assertEqual(v.career.circle.memories,[0,PRACTICE|CLIMB if room else PRACTICE])
                 game.move(0)
         for bad in ([],[0,0,0,1],[0,True,0],[6,0,0],[-1,1,0]):
             with self.assertRaises(ValueError):Circle(bad)
@@ -359,8 +359,8 @@ class HomeTests(unittest.TestCase):
         v.camera=owner.x,owner.z,owner.yaw,0.
         v.notebook=FieldRadio(v)
         with patch.object(v,'start_outing') as ride:
-            self.press('Airlift')
-            ride.assert_called_once_with('hangar')
+            self.press('Request airlift')
+            ride.assert_called_once_with('helicopter')
         for end in ((-40.,113.),(15.,8.)):
             job=route((0.,0.),end)
             with self.assertRaises(StopIteration) as result:
@@ -368,6 +368,176 @@ class HomeTests(unittest.TestCase):
             points=result.exception.value
             self.assertEqual(bool(points),end[0]<0)
             for point in points:self.assertIsNone(channel().water_height(*point))
+
+    def test_airlift_from_trailhead_and_dismount(self):
+        from pnw.field_trips import FieldRadio,guide_step,CAMP,ROWAN
+        from pnw.river_explore import walk_to
+        v=self.view
+        v.regional=False
+        v.outing=None
+        v.career.circle.invite(ROWAN)
+        owner=NS(x=0.,z=0.,yaw=0.,pitch=0.,cancel_keys=lambda:None)
+        with patch.object(v,'start_outing') as start:
+            v.notebook=FieldRadio(v)
+            self.press('Request airlift')
+            self.assertTrue(v.path_search)
+            v.controller_button(1)
+            self.assertFalse(v.radio_ride or v.destination or v.path_search or v.path_steps)
+            v.notebook=FieldRadio(v)
+            self.press('Request airlift')
+            ride=v.radio_ride
+            for _ in range(150):
+                ride.advance(v,owner,.1)
+                if ride.phase=='hoist':break
+                guide_step(v,owner.x,owner.z)
+                if v.destination:v.destination=walk_to(owner,v.destination,.1)
+            start.assert_called_once_with('helicopter')
+        self.assertLess(math.dist(ride.spot,CAMP),.3)
+        self.assertTrue(ride.waiting())
+        low=ride.hoist(v,5.)[2][1]
+        ride.advance(v,owner,ride.HOIST)
+        self.assertFalse(ride.waiting())
+        self.assertGreater(ride.hoist(v,5.)[2][1],low+50)
+        v.regional=True
+        v.glider=NS(look=(0.,0.),look_yaw=0.,look_pitch=0.)
+        ride.board(NS(glider=v.glider,elevation=flat))
+        left=ride.distance
+        for _ in range(int(ride.CRUISE+ride.LANDING)-1):
+            ride.advance(v,owner,1.)
+            remaining=math.dist((owner.x,owner.z),ride.finish)
+            self.assertLessEqual(remaining,left)
+            self.assertGreater(v.glider.clearance,0.)
+            left=remaining
+        ride.advance(v,owner,1.)
+        self.assertIsNone(v.radio_ride)
+        self.assertTrue(v.on_city_foot())
+        self.assertEqual(v.outing,'hangar')
+        self.assertEqual((owner.x,owner.z),ride.finish)
+        self.assertEqual(v.career.circle.guest,ROWAN)
+
+    def test_radio_taxi_dispatch_coverage_and_arrival(self):
+        from concurrent.futures import Future
+        from pnw.field_trips import FieldRadio
+        from pnw.radio_rides import taxi_trip,taxi_stops
+        v=self.view
+        title,outing,end=taxi_stops()[0]
+        origin=v.camera[:2]
+        far={'points':[(0,0.,0.),(10,200.,0.)]}
+        local={'points':[(0,*origin),(10,*end)]}
+        with patch('pnw.destination_search.route_choices',return_value=[far]) as choices:
+            with self.assertRaises(ValueError):taxi_trip(origin,end,0.,title)
+            choices.return_value=[far,local]
+            trip=taxi_trip(origin,end,0.,title)
+        self.assertEqual(trip.route,(origin,end))
+        job=Future()
+        with patch.object(v,'submit_asset',return_value=job),patch('pnw.destination_search.router_available',return_value=True):
+            v.notebook=FieldRadio(v)
+            self.press('Taxi to Pike')
+            v.controller_button(1)
+            self.assertTrue(job.cancelled())
+            self.assertIsNone(v.radio_ride)
+        with patch.object(v,'submit_asset') as dispatch,patch.object(v,'start_outing') as start:
+            from pnw.radio_rides import Taxi
+            cab=Taxi(title,outing,end)
+            cab.request(v)
+            dispatch.return_value.result.side_effect=ValueError()
+            cab.advance(v,None,.1)
+            self.assertFalse(v.radio_ride)
+            start.assert_not_called()
+            dispatch.return_value.result.side_effect=None
+            dispatch.return_value.result.return_value=trip
+            cab.request(v)
+            cab.advance(v,None,.1)
+            start.assert_called_once_with('car',trip=trip)
+            v.road=NS(autopilot=NS(arrived=False))
+            cab.board(v)
+            cab.advance(v,None,.1)
+            self.assertEqual(start.call_count,1)
+            cab.driver.arrived=True
+            cab.advance(v,None,.1)
+            start.assert_called_with(outing)
+
+    def test_shared_firsts_and_invitations(self):
+        from pnw.field_trips import FieldRadio,HIKE,RIDE,ROWAN,JULES
+        from pnw.bouldering import Climb
+        v=self.view
+        c=v.career.circle
+        c.invite(ROWAN)
+        c.remember(HIKE)
+        v.road=NS(has_cabin=True)
+        c.update(v,1)
+        v.camera=(160.,0.,0.,0.)
+        c.update(v,1)
+        v.road=None
+        v.career.load(v,v.career.path)
+        c=v.career.circle
+        self.assertEqual(c.memories,[HIKE|RIDE,0])
+        c.memories[JULES]=HIKE
+        v.destination=(0.,0.)
+        c.update(v,500)
+        self.assertIsNone(c.offer)
+        v.destination=None
+        c.update(v,76)
+        self.assertIsNone(v.notebook)
+        self.assertEqual(c.offer,(ROWAN,'Camping trip'))
+        v.notebook=FieldRadio(v)
+        self.press('Maybe later')
+        v.notebook=None
+        c.update(v,210)
+        self.assertIsNone(c.offer)
+        c.update(v,31)
+        self.assertEqual(c.offer,(JULES,'Pocket climbing'))
+        v.notebook=FieldRadio(v)
+        v.pause_owner=NS(cancel_keys=lambda:None,clock=lambda:10.,paused_total=0.)
+        self.press('Join Jules')
+        self.assertIsInstance(v.notebook.game,Climb)
+        self.assertIsNone(c.offer)
+        self.assertEqual(c.guest,JULES)
+
+    def test_companion_speech_uses_only_their_own_history(self):
+        from pnw.field_trips import ROWAN,JULES,HIKE,CLIMB
+        from pnw.street_dialogue import prompt,LOCAL
+        v=self.view
+        c=v.career.circle
+        st=v.street
+        st.bank={'slt/hello':b''}
+        st.last=1.
+        st.listener=(0.,0.)
+        ids=[]
+        for i,flag,detail in ((ROWAN,HIKE,'hiking at Rainier'),(JULES,CLIMB,'topping out at the gym'),(ROWAN,HIKE,'hiking at Rainier')):
+            c.invite(i)
+            c.remember(flag)
+            pose=st.accompany(c,(0,1.,5.,1.,0.,12.5,c.appearance))
+            st.previous[pose[6]]=pose
+            self.assertTrue(st.begin_companion(c))
+            ids.append(st.person)
+            self.assertEqual(c.shared(),(detail,))
+            self.assertIn(detail,st.setting)
+            message=prompt(st.person,LOCAL['together'],0,False,'walk',None,'',st.setting,st.persona)
+            self.assertIn(st.persona,message)
+            self.assertIn(detail,message)
+            self.assertNotIn('topping out' if i==ROWAN else 'hiking at Rainier',message)
+            st.stop()
+            self.assertFalse(st.persona)
+        self.assertEqual(ids[0],ids[2])
+        self.assertNotEqual(ids[0],ids[1])
+        with patch.object(st.dialogue,'binary','local'),patch.object(st.dialogue,'ask') as ask:
+            st.narrator=object()
+            self.assertTrue(st.begin_companion(c))
+            self.assertIn('Remember?',st.labels)
+            # The player's hello is playing, the friend's reply is queued.
+            self.assertEqual(st.queue.pop(0),(0,'greet'))
+            st.selected=st.labels.index('Next trip?')
+            v.controller_button(0)
+            v.controller_button(0)
+            ask.assert_called_once()
+            self.assertEqual(c.offer,(ROWAN,'Camping trip'))
+            self.assertEqual(ask.call_args.args[4],c.offer[1])
+            self.assertIsNone(v.notebook)
+            st.stop()
+            st.narrator=None
+        st.listener=(10.,0.)
+        self.assertFalse(st.begin_companion(c))
 
 
 class ValleyTests(unittest.TestCase):

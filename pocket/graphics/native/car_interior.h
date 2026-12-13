@@ -357,6 +357,41 @@ static void rear_bench(float sill,float aspect,float light){
  }
 }
 
+/* A seated walker in the eye-space cabin. The passenger turns toward
+ * the driver intermittently. Keep the head clear of the roof on both rigs. */
+static void front_passenger(struct gpu_scene *s,unsigned seed,float wide,float age,float light){
+ float anchors[2][3]={{0}},time=age+seed%17;
+ float look=fmaxf(0.f,sinf(.80f*time)-.45f);
+ float motion[7]={1,0,0,-.82f*look,0,0,.024f*sinf(time*2.2f)};
+ glPushAttrib(GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT|GL_LIGHTING_BIT|GL_CURRENT_BIT);
+ float ambient[]={light*.82f,light*.81f,light*.8f,1.f},sun[]={.4f,.75f,.5f,0.f};
+ glLightfv(GL_LIGHT0,GL_AMBIENT,ambient);
+ glLightfv(GL_LIGHT0,GL_POSITION,sun);
+ glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LEQUAL);glDepthRange(0.,.001);
+ glDisable(GL_CULL_FACE);
+ glPushMatrix();
+ /* The windshield lies on the negative Z axis. */
+ /* A tilted seatback and adjustable padded restraint behind the walker. */
+ glTranslatef(fminf(.81f,wide*.79f),0,.065f);
+ glPushMatrix();glRotatef(-90,0,1,0);glRotatef(-10,0,0,1);
+ glColor3f(.04f,.046f,.06f);
+ cabin_panel(.08f,-.8f,.19f,.71f,.07f);
+ glColor3f(.11f*light,.12f*light,.14f*light);
+ cabin_panel(.095f,-.8f,.157f,.69f,.064f);
+ glColor3f(.32f*light,.35f*light,.38f*light);glRectf(.166f,-.10f,.186f,.02f);
+ glColor3f(.035f,.04f,.05f);cabin_panel(.112f,-.05f,.145f,.253f,.046f);
+ glColor3f(.095f*light,.11f*light,.12f*light);cabin_panel(.122f,-.04f,.126f,.233f,.041f);
+ glPopMatrix();
+ glTranslatef(0,-1.49f,0);
+ glScalef(.91f,.94f,-.94f);
+ glRotatef(-6.f*look,0,1,0);
+ market_person_draw(&s->people[seed&1],0,40.f,market_dyes[market_choice(seed,2,20)],
+                    ((int)((seed>>2)&15u)-7)*.009f,seed,anchors,motion,NULL,0);
+ walker_hair(s,seed,40.f,motion,anchors);
+ glPopMatrix();
+ glPopAttrib();
+}
+
 static void car_interior(struct gpu_scene *s,const float *ride,int w,int h,int weather,float age,float daylight){
  int kind=(int)ride[3],paint=(int)ride[4]%32;
  int sport=kind==10,tall=kind==5||kind==11||kind==12||kind==62,rear=ride[0]==21.f;
@@ -446,6 +481,8 @@ static void car_interior(struct gpu_scene *s,const float *ride,int w,int h,int w
   rear_bench(sill,aspect,.36f+.64f*daylight);
   glPopMatrix();
  }
+ unsigned passenger=(unsigned)ride[4]>>5;
+ if(passenger && glance>.48f && !rear)front_passenger(s,passenger-1,wide,age,light);
  if(rear)return;
  glTranslatef(0,0,-1);glScalef(wide,.5543f,1);
  /* Door tops and mirror mounts lie beyond the windscreen pillars. */

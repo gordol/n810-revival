@@ -1170,6 +1170,25 @@ static void rain_umbrella(unsigned seed,float anchors[2][3],float day){
  glEnd();
 }
 
+static void walker_hair(struct gpu_scene *s,unsigned seed,float pose,const float *motion,float anchors[2][3]){
+ unsigned hair=market_choice(seed,8,MARKET_HEAD_LOOKS);
+ if(hair && s->people[seed&1].program){
+  static const unsigned cap_dyes[]={0,1,5,6,8,9,15,16};
+  const float *locks=market_hair_swatch(seed);
+  float face=((int)((seed>>2)&15u)-7)*.009f;
+  glPushMatrix();glScalef(1.f+face,1,1);
+  if(motion){
+   glRotatef(motion[3]*57.29578f,0,1,0);
+   glTranslatef(0,1.44f,0);glRotatef(motion[6]*57.29578f,1,0,0);glTranslatef(0,-1.44f,0);
+  }
+  glTranslatef(anchors[1][0],anchors[1][1],anchors[1][2]);
+  market_headwear(hair,hair==1?market_dyes[cap_dyes[market_choice(seed,12,8)]]:locks);
+  if(hair==3||hair>=6)
+   market_tied_hair(hair,locks,pose<12.f?sinf(pose*.5235988f):0.f);
+  glPopMatrix();
+ }
+}
+
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  struct traffic_batch batch;batch.count=0;
@@ -1288,22 +1307,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glPushMatrix();glTranslatef(anchors[0][0]+.19f,anchors[0][1]-1.06f,anchors[0][2]-.15f);
     market_flowers();glPopMatrix();
    }
-   unsigned hair=market_choice(seed,8,MARKET_HEAD_LOOKS);
-   if(!rig && !shell && kind==0 && hair && s->people[seed&1].program){
-    static const unsigned cap_dyes[]={0,1,5,6,8,9,15,16};
-    const float *locks=market_hair_swatch(seed);
-    float face=((int)((seed>>2)&15u)-7)*.009f;
-    glPushMatrix();glScalef(1.f+face,1,1);
-    if(motion){
-     glRotatef(motion[3]*57.29578f,0,1,0);
-     glTranslatef(0,1.44f,0);glRotatef(motion[6]*57.29578f,1,0,0);glTranslatef(0,-1.44f,0);
-    }
-    glTranslatef(anchors[1][0],anchors[1][1],anchors[1][2]);
-    market_headwear(hair,hair==1?market_dyes[cap_dyes[market_choice(seed,12,8)]]:locks);
-    if(hair==3||hair>=6)
-     market_tied_hair(hair,locks,pose<12.f?sinf(pose*.5235988f):0.f);
-    glPopMatrix();
-   }
+   if(!rig && !shell && kind==0)walker_hair(s,seed,pose,motion,anchors);
   }else if(kind==60){
    if((int)p[6]==2){
     /* Dark medical examiner transport with amber beacons. */
@@ -1403,6 +1407,13 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    if(disabled){
     if(s->fleet_program){glUseProgram(s->fleet_program);glUniform1f(s->crush_axle,0.f);glUseProgram(0);}
     wreck_smoke(age,front_axle,kind==12||kind==11?1.85f:.94f);
+   }
+   if(kind==14 && ((int)pose&8192)){
+    /* Amber taxi lamp with a checker band, legible from the chase camera. */
+    market_panel(0,1.33f,0,.43f,.18f,.15f,.11f,.10f,.09f);
+    market_panel(0,1.51f,0,.39f,.21f,.13f,1.f,.72f,.08f);
+    for(int i=-4;i<=4;i++)
+     market_panel(i*.08f,1.535f+(i&1)*.08f,0,.04f,.08f,.134f,.08f,.07f,.06f);
    }
    if(kind==62){
     market_panel(0,1.23f,-.96f,.24f,.52f,.30f,.28f,.30f,.29f);

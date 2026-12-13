@@ -87,6 +87,8 @@ class StreetLife:
         self.loading=None
         self.narrator=None
         self.target=self.partner=None
+        self.companion=None
+        self.persona=''
         self.activity={}
         self.origins={}
         self.memory=StreetMemory()
@@ -131,6 +133,7 @@ class StreetLife:
             self.narrator=None
         self.bank=None
         self.loading=None
+        self.companion=None
         self.target=self.partner=self.last=self.listener=self.door=None
         self.previous.clear()
         self.gestures.clear()
@@ -142,6 +145,7 @@ class StreetLife:
 
     def stop(self):
         self.partner=None
+        self.persona=''
         self.radio=None
         self.leaving=False
         self.pending=None
@@ -170,6 +174,7 @@ class StreetLife:
             self.alert_active=True
 
     def prepare(self,age,load,sound):
+        self.companion=None
         self.activity.clear()
         self.origins.clear()
         if self.last is not None and age<self.last:
@@ -217,6 +222,26 @@ class StreetLife:
                       if self.activity.get(key,(None,None,None))[2]==room and room.contains(p[1],p[3])),None)
         self.memory.delivered(room,witness)
 
+    def accompany(self,circle,pose):
+        # Negative route IDs are stable across district changes. They also
+        # distinguish a friend from a passerby with the same appearance.
+        from pnw.field_trips import ROWAN,PERSONALITIES
+        key=pose[6]|OUTDOOR_WALKER
+        i=circle.guest
+        self.origins.pop(key,None)
+        self.activity[key]=('food' if i==ROWAN else 'walk',0,-1-i)
+        self.companion=key,PERSONALITIES[i],circle.shared()
+        return (*pose[:6],key)
+
+    def begin_companion(self,circle):
+        if not self.companion or circle.guest is None:return False
+        key=self.companion[0]
+        if key!=(circle.appearance|OUTDOOR_WALKER) or key not in self.previous:return False
+        if not self.listener or math.dist(self.listener,self.previous[key][1:4:2])>4:return False
+        purpose,_,way=self.activity[key]
+        self.target=key,purpose,way
+        return self.begin()
+
     def begin(self):
         if not self.target or not self.enabled or not (self.bank or self.narrator):return False
         self.stop()
@@ -227,7 +252,11 @@ class StreetLife:
         self.until=self.last+16.
         self.person=self.who(key)
         self.setting=''
-        if self.listener:
+        friend=self.companion and key==self.companion[0]
+        if friend:
+            _,self.persona,shared=self.companion
+            self.setting='Out with your friend. Shared experiences: '+(', '.join(shared) or 'just met')
+        elif self.listener:
             from pnw import town
             name,counts=town.district(*self.listener)
             cues=[label for trait,label in (('nightlife','cafes and restaurants'),('parks','parks'),
@@ -237,8 +266,8 @@ class StreetLife:
         self.prior=self.memory.people.get(self.person)
         self.asked.clear()
         self.told=False
-        self.beacon=hide_beacon(self.listener,self.routes,int(self.person[:8],16)+(self.prior or (0,))[0]) if self.listener else None
-        self.greeting=greeting(self.memory,self.person,self.partner[2])
+        self.beacon=hide_beacon(self.listener,self.routes,int(self.person[:8],16)+(self.prior or (0,))[0]) if self.listener and not friend else None
+        self.greeting=self.memory.greet(self.person) if friend else greeting(self.memory,self.person,self.partner[2])
         self.queue=[(0,'greet'),(key,self.greeting)]
         return True
 
@@ -250,7 +279,10 @@ class StreetLife:
         elif self.result:labels.append('Report back')
         elif self.beacon:labels.append('Fox hunt')
         if self.narrator and self.dialogue.binary:
-            if self.setting:labels.extend(('Around here','What would you change?'))
+            if self.persona:
+                labels.insert(0,'Next trip?')
+                if self.companion and self.companion[2]:labels.insert(0,'Remember?')
+            elif self.setting:labels.extend(('Around here','What would you change?'))
             if self.last_reply:labels.append('Tell me more')
         labels.append('Bye')
         return tuple(label for label in labels if label not in self.asked)
@@ -296,6 +328,8 @@ class StreetLife:
             return 'hunt','hunt'
         if label=='Tell me more':return 'more',plans(self.person,self.prior,Reply('walk'))
         self.asked.add(label)
+        if label in ('Remember?','Next trip?'):
+            return ('together' if label=='Remember?' else 'next_trip'),Reply(self.partner[1])
         if label in ('Around here','What would you change?'):
             return ('neighborhood' if label=='Around here' else 'change'),Reply('walk')
         if label=='Bigfoot':
@@ -310,7 +344,7 @@ class StreetLife:
             reply=self.memory.plans(self.person,self.previous[key][1:4],self.last,purpose,self.prior)
             return 'plans',plans(self.person,self.prior,reply)
 
-    def button(self,button):
+    def button(self,button,view=None):
         if not self.partner:return False
         if button in (1,3,13):
             self.stop()
@@ -319,16 +353,21 @@ class StreetLife:
         elif button in (0,14):
             # Allow one buffered question during the greeting. Never let
             # an early guess skip part of the spoken code.
-            if self.leaving or (self.queue and self.queue[0]!=(0,'greet')):return True
+            if self.leaving or (self.queue and self.queue[-1][1] is not self.greeting):return True
             if self.radio and self.speaker is not None:return True
-            label=self.labels[self.selected]
+            labels=self.labels
+            label=labels[self.selected%len(labels)]
             answer=self.choose(label)
             if answer:
                 topic,reply=answer
-                if (self.narrator and topic in ('weather','plans','story','more','neighborhood','change')
+                if (self.narrator and topic in ('weather','plans','story','more','neighborhood','change','together','next_trip')
                         and not getattr(reply,'report',None)):
+                    purpose=self.partner[1]
+                    if topic=='next_trip' and view:
+                        circle=view.career.circle
+                        purpose=circle.propose(view,circle.guest,(self.prior or (0,))[0])
                     job=self.dialogue.ask(self.person,topic,self.weather,self.night,
-                                          self.partner[1],self.prior,self.last_reply,self.setting)
+                                          purpose,self.prior,self.last_reply,self.setting,self.persona)
                     if job:
                         reply=reply if isinstance(reply,Reply) else Reply(reply)
                         self.pending=reply,job
