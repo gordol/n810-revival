@@ -28,7 +28,7 @@ class Circle:
                 any(type(n)!=int or not 0<=n<=255 for n in record) or record[0]>=len(LOOKS)):
             raise ValueError('Invalid outing record')
         self.look,*self.memories=record
-        self.guest=self.last=None
+        self.guest=self.last=self.cooking=None
         self.phase=0.
         self.offer=None
         self.next_offer=75.
@@ -45,7 +45,7 @@ class Circle:
         return self.memories[self.guest]!=old
 
     def invite(self,index):
-        self.last=None
+        self.last=self.cooking=None
         self.offer=self.ride_start=None
         self.next_offer=150.
         self.guest=index
@@ -59,6 +59,12 @@ class Circle:
         # Only count free time on foot. Invitations never take focus, start
         # travel or change a destination until the player accepts.
         if self.guest is not None:
+            if self.cooking:
+                note=self.cooking.advance(v,self,max(0.,min(.25,elapsed)))
+                if note:
+                    self.cooking=None
+                    v.photo_hint=NEIGHBORS[self.guest]+' · '+note
+                    v.hint_until=v.age+5
             if not v.road or not v.road.has_cabin:self.ride_start=None
             elif self.ride_start is None:self.ride_start=v.camera[:2]
             elif math.dist(self.ride_start,v.camera[:2])>150 and self.remember(RIDE):v.career.save(v)
@@ -117,11 +123,17 @@ class Circle:
         if self.guest is not None:return shopper(NEIGHBORS[self.guest],self.guest)
 
     def walker(self,view,x,z,yaw):
+        if self.cooking and self.last:
+            a,b=self.last
+            # Blend a shallow reach with the standing pose while preparing food.
+            pose=self.phase if self.cooking.moving else 14.36-.31*math.cos(self.cooking.prep*7.54)
+            return 0,a,view.walk_height(a,b),b,self.cooking.heading,pose,self.appearance
         if self.last is None or math.dist(self.last,(x,z))>7:
             # Arrive in sight, on the same side of walls and streams.
             self.last=None
-            for turn in (.38,-.38,1.4,-1.4,math.pi):
-                p=x+1.72*math.sin(yaw+turn),z+1.72*math.cos(yaw+turn)
+            distances=(1.72,.91) if self.cooking else (1.72,)
+            for gap,turn in ((d,t) for d in distances for t in (.38,-.38,1.4,-1.4,math.pi)):
+                p=x+gap*math.sin(yaw+turn),z+gap*math.cos(yaw+turn)
                 if not view.regional:
                     if max(map(abs,p))>1023 or channel().water_height(*p) is not None:continue
                 else:
@@ -254,6 +266,7 @@ class FieldRadio(HikeMenu):
             yield 'Maybe later','defer',None
         if not v.regional:
             if not v.party:yield 'Request airlift to Thun Field','airlift',None
+            if v.tent and math.dist(here,CAMP)<6:yield 'Camp kitchen','kitchen',None
             yield 'Walk to base camp', 'guide', CAMP
             needed=[(i,name,(x,z)) for i,(name,x,z) in enumerate(SUPPLIES) if not v.supplies&(1<<i)]
             if needed:
@@ -287,7 +300,9 @@ class FieldRadio(HikeMenu):
                 tent=closest(v.career.edits,*here,('camp',),math.inf)
                 if tent:
                     yield f'Pack tent · {tent.distance(*here):.0f} m','camp','pack camp'
-                    if tent.distance(*here)<6:yield 'Camp supper','supper',None
+                    if tent.distance(*here)<=6:
+                        yield 'Camp kitchen','kitchen',None
+                        yield 'Camp supper · trail mix','supper',None
                 else:
                     tent='Pitch Rowan’s tent' if circle.guest==ROWAN else 'Pitch a tent ahead'
                     yield tent,'camp','pitch camp'
@@ -373,6 +388,10 @@ class FieldRadio(HikeMenu):
             v.path_steps=[]
             if action=='rescue':v.move_to_view(camp=True)
             return False
+        if action=='kitchen':
+            from pnw.domestic import LifeMenu
+            v.notebook=LifeMenu(v,camp=True)
+            return True
         if action=='camp':message=world_edits.build(v,value)
         elif action=='supper':
             h=v.career.household

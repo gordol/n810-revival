@@ -30,7 +30,7 @@ class Room:
 
     def shelf(self,x,z):
         # Walk up to the inner or outer face of either numbered gondola.
-        if not self.has_aisles() or self.kind not in ('market','fuel','travel_center'):return
+        if not self.has_aisles() or self.kind=='pet':return
         dx,dz=x-self.x,z-self.z
         u=-self.nz*dx+self.nx*dz
         d=-self.nx*dx-self.nz*dz
@@ -342,6 +342,13 @@ class Room:
                 for i in range(count):
                     l=-w+.30+i*.34
                     carton(l,l+.25,h+.09,h+.28+.045*(i%3),3.94,colors[(i//3+round(h*4))%len(colors)])
+            if self.kind=='hardware':
+                from pnw.decor import COLORS
+                for i,color in enumerate(COLORS):
+                    l=(i-2)*.32
+                    wall(l-.15,l+.15,2.66,3.14,3.87,color)
+                for sign,text in ((-1,'PAINT'),(1,'TILE')):
+                    if w>=3.05:lettering(text,sign*1.66-.42,2.73,3.84,.19,panel,(1.,.9,.61),board_width=.84)
             if self.has_aisles():
                 for sign in (-1,1):
                     u=1.52*sign
@@ -360,6 +367,22 @@ class Room:
                                 d=1.25+j*.22
                                 t=h+.21+.03*((level+j)%3)
                                 color=colors[(j//2+level+sign)%5]
+                                if self.kind=='hardware' and sign<0:
+                                    # Swatch-matched paint tins inside, paper rolls outside.
+                                    radius=.09 if side>0 else .071
+                                    c=u+.15*side
+                                    color=COLORS[(j+level)%len(COLORS)] if side>0 else colors[level]
+                                    for k in range(8):
+                                        def rim(i,y,r=radius):
+                                            return c+r*math.cos(i*math.pi/4),y,d+.10+r*math.sin(i*math.pi/4)
+                                        panel((rim(k,h),rim(k+1,h),rim(k+1,t),rim(k,t)),color)
+                                        panel((rim(k,t),rim(k+1,t),rim(k+1,t,.02),rim(k,t,.02)),(.89,.83,.73))
+                                    continue
+                                if self.kind=='hardware' and side<0:
+                                    for layer in range(4):
+                                        y=h+.052*layer
+                                        panel(((a,y,d),(a,y,d+.20),(a,y+.046,d+.20),(a,y+.046,d)),color)
+                                    continue
                                 panel(((a,h,d),(a,h,d+.19),(a,t,d+.19),(a,t,d)),color)
                                 panel(((a,t,d),(a,t,d+.19),(u,t,d+.19),(u,t,d)),color)
                                 b=a+.003*side

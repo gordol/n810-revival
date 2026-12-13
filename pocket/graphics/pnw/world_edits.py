@@ -16,6 +16,9 @@ PRICES=dict(bench=95,planter=40,fence=65,fir=75,lamp=150,arcade=750,sofa=380,tab
 OUTBUILDINGS=('carport','garage')
 # Low two bits hold the siding color. Existing W1 lots retain their appearance.
 VERTICAL,HEARTH,PORCH,ROOMS,SPENT,FARM=4,8,16,32,64,128
+FIRE_RING=(-1.77,-1.36)
+CAMP_TABLE=(1.72,-1.28)
+CROP_MASK=0xffffffff00
 CROP_TIME=180  # Real seconds, including time away from the game.
 UPGRADES={'siding':(VERTICAL,350),'fireplace':(HEARTH,0),'porch':(PORCH,550),'rooms':(ROOMS,900)}
 FINISHES=('cedar','sage','blue','brick')
@@ -60,7 +63,7 @@ def decode(value):
     for i,n,x,z,yaw,key in RECORD.iter_unpack(data):
         if i>=len(KINDS) or abs(yaw)>31416 or max(abs(x),abs(z))>300000000:
             raise ValueError('Invalid location')
-        if n>(6 if i==0 else 1 if KINDS[i]=='repair' else 0) or (i==0 and (key>=1<<40 or key>=256 and not key&FARM)):
+        if n>(6 if i==0 else 1 if KINDS[i]=='repair' else 0) or (i==0 and (any((key>>shift)&15>8 for shift in (40,48,56)) or key&CROP_MASK and not key&FARM)):
             raise ValueError('Invalid build stage')
         items.append(Edit(KINDS[i],x/10,z/10,yaw/10000,n,key))
     if encode(items)!=value:raise ValueError('Noncanonical edits')
@@ -72,10 +75,16 @@ def closest(items,x,z,kinds,radius):
                key=lambda o:o.distance(x,z),default=None)
 
 
+def clearance(kind):
+    if kind=='lot':return 6.
+    if kind in OUTBUILDINGS:return 4.
+    return 2.5 if kind=='camp' else 1.45
+
+
 def site_clear(view,obj):
     from pnw import carriageways,inland_water,regional_scenery
     lot=obj.kind=='lot'
-    r=6. if lot else 4. if obj.kind in OUTBUILDINGS else 1.45
+    r=clearance(obj.kind)
     x,z=obj.x,obj.z
     for o in view.career.edits:
         if o.kind=='lot' and not lot and obj.kind in ('path','hedge','fence','lamp','planter') and o.stage==6:
@@ -91,7 +100,7 @@ def site_clear(view,obj):
         if obj.kind==o.kind and obj.kind in ('path','hedge','fence'):
             if o.distance(x,z)<{'path':2.67,'hedge':2.3,'fence':2.0}[obj.kind]:return False
             continue
-        if o.distance(x,z)<r+(6 if o.kind=='lot' else 4 if o.kind in OUTBUILDINGS else 1.45):return False
+        if o.distance(x,z)<r+clearance(o.kind):return False
     path=view.neighborhood.scenery_path
     ring=[obj.point(u,v) for u,v in ((-r,-r),(r,-r),(r,r),(-r,r))]
     if any(carriageways.overlaps(ring,road) for road in carriageways.footprints(ring,path)):return False
@@ -99,6 +108,7 @@ def site_clear(view,obj):
     base=view.terrain_height(x,z)
     layers=(view.street_walls,view.nearby_walls)
     samples=range(-int(r),int(r)+1,2) if r>=4 else (-1,0,1)
+    if obj.kind=='camp':samples=(-2.4,-1.2,0,1.2,2.4)
     for u in samples:
         for v in samples:
             a,b=obj.point(u,v)
@@ -134,10 +144,18 @@ def build(view,command):
         career.edition+=1
         career.save(view)
         return message+(f'  -${cost:,}' if cost else '')
-    if command in ('pitch camp','pack camp'):
+    if command in ('pitch camp','pack camp','campfire'):
         tent=closest(items,x,z,('camp',),math.inf)
-        if command=='pack camp':
+        if command!='pitch camp':
             if not tent or tent.distance(x,z)>6:return 'Walk up to your tent'
+            if command=='campfire':
+                lit=tent.key&HEARTH
+                if not lit and not career.open_mode:
+                    from pnw.domestic import INDEX
+                    if not career.household.count('Dry firewood'):return 'Buy dry firewood · Outdoor supplies'
+                    career.household.stock[INDEX['Dry firewood']]-=1
+                return commit(tent,replace(tent,key=tent.key^HEARTH),0,'Fire out' if lit else 'Campfire lit')
+            if tent.key&HEARTH:return 'Put out the campfire before packing'
             return commit(tent,None,0,'Tent packed')
         if tent:return 'Pack your first tent before moving'
         from pnw.field_trips import ROWAN,CAMPING
@@ -146,7 +164,7 @@ def build(view,command):
         if len(items)>=LIMIT:return 'World edit limit reached'
         if not site_clear(view,tent):return 'Face a clear, level spot off the road'
         career.circle.remember(CAMPING)
-        return commit(None,tent,0,'Camp ready · field radio for supper')
+        return commit(None,tent,0,'Camp ready · E for the camp kitchen')
     if command=='buy lot' or command.startswith('place '):
         kind='lot' if command=='buy lot' else command[6:]
         if kind!='lot' and kind not in PRICES:return 'Unknown decoration'
@@ -175,7 +193,7 @@ def build(view,command):
             return commit(o,replace(o,key=o.key|FARM),650,'Greenhouse, chicken coop and goat pen ready')
         # The upper bytes record when this plot is ready. No per-frame farm ticks.
         now=int(time.time())
-        ready=o.key>>8
+        ready=(o.key&CROP_MASK)>>8
         stock=career.household.stock
         if not ready:
             if not stock[INDEX['Seed & feed']]:return 'Buy Seed & feed · Outdoor supplies'
@@ -185,7 +203,7 @@ def build(view,command):
         harvest=(('Tomato',3),('Milk',1),('Eggs',2))
         if any(stock[INDEX[k]]+n>99 for k,n in harvest):return 'Make space in your pantry'
         for k,n in harvest:stock[INDEX[k]]+=n
-        return commit(o,replace(o,key=o.key&255),0,'Harvested 3 tomatoes, milk and 2 eggs')
+        return commit(o,replace(o,key=o.key&~CROP_MASK),0,'Harvested 3 tomatoes, milk and 2 eggs')
     if command in UPGRADES:
         if o.stage!=6:return 'Finish the house first'
         flag,cost=UPGRADES[command]
@@ -298,7 +316,7 @@ def open_doors(items,x,z):
     return tuple(result)
 
 
-def draw(o,ground,face,opened=True):
+def draw(o,ground,face,opened=True,meal=None):
     """All geometry is regenerated from the small record in local metres."""
     base=ground(o.x,o.z)
     def point(u,v,h):
@@ -338,6 +356,8 @@ def draw(o,ground,face,opened=True):
             for end in (-1.12,1.12):
                 face((point(0,end,.08),arc(j,end),arc(j+1,end)),dark if end<0 and 2<=j<=9 else gold,0.)
         box(0,0,.02,2.06,2.22,.1,dark)
+        from pnw.kitchen import campsite
+        campsite(o,lambda u,v:ground(*o.point(u,v))-base,box,turn,point,quad,meal)
         return
     if o.kind=='repair':
         box(0,-.135,.08,2.65,.06,2.25,(.12,.11,.10))
@@ -429,6 +449,8 @@ def draw(o,ground,face,opened=True):
         siding=COLORS[o.key&3]
         # Wall panels stop at the openings. Glazing is submitted after the opaque shell.
         complete=o.stage==6
+        from pnw import decor
+        if complete:finish=decor.surfaces(o,point,quad,o.key&ROOMS)
         for end in (-1,1):
             for front in (True,False):
                 span=4 if front else 2.88
@@ -442,6 +464,19 @@ def draw(o,ground,face,opened=True):
                             return point(a,end*2.84,h) if front else point(end*3.83,a,h)
                         l,r=u-width/2,u+width/2
                         quad(lining(l,y),lining(r,y),lining(r,y+height),lining(l,y+height),plaster)
+                        d=end*(2.83 if front else 3.82)
+                        b,t=max(.41,y),min(3.43,y+height)
+                        if not o.key&ROOMS:finish(0,l,r,b,t,d,not front)
+                        elif front:
+                            room=0 if end>0 else 1 if u<0 else 2
+                            if room and l<1.24 and r> -1.24:
+                                finish(0,max(l,-1.24),min(r,1.24),b,t,d)
+                                if u<0:r=min(r,-1.24)
+                                else:l=max(l,1.24)
+                            if l<r:finish(room,l,r,b,t,d)
+                        else:
+                            if l<-.12:finish(1 if end<0 else 2,l,min(r,-.12),b,t,d,True)
+                            if r>-.12:finish(0,max(l,-.12),r,b,t,d,True)
                 for side in (-1,1):
                     mid=side*(2.54 if front else 1.47)
                     u=abs(mid)
@@ -512,7 +547,7 @@ def draw(o,ground,face,opened=True):
             for j in range(5):
                 u=-4.32+.58*j
                 turn(u,4.01,.26,.26,((.76,.2),(1.,.62),(0.,.62)),(.56,.22,.12))
-                if o.key>>8:
+                if o.key&CROP_MASK:
                     box(u,4.01,.61,.055,.055,.81,(.15,.36,.13))
                     for k in range(3):
                         side=(-1)**k
@@ -578,6 +613,8 @@ def draw(o,ground,face,opened=True):
         box(-.76,1.89,.64,.68,.03,.38,glass)
         for u in (-1.,-.54):
             for v in (2.22,2.59):box(u,v,1.39,.32,.28,.04,dark)
+        from pnw.kitchen import kitchen
+        kitchen(box,turn,point,quad,meal)
         # Slate chimney breast behind the mantel, plus a framed print.
         box(2.57,2.49,3.53,.64,.72,1.22,stone)
         box(2.57,2.69,1.92,1.86,.38,1.54,(.36,.39,.38))
@@ -586,19 +623,15 @@ def draw(o,ground,face,opened=True):
         for j in range(2):
             u=2.39+j*.32
             face((point(u-.31,2.37,2.43),point(u+.31,2.37,2.43),point(u+.04,2.37,2.94-.18*j)),(.15,.32+.08*j,.32),0.)
-        box(2.57,2.58,.4,1.9,.58,1.53,stone)
-        box(2.57,2.4,.4,1.99,.85,.22,stone)
-        box(2.57,2.26,.61,1.4,.08,1.03,(.075,.07,.064))
+        decor.fireplace(box,point,quad,o.key&HEARTH)
         box(2.57,2.5,1.93,2.1,.83,.13,wood)
         for j in range(3):
-            u,v,h=2.57,2.08+.04*j,.70+j*.117
+            u,v,h=2.57,(2.255,2.47,2.55)[j],(.76,.76,.9)[j]
             bark=(.28,.15,.075)
             def log(end,k):
                 return point(u+end*.57,v+.084*math.sin(k*math.pi/4),h+.084*math.cos(k*math.pi/4))
             for i in range(8):
                 quad(log(-1,i),log(1,i),log(1,i+1),log(-1,i+1),bark)
-        if o.key&HEARTH:
-            quad(point(1.92,1.99,.79),point(3.22,1.99,.79),point(3.22,1.99,1.68),point(1.92,1.99,1.68),gold,.297)
         if o.key&PORCH:
             box(0,-4.02,.16,7.9,1.92,.17,wood)
             for side in (-1,1):
@@ -608,13 +641,20 @@ def draw(o,ground,face,opened=True):
 
 
 
-def mesh(items,ground,hood=None,doors=None):
+def mesh(items,ground,hood=None,doors=None,plating=None):
     from pnw.regional_scenery import FlightTile,mesh_writer
     from pnw.vehicle_impact import StreetObstacles
     data=array('f')
     panes=array('f')
     opaque,glazing=mesh_writer(data),mesh_writer(panes)
     def face(vertices,color,material):
+        if material==.299:
+            style,axis,_=color
+            for x,y,z in vertices:
+                a,b=o.local(x,z)
+                u,v=((a,y-base),(b,y-base),(a,b))[axis]
+                data.extend((x,y,z,.5+u*.1,.5+v*.1,style/16,material))
+            return
         if material==.297:
             for p,uv in zip(vertices,((0,0),(1,0),(1,1),(0,0),(1,1),(0,1))):
                 data.extend((*p,*uv,0.,material))
@@ -628,7 +668,9 @@ def mesh(items,ground,hood=None,doors=None):
             if not found:continue
             o=replace(found,stage=o.stage)
         house=inside(lots,o.x,o.z) if o.kind in PRICES else None
-        draw(o,(lambda x,z:ground(house.x,house.z)+.4) if house else ground,face,doors is None or o in doors)
+        if o.kind=='lot':base=ground(o.x,o.z)
+        meal=plating[1:] if plating and o==plating[0] else None
+        draw(o,(lambda x,z:ground(house.x,house.z)+.4) if house else ground,face,doors is None or o in doors,meal)
     data.extend(panes)
     tile=FlightTile(memoryview(data))
     tile.items=items

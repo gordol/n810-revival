@@ -46,6 +46,78 @@ class HomeTests(unittest.TestCase):
         m.selected_row=next(i for i,row in enumerate(lines) if label in row)
         m.menu_button(0)
 
+    def test_hardware_aisles_and_room_finishes(self):
+        from pnw import decor
+        v=self.view
+        room=v.neighborhood.room=Room('Paint shop','hardware',100.,0.,0.,-1.,4.,(),0)
+        panels=[]
+        room.render(flat,lambda corners,color,material:panels.append(corners))
+        self.assertTrue(panels)
+        for side,item in zip((-0.8,-2.2,.8,2.2),('Tidepool','Midnight vine','Fired rosette','Shelf')):
+            v.camera=(*room.point(side,1.6),0.,0.)
+            v.change_car()
+            self.assertEqual(v.notebook.page,v.shelf_department())
+            self.press(item)
+            self.press('Back')
+            self.press('Back')
+        self.assertFalse(any(self.h.stock))
+        v.notebook=life.LifeMenu(v,room)
+        self.press('Review')
+        self.press('Pay')
+        self.assertEqual(self.h.count('Midnight vine'),1)
+        v.neighborhood.room=None
+        v.camera=(0.,0.,0.,0.)
+        edits.build(v,'rooms')
+        v.edit_tile=edits.mesh(v.career.edits,flat)
+        v.change_car()
+        self.press('Decorate')
+        self.press('Bathroom')
+        self.press('Ceiling')
+        self.press('Meadow bloom')
+        self.assertIn('Buy',v.notebook.note)
+        original,sample=v.notebook.finish_preview
+        self.assertEqual(decor.chosen(sample,2,'Ceiling'),2)
+        self.assertEqual(v.career.edits[0],original)
+        self.press('Back')
+        self.assertIsNone(v.notebook.finish_preview)
+        self.press('Midnight vine')
+        self.press('DIY')
+        self.press('Back')
+        self.assertEqual(self.h.count('Midnight vine'),1)
+        cash=v.wallet
+        v.wallet=0
+        self.press('Hire')
+        self.assertIn('Need',v.notebook.note)
+        self.assertEqual(self.h.count('Midnight vine'),1)
+        v.wallet=cash
+        self.press('Ceiling')
+        self.press('Midnight vine')
+        self.press('Hire')
+        self.press('Floor')
+        self.press('Fired rosette')
+        self.press('DIY')
+        self.press('Fit and finish')
+        self.press('Walls')
+        self.press('Tidepool')
+        self.press('DIY')
+        self.press('Fit and finish')
+        self.assertEqual(v.wallet,cash-125)
+        self.assertEqual(sum(self.h.stock),1)
+        # The same 64-bit lot also stores crops. A harvest must preserve decor.
+        key=v.career.edits[0].key
+        self.assertIn('ready',edits.build(v,'garden'))
+        self.h.stock[life.INDEX['Seed & feed']]=1
+        with patch('time.time',return_value=100):edits.build(v,'garden')
+        with patch('time.time',return_value=500):edits.build(v,'garden')
+        v.career.load(v,v.career.path)
+        lot=v.career.edits[0]
+        self.assertEqual(lot.key,key|edits.FARM)
+        self.assertEqual([decor.chosen(lot,2,k) for k in decor.SURFACES],[5,1,2])
+        self.assertEqual(decor.chosen(lot,0,'Walls'),0)
+        tile=edits.mesh([lot],flat)
+        styles={round(tile[i-1]*16) for i in range(6,len(tile),7) if abs(tile[i]-.299)<.0001}
+        self.assertTrue({1,5,7,8}<=styles)
+
     def test_shop_cook_serve_reload(self):
         v=self.view
         v.notebook=CounterMenu(v,self.room)
@@ -316,6 +388,93 @@ class HomeTests(unittest.TestCase):
         for bad in ([],[0,0,0,1],[0,True,0],[6,0,0],[-1,1,0]):
             with self.assertRaises(ValueError):Circle(bad)
 
+    def test_firewood_and_camp_kitchen(self):
+        from pnw.field_trips import JULES,SUPPER
+        v=self.view
+        tent=edits.Edit('camp',50.,80.,1.2)
+        v.career.edits.append(tent)
+        v.camera=(*tent.point(0,-3),tent.yaw,0.)
+        v.career.circle.invite(JULES)
+        for name in life.RECIPES[0][1]:self.h.stock[life.INDEX[name]]=1
+        self.assertTrue(v.change_car())
+        self.press('Light campfire')
+        self.assertIn('Buy dry firewood',v.notebook.note)
+        self.press('Kitchen')
+        self.press('Lemon butter')
+        self.assertIn('stove',v.notebook.note)
+        self.press('Back')
+        self.h.stock[life.INDEX['Dry firewood']]=1
+        self.press('Light campfire')
+        self.assertFalse(self.h.count('Dry firewood'))
+        self.assertIn('Put out',edits.build(v,'pack camp'))
+        lit=edits.decode(edits.encode(v.career.edits))[-1]
+        self.assertTrue(lit.key&edits.HEARTH)
+        tile=edits.mesh([lit],flat)
+        self.assertEqual(sum(abs(m-.297)<.0001 for m in tile[6::7]),12)
+        v.edit_walls=tile.obstacles
+        self.press('Ask Jules')
+        self.press('Lemon butter')
+        c=v.career.circle
+        self.assertIsNone(v.notebook)
+        self.assertTrue(c.cooking)
+        for _ in range(55):c.update(v,.1)
+        self.assertEqual(self.h.servings,2,v.photo_hint)
+        self.assertLess(math.dist(c.last,lit.point(1.72,-2.25)),.13)
+        two=edits.mesh([lit],flat,plating=(lit,0,2))
+        one=edits.mesh([lit],flat,plating=(lit,0,1))
+        self.assertGreater(len(two),len(one))
+        self.assertGreater(len(one),len(tile))
+        v.change_car()
+        self.assertNotIn('Serve family',v.notebook.lines(80))
+        self.press('Share with Jules')
+        self.assertEqual(c.memories[JULES],SUPPER)
+        self.press('Eat')
+        self.press('Put out')
+        self.press('Pack tent')
+        self.assertIsNone(v.notebook)
+        v.career.load(v,v.career.path)
+        self.assertEqual(v.career.edits,[self.home])
+        self.assertFalse(v.career.household.servings)
+        self.assertFalse(any(v.career.household.stock))
+
+    def test_friend_cooking_only_commits_on_arrival(self):
+        v=self.view
+        c=v.career.circle
+        c.invite(0)
+        h=self.h
+        for name in life.RECIPES[1][1]:h.stock[life.INDEX[name]]=1
+        before=h.record()
+        v.edit_walls=v.edit_tile.obstacles
+        def ask():
+            v.change_car()
+            self.press('Ask Rowan')
+            self.press('Clam chowder')
+            self.assertIsNone(v.notebook)
+            c.update(v,.1)
+            self.assertEqual(before,h.record())
+        ask()
+        v.camera=(30.,30.,0.,0.)
+        c.update(v,.1)
+        self.assertIsNone(c.cooking)
+        v.camera=(0.,0.,0.,0.)
+        ask()
+        v.change_car()
+        self.press('Stop cooking')
+        self.assertIsNone(c.cooking)
+        self.press('Back')
+        ask()
+        c.last=(0.,0.)
+        with patch('pnw.vehicle_impact.walk_past_obstacles',side_effect=lambda start,*args:start):
+            for _ in range(120):c.update(v,.1)
+        self.assertIsNone(c.cooking)
+        self.assertIn('blocked',v.photo_hint)
+        ask()
+        for _ in range(60):c.update(v,.1)
+        self.assertEqual(h.servings,2,v.photo_hint)
+        self.assertFalse(any(h.stock))
+        v.career.load(v,v.career.path)
+        self.assertEqual(h.record(),v.career.household.record())
+
     def test_first_camp_by_controller(self):
         from pnw.field_trips import WalkerMenu,FieldRadio,CAMP,SUPPLIES,CAMPING,HIKE,ROWAN
         v=self.view
@@ -340,6 +499,15 @@ class HomeTests(unittest.TestCase):
         v.notebook=FieldRadio(v)
         self.press('Invite Rowan')
         self.assertEqual(v.career.circle.guest,ROWAN)
+
+        v.notebook=FieldRadio(v)
+        self.press('Camp kitchen')
+        self.press('Ask Rowan')
+        self.press('Berry pancakes')
+        for _ in range(60):v.career.circle.update(v,.1)
+        self.assertEqual(v.career.household.servings,2,v.photo_hint)
+        v.camp_action(None)
+        self.assertFalse(any(v.career.household.stock))
 
     def test_radio_walk_and_airlift(self):
         from pnw.field_trips import FieldRadio,guide_step,route,CAMP

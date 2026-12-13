@@ -62,8 +62,30 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   foot, face a flat clearing off the street. Use the field radio to pitch
   one tent, have supper nearby and pack the tent before moving camp.
   In Open mode you can pitch a tent without buying one.
+* At the regional tent press **E**, or choose **Camp kitchen** on the
+  field radio. A fire takes one dry firewood in Career mode. Put it out
+  before packing. Cook on the fire, use a stove or make a cold sandwich.
+  Invite a friend and choose **Ask Rowan to cook** or **Ask Jules to cook**.
+  Stay nearby until they finish. Share a portion and eat the other.
+  Building the valley camp with a friend for the first time gives you
+  berry pancake ingredients. Open **Camp kitchen** by radio there too.
 
 ### At home and in town
+
+* At a hardware or paint store, open **Home & garden** at the counter
+  or press **E** beside the shelves in a larger store. Aisle 01 has
+  paint and wallpaper. Aisle 02 has tile, flooring and home furnishings.
+  Review the cart and pay before leaving.
+* At home press **E → Decorate** and select a room and surface. The
+  bedroom and bathroom appear after the room upgrade. Face the surface
+  before opening the menu to preview a design. Back cancels the preview.
+  DIY consumes one kit for the chosen surface. Hiring also costs $95 for
+  walls, $125 for a ceiling or $185 for flooring. Open mode waives both
+  costs. Selecting **Original** restores the original finish.
+* Check **Pause → Career → Construction** near garages, dealerships,
+  hardware stores and garden centers. Inspect the damage at the client,
+  pick up the matching kit at the marked supplier, return for installation,
+  then check the work and invoice. Work timers run during play.
 
 * Press **E** in a finished house. Under **Neighbors**, invite a visitor,
   share a meal or give flowers. Invite friends again by radio. Friendships

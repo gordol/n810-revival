@@ -1079,6 +1079,7 @@ class RainierView:
             elif self.riding:label='Hop off'
             elif self.near_cabinet():label='Play Switchyard'
             elif self.home_site():label='Home'
+            elif self.camp_site(3.6):label='Camp'
             elif self.near_helicopter():label='Board helicopter'
             elif climb:label=climb[2]
             elif self.shop_counter():label=self.shelf_department() or 'Counter'
@@ -1212,8 +1213,9 @@ class RainierView:
         room=self.neighborhood.room if self.neighborhood else None
         if room and self.camera:
             from pnw.domestic import GROCERY
+            from pnw.decor import HARDWARE
             index=room.shelf(*self.camera[:2])
-            if index is not None:return GROCERY[index]
+            if index is not None:return (HARDWARE if room.kind=='hardware' else GROCERY)[index]
 
     def shop_counter(self):
         room=self.neighborhood.room if self.neighborhood else None
@@ -1412,6 +1414,12 @@ class RainierView:
             lot=inside(self.edit_tile.lots,*self.camera[:2])
             if lot and lot.stage==6:return lot
 
+    def camp_site(self,radius=6.):
+        from pnw.sandbox import outside
+        from pnw.world_edits import closest
+        if self.regional and self.career.edits and outside(self):
+            return closest(self.career.edits,*self.camera[:2],('camp',),radius)
+
     def near_cabinet(self):
         if not self.edit_tile or not self.camera:return False
         from pnw.sandbox import outside
@@ -1452,9 +1460,10 @@ class RainierView:
             self.pause_game()
             self.notebook.game=Switchyard()
             return True
-        if self.home_site():
+        tent=self.camp_site(3.6)
+        if tent or self.home_site():
             from pnw.domestic import LifeMenu
-            self.notebook=LifeMenu(self)
+            self.notebook=LifeMenu(self,camp=bool(tent))
             self.pixel_dirty=True
             return True
         if self.near_helicopter():
@@ -1873,8 +1882,12 @@ class RainierView:
             self.camp_built=self.tent=True
             self.photo_hint='Camp is ready'
             if self.career.circle.remember(CAMPING):
+                from pnw.domestic import INDEX,RECIPES
+                stock=self.career.household.stock
+                for item in RECIPES[2][1]:
+                    stock[INDEX[item]]=min(99,stock[INDEX[item]]+1)
                 self.career.save(self)
-                self.photo_hint='First camp together · Explore for field radio'
+                self.photo_hint='Pancake supplies · Field radio → Camp kitchen'
         self.hint_until=self.age+3.
 
     def scene_tap(self,x,y,width,height):
@@ -2257,7 +2270,7 @@ class RainierView:
                 self.change_car()
                 return
             if button==0 and self.on_city_foot() and not self.lens:
-                if (self.upper_room or self.riding or self.home_site() or self.near_cabinet() or self.near_helicopter()
+                if (self.upper_room or self.riding or self.home_site() or self.camp_site(3.6) or self.near_cabinet() or self.near_helicopter()
                         or self.near_rental() or self.shop_counter() or self.climb_target()):self.change_car()
                 else:self.jump()
                 return
@@ -3992,16 +4005,23 @@ class RainierView:
             if self.career.edits and not deep:
                 from pnw.world_edits import open_doors
                 doors=open_doors(self.edit_tile.entries,x,z) if self.edit_tile else ()
-                key=(self.career.edition,math.floor(x/128),math.floor(z/128),terrain,doors)
+                pantry=self.career.household
+                site=(self.home_site() or self.camp_site()) if pantry.servings else None
+                plating=(site,pantry.meal,pantry.servings) if site else None
+                preview=getattr(self.notebook,'finish_preview',None)
+                key=(self.career.edition,math.floor(x/128),math.floor(z/128),terrain,plating,preview,doors)
             changed=key!=self.edit_key
             if changed:
                 from pnw.world_edits import mesh
                 self.edit_key=key
                 visible=[o for o in self.career.edits if o.distance(x,z)<520] if key else []
                 if visible:
+                    if preview:
+                        original,sample=preview
+                        visible=[sample if o==original else o for o in visible]
                     doors=open_doors(visible,x,z)
                     self.edit_key=(*key[:-1],doors)
-                    self.edit_tile=mesh(visible,terrain,self.neighborhood,doors)
+                    self.edit_tile=mesh(visible,terrain,self.neighborhood,doors,plating)
                 else:self.edit_tile=None
                 self.edit_walls=self.edit_tile.obstacles if self.edit_tile else None
             if changed or stand is not None or magnified or self.optic_tiles_visible:
@@ -4757,17 +4777,21 @@ class RainierView:
         fog.restype=None
         fog(ctx.handle,marine_fog(camera_x,camera_z,eye+origin.y,self.age,self.weather) if sound_region else 0.)
         street_lamps=[]
-        if sound_region and self.edit_tile and not deep and inside_shop:
-            from pnw.world_edits import HEARTH,inside
+        if sound_region and self.edit_tile and not deep:
+            from pnw.world_edits import HEARTH,FIRE_RING,inside,closest
             home=inside(self.edit_tile.lots,x,z)
-            if home and home.key&HEARTH:
-                hx,hz=home.point(2.57,1.94)
+            tent=closest(self.edit_tile.items,x,z,('camp',),16.)
+            if tent and tent.key&HEARTH:
+                hx,hz=tent.point(*FIRE_RING)
+                street_lamps.extend((hx-origin.x,terrain(hx,hz)+.52-origin.y,hz-origin.z,0.))
+            if inside_shop and home and home.key&HEARTH:
+                hx,hz=home.point(2.57,2.29)
                 street_lamps.extend((hx-origin.x,terrain(home.x,home.z)+1.18-origin.y,hz-origin.z,0.))
         if sound_region and self.neighborhood and not deep and daylight<.64:
             dark=self.career.mission.down if self.career.mission else ()
             nearby=((math.hypot(u-x,v-z),u,y,v,height) for u,y,v,height in self.neighborhood.lamps
                     if abs(u-x)<100. and abs(v-z)<100. and (u,v) not in dark)
-            for _,u,y,v,height in sorted(nearby)[:8]:
+            for _,u,y,v,height in sorted(nearby)[:8-len(street_lamps)//4]:
                 street_lamps.extend((u-origin.x,y-origin.y,v-origin.z,height))
         lights=ctx.lib.pocket_scene_street_lamps
         lights.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.c_uint]

@@ -1,9 +1,11 @@
 """Local household economy. Only paid goods and committed activities persist."""
 import math
 from pnw.hiking import HikeMenu
-from pnw.field_trips import NEIGHBORS,FLOWERS,MEAL
+from pnw.field_trips import NEIGHBORS,FLOWERS,MEAL,SUPPER,ROWAN
+from pnw.river_camp import CAMP
+from pnw.river_walk import channel
 from pnw.river_overlay import hit
-from pnw import world_edits
+from pnw import world_edits,decor
 
 # Product, recipe and companion indices are save IDs. Append, never reorder.
 AISLES={
@@ -15,6 +17,7 @@ AISLES={
     'Home & garden':tuple((name.title(),world_edits.PRICES[name]) for name in
                           ('bench','planter','lamp','sofa','table','shelf','bed','hedge')),
     'Outdoor supplies':(('Dry firewood',6),('Trail mix',3),('Camp stove',25),('Flowers',4),('Tent',45),('Seed & feed',4)),
+    **decor.AISLES,
 }
 GROCERY=tuple(AISLES)[:4]
 GOODS=dict(item for items in AISLES.values() for item in items)
@@ -100,11 +103,17 @@ class Household:
                 step='Home · '+step
         return 'Supper · '+title,step
 
-    def cook(self,index):
-        dish,needs=RECIPES[index]
+    def missing(self,index):
+        _,needs=RECIPES[index]
         if self.servings:return 'Finish the current dish first'
         missing=[n for n in needs if not self.count(n)]
         if missing:return 'Need '+', '.join(missing)
+        return ''
+
+    def cook(self,index):
+        note=self.missing(index)
+        if note:return note
+        dish,needs=RECIPES[index]
         for name in needs:self.stock[INDEX[name]]-=1
         self.meal,self.servings=index,2
         return dish+' · two servings ready'
@@ -175,14 +184,88 @@ class Household:
             yield 71,a,view.walk_height(a,b),b,math.degrees(math.atan2(x-a,z-b)),view.age*9 if distance>1.35 else 0.,self.pet+1
 
 
+def cook_site(v,camp):
+    if v.travel_job or v.radio_ride or v.party:return None
+    if not camp:return v.home_site()
+    if v.regional:return v.camp_site()
+    if v.tent and math.dist(CAMP,v.camera[:2])<6:return CAMP
+
+
+def kitchen_check(v,site,index):
+    if not site:return 'Stay near the kitchen'
+    h=v.career.household
+    if (site!=CAMP and site.kind=='camp' and index not in (4,6) and not
+            (site.key&world_edits.HEARTH or h.count('Camp stove') or v.career.open_mode or v.career.circle.guest==ROWAN)):
+        return 'Light the fire or bring a camp stove'
+    return h.missing(index)
+
+
+class Cooking:
+    """Keep ingredients in the pack until the cook reaches the counter."""
+    def __init__(self,site,index):
+        self.site,self.index=site,index
+        self.camp=site==CAMP or site.kind=='camp'
+        if site==CAMP:
+            self.counter=CAMP[0],CAMP[1]+2.5
+            self.goal=CAMP[0],CAMP[1]+1.35
+        elif self.camp:
+            u,v=world_edits.CAMP_TABLE
+            self.counter=site.point(u,v)
+            self.goal=site.point(u,v-.97)
+        else:
+            self.counter=site.point(-.76,2.22)
+            self.goal=site.point(-.76,1.31)
+        self.moving=True
+        self.heading=self.elapsed=self.prep=0.
+
+    def advance(self,v,circle,dt):
+        if cook_site(v,self.camp)!=self.site:return 'Cooking stopped · supplies kept'
+        self.elapsed+=dt
+        if self.elapsed>11:return 'Path blocked · try closer to the kitchen'
+        if not circle.last:
+            circle.walker(v,*v.camera[:3])
+            if not circle.last:return
+        a,b=circle.last
+        distance=math.dist(circle.last,self.goal)
+        self.moving=distance>.12
+        x,z=self.goal if self.moving else self.counter
+        self.heading=math.degrees(math.atan2(x-a,z-b))
+        if self.moving:
+            t=min(1.,1.65*dt/distance)
+            step=a+(x-a)*t,b+(z-b)*t
+            if v.regional:
+                from pnw.vehicle_impact import walk_past_obstacles
+                step=walk_past_obstacles(circle.last,step,v.walk_height,[w for w in v.wall_layers if w])
+            elif channel().water_height(*step) is not None:return 'Path blocked by water'
+            circle.phase=(circle.phase+math.dist(circle.last,step)*7)%12
+            circle.last=step
+            return
+        self.prep+=dt
+        if self.prep<2.5:return
+        note=kitchen_check(v,self.site,self.index)
+        if note:return note
+        result=v.career.household.cook(self.index)
+        v.career.save(v)
+        return result
+
+
 class LifeMenu(HikeMenu):
-    def __init__(self,view,room=None):
+    def __init__(self,view,room=None,*,camp=False):
+        self.camp=camp
         super().__init__(view)
         self.house=view.career.household
         self.room=room
         self.boxes=[]
         self.page=self.note=''
+        self.area=0
+        self.selection=None
         self.house.visit(room)
+
+    @property
+    def finish_preview(self):
+        if self.page in ('Install','DIY','Sample'):
+            lot,surface,index=self.selection
+            return lot,decor.preview(lot,self.area,surface,index)
 
     def rows(self):
         h=self.house
@@ -194,13 +277,37 @@ class LifeMenu(HikeMenu):
             for name in dict.fromkeys(h.basket):
                 yield f'Remove one   {name}  x{h.basket.count(name)}','remove',name
             yield f'Pay ${h.total()}','pay',None
-        elif self.page=='Kitchen':
+        elif self.page in ('Kitchen','Cook together'):
             for i,(dish,items) in enumerate(RECIPES):
                 have=sum(bool(h.count(n)) for n in items)
-                yield f'{dish:<24} {have}/{len(items)}   '+('Prepare' if have==len(items) else 'Check list'),'cook',i
+                yield f'{dish:<24} {have}/{len(items)}   '+('Prepare' if have==len(items) else 'Check list'),'cook' if self.page=='Kitchen' else 'helper',i
         elif self.page=='Furnish':
             for name,_ in AISLES['Home & garden']:
                 if h.count(name):yield f'Place {name}  x{h.count(name)}','build','place '+name.lower()
+        elif self.page=='Decorate':
+            lot=world_edits.inside(self.view.career.edits,*self.view.camera[:2])
+            if lot:
+                for i,name in enumerate(decor.ROOM_NAMES):
+                    if i and not lot.key&world_edits.ROOMS:break
+                    yield name,'area',i
+        elif self.page=='Surfaces':
+            for surface in decor.SURFACES:yield surface,'page',surface
+        elif self.page in decor.SURFACES:
+            lot=world_edits.inside(self.view.career.edits,*self.view.camera[:2])
+            if lot:
+                current=decor.chosen(lot,self.area,self.page)
+                products=decor.SURFACES[self.page][2]
+                for i,(name,cost) in enumerate((('Original',0),*products)):
+                    status='Installed' if i==current else 'Available' if not i or self.view.career.open_mode else f'Pack {h.count(name)}'
+                    yield f'{name:<18} {status}','sample',(lot,self.page,i)
+        elif self.page=='Sample':pass
+        elif self.page=='Install':
+            _,surface,index=self.selection
+            fee=0 if self.view.career.open_mode else decor.SURFACES[surface][3]
+            yield 'DIY · prepare surface','page','DIY'
+            yield f'Hire installer · ${fee} labor','install',True
+        elif self.page=='DIY':
+            yield 'Fit and finish '+self.selection[1].lower(),'install',False
         elif self.page=='Finishes':
             for name in world_edits.FINISHES:yield 'Paint '+name+'   $200','build','paint '+name
             yield 'Change siding   $350','build','siding'
@@ -239,16 +346,34 @@ class LifeMenu(HikeMenu):
                 else:
                     yield 'Shopping list · '+RECIPES[h.order][0],'list',None
                     yield 'Cancel supper job','cancel',None
-            if kind in ('garden','hardware'):yield 'Home & garden','page','Home & garden'
+            if kind=='hardware':
+                for i,name in enumerate(decor.HARDWARE):yield f'0{1+i//2}  {name}','page',name
+            elif kind=='garden':yield 'Home & garden','page','Home & garden'
             else:yield 'Pet supplies','page','Pet supplies'
             if kind not in ('shelter','pet'):yield 'Outdoor supplies','page','Outdoor supplies'
             yield f'Cart {len(h.basket)}/12 · Review & pay ${h.total()}','page','Cart'
             if kind in ('market','fuel','travel_center'):yield 'Push cart · E to shop again','push',None
         else:
-            yield 'Kitchen · recipes and pantry','page','Kitchen'
+            circle=self.view.career.circle
+            if circle.cooking:
+                yield 'Stop cooking · keep ingredients','stop',None
+            elif not h.servings:
+                yield 'Kitchen · recipes and pantry','page','Kitchen'
+                if circle.guest is not None:
+                    yield 'Ask '+NEIGHBORS[circle.guest]+' to cook','page','Cook together'
             if h.servings:
                 yield f'Eat {RECIPES[h.meal][0]} · {h.servings} left','eat',None
-                yield 'Serve family','serve',None
+                if circle.guest is not None:
+                    yield 'Share with '+NEIGHBORS[circle.guest],'share',circle.guest
+                if not self.camp:yield 'Serve family','serve',None
+            if self.camp:
+                tent=self.view.camp_site()
+                if tent:
+                    lit=tent.key&world_edits.HEARTH
+                    yield 'Put out campfire' if lit else 'Light campfire · Dry firewood','fire',None
+                    if not lit:yield 'Pack tent','pack',None
+                yield 'Back','back',None
+                return
             if h.order>=0:
                 yield 'Supper job · '+RECIPES[h.order][0],'list',None
                 yield 'Cancel supper job','cancel',None
@@ -257,7 +382,8 @@ class LifeMenu(HikeMenu):
             yield 'Neighbors · invite or go out together','page','Neighbors'
             lot=world_edits.inside(self.view.career.edits,*self.view.camera[:2])
             if lot:
-                farm=('Collect produce / check growth' if lot.key>>8 else 'Plant, water & feed · 1 Seed & feed')
+                yield 'Decorate · walls, ceiling and floor','page','Decorate'
+                farm=('Collect produce / check growth' if lot.key&world_edits.CROP_MASK else 'Plant, water & feed · 1 Seed & feed')
                 yield farm if lot.key&world_edits.FARM else 'Add greenhouse & livestock   $650','build','garden'
             yield 'Tend fireplace','build','fireplace'
             yield 'Paint, siding and porch','page','Finishes'
@@ -265,7 +391,7 @@ class LifeMenu(HikeMenu):
         yield 'Back','back',None
 
     def lines(self,width):
-        return (self.page or (self.room.name if self.room else 'Home'),*(row[0] for row in self.rows()))
+        return (self.page or (self.room.name if self.room else 'Camp kitchen' if self.camp else 'Home'),*(row[0] for row in self.rows()))
 
     def activate_row(self,index):
         rows=list(self.rows())
@@ -276,7 +402,25 @@ class LifeMenu(HikeMenu):
         self.note=''
         if action=='back':
             if not self.page:return False
-            self.page=''
+            if self.page=='DIY':self.page='Install'
+            elif self.page in ('Install','Sample'):self.page=self.selection[1]
+            elif self.page in decor.SURFACES:self.page='Surfaces'
+            elif self.page=='Surfaces':self.page='Decorate'
+            else:self.page=''
+        elif action=='area':
+            self.area=value
+            self.page='Surfaces'
+        elif action=='sample':
+            self.selection=value
+            lot,surface,index=value
+            if decor.chosen(lot,self.area,surface)==index:self.note='Already installed'
+            elif index and not v.career.open_mode and not h.count(decor.SURFACES[surface][2][index-1][0]):
+                self.note='Buy at a hardware store · one kit per surface'
+                self.page='Sample'
+            else:self.page='Install'
+        elif action=='install':
+            self.note=decor.install(v,self.selection[0],self.area,*self.selection[1:],value)
+            self.page='Surfaces'
         elif action=='page':self.page=value
         elif action=='push':
             v.photo_hint='Walk up to a shelf · E to pick · pay at Counter'
@@ -296,7 +440,7 @@ class LifeMenu(HikeMenu):
         elif action=='share':
             h.servings-=1
             if not h.servings:h.meal=-1
-            v.career.circle.remember(MEAL)
+            v.career.circle.remember(SUPPER if self.camp else MEAL)
             v.career.save(v)
             self.note='Friends · invite them by field radio'
         elif action=='climb':
@@ -318,12 +462,29 @@ class LifeMenu(HikeMenu):
         elif action=='pay':
             self.note=h.checkout(v)
             if not h.basket:self.page=''
+        elif action=='fire':self.note=world_edits.build(v,'campfire')
+        elif action=='pack':
+            v.photo_hint=world_edits.build(v,'pack camp')
+            v.hint_until=v.age+4
+            return False
+        elif action=='stop':v.career.circle.cooking=None
+        elif action in ('cook','helper'):
+            site=cook_site(v,self.camp)
+            self.note=kitchen_check(v,site,value)
+            if self.note:return True
+            if action=='helper':
+                circle=v.career.circle
+                if circle.guest is None:return False
+                circle.cooking=Cooking(site,value)
+                v.photo_hint=NEIGHBORS[circle.guest]+' is making '+RECIPES[value][0]
+                v.hint_until=v.age+4
+                return False
+            self.note=h.cook(value)
+            self.page=''
+            v.career.save(v)
         elif action=='build':self.note=world_edits.build(v,value)
         else:
-            if action=='cook':
-                self.note=h.cook(value)
-                if h.servings:self.page=''
-            elif action in ('eat','serve'):self.note=h.serve(v,action=='serve')
+            if action in ('eat','serve'):self.note=h.serve(v,action=='serve')
             elif action=='cancel':h.order=-1
             elif action=='order':
                 if not any(o.kind=='lot' and o.stage==6 for o in v.career.edits):self.note='Finish your house first'
@@ -350,20 +511,28 @@ class LifeMenu(HikeMenu):
         h=self.house
         w=min(54,width-2)
         step=min(2.55,(height-6)/(len(rows)-1))
-        ink.fill((1,1,w,4.5+step*(len(rows)-1)),0x0E2127F8)
-        ink.fill((1,1,w,.17),0xEFC484FF)
+        top=height-5-step*(len(rows)-1) if self.finish_preview else 1.
+        ink.fill((1,top,w,4.5+step*(len(rows)-1)),0x0E2127F8)
+        ink.fill((1,top,w,.17),0xEFC484FF)
         cash=f'${self.view.wallet}'
-        ink.label(2,1.6,rows[0][:w-len(cash)-4],0xFFF3D4)
-        ink.label(w-len(cash),1.6,cash,0xABEDBC)
+        ink.label(2,top+.6,rows[0][:w-len(cash)-4],0xFFF3D4)
+        ink.label(w-len(cash),top+.6,cash,0xABEDBC)
         hint='Choose a department' if self.room else f'Family meals {h.served} · Supper jobs {h.jobs}'
+        if self.camp:hint='Cook on a stove or over a fire'
         if h.order>=0:hint='Serve at home · '+RECIPES[h.order][0]
+        if self.page=='Decorate':hint='Get supplies at a hardware or paint store'
+        if self.page in decor.SURFACES or self.page=='Surfaces':hint=decor.ROOM_NAMES[self.area]+' · one kit per surface'
+        if self.page in ('Install','DIY','Sample'):
+            _,surface,index=self.selection
+            label=decor.SURFACES[surface][2][index-1][0] if index else 'Original'
+            hint=f'{decor.ROOM_NAMES[self.area]} · {surface} · {label}'
         if self.page=='Finishes' and self.view.career.open_mode:hint='Open mode · changes are free'
         if self.page=='Furnish':hint='Buy at a home store · face the placement spot'
         if self.page in AISLES:hint=f'Add to cart   {len(h.basket)}/12   ${h.total()}    * Supper list'
-        ink.label(2,3.1,(self.note or hint)[:w-2],0xFFD181)
+        ink.label(2,top+2.1,(self.note or hint)[:w-2],0xFFD181)
         self.boxes=[]
         for i,label in enumerate(rows[1:],1):
-            y=5+(i-1)*step
+            y=top+4+(i-1)*step
             box=1.6,y,w-1.2,step-.1
             self.boxes.append(box)
             ink.fill(box,0x356459FF if i==(self.selected_row or 1) else 0x1A3539FF)

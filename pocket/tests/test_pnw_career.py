@@ -50,6 +50,33 @@ class CareerTest(unittest.TestCase):
         car.shop_target=('Shop',(0,0))
         return car
 
+    def test_trade_parts_run(self):
+        v=self.v
+        v.neighborhood.doors.extend(Room(kind,kind,60.,z,1.,0.,2.,(),2) for kind,z in
+                                    (('garage',0.),('dealer',80.),('hardware',160.),('garden',240.)))
+        self.choose('Career')
+        self.choose('Construction')
+        self.choose('Motor Works')
+        job=self.c.project
+        self.assertEqual(job.trade,'garage')
+        self.assertEqual(job.depot[0],'dealer')
+        v.camera=(*job.client[1:],0.,0.)
+        self.choose('Inspect')
+        v.camera=(*job.depot[1:],0.,0.)
+        self.choose('Pick up Wheel')
+        self.assertEqual(job.stage,1)
+        self.choose('Pick up Battery')
+        self.assertEqual(job.stage,2)
+        v.camera=(*job.client[1:],0.,0.)
+        self.choose('Replace battery')
+        cash=v.wallet
+        self.c.tick(10)
+        self.choose('Check work')
+        self.assertEqual(v.wallet,cash+job.pay)
+        bids=self.c.bids(v)
+        self.assertFalse(any(p.client==job.client for p in bids))
+        self.assertTrue(any(p.trade=='hardware' for p in bids))
+
     def test_site_depot_return_crew_and_atomic_reload(self):
         v=self.v
         with tempfile.TemporaryDirectory() as tmp:

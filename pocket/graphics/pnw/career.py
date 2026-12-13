@@ -18,6 +18,15 @@ def site(value):
     return name,x,z
 
 
+# Diagnosis, matching supply kit and labor step for mapped trade jobs.
+TRADES={
+    'garage':('Weak battery','Battery','Replace battery'),
+    'dealer':('Damaged wheel','Wheel set','Fit new wheel'),
+    'hardware':('Damaged plaster','Wall patch','Refinish walls'),
+    'garden':('Cracked paving','Paving tiles','Lay new path'),
+}
+
+
 @dataclass
 class Project:
     client: tuple
@@ -27,16 +36,22 @@ class Project:
     stage: int=0
     remaining: float=0.
     crew: bool=False
+    trade: str=''
 
     @property
     def company(self):
-        return 'Your firm' if self.owner else 'Tideworks' if self.loss else 'Cedar Build'
+        if self.owner:return 'Your firm'
+        if self.trade in ('garage','dealer'):return 'Motor Works'
+        if self.trade:return 'Home Repair'
+        return 'Tideworks' if self.loss else 'Cedar Build'
 
     @property
-    def scope(self):return 'Impact cleanup' if self.loss else 'Storefront retrofit'
+    def scope(self):
+        if self.trade:return TRADES[self.trade][0]
+        return 'Impact cleanup' if self.loss else 'Storefront retrofit'
 
     @property
-    def gross(self):return (9200 if self.loss else 6500)+(4200 if self.owner else 0)
+    def gross(self):return (4600 if self.trade else 9200 if self.loss else 6500)+(4200 if self.owner else 0)
 
     @property
     def expenses(self):return (2200 if self.loss else 1500)+(2400 if self.crew else 0)
@@ -50,6 +65,9 @@ class Project:
     @property
     def action(self):
         if self.stage==3 and self.remaining>0:return f'Work in progress · {math.ceil(self.remaining)} s'
+        if self.trade:
+            _,kit,work=TRADES[self.trade]
+            return ('Inspect damage','Collect '+kit,work,'Check work and invoice')[self.stage]
         return ('Survey frontage','Collect materials','Begin installation','Sign off work')[self.stage]
 
 
@@ -91,6 +109,7 @@ class Career:
             project=Project(**data['project']) if data['project'] is not None else None
             if project:
                 if any(type(b)!=bool for b in (project.crew,project.loss,project.owner)):raise ValueError
+                if project.trade!='' and project.trade not in TRADES:raise ValueError
                 project.client,project.depot=site(project.client),site(project.depot)
                 if (project.client in built or type(project.stage)!=int or not 0<=project.stage<=3
                         or not 0<=project.remaining<=60):raise ValueError
@@ -169,7 +188,8 @@ class Career:
 
     def bids(self,view):
         here=view.camera[:2]
-        doors=[(d.name,d.x,d.z) for d in getattr(view.neighborhood,'doors',())]
+        locations={(d.name,d.x,d.z):d.kind for d in getattr(view.neighborhood,'doors',())}
+        doors=list(locations)
         doors.sort(key=lambda d:math.dist(here,d[1:]))
         # Stage material drops at other mapped entrances. No building edits.
         wrecks=[(b.x,b.z) for b in view.traffic.wrecks.values()]
@@ -177,22 +197,28 @@ class Career:
         for client in doors:
             if client in self.built:continue
             loss=any(math.dist(client[1:],p)<45 for p in wrecks)
-            if loss in choices:continue
-            depot=next((d for d in doors if 35<=math.dist(client[1:],d[1:])<=450),None)
-            if depot:choices[loss]=Project(client,depot,loss,self.owner)
-            if len(choices)==2:break
+            trade=locations[client] if not loss and locations[client] in TRADES else ''
+            category=trade or loss
+            if category in choices:continue
+            nearby=[d for d in doors if 35<=math.dist(client[1:],d[1:])<=450]
+            if not nearby:continue
+            suppliers=('garage','dealer') if trade in ('garage','dealer') else ('hardware','garden')
+            depot=next((d for d in nearby if locations[d] in suppliers),nearby[0]) if trade else nearby[0]
+            choices[category]=Project(client,depot,loss,self.owner,trade=trade)
+            if len(choices)==2+len(TRADES):break
         return sorted(choices.values(),key=lambda job:-job.pay)
 
     def tick(self,elapsed):
         p=self.project
         if p and p.remaining>0:p.remaining=max(0.,p.remaining-max(0.,elapsed))
 
-    def work(self,view,crew=False):
+    def work(self,view,crew=False,kit=None):
         p=self.project
         if not p:return 'No active assignment'
         if view.road:return 'Park and get out first'
         if math.dist(view.camera[:2],self.target[1:])>6:return 'Walk to the marked entrance'
         if p.remaining>0:return 'Resume to let work finish'
+        if p.trade and p.stage==1 and kit!=TRADES[p.trade][1]:return 'Check the work order · '+p.scope
         if p.stage==3:
             self.built.add(p.client)
             self.profit+=p.pay
@@ -284,7 +310,7 @@ class Office:
         elif page=='Construction':
             if c.project:
                 p=c.project
-                rows=[p.action]
+                rows=['Pick up '+kit for _,kit,_ in TRADES.values()] if p.trade and p.stage==1 else [p.action]
                 if p.owner and not p.stage:rows.append('Send crew instead   -$2400')
                 rows.append('Cancel project')
             else:
@@ -458,7 +484,7 @@ class Office:
                 self.note='Firm registered · crew available'
         elif label=='Cancel project':c.project=None
         elif menu.page=='Construction':
-            if c.project:self.note=c.work(v,label.startswith('Send crew'))
+            if c.project:self.note=c.work(v,label.startswith('Send crew'),label.removeprefix('Pick up '))
             elif not self.busy():c.project=self.offers[i]
         elif menu.page=='Insurance':
             if c.policy:self.note=c.claim(v)
