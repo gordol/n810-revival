@@ -423,6 +423,18 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
         def pause_key(self,key,press=True):
             scene=self.pixel_scene
             menu=getattr(scene,'notebook',None)
+            if getattr(menu,'console',None) and not menu.game:
+                if press:
+                    menu.console.key(key)
+                    scene.pixel_dirty=True
+                return True
+            if (key in ('`','~') and not menu and getattr(scene,'pause_owner',None)
+                    and scene.world and not scene.travel_job):
+                if press:
+                    from pnw.sandbox import Console
+                    scene.pause_game()
+                    scene.notebook.console=Console(scene.notebook)
+                return True
             if not menu and getattr(getattr(scene,'street',None),'partner',None):
                 button={'up':11,'down':12,'enter':0,'\r':0,'escape':1,'\x1b':1}.get(key)
                 if button is not None:
@@ -452,7 +464,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
             if key in ('t','y') and scene and getattr(scene,'winch_truck',lambda:None)():
                 if kind=='press':self.ground_key(key)
                 return True
-            if key=='0' and scene and (not getattr(scene,'glider',None) or scene.outing=='helicopter'):
+            if key=='0' and scene and (not getattr(scene,'glider',None) or scene.outing in ('helicopter','seaplane')):
                 if kind=='press':return self.ground_key(key)
                 return True
             if key in ('e','f') and ((key=='e' and getattr(scene,'outing',None)=='helicopter') or getattr(scene,'road',None) or getattr(scene,'outing',None) in ('market','tacoma') or (getattr(scene,'on_city_foot',lambda:False)() and (key=='f' or scene.outing!='hangar'))):

@@ -26,6 +26,48 @@ and other outings. Use `make gui` to open the full desktop. Both commands set up
 SDL2 and a local Python environment on the Mac. Apple Silicon uses the GPU for
 map and background effects by default. The 3D scene uses OpenGL.
 
+### Sandbox and construction
+
+Press the backtick key or choose **Pause → Sandbox**. Type a command and
+press Enter, tap a preset, or use left/right for tabs, up/down to choose and
+A to run. Escape backs out. Console actions run locally. For a separate
+profile with free building and vehicle service, use
+`POCKET_OPEN_MODE=1 make explore`. Wallet changes in Career persist.
+
+| Try | What happens |
+| --- | --- |
+| `money 100000` | Add cash, up to $1 million per command. |
+| `god`, `repair`, `fuel` | Toggle vehicle protection, repair a road vehicle or fill its tank. |
+| `spawn pickup` | On foot outdoors in town, park a vehicle nearby. Resume and use E to enter. Spawn offers eleven vehicle types, up to twelve parked spawns per outing. |
+| `time night`, `weather rain`, `season winter` | Change the scene. Use World for more presets. |
+| `buy lot`, `inspect`, `build next` | Face a level clearing on the regional map. Buy a game lot 10 m ahead. Stay within 16 m and outside the foundation. Advance six times through grading, utilities, foundation, walls, roof and finish. |
+| `paint sage`, `home` | Change the siding or toggle a marker for your nearest lot in this region. |
+| `place sofa`, `place lamp`, `remove` | Face an empty side of a finished house to furnish it or decorate outside. Remove the nearest decoration within 5 m. |
+| `rebuild` | After a hard crash boards up a mapped facade, stand within 14 m. Run once for scaffolding and again to restore the facade. |
+| `where`, `reset` | Check the edit count or clear **all** lots, decorations and damage in the current profile after confirmation. The wallet, garage and original scenery stay intact. |
+
+Each local change takes 20 binary bytes, encoded as 25 characters in the
+existing profile for one atomic save with the wallet. Up to 256 edits share
+a two-character version header. Damage uses the mapped feature ID where
+available and a location on its frontage. The game regenerates geometry
+from these records, leaving downloaded map data and caches alone.
+
+**Pause → Pocket → Arcade** opens Switchyard. Tap a square or press Enter
+to flip it and its neighbors. Clear every light to advance. Also try
+`place arcade` and interact with the cabinet, or look for a mapped arcade
+counter. The game works offline without ROMs.
+
+At eligible tall, flat-roofed storefronts, choose **Counter → Lift to sky
+lounge**. Use E for the return trip. In the seaplane, switch between chase
+and instruments with **0** or **Pause → Flight controls → View**. Beside a
+moving freight container, use **Jump** to board and again to hop off over
+clear ground. In a helicopter, match speed and direction, descend gently
+onto the container roof and lift off to leave it.
+
+The opt-in walk and ski games use one player's device as host. Use a
+trusted local network. UDP packets contain game state and a plaintext
+join code. The sandbox, console, saves and local edits are single-player.
+
 ### Jobs, scanner and driving
 
 Regular play is family friendly by default. Press Escape or Start, or tap

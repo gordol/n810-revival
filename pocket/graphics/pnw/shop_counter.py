@@ -60,6 +60,8 @@ class CounterMenu(HikeMenu):
         v=self.view
         if self.board:return self.board.rows()
         rows=[f'{self.room.name} · ${v.wallet}',*self.items]
+        if getattr(self.room,'lounge',None) is not None:rows.append('Lift to sky lounge')
+        if self.room.kind=='arcade':rows.append('Play Switchyard')
         if self.room.kind in ('dmv','garage','dealer'):
             rows.append('Car lot' if self.room.kind=='dealer' else 'Garage')
         if v.food_order:
@@ -120,7 +122,16 @@ class CounterMenu(HikeMenu):
         rows=self.lines(80)
         if not 0<index<len(rows):return True
         label=rows[index];v=self.view
-        if label in ('Car lot','Garage'):
+        if not self.board and label=='Lift to sky lounge':
+            v.use_lift(self.room)
+            return False
+        if not self.board and label=='Play Switchyard':
+            from pnw.pocket_arcade import Switchyard
+            v.notebook=None
+            v.pause_game()
+            v.notebook.game=Switchyard()
+            return True
+        if not self.board and label in ('Car lot','Garage'):
             v.notebook=None
             v.pause_game()
             v.notebook.page=label

@@ -1,5 +1,5 @@
 """Small street-facing rooms, fitted to the mapped footprint at the shop door."""
-from dataclasses import dataclass
+from dataclasses import dataclass,field
 import math
 
 
@@ -16,6 +16,48 @@ class Room:
     along: float
     cuisine: str = ''
     brand: str = ''
+    lounge: float|None = field(default=None,compare=False)
+
+    def constrain(self,x,z):
+        # Leave standing clearance at the window, walls and bench.
+        dx,dz=x-self.x,z-self.z
+        u=-self.nz*dx+self.nx*dz
+        v=-self.nx*dx-self.nz*dz
+        return self.point(max(.38-self.width,min(self.width-.38,u)),max(.48,min(3.1,v)))
+
+    def render_lounge(self,face):
+        w=self.width
+        def panel(corners,color,material=0.):
+            def local(u,h,d):
+                x,z=self.point(u,d)
+                return x,self.lounge+h,z
+            a,b,c,d=(local(*p) for p in corners)
+            face((a,b,c,a,c,d),color,material)
+        def across(l,r,y,h,d,tone,mat=0.):
+            panel(((l,y,d),(r,y,d),(r,h,d),(l,h,d)),tone,mat)
+        def flat(l,r,b,t,h,tone,mat=0.):
+            panel(((l,h,b),(r,h,b),(r,h,t),(l,h,t)),tone,mat)
+        bronze=(.21,.16,.12)
+        stone=(.63,.59,.52)
+        for side in (-w,w):
+            panel(((side,0,0),(side,0,4.2),(side,3.6,4.2),(side,3.6,0)),stone)
+        for j in range(14):
+            flat(-w,w,.3*j,.3*j+.3,0,(.48+(j%3)*.03,.32,.20))
+        flat(-w,w,0,4.2,3.55,(.84,.82,.73))
+        flat(-w+.25,w-.25,1.7,1.85,3.54,(1.,.83,.54),.293)
+        across(-w,w,0,3.6,4.2,bronze)
+        across(-.72,.72,0,2.54,4.18,(.48,.46,.41))
+        across(-.032,.032,0,2.54,4.16,bronze)
+        across(-.2,.2,2.65,2.79,4.16,(1.,.71,.34),.293)
+        for a,b in ((-w,-.88),(.88,w)):
+            across(a,b,0,.46,3.5,bronze)
+            flat(a,b,3.5,4.2,.46,(.17,.35,.32))
+            across(a,b,.46,.91,4.1,(.14,.29,.26))
+        across(-w,w,0,.63,0,stone)
+        flat(-w,w,0,.21,.63,bronze)
+        across(-w,w,3.,3.6,0,bronze)
+        for u in (-w+.05,-w*.55,w*.55,w-.05):
+            across(u-.05,u+.05,.62,3.,0,bronze)
 
     def point(self,side,depth):
         return self.x-self.nz*side-self.nx*depth,self.z+self.nx*side-self.nz*depth
@@ -82,7 +124,17 @@ class Room:
         lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
         wall(-w+.15,w-.15,0,1.05,3.48,(.43,.44,.41))
         panel(((-w+.15,1.05,3.48),(w-.15,1.05,3.48),(w-.15,1.05,4.16),(-w+.15,1.05,4.16)),(.65,.64,.58))
-        if self.kind in ('dmv','driver','garage','dealer'):
+        if self.kind=='arcade':
+            wall(-w,w,1.1,3.2,4.17,(.08,.12,.23))
+            lettering('SWITCHYARD',-w+.24,2.65,4.12,.38,panel,(.31,.93,.79),board_width=2*w-.48)
+            for i in range(-1,2):
+                x=i*w*.61
+                wall(x-.49,x+.49,1.1,2.47,4.04,(.11,.34,.39))
+                wall(x-.4,x+.4,1.36,2.24,4.,(.07,.12,.19))
+                for j in range(3):
+                    u=x+(j-1)*.22
+                    wall(u-.06,u+.06,1.61,1.79+.1*(j%2),3.95,(.96,.61,.17))
+        elif self.kind in ('dmv','driver','garage','dealer'):
             accent=fascia(self.kind,self.name)
             wall(-w,w,1.12,3.2,4.18,accent)
             text={'dmv':'VEHICLE LICENSING','driver':'DRIVER SERVICES','garage':'SERVICE BAYS','dealer':'SHOWROOM'}[self.kind]

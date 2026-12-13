@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 
 from pnw.street_jobs import Callout,accept
-from pnw import field_missions,town
+from pnw import field_missions,town,world_edits
 from pnw.garage import Bays,paint_name,buy,inventory
 
 
@@ -55,6 +55,8 @@ class Project:
 class Career:
     def __init__(self):
         self.path=None
+        self.edits=[]
+        self.edition=0
         self.project=None
         self.built=set()
         self.policy=0
@@ -74,6 +76,8 @@ class Career:
         self.path=path
         try:
             data=json.loads(path.read_text())
+            if not isinstance(data,dict):raise ValueError
+            edits=world_edits.decode(data.get("edits","W1"))
             numbers=[data[k] for k in ('wallet','policy','claims','profit')]
             if any(type(n)!=int or n<0 for n in numbers) or data['policy']>3:raise ValueError
             built={site(row) for row in data['built']}
@@ -98,6 +102,8 @@ class Career:
             self.warning='Cannot read career · saving disabled'
             return
         view.wallet,self.policy,self.claims,self.profit=numbers
+        self.edits=edits
+        self.edition+=1
         self.bays=bays
         self.owner,self.gear,self.garage=data['owner'],gear,garage
         self.built,self.project,view.completed_work=built,project,work
@@ -105,7 +111,7 @@ class Career:
     def save(self,view):
         self.bays.sync(view)
         if not self.path:return
-        data=dict(wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
+        data=dict(edits=world_edits.encode(self.edits),wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
                   profit=self.profit,garage=self.garage,bays=self.bays.records(),homes=self.bays.homes,
                   order=asdict(self.bays.order) if self.bays.order else None,gear=sorted(self.gear),
                   built=sorted(self.built),project=asdict(self.project) if self.project else None,

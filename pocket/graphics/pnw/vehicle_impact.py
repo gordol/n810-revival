@@ -369,7 +369,7 @@ def walk_past_obstacles(previous,goal,height,layers):
     return x,z
 
 
-def vehicle_wall_contacts(kind,x,z,y,sn,cs,layers):
+def vehicle_wall_contacts(kind,x,z,y,sn,cs,layers,*,points=False):
     length={11:5.8,12:7.8}.get(kind,2.2)
     radius=1.2 if kind in (11,12) else .95
     probes=math.ceil(length*2)
@@ -377,7 +377,9 @@ def vehicle_wall_contacts(kind,x,z,y,sn,cs,layers):
         u=(length-radius)*(2*j/probes-1)
         for layer in layers:
             normal=layer.contact(x+sn*u,z+cs*u,y,radius)
-            if normal:yield normal
+            if normal:
+                if points:yield normal,(x+sn*u-normal[0]*radius,z+cs*u-normal[1]*radius)
+                else:yield normal
 
 
 def strike_scenery(ride, previous, height, layers):
@@ -385,23 +387,25 @@ def strike_scenery(ride, previous, height, layers):
     steps=max(1,math.ceil(math.hypot(dx,dz)/.45))
     sn,cs=math.sin(ride.heading),math.cos(ride.heading)
     x,z=previous
+    impact=None
     ux,uz=dx/steps,dz/steps
     for _ in range(steps):
         # Slide the remaining displacement along the struck face. Check the
         # revised sweep as well, since another wall may meet it at a corner.
         for _attempt in range(3):
             u,v=x+ux,z+uz
-            normals=vehicle_wall_contacts(ride.actor_kind,u,v,height(u,v)+.75,sn,cs,layers)
-            hit=next(((nx,nz) for nx,nz in normals if ux*nx+uz*nz < -1e-8),None)
+            normals=vehicle_wall_contacts(ride.actor_kind,u,v,height(u,v)+.75,sn,cs,layers,points=True)
+            hit=next(((nx,nz,point) for (nx,nz),point in normals if ux*nx+uz*nz < -1e-8),None)
             if hit is None:
                 x,z=u,v
                 break
-            nx,nz=hit
+            nx,nz,point=hit
             into=ux*nx+uz*nz
             ux-=nx*into
             uz-=nz*into
             vx,vz=sn*ride.speed+cs*ride.slip,cs*ride.speed-sn*ride.slip
             inward=min(0.,vx*nx+vz*nz)
+            if inward < -8:impact=point
             vx-=nx*inward
             vz-=nz*inward
             ride.speed,ride.slip=vx*sn+vz*cs,vx*cs-vz*sn
@@ -409,6 +413,7 @@ def strike_scenery(ride, previous, height, layers):
         else:
             break
     ride.x,ride.z=x,z
+    return impact
 
 
 def flight_contact(start,end,heading,roll,ground,layers,span):

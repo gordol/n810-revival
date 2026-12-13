@@ -799,6 +799,11 @@ MAX_TRIP_FRAME_SECONDS=3.
 
 
 class RainierView:
+    edit_tile=edit_key=edit_walls=None
+    upper_room=None
+    freight_decks=()
+    riding=ride_level=None
+    god_mode=False
     outing=pending_outing=stair_goal=None
     ride_time=0.
     vehicle_slip=None
@@ -814,6 +819,10 @@ class RainierView:
     look_gain=1.
     name='Rainier walk'
     paces=(('Walk',.52),('Brisk',.75),('Explore',8.))
+
+    @property
+    def wall_layers(self):
+        return self.street_walls,self.nearby_walls,self.edit_walls
 
     @property
     def pace_name(self):return self.paces[self.pace_index][0]
@@ -832,13 +841,53 @@ class RainierView:
         if gear and gear.kind!='Snowshoes':
             self.toggle_snow_brake()
             return
-        if self.climb_trip or self.age-self.jump_at<.7:return
+        if self.upper_room or self.climb_trip or self.age-self.jump_at<.7:return
         if self.on_city_foot() and self.camera:
+            if self.riding:
+                self.leave_freight()
+                return
+            if self.freight_decks and self.board_freight():return
             target=self.climb_target(jumping=True)
             if target:
                 self.start_city_climb(target)
                 return
         self.jump_at=self.age
+
+    def freight_pose(self,deck,age):
+        return deck.pose(age,self.terrain_height,lambda x,z:surface(self.world[0],x,z))
+
+    def board_freight(self,craft=None):
+        if self.scout or self.roof_level is not None or self.door_transition or self.climb_trip:return False
+        x,z=(craft.x,craft.z) if craft else self.camera[:2]
+        y=craft.altitude if craft else self.walk_height(x,z)
+        for deck in self.freight_decks:
+            pose=self.freight_pose(deck,self.age)
+            if deck.contact(pose,x,z,y,craft):
+                self.riding=deck
+                self.ride_level=pose[3]
+                self.cruise=False
+                self.destination=None
+                self.photo_hint='Freight · climb to lift off' if craft else 'Freight · jump again to get off'
+                self.hint_until=self.age+4
+                return True
+        return False
+
+    def leave_freight(self):
+        from pnw.inland_water import wet
+        pose=self.freight_pose(self.riding,self.age)
+        if pose:
+            x,z,yaw,top=pose
+            for side in (3.,-3.,4.5,-4.5):
+                u,v=x+side*math.cos(yaw),z-side*math.sin(yaw)
+                y=self.terrain_height(u,v)
+                if wet(u,v) or abs(y-(top-self.riding.height))>1.3:continue
+                if any(w and w.contact(u,v,y+.8,.55) for w in self.wall_layers):continue
+                self.map_position=u,v
+                self.riding=self.ride_level=None
+                self.jump_at=self.age
+                return
+        self.photo_hint='Waiting for clear ground · try again'
+        self.hint_until=self.age+2.
 
     def jump_height(self):
         t=self.age-self.jump_at
@@ -890,7 +939,7 @@ class RainierView:
         self.foot_contacts=FootContacts()
         from pnw.airport_traffic import RunwayTraffic
         self.airport_traffic=RunwayTraffic()
-        self.roof_level=self.climb_trip=None
+        self.upper_room=self.roof_level=self.climb_trip=None
         self.city_tools_open=False
         from pnw.field_radio import Scanner
         self.scanner=Scanner()
@@ -1020,7 +1069,10 @@ class RainierView:
             label='Action'
             climb=self.climb_target()
             rental=self.near_rental()
-            if self.near_helicopter():label='Board helicopter'
+            if self.upper_room:label='Lift down'
+            elif self.riding:label='Hop off'
+            elif self.near_cabinet():label='Play Switchyard'
+            elif self.near_helicopter():label='Board helicopter'
             elif climb:label=climb[2]
             elif self.shop_counter():label='Counter'
             elif rental:label='Rent bike' if rental.kind=='bicycle' else 'Rent scooter'
@@ -1034,7 +1086,7 @@ class RainierView:
         return ('',)*max(0,self.host.window(self.name).h-3)+(footer,)
 
     def toggle_ground_view(self):
-        if self.glider and self.outing=='helicopter':
+        if self.glider and self.outing in ('helicopter','seaplane'):
             self.glider.external=not self.glider.external
             self.pixel_dirty=True
             return True
@@ -1115,7 +1167,7 @@ class RainierView:
         return True
 
     def climb_target(self,jumping=False):
-        if not self.camera:return None
+        if self.upper_room or not self.camera:return None
         x,z,yaw=self.camera[:3]
         for base,top in self.neighborhood.escapes if self.neighborhood else ():
             start,end=(top,base) if self.roof_level is not None else (base,top)
@@ -1138,7 +1190,7 @@ class RainierView:
                 height=BODY_SIZE.get(kind,(2.2,1.45))[1]
                 vehicles.append((b.x,b.z,b.heading,b.length,b.radius,b.elevation,height,
                                  math.hypot(b.vx,b.vz)<.2 and key not in self.traffic.tows))
-        layers=tuple(w for w in (self.street_walls,self.nearby_walls) if w)
+        layers=tuple(w for w in self.wall_layers if w)
         return obstacle_vault(x,z,yaw,self.walk_height,layers,vehicles)
 
     def start_city_climb(self,target):
@@ -1231,7 +1283,7 @@ class RainierView:
         if craft.clearance>.15 or math.hypot(craft.speed,craft.side_speed)>1.:
             self.photo_hint='Land and stop to exit'
         else:
-            layers=[w for w in (self.street_walls,self.nearby_walls) if w]
+            layers=[w for w in self.wall_layers if w]
             for side in (2.1,-2.1):
                 x=craft.x+side*math.cos(craft.heading)
                 z=craft.z-side*math.sin(craft.heading)
@@ -1338,7 +1390,32 @@ class RainierView:
             tow=self.traffic.tows.pop(key)
             wreck.dropped_by_driver=tow.driver is not None
 
+    def near_cabinet(self):
+        if not self.edit_tile or not self.camera:return False
+        from pnw.sandbox import outside
+        from pnw.world_edits import closest
+        return outside(self) and closest(self.edit_tile.items,*self.camera[:2],('arcade',),2.8)
+
+    def use_lift(self,room):
+        up=self.upper_room is None
+        self.upper_room=room if up else None
+        self.trip_pose=(*room.point(0.,2.),math.atan2(room.nx,room.nz),.06)
+        self.cruise=False
+        self.destination=None
+        self.photo_hint='Sky lounge · E for the lift down' if up else 'Ground floor'
+        self.hint_until=self.age+4
+        self.pixel_dirty=True
+
     def change_car(self):
+        if self.upper_room:
+            self.use_lift(self.upper_room)
+            return True
+        if self.riding:
+            if self.glider:
+                self.photo_hint='Lift off before leaving the helicopter'
+                self.hint_until=self.age+2
+            else:self.leave_freight()
+            return True
         if self.street.partner:
             self.street.stop()
             self.pixel_dirty=True
@@ -1346,6 +1423,11 @@ class RainierView:
         if self.winch and self.winch.carrying and not self.road:
             self.winch_action(release=True)
         if self.glider and self.outing=='helicopter':return self.leave_helicopter()
+        if self.near_cabinet():
+            from pnw.pocket_arcade import Switchyard
+            self.pause_game()
+            self.notebook.game=Switchyard()
+            return True
         if self.near_helicopter():
             self.glider,self.parked_helicopter=self.parked_helicopter,None
             self.outing='helicopter'
@@ -1380,7 +1462,7 @@ class RainierView:
                         if probe.deck is None:continue
                     else:level=self.walk_height(u,v)
                     if (u,v)!=(road.x,road.z) and any(w and w.contact(u,v,level+.65,.32)
-                                                     for w in (self.street_walls,self.nearby_walls)):continue
+                                                     for w in self.wall_layers):continue
                     self.walk_bridges=probe
                     self.trip_pose=(u,v,math.atan2(road.x-u,road.z-v),.08)
                     self.door_transition=(self.age,road,(u,v),False)
@@ -2117,7 +2199,8 @@ class RainierView:
                 self.change_car()
                 return
             if button==0 and self.on_city_foot() and not self.lens:
-                if self.near_helicopter() or self.near_rental() or self.shop_counter() or self.climb_target():self.change_car()
+                if (self.upper_room or self.riding or self.near_cabinet() or self.near_helicopter()
+                        or self.near_rental() or self.shop_counter() or self.climb_target()):self.change_car()
                 else:self.jump()
                 return
             if button==0:action='shutter' if self.lens else 'fish'
@@ -2268,7 +2351,11 @@ class RainierView:
             release=self.context.lib.pocket_scene_rainier_release
             release.argtypes=[C.c_void_p];release.restype=None
             release(self.context.handle)
+        self.upper_room=None
+        self.freight_decks=()
+        self.riding=self.ride_level=None
         self.city_tile_slots.clear()
+        self.edit_tile=self.edit_key=self.edit_walls=None
         self.city_tile_buffers.clear()
         self.context=None
         self.album=[]
@@ -2491,7 +2578,7 @@ class RainierView:
         if self.scout:self.scout.action(self,'recall')
         if self.winch:self.winch.release(self.age)
         self.winch=None
-        self.roof_level=self.climb_trip=None
+        self.upper_room=self.roof_level=self.climb_trip=None
         self.door_transition=None
         if outing=="uw":self.season=3
         self.stair_goal=None
@@ -2558,7 +2645,7 @@ class RainierView:
         if road.patrol and road.pursuit in ('responding','following','Traffic stop'):
             from pnw.street_games import obstructed
             gap=math.dist(road.patrol,old)
-            walls=tuple(w for w in (self.street_walls,self.nearby_walls) if w)
+            walls=tuple(w for w in self.wall_layers if w)
             road.can_see_driver=(gap<=(48 if road.pursuit=='responding' else 160)
                                  and not obstructed(old,road.patrol,gap,self.walk_height,walls))
             if not road.shop_target or math.dist(old,road.shop_target[1])>35:road.seen_at_shop=False
@@ -2566,7 +2653,7 @@ class RainierView:
         previous_damage=road.damage
         entering=self.door_transition and self.door_transition[3] and self.age-self.door_transition[0]<.85
         patrol_before=road.patrol
-        walls=[wall for wall in (self.street_walls,self.nearby_walls) if wall]
+        walls=[wall for wall in self.wall_layers if wall]
         # Only infer a loose verge next to known pavement. Missing map cells
         # and bridges must never turn a motorway into a gravel road.
         road.loose=False
@@ -2602,7 +2689,7 @@ class RainierView:
                         and not (self.winch and self.winch.load is parked)):
                     movable.append((parked,body))
                 else:stationary.append(body)
-            self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage,stationary,movable,responders)
+            self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage and not self.god_mode,stationary,movable,responders)
             if unit and getattr(unit,'displaced',False):
                 road.patrol_motion=unit
                 road.patrol=(unit.x,unit.z)
@@ -2616,9 +2703,12 @@ class RainierView:
         # quay walls lie below vehicles already on the loading bridge.
         on_slip=self.vehicle_slip and self.vehicle_slip.floor(road.x,road.z) is not None
         if walls and not road.assist and not on_slip:
-            strike_scenery(road,old,self.walk_height,walls)
+            hit=strike_scenery(road,old,self.walk_height,walls)
+            if hit and self.vehicle_damage and not self.god_mode and getattr(road.bridge_roads,'deck',None) in (None,-1):
+                from pnw.world_edits import impact
+                impact(self,hit)
             owner.x,owner.z=road.x,road.z
-        if not self.vehicle_damage:road.damage=previous_damage
+        if self.god_mode or not self.vehicle_damage:road.damage=previous_damage
         field=self.world[0]
         if self.road.bridge_roads is None:
             from pnw.seattle_places import BridgeRoads
@@ -2677,7 +2767,7 @@ class RainierView:
         # Traffic and pavement must use the same loaded survey snapshot.
         stationary=list(self.foot_contacts.people.values())
         from pnw.road_recovery import clear_lane,recover_parked
-        walls=[w for w in (self.street_walls,self.nearby_walls) if w]
+        walls=[w for w in self.wall_layers if w]
         elapsed=traffic_step(age,self.traffic.last,self.road)
         pedestrian=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=self.walk_height(x,z)) if self.on_city_foot() else None
         player=self.road
@@ -2763,7 +2853,7 @@ class RainierView:
                 continue
             from pnw.vehicle_impact import walk_past_obstacles
             motion.coast(dt)
-            walls=[wall for wall in (self.street_walls,self.nearby_walls) if wall]
+            walls=[wall for wall in self.wall_layers if wall]
             x,z=walk_past_obstacles((car.x,car.z),(motion.x,motion.z),lambda u,v:motion.elevation,walls)
             car.x,car.z,car.heading=x,z,motion.heading
             if math.hypot(motion.vx,motion.vz)<.1 or math.hypot(x-motion.x,z-motion.z)>.001:
@@ -2999,11 +3089,13 @@ class RainierView:
             except Exception as error:self.error=str(error);return
             finally:self.pool.shutdown(wait=False);self.pool=self.job=None
         arriving=arrived or self.trip_pose is not None or self.map_position is not None
+        if arriving:self.riding=self.ride_level=None
         if self.trip_pose:
             owner.x,owner.z,owner.yaw,owner.pitch=self.trip_pose
             self.trip_pose=None
             owner.cancel_keys()
         if self.regional and self.map_position:
+            self.upper_room=None
             self.needle_deck=False
             owner.x,owner.z=self.map_position
             owner.pitch=-.12
@@ -3069,10 +3161,18 @@ class RainierView:
             self.pixel_dirty=True
         elif any(self.pad_sticks) and not (self.road or self.bike or self.ski or self.climb or self.glider or self.notebook or self.album):
             self.walk_with_controller(owner,dt)
-        if self.glider:
+        if self.glider and self.outing=='helicopter':
+            craft=self.glider
+            lifting=craft.collective>0 or craft.motor and not craft.descending
+            if self.riding and lifting:
+                craft.speed=self.riding.speed
+                self.riding=self.ride_level=None
+            elif not self.riding and self.freight_decks and (craft.collective<0 or craft.descending):
+                self.board_freight(craft)
+        if self.glider and not self.riding:
             args=(dt,self.walk_height,bounds(self.world[0]))
             if self.outing=='helicopter' or self.outing in AIRCRAFT:
-                args+=([wall for wall in (self.street_walls,self.nearby_walls) if wall],)
+                args+=([] if self.god_mode else [wall for wall in self.wall_layers if wall],)
             owner.x,owner.z,owner.yaw,owner.pitch=self.glider.advance(*args)
             if self.glider.landed:
                 self.glider=None
@@ -3157,7 +3257,29 @@ class RainierView:
         if self.outing in market_visit.STREETS:
             cx,cz=market_visit.site('gum')
             if abs(owner.x-cx)<2.55 and cz-16<=owner.z<=cz+15:owner.x=max(cx-2.1,min(cx+2.1,owner.x))
-        if self.scout:
+        if self.upper_room:
+            room=self.neighborhood.room if self.neighborhood else None
+            if room!=self.upper_room or room.lounge is None:
+                owner.x,owner.z=self.upper_room.point(0.,-1.)
+                self.upper_room=None
+            else:
+                self.upper_room=room
+                owner.x,owner.z=room.constrain(owner.x,owner.z)
+        elif self.riding:
+            age=now-owner.started-owner.paused_total+self.world_time_offset
+            pose=self.freight_pose(self.riding,age)
+            if pose:
+                owner.x,owner.z,heading,self.ride_level=pose
+                if self.glider:
+                    craft=self.glider
+                    craft.x,craft.z,craft.heading,craft.altitude=pose
+                    craft.speed=craft.side_speed=craft.clearance=0.
+                    owner.yaw=heading
+            else:
+                # The service ended or entered an unrendered tunnel.
+                self.riding=self.ride_level=None
+                self.walk_bridges=None
+        elif self.scout:
             owner.x,owner.z=self.scout.home
         elif self.on_city_foot():
             if self.walk_bridges is None:
@@ -3178,7 +3300,7 @@ class RainierView:
                 self.hint_until=self.age+2.
             if walking:
                 from pnw.vehicle_impact import walk_past_obstacles
-                layers=[w for w in (self.street_walls,self.nearby_walls) if w]
+                layers=[w for w in self.wall_layers if w]
                 owner.x,owner.z=walk_past_obstacles(self.camera[:2],(owner.x,owner.z),self.walk_height,layers)
             support=self.walk_bridges
             bed=self.terrain_height(owner.x,owner.z)
@@ -3198,7 +3320,7 @@ class RainierView:
                 self.roof_level=b[2] if kind=='Ladder' and b[2]>a[2] else None
         elif self.roof_level is not None and (self.street_walls or self.nearby_walls) and self.camera:
             top=max(w.roof_height(owner.x,owner.z,self.roof_level+.35)
-                    for w in (self.street_walls,self.nearby_walls) if w)
+                    for w in self.wall_layers if w)
             if abs(top-self.roof_level)>.35:owner.x,owner.z=self.camera[:2]
         if self.outing in ferries.SERVICES:
             sailing=ferries.SERVICES[self.outing]
@@ -3431,8 +3553,12 @@ class RainierView:
             if abs(x-cx)<=6 and -38<=z-cz<=20:return market_visit.deck_height(terrain,x,z)
             room=self.neighborhood.room if self.neighborhood else None
             if room and room.contains(x,z):return room.floor(terrain,x,z)+.025
+            if self.edit_tile:
+                from pnw.world_edits import floor
+                y=floor(self.edit_tile.lots,terrain,x,z)
+                if y is not None:return y
             bed=floor_height(arcade_origin(),terrain,x,z)
-            for walls in (self.street_walls,self.nearby_walls):
+            for walls in self.wall_layers:
                 if walls:bed=walls.top_surface(walls.pavement,x,z,bed,bed+.24)
             return bed
         if self.outing in AIRCRAFT:
@@ -3464,6 +3590,8 @@ class RainierView:
             ground+=ride_pose(self.outing,self.ride_time)[4]
             if self.outing in ferries.SERVICES and self.cabin_walk and self.cabin_walk.standing_spot:ground-=.27
         if getattr(self,"roof_level",None) is not None:ground=self.roof_level
+        if self.upper_room:ground=self.upper_room.lounge
+        if self.riding:ground=self.ride_level
         if self.glider:ground=self.glider.altitude
         if getattr(self,"ski",None):ground+=self.ski.lift
         return x,ground-origin.y+1.25+(self.jump_height() if self.on_city_foot() else 0.),z
@@ -3557,6 +3685,10 @@ class RainierView:
         if self.weather in (2,5) and self.outing and self.outing not in (*market_visit.FLOORS,'scuba'):
             shelter=self.traffic_bridges and self.traffic_bridges.overhead(x,z,eye+origin.y)
             indoors=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z)
+            if self.edit_tile and self.on_city_foot():
+                from pnw.world_edits import inside
+                house=inside(self.edit_tile.lots,x,z)
+                indoors=indoors or house and house.stage>=5
             exposure=(.55 if self.weather==2 else 1.)*(.06 if shelter or indoors else 1.)
         cabin=bool(self.road and self.road.has_cabin and not self.road.overhead)
         ambience=ctx.lib.pocket_scene_street_ambience
@@ -3722,7 +3854,22 @@ class RainierView:
             magnified=self.on_city_foot() and not in_tunnel and focal>1 and (self.binoculars or self.lens)
             if magnified:
                 tiles=tiles+self.neighborhood.sightline(yaw,focal,rect[2]/rect[3],terrain)
-            if stand is not None or magnified or self.optic_tiles_visible:
+            # A separate, retained mesh keeps local edits out of survey caches.
+            key=None
+            if self.career.edits and not deep:
+                key=(self.career.edition,math.floor(x/128),math.floor(z/128),terrain)
+            changed=key!=self.edit_key
+            if changed:
+                from pnw.world_edits import mesh
+                self.edit_key=key
+                visible=[o for o in self.career.edits if o.distance(x,z)<520] if key else []
+                self.edit_tile=mesh(visible,terrain,self.neighborhood) if visible else None
+                self.edit_walls=self.edit_tile.obstacles if self.edit_tile else None
+            if changed or stand is not None or magnified or self.optic_tiles_visible:
+                if self.edit_tile:
+                    from pnw.regional_scenery import flight_cache_limits
+                    capacity=flight_cache_limits().gpu_slots if hasattr(ctx.lib,'pocket_scene_city_tiles_sized') else 98
+                    tiles=(*tiles[:capacity-1],self.edit_tile)
                 self.present_city_tiles(ctx,tiles)
             self.optic_tiles_visible=magnified
             parking_cell=(math.floor(x/64),math.floor(z/64))
@@ -3950,9 +4097,10 @@ class RainierView:
             craft=self.parked_helicopter
             if not deep and craft and math.hypot(craft.x-x,craft.z-z)<450:
                 reserved.append((20,craft.x,craft.altitude,craft.z,math.degrees(craft.heading),0.,0))
+            self.freight_decks=[] if self.on_city_foot() or self.outing=='helicopter' else None
             if self.outing!='scuba' and not deep:
                 from pnw.freight import nearby as freight_near
-                trains,rail_gain=freight_near(x,eye+origin.y,z,self.age,terrain,lambda u,v:surface(field,u,v))
+                trains,rail_gain=freight_near(x,eye+origin.y,z,self.age,terrain,lambda u,v:surface(field,u,v),decks=self.freight_decks)
                 from pnw.port_work import actors as port_actors
                 reserved.extend(port_actors(x,z,self.age,terrain))
                 reserved.extend(trains)
@@ -3970,7 +4118,7 @@ class RainierView:
                                                sailing=sailing,activity=street.activity if local_walk else None,
                                                delays=street.delays,origins=street.origins if local_walk else None))
                     reserved.extend(neighbors(x,z,self.age,self.season,pedestrian_ground,self.outing=='gameday'))
-                reserved.extend(coastal_sites.actors(x,z,self.age,terrain,(self.street_walls,self.nearby_walls)))
+                reserved.extend(coastal_sites.actors(x,z,self.age,terrain,self.wall_layers))
                 from pnw.airport_traffic import aircraft_near
                 flights=aircraft_near(x,z,self.age,terrain,self.airport_traffic,eye+origin.y)
                 reserved.extend(flights)
@@ -4029,7 +4177,7 @@ class RainierView:
             if radio.channel==1:
                 chirp=radio.incidents((x,z),self.traffic)
             else:
-                walls=tuple(w for w in (self.street_walls,self.nearby_walls) if w)
+                walls=tuple(w for w in self.wall_layers if w)
                 reward=radio.update((x,z),yaw,self.age,local_walk,pedestrian_ground,walls)
                 if reward:
                     self.wallet+=reward
@@ -4050,7 +4198,7 @@ class RainierView:
         if sound_region and self.outing not in (*ferries.SERVICES,*market_visit.FLOORS):
             from pnw.vehicle_impact import Body
             walker=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
-            layers=[w for w in (self.street_walls,self.nearby_walls) if w]
+            layers=[w for w in self.wall_layers if w]
             self.foot_contacts.update(poses,self.age,(x,z),pedestrian_ground,layers,self.traffic,walker,wheel_owners)
             for slot,joints in enumerate(self.foot_contacts.ragdolls):
                 upload_rig=ctx.lib.pocket_scene_casualty
@@ -4120,7 +4268,7 @@ class RainierView:
             camera_z=z-pullback*math.cos(yaw)
             eye=max(target+1.4+radius*math.sin(orbit),ground(camera_x,camera_z)-origin.y+1.2)
             pitch=math.atan2(eye-target-1.4,pullback)
-        if self.outing=='seaplane' and self.glider:
+        if self.outing=='seaplane' and self.glider and self.glider.external:
             equipment=None
             target=self.glider.altitude-origin.y
             yaw=self.glider.heading
@@ -4188,10 +4336,13 @@ class RainierView:
                                          WinterGear.choices.index(gear.kind),math.degrees(math.atan(grade)))]
             if gear.kind=='Sled':eye-=.55
         inside_shop=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z) and self.on_city_foot()
+        if self.edit_tile and self.on_city_foot():
+            from pnw.world_edits import inside
+            inside_shop=inside_shop or inside(self.edit_tile.lots,x,z)
         scouting=self.scout is not None
         if (self.third_person or scouting) and not (inside_shop or self.road or self.glider or self.lens or self.binoculars or self.shutter
                                       or self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values())):
-            foot=(self.roof_level if self.roof_level is not None else ground(x,z))-origin.y+(self.jump_height() if self.on_city_foot() else 0.)
+            foot=(self.ride_level if self.riding else self.roof_level if self.roof_level is not None else ground(x,z))-origin.y+(self.jump_height() if self.on_city_foot() else 0.)
             if self.bike:
                 wheel_owners[13,x,z]=id(self.bike)
                 poses=poses[:actor_limit-1]+[(13,x,foot,z,math.degrees(yaw),160.,0.)]
@@ -4254,7 +4405,7 @@ class RainierView:
                 if roads.regional_spans[roads.deck][0][1]=='tunnel':
                     end_y=min(end_y,floor+3.7)
                 clipped=passage_camera((x,target_y,z),(camera_x,end_y,camera_z),
-                                       (self.street_walls,self.nearby_walls))
+                                       self.wall_layers)
                 if clipped!=(camera_x,eye+origin.y,camera_z):
                     camera_x,eye,camera_z=clipped
                     eye-=origin.y
@@ -4613,7 +4764,8 @@ class RainierView:
             if self.career.waypoint and not (self.work_order or self.food_order or self.career.target):
                 from pnw.shop_counter import delivery_guide
                 name,direction=delivery_guide(self.career.waypoint,x,z,yaw)
-                if math.dist((x,z),self.career.waypoint[1:])<12:direction='Pause > Career > Garage'
+                if math.dist((x,z),self.career.waypoint[1:])<12:
+                    direction='Pause > Sandbox > Build' if name=='Your lot' else 'Pause > Career > Garage'
                 ink.fill((.5,7.4,42,2.9),0x122024ED)
                 ink.label(1.5,7.65,name[:40],0xFFD15A)
                 ink.label(1.5,8.9,direction,0xFFF6DA)

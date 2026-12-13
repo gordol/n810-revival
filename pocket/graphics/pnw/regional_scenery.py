@@ -499,14 +499,21 @@ def airport_road_quads(tx,tz):
     return tuple(quads)
 
 
+class Footprint(list):
+    """Keep the optional map identity with an already cached perimeter."""
+    __slots__=('source',)
+
+
 @lru_cache(maxsize=64)
 def building_outlines(path,revision,tx,tz):
     from contextlib import closing
     rings=[]
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
         for blob, in db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model IN ('house','building','garage')",(tx,tz)):
-            _,ring,cx,cz,*_=json.loads(zlib.decompress(blob))
-            points=[((cx+u)/10,(cz+v)/10) for u,v in ring]
+            row=json.loads(zlib.decompress(blob))
+            _,ring,cx,cz,*_=row
+            points=Footprint(((cx+u)/10,(cz+v)/10) for u,v in ring)
+            points.source=row[-1].get('osm') if isinstance(row[-1],dict) else None
             if not points:continue
             xs,zs=zip(*points)
             rings.append((min(xs),max(xs),min(zs),max(zs),points))
@@ -1405,13 +1412,15 @@ class Neighborhood:
                     for i in range(math.floor(l/512),math.floor(r/512)+1):
                         for j in range(math.floor(b/512),math.floor(t/512)+1):
                             load_places(i,j,False)
-                doors=[] if not airborne and not authored and roof and height>3.4 else None
+                # A courtyard suppresses the solid roof cap. Street rooms
+                # have their own ceiling and fit against the outer wall.
+                doors=[] if not airborne and not authored and height>3.4 else None
                 frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
                                doors,room,airborne)
                 if doors and vertex_count()<=246000:
                     self.doors.extend(doors)
                     if room in doors:
-                        self.room=room
+                        self.room=next(d for d in doors if d==room)
                         self.lamps.append(room.lamp(ground))
                 if vertex_count()>246000:del mesh[start:]
                 storefront_vertices+=(len(mesh)-start)//7
@@ -1492,8 +1501,16 @@ class Neighborhood:
                     for i,(u,v) in enumerate(zip(cuts,cuts[1:])):
                         sill=3.28 if i==1 else -1.
                         low=(u[0],ground(*u)+sill,u[1]);end=(v[0],ground(*v)+sill,v[1])
-                        hi=(u[0],top,u[1]);far=(v[0],top,v[1])
-                        if i==1 and top<=max(low[1],end[1]):continue
+                        upper=top
+                        if i==1 and top-max(low[1],end[1])>=12 and not form and not alpine:
+                            # Use the same verified room outline. Cut a real aperture
+                            # in the active frontage so the window sees the live city.
+                            from dataclasses import replace
+                            self.room=replace(self.room,lounge=top-3.6)
+                            self.room.render_lounge(face)
+                            upper=self.room.lounge
+                        hi=(u[0],upper,u[1]);far=(v[0],upper,v[1])
+                        if i==1 and upper<=max(low[1],end[1]):continue
                         building_styles.wall_face(low,end,hi,far,tone,material,courses,face)
                 else:building_styles.wall_face(av,bv,at,bt,tone,material,courses,face)
             # Attach the bay to the footprint that actually contains the POI.

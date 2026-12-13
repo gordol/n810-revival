@@ -7,6 +7,7 @@ from pnw.market_visit import lettering
 
 def style(category):
     key,_,value=category.partition('=')
+    if category=='leisure=amusement_arcade':return 'arcade'
     if key=='motor':return value
     if category=='shop=car':return 'dealer'
     if category=='amenity=fuel':return 'fuel'
@@ -127,7 +128,7 @@ CHAIN_COLORS={
 
 
 def fascia(kind,name):
-    tones={'dmv':(.06,.29,.35),'driver':(.11,.27,.41),'dealer':(.55,.11,.08),'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
+    tones={'arcade':(.1,.22,.37),'dmv':(.06,.29,.35),'driver':(.11,.27,.41),'dealer':(.55,.11,.08),'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
            'fire_station':(.52,.13,.10),'police':(.12,.22,.31),'office':(.24,.30,.34),'museum':(.30,.32,.34),'gallery':(.40,.39,.36),'cinema':(.50,.14,.18),'restaurant':(.48,.24,.14),'bar':(.17,.28,.21),'bakery':(.51,.32,.18),'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
            'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),

@@ -1,5 +1,6 @@
 """Offline intermodal consists on connected Puget Sound freight tracks."""
 from bisect import bisect_right
+from dataclasses import dataclass
 from functools import lru_cache
 import json
 import math
@@ -45,7 +46,42 @@ def bridge_height(route,at,ground):
     return lo+(hi-lo)*(at-distances[i])/(distances[j]-distances[i])
 
 
-def nearby(x,y,z,age,ground,deck_ground=None):
+@dataclass(frozen=True)
+class Deck:
+    """One moving container roof. Retain distance along the track across departure cycles."""
+    route:int
+    at:float
+    age:float
+    speed:float
+    height:float
+
+    def pose(self,now,ground,bridge):
+        track=corridors()[self.route]
+        at=self.at+(now-self.age)*self.speed
+        if not 0<=at<=track[1][-1]:return None
+        x,z,heading,tunnel=point(track,at)
+        if tunnel:return None
+        base=bridge_height(track,at,bridge)
+        if base is None:base=ground(x,z)
+        return x,z,heading,base+self.height
+
+    def contact(self,pose,x,z,y,craft=None):
+        if not pose:return False
+        px,pz,heading,top=pose
+        sn,cs=math.sin(heading),math.cos(heading)
+        side=abs((x-px)*cs-(z-pz)*sn)
+        along=abs((x-px)*sn+(z-pz)*cs)
+        if not craft:
+            return side<3.6 and along<6.2 and abs(y-(top-self.height))<1.25
+        # Match the deck's velocity and approach from above. Loads and the
+        # locomotive do not all have the same height or usable landing space.
+        vx=craft.speed*math.sin(craft.heading)+craft.side_speed*math.cos(craft.heading)
+        vz=craft.speed*math.cos(craft.heading)-craft.side_speed*math.sin(craft.heading)
+        return (side<.95 and along<3. and top-.05<=y<=top+.45
+                and math.hypot(vx-self.speed*sn,vz-self.speed*cs)<3.5)
+
+
+def nearby(x,y,z,age,ground,deck_ground=None,*,decks=None):
     actors=[]
     rumble=0.
     for index,route in enumerate(corridors()):
@@ -70,6 +106,9 @@ def nearby(x,y,z,age,ground,deck_ground=None):
                 if bed is None:bed=ground(px,pz)
                 distance=math.hypot(distance,y-bed)
                 rumble=max(rumble,(1. if car==0 else .48)/(1.+distance/125.)**1.6)
+                if decks is not None and car and distance<28:
+                    # Same sill, stack count and container height as market_life.h.
+                    decks.append(Deck(index,at,age,speed,.18+.48+2.591*(2 if car%5%3 else 1)))
                 if distance<1350:
                     actors.append((30 if car==0 else 31,px,bed+.18,pz,math.degrees(heading),0.,car%5))
     return actors,rumble

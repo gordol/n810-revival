@@ -1262,6 +1262,7 @@ class PauseMenu:
         self.route_job=None
         self.choices=[]
         from pnw.career import Office
+        self.console=self.game=None
         self.phone=None
         self.office=Office(view) if getattr(view,'career',None) else None
 
@@ -1284,6 +1285,8 @@ class PauseMenu:
                        'Gear: '+('down' if flight.gear_down else 'up'))
             if flight and self.view.outing in (*AIRCRAFT,'helicopter'):
                 rows+=('Radio: request departure','Radio: request landing')
+            if self.view.outing=='seaplane':
+                rows+=('View · '+('Chase' if flight.external else 'Cockpit'),)
             return (*rows,'Back')
         if self.page=='Coastal navigation':
             return ('Nearest helipad','Nearest hospital','Nearest police station','Nearest marina','Clear waypoint','Back')
@@ -1315,7 +1318,7 @@ class PauseMenu:
         context=getattr(self.view,'app_context',None)
         quality=getattr(self.view,'lighting_quality','Auto')
         if context:quality=context.preferences.get('lighting-quality',quality)
-        sky=('Time of day: '+TIMES[getattr(self.view,'time_mode',0)],
+        sky=('Sandbox','Time of day: '+TIMES[getattr(self.view,'time_mode',0)],
              'Scene lighting: '+quality,'Weather: '+WEATHER[getattr(self.view,'weather',0)],
              'Season: '+SEASONS[getattr(self.view,'season',0)])
         if getattr(self.view,'scanner',None) and (self.view.road or self.view.on_city_foot()):
@@ -1336,6 +1339,8 @@ class PauseMenu:
         return ()
 
     def draw(self,ink,width,height):
+        if self.game:return self.game.draw(ink,width,height)
+        if self.console:return self.console.draw(ink,width,height)
         if self.phone:return self.phone.draw(ink,width,height)
         career=self.office and self.page in self.office.pages
         searching=self.page in ('Find destination','Search results','Planning route','Choose route')
@@ -1391,6 +1396,12 @@ class PauseMenu:
             if y+i<height:ink.label(1,y+i,line[:panel-1],0xC3D2CA)
 
     def tap_xy(self,x,y):
+        if self.game:
+            self.game.tap(self,x+.5,y+.5)
+            return self.view.notebook is self
+        if self.console:
+            self.console.tap(x+.5,y+.5)
+            return self.view.notebook is self
         if self.phone:
             self.phone.tap(x+.5,y+.5)
             return True
@@ -1404,12 +1415,19 @@ class PauseMenu:
 
     def activate(self,direction=1):
         label=self.rows()[self.selected]
+        if self.page=='Paused' and label=='Sandbox':
+            from pnw.sandbox import Console
+            self.console=Console(self)
+            return
         if self.page=='Paused' and label=='Pocket':
             from pnw.pocket_phone import Handset
             self.phone=Handset(self)
             return
         if self.office and (self.page in self.office.pages or self.page=='Paused' and label in ('Career','Missions')):
             self.office.activate(self,label)
+            return
+        if self.page=='Flight controls' and label.startswith('View ·'):
+            self.view.toggle_ground_view()
             return
         if label=='Jobs':
             from pnw.street_jobs import offers
@@ -1639,6 +1657,8 @@ class PauseMenu:
         return True
 
     def button(self,button):
+        if self.game:return self.game.button(self,button)
+        if self.console:return self.console.button(button)
         if self.phone:
             self.phone.button(button)
             return
@@ -1772,6 +1792,7 @@ class SoundVehicle(HangGlider):
             self.target_index=2
 
         if kind=='seaplane':
+            self.external=True
             self.x,self.z=location('sound',47.6294,-122.3387)
             self.heading=.02
             self.altitude=field.height(self.x,self.z)+.3

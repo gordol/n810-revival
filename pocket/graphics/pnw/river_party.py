@@ -16,6 +16,13 @@ PLAYER=struct.Struct('!Ihh')
 VERSION=b'ORB1'
 SNAP=b'ORS1'
 LIMIT=8
+LAN=tuple(map(ipaddress.IPv4Network,('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16',
+                                      '169.254.0.0/16','127.0.0.0/8')))
+
+
+def local_peer(address):
+    ip=ipaddress.IPv4Address(address)
+    return any(ip in network for network in LAN)
 
 
 class RiverParty:
@@ -27,6 +34,8 @@ class RiverParty:
         self.code=code if code is not None else secrets.randbelow(9000)+1000
         self.ident=secrets.randbelow(2**31)+1
         self.destination=(str(ipaddress.IPv4Address(address)),port)
+        if address!='255.255.255.255' and not local_peer(address):
+            raise ValueError('Use a local IPv4 address')
         self.server=None
         self.round=1 if hosting else 0
         self.sequence=0
@@ -41,6 +50,7 @@ class RiverParty:
         self.sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
         try:
             self.sock.setblocking(False)
+            self.sock.setsockopt(socket.IPPROTO_IP,socket.IP_TTL,1)
             self.sock.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1)
             self.sock.bind(('',port if hosting else 0))
         except OSError:
@@ -61,9 +71,11 @@ class RiverParty:
         for _ in range(32):
             try:data,addr=self.sock.recvfrom(256)
             except (BlockingIOError,OSError):break
+            if not local_peer(addr[0]):continue
             if self.hosting and len(data)==MOVE.size:
                 tag,code,uid,epoch,serial,px,pz,replay=MOVE.unpack(data)
-                if tag!=self.move_tag or code!=self.code or uid in (0,self.ident) or max(abs(px),abs(pz))>10*limit:continue
+                if tag!=self.move_tag or code!=self.code or uid in (0,self.ident):continue
+                if not serial or replay>1 or abs(px)>10*limit or abs(pz)>10240:continue
                 old=self.players.get(uid)
                 if old and (old[0]!=addr or serial<=old[5]):continue
                 if not old and (len(self.players)>=LIMIT-1 or self.running):continue
@@ -73,7 +85,10 @@ class RiverParty:
                 tag,code,seq,epoch,hearts,host,mask,n=STATE.unpack_from(data)
                 if tag!=self.state_tag or code!=self.code or seq<=self.sequence or not 1<=n<=LIMIT or len(data)!=STATE.size+n*PLAYER.size:continue
                 roster={uid:(px,pz) for uid,px,pz in PLAYER.iter_unpack(data[STATE.size:])}
-                if self.ident not in roster or host not in roster:continue
+                if not epoch or mask>(1 if self.ski else 15) or len(roster)!=n:continue
+                if self.ident not in roster or host not in roster or host==self.ident or 0 in roster:continue
+                if any(abs(px)>10*limit or abs(pz)>10240 for px,pz in roster.values()):continue
+                if self.destination[0]!='255.255.255.255' and addr!=self.destination:continue
                 self.server=addr;self.received=now;self.sequence=seq
                 if epoch!=self.round:self.restart=False
                 self.round=epoch;self.hearts=hearts

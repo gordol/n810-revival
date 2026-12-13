@@ -61,7 +61,7 @@ def blocked(view,model,car):
            for other in chain(parked,view.traffic.bodies.values(),view.traffic.wrecks.values())):
         return True
     return any(w and w.contact(u,v,y+.65,body.radius)
-               for u,v in body.discs() for w in (view.street_walls,view.nearby_walls))
+               for u,v in body.discs() for w in (view.street_walls,view.nearby_walls,getattr(view,'edit_walls',None)))
 
 
 class Bays:
