@@ -27,6 +27,10 @@ def source_key():
     return digest.hexdigest()
 
 
+# Survey anchors store vertex offsets as binary32 (rainier_scene.h).
+REGIONAL_MESH_BYTES=(1<<24)*7*array('f').itemsize
+
+
 class RegionalMesh(array):
     """World vertices with the survey anchors for contiguous rigid structures."""
 
@@ -197,10 +201,10 @@ def regional_mesh(region,elevation,textured,build,*,require_cache=False,prepare=
                 size=archive.getinfo('vertices').file_size
                 anchor_bytes=archive.getinfo('anchors').file_size if region=='sound' else 0
                 if anchor_bytes%16 or anchor_bytes>size//84*16:raise ValueError('invalid survey anchors')
-                if prepare and 0<size<=4_200_000*28 and size%84==0:
+                if prepare and 0<size<=REGIONAL_MESH_BYTES and size%84==0:
                     print(f'{target.name} already prepared',flush=True)
                     return None
-                mesh=read_array(archive,'vertices','f',4_200_000*28,RegionalMesh)
+                mesh=read_array(archive,'vertices','f',REGIONAL_MESH_BYTES,RegionalMesh)
                 mesh.anchors=array('f')
                 if anchor_bytes:mesh.anchors.frombytes(archive.read('anchors'))
                 if len(mesh)%21==0:return mesh

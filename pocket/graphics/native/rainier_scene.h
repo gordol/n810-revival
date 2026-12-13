@@ -1979,8 +1979,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  int tunnel=(high&64)!=0,mirror_alerts=(high>>7)&3;
  int resolution_step=(high>>3)&3;
  int winter_snow_cover=(high & 4)!=0,rich_light=(high & 2)!=0;high &= 1;
- /* Cached terrain and appended wildlife poses have separate budgets. */
- if(!s||w<1||h<1||count<3||terrain_count>4200000||count>4265536||(!vertices&&!s->rainier_buffer))
+ /* The VBO is sized to this scene. Survey range endpoints are binary32
+  * vertex offsets, exact through 2^24. Keep the separate wildlife allowance
+  * and check actual GPU allocation below. See river_scene_cache.py. */
+ const unsigned terrain_limit=1u<<24;
+ if(!s||w<1||h<1||count<3||terrain_count>terrain_limit||count>terrain_limit+65536u||(!vertices&&!s->rainier_buffer))
   return SDL_SetError("Invalid Rainier scene (%dx%d, %u vertices, %u terrain, uploaded %d, cached %u)",w,h,count,terrain_count,vertices!=NULL,s?s->rainier_buffer:0);
  if(market_count>96||(market_count&&!market))return SDL_SetError("Invalid Rainier actor buffer (%u actors)",market_count);
  if(omit_first>omit_end||omit_end>terrain_count||(omit_end&&water_count)||water_count>terrain_count||terrain_count>count)
