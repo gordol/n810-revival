@@ -197,6 +197,11 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                         tags={key:props[source] for key,source in (('wall_color','building:colour'),
                               ('roof_color','roof:colour'),('roof','roof:shape'),('wall_material','building:material'),
                               ('roof_material','roof:material'),('year','start_date')) if props.get(source)}
+                        try:
+                            clearance=float(props.get('min_height') or float(props.get('building:min_level',0))*3.15)
+                            if not clearance and int(props.get('layer',0))>0:clearance=5.
+                            if 0<clearance<500:tags['clearance']=clearance
+                        except (TypeError,ValueError):pass
                         if use and use not in ('yes','building'):
                             tags['use']=use
                         elif props.get('shop'):

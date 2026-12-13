@@ -29,6 +29,8 @@ def pump(box,u,top,tone):
     for i,c in enumerate(((.89,.67,.08),(.72,.18,.09),(.12,.54,.27))):
         box(u-.21+.21*i,.593,.17,.02,.76,.86,c)
     for side in (-1,1):
+        box(u,side*.82,.13,.13,0,.78,(.97,.65,.07))
+        box(u,side*.82,.14,.14,.55,.68,cream)
         box(u+side*.55,.36,.07,.09,.32,1.42,(.09,.1,.11))
         box(u+side*.49,.36,.19,.09,1.34,1.45,tone)
     box(u,0,1.45,1.3,top-.15,top-.10,(.97,.94,.80),.247)
@@ -81,8 +83,9 @@ def venue(x,z,name,category,brand,ground,face):
         pump(box,u,top,tone)
     base=ground(x,z)
     def panel(quad,color):
-        ps=[(x+a,base+b,z+1.71+d) for a,b,d in quad]
-        face((ps[0],ps[1],ps[2],ps[0],ps[2],ps[3]),color,0.)
+        for side in (-1,1):
+            ps=[(x+side*a,base+b,z+side*(1.71+d)) for a,b,d in quad]
+            face((ps[0],ps[1],ps[2],ps[0],ps[2],ps[3]),color,.247)
     lettering(name.upper()[:28],-width*.47,top+.025,.01,.25,panel,cream,board_width=width*.94)
 
 

@@ -138,3 +138,22 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                 pane=.296 if (seed+3*i)%5<2 else 0.
                 panel(center-.68,center+.68,.94,1.96,.08,(.26,.37,.41),pane)
                 panel(center-.035,center+.035,.94,1.96,.10,(.76,.74,.68))
+
+
+def front_yard(points,seed,ground,face,blocked,site):
+    """Use the same facade and winding as the porch. Leave the steps open."""
+    from pnw.habitats import draw_ground_plant
+    edges=list(zip(points,points[1:]+points[:1]))
+    a,b=max(edges,key=lambda edge:math.dist(*edge))
+    length=math.dist(a,b)
+    if length<8:return
+    winding=1 if sum(p[0]*q[1]-p[1]*q[0] for p,q in edges)>0 else -1
+    dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+    for side in (-1,1):
+        offset=length*.5+side*min(5.,length*.34)
+        for n in range(2):
+            t=offset+side*n*1.1
+            x,z=a[0]+t*dx+2.7*dz*winding,a[1]+t*dz-2.7*dx*winding
+            if not blocked(x,z,1.2):
+                flowers=n and seed%3
+                draw_ground_plant(x,ground(x,z),z,site,30 if flowers else 20,seed*4+side*4,face)

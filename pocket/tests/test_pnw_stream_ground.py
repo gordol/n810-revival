@@ -51,6 +51,21 @@ class StreamGroundTests(unittest.TestCase):
         self.assertEqual(ground.next_window(-40,0,(-10,0),128,current),(0.,(-stride,0)))
         self.assertIsNone(ground.next_window(0,0,(0,0),128,current))
 
+    def test_installed_drive_prediction_matches_diagonal_handoff_at_highway_speeds(self):
+        width=ground.DRIVE_WIDTH
+        current=ground.window_key(0,0,width)
+        for mph in (48,80,90):
+            speed=mph*.44704
+            for sign in (-1,1):
+                x,z=sign*260.,240.
+                vx,vz=sign*speed*.8,speed*.6
+                t,key=ground.next_window(x,z,(vx,vz),width,current)
+                self.assertLess(t,10.)
+                self.assertGreaterEqual(width/2-abs(x+t*vx),560.)
+                self.assertEqual(key,ground.window_key(x+vx*(t+.01),z+vz*(t+.01),width,(current,width)))
+                self.assertEqual(key,(sign*640/ground.PATCH_STEP,640/ground.PATCH_STEP))
+                self.assertEqual(key,ground.window_key(x+vx*t,z+vz*t,width,(key,width)))
+
     def test_stopped_car_with_residual_speed_has_no_upcoming_survey(self):
         from pnw.terrain import FlightHorizon
         horizon=FlightHorizon()

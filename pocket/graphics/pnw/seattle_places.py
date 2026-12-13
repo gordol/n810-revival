@@ -2026,8 +2026,15 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
         return max(roads.driving_width(other,at,side) for at in (0.,other[5]) for side in (-1,1))
 
     roof=roads.tunnel_roofs.get(deck_id,DEFAULT_TUNNEL_ROOF) if roads and kind=='tunnel' else DEFAULT_TUNNEL_ROOF
+    # Old map packs classify covered roads through buildings as tunnels.
+    # Keep the deck and markings, but don't put a portal or a sidewall
+    # between adjacent lanes under a shared roof.
+    open_sides=False
+    if kind=='tunnel' and roads and total<120 and road_path:
+        from pnw.regional_scenery import under_building
+        open_sides=under_building(road_path,road_path.stat().st_mtime_ns,whole[0][3],whole[-1][4])
     guides=()
-    if kind=='tunnel' and roads:
+    if kind=='tunnel' and roads and not open_sides:
         from pnw.tunnel_signs import guide_boards,guide_sites
         guides=guide_sites().get((whole[0][3],whole[-1][4]),())
     if kind in ('tunnel','cut'):
@@ -2073,7 +2080,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             quad([section_point(0,left,h1),section_point(1,left,h1),
                   section_point(1,right,h2),section_point(0,right,h2)],color,material)
         strip(-half,0,half,0,(.30,.31,.31),.249)
-        if kind=='tunnel' and roads:
+        if kind=='tunnel' and roads and not open_sides:
             # Close the visible thickness of the lining at a real portal. Tile
             # boundaries and joins inside the bore keep their through section.
             for end,node in enumerate(((x,z),(ex,ez))):
@@ -2123,7 +2130,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     points.append(tuple(u+(v-u)*distance/length for u,v in zip(a,b)))
                 quad(points,color,material)
 
-            if kind=='tunnel':
+            if kind=='tunnel' and not open_sides:
                 strip(-half,roof,half,roof,(.28,.29,.29),.248)
                 if not coarse:
                     for station,panels in guides:
@@ -2185,6 +2192,9 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                             if start<end:band_at(start,end,offset-.065,offset+.065,.018,white,end_shift=change)
                             at+=12.
         else:strip(-half,-.8,half,-.8,(.27,.28,.27))
+        if open_sides:
+            chain+=length
+            continue
         for side in (-1,1):
             edge=side*half
             # Follow the mitered edge and open just the portion in a merge.

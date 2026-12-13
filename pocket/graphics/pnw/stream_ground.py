@@ -37,18 +37,26 @@ def street_width():
     return MEDIUM_WIDTH
 
 
+def window_stride(width):
+    if width==FLIGHT_WIDTH:return FLIGHT_STRIDE
+    # Leave two thirds of the installed driving survey in common. A 640 m
+    # advance stays on the same 10 m lattice, including on negative axes.
+    return width/3 if width==DRIVE_WIDTH else width/2
+
+
 def window_reach(width):
+    if width==DRIVE_WIDTH:return window_stride(width)*5/8
     if width==PORTAL_WIDTH:return width/2-12
     return width/2-120 if width==FLIGHT_WIDTH else width*5/16
 
 
 def window_key(x,z,width,resident=None):
-    # Adjacent survey windows overlap by half their width. Use some of the
+    # Adjacent surveys overlap. Use some of the
     # overlap to avoid alternating DEMs when circling a shared boundary.
     if resident and resident[1]==width:
         cx,cz=(v*PATCH_STEP for v in resident[0])
         if max(abs(x-cx),abs(z-cz))<window_reach(width):return resident[0]
-    stride=FLIGHT_STRIDE if width==FLIGHT_WIDTH else width/2
+    stride=window_stride(width)
     return tuple(round(v/stride)*stride/PATCH_STEP for v in (x,z))
 
 
@@ -64,7 +72,9 @@ def next_window(x,z,velocity,width,current):
             times.append(math.inf)
     arrival=min(times)
     if not math.isfinite(arrival):return None
-    if width==FLIGHT_WIDTH:
+    # At a diagonal crossing the other axis can be inside the hysteresis
+    # band but already nearer the next anchor. Match the actual handoff.
+    if width in (MEDIUM_WIDTH,DRIVE_WIDTH,FLIGHT_WIDTH):
         return arrival,window_key(x+velocity[0]*arrival,z+velocity[1]*arrival,width)
     key=tuple(k+math.copysign(stride/PATCH_STEP,speed) if math.isclose(t,arrival,abs_tol=1e-9) else k
               for k,speed,t in zip(current,velocity,times))

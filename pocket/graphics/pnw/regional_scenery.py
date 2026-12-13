@@ -182,6 +182,7 @@ def shell_cost(kind,row):
         return n*(51 if tags.get('roof') in ('hipped','pyramidal') else 27)
     if len(row)>4 and row[4] and tags.get('roof') in ('gabled','hipped','pyramidal','skillion','shed'):
         return n*(51 if tags['roof'] in ('hipped','pyramidal') else 27)
+    if tags.get('clearance'):return 12*n-12
     return 9*n-6
 
 
@@ -199,6 +200,8 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
                 continue
             row=json.loads(zlib.decompress(blob))
             h,ring,cx,cz=row[:4]
+            tags=overhead_tags(row,path,revision)
+            if tags.get('clearance'):row=[h,ring,cx,cz,row[4] if len(row)>4 else True,tags]
             if not 3<=len(ring)<=64 or authored_building(h,ring,cx,cz):continue
             area=abs(sum(a*d-b*c for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1])))
             buildings.append((-area*h,rowid,kind,row))
@@ -256,12 +259,57 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
     return tuple(selected)
 
 
+@lru_cache(maxsize=2)
+def passage_nodes(path,revision):
+    """Older packs lost building clearance but kept the covered road geometry."""
+    from contextlib import closing
+    nodes={}
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone():
+            for blob, in db.execute("SELECT points FROM passages WHERE kind='tunnel'"):
+                for x,z in json.loads(blob):
+                    nodes.setdefault((math.floor(x/512),math.floor(z/512)),set()).add((round(x*10),round(z*10)))
+    return nodes
+
+
+def overhead_tags(row,path,revision):
+    tags=row[5] if len(row)>5 else {}
+    if tags.get('clearance') or tags.get('use')=='roof':return tags
+    _,ring,cx,cz=row[:4]
+    # Require separate shared map nodes. A portal merely touching one corner
+    # or a tunnel passing far below a block is not a drive-through.
+    cells=passage_nodes(path,revision)
+    if cells and any((cx//5120+i,cz//5120+j) in cells for i in (-1,0,1) for j in (-1,0,1)):
+        shared={(cx+a,cz+b) for a,b in ring if
+                (cx+a,cz+b) in cells.get(((cx+a)//5120,(cz+b)//5120),())}
+        if len(shared)>=2:return dict(tags,clearance=5.)
+    return tags
+
+
+def overhead_shell(points,ground,face,height,clearance,roof):
+    # A common soffit clears the highest side of a sloping drive. Keep the
+    # actual upper storeys and close both horizontal surfaces.
+    floor=max(ground(*p) for p in points)+clearance
+    top=floor+max(.55,height-clearance)
+    for a,b in zip(points,points[1:]+points[:1]):
+        lo,hi=(a[0],floor,a[1]),(b[0],floor,b[1])
+        left,right=(a[0],top,a[1]),(b[0],top,b[1])
+        face((lo,hi,right,lo,right,left),(.54,.57,.59),.228 if top-floor>2 else 0.)
+    if roof:
+        for tri in roof_faces(points):
+            face([(u,top,v) for u,v in tri],(.42,.43,.42),0.)
+            face([(u,floor,v) for u,v in reversed(tri)],(.31,.33,.34),0.)
+
+
 def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True):
     from pnw.building_exteriors import warehouse
     tags=tags or {}
     if tags.get('use')=='roof':
         from pnw.roadside_places import canopy
         canopy(ring,roof_faces(ring),ground,face,h)
+        return
+    if tags.get('clearance'):
+        overhead_shell(ring,ground,face,h,tags['clearance'],solid_roof)
         return
     if (kind=='house' or tags.get('home')) and solid_roof:
         from pnw.homes import house
@@ -468,6 +516,19 @@ def nearby_outlines(path,revision,i,j):
     return tuple((l,r,b,t,ring) for u in range(tx-1,tx+2) for v in range(tz-1,tz+2)
                  for l,r,b,t,ring in building_outlines(path,revision,u,v)
                  if l<=left+64 and r>=left and b<=bottom+64 and t>=bottom)
+
+
+@lru_cache(maxsize=512)
+def under_building(path,revision,start,end):
+    cells=passage_nodes(path,revision)
+    for x,z in (start,end):
+        node=(round(x*10),round(z*10))
+        if node not in cells.get((math.floor(x/512),math.floor(z/512)),()):continue
+        for l,r,b,t,points in nearby_outlines(path,revision,math.floor(x/64),math.floor(z/64)):
+            if (node[0]/10,node[1]/10) not in points:continue
+            if sum((round(u*10),round(v*10)) in cells.get((math.floor(u/512),math.floor(v/512)),())
+                   for u,v in points)>=2:return True
+    return False
 
 
 def inside_building(path,revision,x,z):
@@ -1181,7 +1242,7 @@ class Neighborhood:
                     a,b,c,d=[(u,ground(u,v)+.032,v) for u,v in bay]
                     face((a,b,c,a,c,d),(.27,.28,.28),.249)
         woods=[point for key in nearby for point in woodland.get(key,())]
-        trees=[];buildings={}
+        trees=[];buildings={};yards=[]
         village = math.dist((x,z), front_street.GAZEBO) < 650.
         def features():
             for tx,tz in nearby:
@@ -1298,6 +1359,10 @@ class Neighborhood:
                     self.counters.append(Room(station[2],'fuel',px,pz,0,1,2,(),0,brand=station[4]))
                     roadside_sites.discard(station)
                 continue
+            tags=overhead_tags(row,path,revision)
+            if tags.get('clearance'):
+                if not authored:overhead_shell(points,ground,face,height,tags['clearance'],roof)
+                continue
             if authored and kind=='garage':continue
             if kind!='garage':
                 # Preserve room for the ordinary building after adding signs.
@@ -1323,6 +1388,10 @@ class Neighborhood:
             residential=tags.get('use') in ('residential','apartments','townhouse','semidetached_house','duplex')
             if (kind=='house' or tags.get('home') or residential and height<=16) and roof and not doors:
                 from pnw.homes import house
+                if not airborne and math.hypot(px-x,pz-z)<200:
+                    tile=planting.get((tx,tz))
+                    site=habitats.at(tile,px,pz)[0] if tile else habitats.GENERIC
+                    yards.append((math.hypot(px-x,pz-z),points,cx*73+cz*19,site))
                 house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0] if metadata else {},
                       not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and vertex_count()<240000)
                 continue
@@ -1421,6 +1490,10 @@ class Neighborhood:
             return False
         if not airborne:
             plant_limit=min(detail_limit+7200,vertex_count()+7200)
+            from pnw.homes import front_yard
+            for _,points,seed,site in sorted(yards)[:12]:
+                if vertex_count()+216>plant_limit:break
+                front_yard(points,seed,ground,face,blocked,site)
             local_clumps=(clump for tx,tz in nearby for clump in habitats.ground_plants(planting[tx,tz],tx,tz)
                           if math.hypot(clump[0]-x,clump[1]-z)<220)
             for px,pz,site,cover,seed in sorted(local_clumps,key=lambda c:math.hypot(c[0]-x,c[1]-z)):
@@ -1463,7 +1536,7 @@ class Neighborhood:
         occupied_sites=[]
         # Keep a small reserve for the nearest interactive forecourts even
         # when a dense block has exhausted the ordinary facade budget.
-        venue_limit=detail_limit+(0 if airborne else 5400)
+        venue_limit=detail_limit if airborne else min(246000,max(detail_limit,vertex_count())+5400)
         for px,pz,name,category,brand in sorted(roadside_sites,key=lambda site:(math.hypot(site[0]-x,site[1]-z),site)):
             if any(math.hypot(px-u,pz-v)<10.4 for u,v in occupied_sites):continue
             if vertex_count()+1800>venue_limit:break
