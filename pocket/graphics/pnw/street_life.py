@@ -11,6 +11,7 @@ import zlib
 from pnw.foot_traffic import OUTDOOR_WALKER
 from pnw.street_memory import StreetMemory,Reply,identity,remember
 from pnw.street_stories import greeting,outlook,plans,story
+from pnw.street_dialogue import Dialogue
 from pnw.street_games import FoxHunt,RadioCheck,hide_beacon
 from pnw.street_voices import Narrator,SpeechPCM,configured_pack
 from pnw.speech_cache import ClipCache,cache_path
@@ -96,6 +97,12 @@ class StreetLife:
         self.last=None
         self.dt=0.
         self.previous={}
+        self.alert_bank=None
+        self.alert_active=False
+        self.dialogue=Dialogue()
+        self.pending=None
+        self.generated=None
+        self.last_reply=''
         self.queue=[]
         self.speaker=None
         self.selected=0
@@ -136,10 +143,30 @@ class StreetLife:
         self.partner=None
         self.radio=None
         self.leaving=False
+        self.pending=None
+        self.generated=None
+        self.last_reply=''
         self.queue.clear()
         self.playing=None
         self.cancel=self.cancel or self.speaker is not None
         self.speaker=None
+
+    def driving_sound(self,ctx,load,sound,camera,reaction):
+        # Keep urgent reactions independent of inference and speech synthesis.
+        if not self.enabled or not sound:
+            if self.alert_active:submit(ctx,None,0.,0.,(0.,0.),(0.,0.))
+            self.alert_active=False
+            return
+        if self.alert_bank is None:self.alert_bank=load(voice_bank)
+        if not reaction or not self.alert_bank.done():return
+        cue,key,u,v=reaction
+        x,z,yaw,_=camera
+        gain,pan=spatial((u-x)*.26,(v-z)*.26,yaw)
+        voice='slt' if key&1 else 'rms'
+        pcm=self.alert_bank.result().get(voice+'/'+cue)
+        if pcm and gain>.06:
+            submit(ctx,pcm,gain,pan,(0.,0.),(0.,0.))
+            self.alert_active=True
 
     def prepare(self,age,load,sound):
         self.activity.clear()
@@ -213,6 +240,7 @@ class StreetLife:
         if self.hunt:labels.extend(('Hint','End hunt'))
         elif self.result:labels.append('Report back')
         elif self.beacon:labels.append('Fox hunt')
+        if self.narrator and self.dialogue.binary and self.last_reply:labels.append('Tell me more')
         labels.append('Bye')
         return tuple(label for label in labels if label not in self.asked)
 
@@ -255,6 +283,7 @@ class StreetLife:
             self.notice=''
             self.leaving=True
             return 'hunt','hunt'
+        if label=='Tell me more':return 'more',plans(self.person,self.prior,Reply('walk'))
         self.asked.add(label)
         if label=='Bigfoot':
             self.told=True
@@ -283,6 +312,13 @@ class StreetLife:
             answer=self.choose(label)
             if answer:
                 topic,reply=answer
+                if (self.narrator and topic in ('weather','plans','story','more')
+                        and not getattr(reply,'report',None)):
+                    job=self.dialogue.ask(self.person,topic,self.weather,self.night,
+                                          self.partner[1],self.prior,self.last_reply)
+                    if job:
+                        reply=reply if isinstance(reply,Reply) else Reply(reply)
+                        self.pending=reply,job
                 self.queue.extend(((0,topic),(self.partner[0],reply)))
                 if label in self.asked:self.selected%=len(self.labels)
                 else:self.selected=(self.selected+1)%len(self.labels)
@@ -316,7 +352,15 @@ class StreetLife:
         if weather in (2,5):topics.insert(0,'dry')
         line=next((t for t in topics if t not in self.recent),None)
         if line:
-            self.queue=[(key,line),(friend,line+'_reply')]
+            answer=line+'_reply'
+            if self.narrator and self.dialogue.binary:
+                other=self.who(friend)
+                job=self.dialogue.ask(other,line,weather,self.night,self.activity.get(friend,('walk',))[0],
+                                      self.memory.people.get(other),'')
+                if job:
+                    answer=Reply(answer)
+                    self.pending=answer,job
+            self.queue=[(key,line),(friend,answer)]
             self.recent.append(line)
             remember(self.pairs,pair,age)
 
@@ -422,12 +466,24 @@ class StreetLife:
         if self.queue and self.queue[0][0] and self.queue[0][0] not in crowd:self.stop()
         if self.queue:
             key,line=self.queue[0]
-            clip=self.synthesized(key,line)
-            if self.speaker is None and (clip or not self.narrator):
+            waiting=False
+            if self.pending and self.pending[0] is line:
+                job=self.pending[1]
+                waiting=self.narrator and not job.done()
+                if not waiting:
+                    self.pending=None
+                    text=job.result() if self.narrator else ''
+                    if text:
+                        self.generated=line=Reply(line.cue,text)
+                        self.queue[0]=key,line
+            clip=None if waiting else self.synthesized(key,line)
+            if self.speaker is None and (clip is not None or not self.narrator):
                 self.speaker,_=self.queue.pop(0)
                 voice=('slt' if key&1 else 'rms') if key else 'awb'
                 cue=line.cue if isinstance(line,Reply) else line
                 pcm=clip or self.bank.get(voice+'/'+cue,b'')
+                if self.partner and clip and isinstance(line,Reply) and getattr(self,'generated',None) is line:
+                    self.last_reply=line.text
                 self.playing=line if pcm else None
         elif self.target and self.narrator:
             key=self.target[0]

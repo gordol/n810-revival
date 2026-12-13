@@ -54,7 +54,7 @@ def shore_stop(start,end,has_support):
 
 
 def shore_banks(height,quad):
-    """Close the exposed side where the level sea cuts a sloping DEM."""
+    """Slope the bank out to a shared submerged toe along each tidal contour."""
     import re
     from struct import iter_unpack
     # Each tidal edge lies between two 8 m samples. Join straight runs within
@@ -71,9 +71,17 @@ def shore_banks(height,quad):
     def bank_lines(tile):
         start=2**21+tile*256
         edges={}
+        toes={}
         for match in crossings.finditer(atlas,start,start+256):
             j,i=divmod(match.start()-start,16)
-            for p,q in segments[match[0][0]>>4]:
+            code=match[0][0]>>4
+            # The two cells sharing a crossing agree on which sample is
+            # seaward. Keep the toe inside that half cell, even at inlets.
+            for a,b,(dx,dz) in sides:
+                if bool(code&a)==bool(code&b):continue
+                bit=a if code&a else b
+                toes[8*i+dx,8*j+dz]=(8*int(bit in (2,8))-dx,8*int(bit in (4,8))-dz)
+            for p,q in segments[code]:
                 (x,z),(u,v)=sorted((p,q))
                 direction=(u-x,v-z)
                 edges.setdefault(direction,{})[(8*i+x,8*j+z)]=(8*i+u,8*j+v)
@@ -82,14 +90,20 @@ def shore_banks(height,quad):
             for first in runs.keys()-set(runs.values()):
                 end=runs[first]
                 while end in runs:end=runs[end]
-                lines.append((first,end))
+                lines.append((first,end,toes[first],toes[end]))
         return lines
     for n,(tile,) in enumerate(iter_unpack('<H',memoryview(atlas)[:2**21])):
         if tile<3:continue
         row,col=divmod(n,1024)
         x,z=col*128-65536+4,row*128-49152+4
-        for (dx,dz),(du,dv) in bank_lines(tile):
-            a,b=x+dx,z+dz
-            u,v=x+du,z+dv
-            quad(((a,-.3,b),(u,-.3,v),(u,height(u,v),v),(a,height(a,b),b)),
-                 (.27,.31,.23),(.193,.193,.194,.194))
+        for (dx,dz),(du,dv),n,m in bank_lines(tile):
+            # Long merged edges must still follow relief and survey changes.
+            steps=math.ceil(math.hypot(du-dx,dv-dz)/20.)
+            for i in range(steps+1):
+                t=i/steps
+                a,b=x+dx+t*(du-dx),z+dz+t*(dv-dz)
+                top=(a,height(a,b),b)
+                toe=(a+.8*(n[0]+t*(m[0]-n[0])),-.3,b+.8*(n[1]+t*(m[1]-n[1])))
+                if i:
+                    quad((last_toe,toe,top,last_top),(.38,.34,.27),(.193,.193,.194,.194))
+                last_toe,last_top=toe,top

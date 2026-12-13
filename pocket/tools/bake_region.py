@@ -10,12 +10,14 @@ import zlib
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
 from geojson_sequence import geojson_features
+from pnw.waterways import channel_width,channels
 from pnw.terrain import layout, pixel
 from bake_parking import Parking
 from bake_housing import AreaMask, ResidentialAreas, classify_workplaces
 from bake_walkways import sidewalk_quads,row_trees
 
 def place_type(props):
+    if props.get('amenity')=='fuel':return 'amenity=fuel'
     if props.get('highway')=='services':return 'highway=services'
     for key in ('shop','amenity','tourism','office','craft','leisure','public_transport'):
         if props.get(key):
@@ -78,7 +80,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
     db=sqlite3.connect(target)
     db.execute('CREATE TABLE features (tx INTEGER,tz INTEGER,model TEXT,data BLOB)')
     housing=ResidentialAreas(db)
-    workplaces={use:AreaMask() for use in ('retail','industrial')}
+    workplaces={use:AreaMask() for use in ('retail','industrial','commercial')}
     db.execute('CREATE TEMP TABLE possible_workplaces(id INTEGER,x INTEGER,z INTEGER,area REAL)')
     from curb_inventory import CurbInventory
     parking=Parking(CurbInventory(project,municipal_curbs) if municipal_curbs else None)
@@ -123,6 +125,18 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                                 store(x,z,'garden',ring)
                 if kind=='LineString':
                     points=[project(*p[:2]) for p in coords]
+                    if props.get('highway') in ('residential','living_street'):housing.street(points)
+                    if props.get('waterway') and props.get('tunnel')=='culvert':
+                        for (a,b),(c,d) in zip(points,points[1:]):
+                            # A road midpoint can be 24 m past a tile edge.
+                            for i in range((min(a,c)-240)//5120,(max(a,c)+240)//5120+1):
+                                for j in range((min(b,d)-240)//5120,(max(b,d)+240)//5120+1):
+                                    store(i*5120,j*5120,'culvert',[a/10,b/10,c/10,d/10])
+                    if props.get('waterway') and (width:=channel_width(props)):
+                        reaches=defaultdict(list)
+                        for a,b in channels(points,width):
+                            reaches[(a[0]+b[0])//10240,(a[1]+b[1])//10240].append((a,b))
+                        for (tx,tz),lines in reaches.items():store(tx*5120,tz*5120,'waterway',lines)
                     for corners in sidewalk_quads(points,props):
                         x=sum(u for u,v in corners)//4;z=sum(v for u,v in corners)//4
                         sidewalks[x//5120,z//5120].append(corners)
@@ -168,7 +182,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                 elif kind in ('MultiPolygon','Polygon') and (layer=='building' or 'building' in props or props.get('subtype')=='building' or 'num_floors' in props or props.get('parking')=='multi-storey'):
                     try:height=float(props.get('height') or float(props.get('building:levels') or props.get('num_floors') or 0)*3.15)
                     except (TypeError,ValueError):height=0
-                    if not 1<height<500:height=7.5
+                    if not 1<height<500:height=4.8 if props.get('building')=='roof' else 7.5
                     for polygon in coords if kind=='MultiPolygon' else [coords]:
                         ring=[project(*p[:2]) for p in polygon[0][:-1]]
                         if len(ring)<3:continue
@@ -193,17 +207,17 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                             tags.update(home=use,year=props.get('start_date',''))
                         if tags:row.append(tags)
                         record=store(x,z,model,row)
-                        if use=='yes' and props.get('building')=='yes' and not category and model=='building' and height<=18 and len(polygon)==1:
+                        if use=='yes' and props.get('building')=='yes' and not category and not name and model=='building' and height<=18 and len(polygon)==1:
                             # Exclude sheds, large buildings and long industrial footprints.
                             area=abs(sum(a*d-b*c for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1])))/200
                             xs,zs=zip(*ring)
                             if area>=65:
                                 db.execute('INSERT INTO possible_workplaces VALUES(?,?,?,?)',(record.lastrowid,x,z,area))
-                            if height<=10 and 55<=area<=240 and max(max(xs)-min(xs),max(zs)-min(zs))<=260:
+                            if height<=10 and 44<=area<=365 and max(max(xs)-min(xs),max(zs)-min(zs))<=320:
                                 db.execute('INSERT INTO possible_homes VALUES(?,?,?)',(record.lastrowid,x,z))
     flush_walkways()
     parking.finish(store)
-    housing.finish(db)
+    housing.finish(db,workplaces)
     classify_workplaces(db,workplaces)
     db.execute('CREATE INDEX tiles ON features(tx,tz)')
     db.commit();db.close()

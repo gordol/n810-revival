@@ -659,9 +659,9 @@ class FlightHorizon:
 
     def prime_departure(self,x,z,field,speed,*,agl=0.,ground_roll=False,street=False):
         """Prepare installed terrain on the outing loader before its first draw."""
-        from pnw.stream_ground import FLIGHT_WIDTH,MEDIUM_WIDTH,FINE_WIDTH,window_key
+        from pnw.stream_ground import FLIGHT_WIDTH,MEDIUM_WIDTH,FINE_WIDTH,window_key,street_width
         close=self.select_flight_detail(agl,speed,ground_roll)
-        width=MEDIUM_WIDTH if close else FLIGHT_WIDTH
+        width=street_width() if street else MEDIUM_WIDTH if close else FLIGHT_WIDTH
         entry=(window_key(x,z,width),width)
         try:rgb,relief=self.prepare_survey(entry,None,field,field)
         except (ValueError,OSError,ImportError,subprocess.SubprocessError,sqlite3.Error):
@@ -695,7 +695,7 @@ class FlightHorizon:
     def prepare_survey(self,entry,parent_entry,parent,field):
         # The outing loader hands ownership to the horizon worker. A fine mesh includes
         # its parent's blended border, so the parent is part of its cache key.
-        from pnw.stream_ground import FLIGHT_WIDTH,PORTAL_WIDTH,streamed_patch,survey_image
+        from pnw.stream_ground import DRIVE_WIDTH,FLIGHT_WIDTH,PORTAL_WIDTH,streamed_patch,survey_image
         if self.survey_base is not field:
             self.survey_windows.clear()
             self.previous_flight_relief.clear()
@@ -710,7 +710,8 @@ class FlightHorizon:
         self.survey_windows[key]=result
         # Flight and portal windows use about four times the bytes of a normal window.
         # Bound retained area so a long flight cannot keep six large meshes.
-        while sum(4 if entry[1] in (FLIGHT_WIDTH,PORTAL_WIDTH) else 1 for entry,_ in self.survey_windows)>6:
+        costs={FLIGHT_WIDTH:4,PORTAL_WIDTH:4,DRIVE_WIDTH:2}
+        while sum(costs.get(entry[1],1) for entry,_ in self.survey_windows)>6:
             old,(_,relief)=self.survey_windows.popitem(last=False)
             if old[0][1]==FLIGHT_WIDTH:
                 # Retain corrections and mesh for a return pass. Drop the large RGB image.
@@ -744,13 +745,18 @@ class FlightHorizon:
             stream=False
         prediction=None
         if stream:
-            from pnw.stream_ground import MEDIUM_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,window_key,next_window,fine_available,baked_flight_window,street_window
+            from pnw.stream_ground import MEDIUM_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,window_key,street_width,next_window,fine_available,baked_flight_window,street_window
             close_flight=self.close_terrain if aircraft else None
-            medium_width=MEDIUM_WIDTH
+            medium_width=street_width() if setting=='Street' else MEDIUM_WIDTH
             if aircraft and not close_flight:
                 if os.environ.get('TERRAIN_MEDIUM_DEM') or baked_flight_window(field,window_key(x,z,FLIGHT_WIDTH)):
                     medium_width=FLIGHT_WIDTH
             resident_medium=self.resident.get(109)
+            # Don't replace a valid walking survey just for boarding a
+            # stationary vehicle. The wider window primes as it pulls away.
+            if (setting=='Street' and resident_medium and resident_medium[1]==MEDIUM_WIDTH
+                    and math.hypot(*velocity)<.1):
+                medium_width=MEDIUM_WIDTH
             medium=window_key(x,z,medium_width,resident_medium)
             if medium_width==FLIGHT_WIDTH and (medium,medium_width)!=resident_medium:
                 # A plane may pass several 80 m anchors before the worker is
@@ -783,6 +789,7 @@ class FlightHorizon:
                 # A running horizon job cannot be preempted. Allow time for
                 # that job and the survey build before the next crossing.
                 lead=min(12.,max(3.,self.horizon_seconds+self.survey_seconds))
+                if setting=='Street':lead=max(lead,10.)
                 earliest=math.inf
                 for slot,entry in ((109,(medium,medium_width)),(110,fine)):
                     if entry is None:continue

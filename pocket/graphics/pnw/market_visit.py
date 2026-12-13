@@ -24,6 +24,12 @@ def site(key):
     from pnw.terrain import location
     return location('sound',*SITES[key])
 
+def outing_caption(key,x,z):
+    """A destination names a local stop, not the entire world beyond it."""
+    if key in SITES and math.dist((x,z),site(key))>400:return ''
+    return next((label for label,outing in DESTINATIONS.items() if outing==key),'')
+
+
 @lru_cache(maxsize=1)
 def storefront_frame():
     # Adjacent frontage vertices from the bundled OSM way 367894552.

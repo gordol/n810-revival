@@ -50,12 +50,9 @@ static void SDLCALL mix_walk_sound(void *ptr,Uint8 *stream,int bytes){
    s->flyby_phase=fmodf(s->flyby_phase+s->flyby_hz*6.2831853f/22050.f,6.2831853f);
    signal+=s->flyby_gain*(.12f*sinf(s->flyby_phase)+.48f*s->river_low+.06f*noise);
   }
-  if(s->rain_exposure>0.f){
-   float drop=fmaxf(0.f,noise-.86f);
-   signal+=s->rain_exposure*(s->enclosed?(.20f*s->river_low+.38f*drop+.065f*s->blade_swipe*s->river_low):
-                               (.04f*noise+.085f*s->river_low));
-  }
-  signal+=s->street_traffic*(s->enclosed?.16f:.40f)*(s->river_low+s->rain_exposure*.12f*noise);
+  if(s->rain_exposure>0.f)
+   street_rain(&s->street,noise,s->rain_exposure,s->enclosed,s->blade_swipe,&signal,&side);
+  signal+=s->street_traffic*(s->enclosed?.12f:.26f)*s->river_low;
   if(s->passing_gain>0.f){
    s->passing_phase=fmodf(s->passing_phase+.033f*s->passing_ratio,6.2831853f);
    float motor=s->passing_gain*(s->enclosed?.52f:1.f)*(.14f*sinf(s->passing_phase)+.5f*s->river_low);

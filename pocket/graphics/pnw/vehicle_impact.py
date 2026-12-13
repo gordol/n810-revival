@@ -135,7 +135,7 @@ def collision_triangles(mesh,vertices):
 
 @lru_cache(maxsize=256)
 def paved_material(material):
-    return round(material,3) in (.249,.260,.521)
+    return round(material,3) in (.191,.249,.260,.521)
 
 
 class _StreamBins(MutableMapping):

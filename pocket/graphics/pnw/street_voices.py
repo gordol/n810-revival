@@ -37,7 +37,10 @@ STREET={
     'cloudy':'Looks like it might rain later.',
     'rain':'I should have worn my boots.',
     'snow':'Watch your step. It might be icy.',
-    'mist':'Hard to see very far today.',
+    'mist':"Walked right past my own stop.",
+    'warning':'Hey! Watch out!',
+    'startle':'Whoa!',
+    'impact':'Ow!',
     'night':'A nice quiet night for a walk.',
     'shop':'Just picking up a few things.',
     'food':'I was thinking about getting a bite.',
@@ -213,7 +216,10 @@ class Narrator:
                 result.extend(part)
             return result
         size=int.from_bytes(read(4),sys.byteorder)
-        if size%2 or not 0<size<=MAX_BYTES:raise ValueError('Invalid speech response')
+        # The helper declines utterances over five seconds. Only this
+        # line needs bundled audio, and the next request can still use TTS.
+        if size==0:return SpeechPCM()
+        if size%2 or size>MAX_BYTES:raise ValueError('Invalid speech response')
         return SpeechPCM(read(size))
 
     def line(self,key,line,weather,night,text=''):

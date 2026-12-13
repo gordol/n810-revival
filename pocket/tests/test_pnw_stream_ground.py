@@ -88,8 +88,11 @@ class StreamGroundTests(unittest.TestCase):
         self.assertTrue(horizon.select_flight_detail(0,45,ground_roll=True))
 
     def test_wide_installed_survey_keeps_sample_spacing_and_corrections(self):
+        for width in (ground.FLIGHT_WIDTH,ground.DRIVE_WIDTH):
+            with self.subTest(width=width):self.check_grid(width)
+
+    def check_grid(self,width):
         from PIL import Image
-        width=ground.FLIGHT_WIDTH
         size=width//10+1
         buf=BytesIO()
         Image.new('F',(size,size),51.).save(buf,format='TIFF')

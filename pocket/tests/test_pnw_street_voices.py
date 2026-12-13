@@ -57,6 +57,16 @@ class VoiceTests(unittest.TestCase):
             self.assertIsNone(n.process)
             self.assertEqual(n.request(hello),b'hello')
 
+    def test_oversize_utterance_is_only_a_single_line_miss(self):
+        from io import BytesIO
+        proc=Mock(stdin=BytesIO(),stdout=BytesIO(bytes(4)+(2).to_bytes(4,sys.byteorder)+b'hi'))
+        n=Narrator.__new__(Narrator)
+        n.process=proc
+        n.closed=False
+        with patch('pnw.street_voices.select.select',return_value=([proc.stdout],[],[])):
+            self.assertEqual(n.render((1,100,'A long sentence.')),b'')
+            self.assertEqual(n.render((1,100,'Hello.')),b'hi')
+
     def test_pending_voice_can_be_interrupted_and_failure_uses_fallback(self):
         st=StreetLife()
         key=OUTDOOR_WALKER|1

@@ -21,12 +21,20 @@ from pnw.terrain import IMAGE_SIZE,PATCH_STEP,flight_patch,layout,offline,patch_
 
 GRID=129
 MEDIUM_WIDTH=1280
+# Keep the same 10 m vertex spacing, with a longer view on installed desktop
+# terrain. Mobile and network downloads retain the smaller survey budget.
+DRIVE_WIDTH=1920
 FINE_WIDTH=128
 PORTAL_WIDTH=248  # 1 m spacing within the native 249-column indexed mesh limit.
 # A circling plane keeps the local 10 m surface and its fitted streets in view.
 # This grid still fits in a 16-bit mesh index.
 FLIGHT_WIDTH=2480
 FLIGHT_STRIDE=80
+
+
+def street_width():
+    if os.getenv('TERRAIN_MEDIUM_DEM') and os.getenv('POCKET_TERMUX')!='1':return DRIVE_WIDTH
+    return MEDIUM_WIDTH
 
 
 def window_reach(width):
@@ -260,7 +268,7 @@ def window_raster(sources,key,width,size=GRID):
         target=Path(tmp)/'height.tif'
         subprocess.run(['gdalwarp','--config','GDAL_DISABLE_READDIR_ON_OPEN','EMPTY_DIR','--config','GDAL_CACHEMAX','32','-q','-wm','32','-t_srs','EPSG:3857','-te',*bounds,
                         '-ts',str(size),str(size),'-ot','Float32','-dstnodata','-999999',
-                        '-r','average',*sources,str(target)],check=True,capture_output=True,timeout=45)
+                        '-r','bilinear' if width>=MEDIUM_WIDTH else 'average',*sources,str(target)],check=True,capture_output=True,timeout=45)
         return target.read_bytes()
 
 
@@ -347,7 +355,7 @@ def streamed_patch(key,parent,width,base=None):
         return survey_image(key,width),parent.inset.photo(key,parent,None,width)
     fine=width in (FINE_WIDTH,PORTAL_WIDTH)
     source=os.environ.get('TERRAIN_FINE_DEM' if fine else 'TERRAIN_MEDIUM_DEM')
-    size=width+1 if fine else FLIGHT_WIDTH//10+1 if width==FLIGHT_WIDTH else GRID
+    size=width+1 if fine else width//10+1 if width in (DRIVE_WIDTH,FLIGHT_WIDTH) else GRID
     if source:
         values=raster_samples(window_raster([source],key,width,size),size)
     elif width==FLIGHT_WIDTH:
@@ -358,10 +366,12 @@ def streamed_patch(key,parent,width,base=None):
         values=cached_samples(key,width)
     step=width/(size-1)
     left,bottom=cx-width/2,cz-width/2
+    from pnw.waterways import fit_culverts
+    from pnw.regional_scenery import database_path
+    path=database_path().resolve()
+    fit_culverts(path,values,size,step,left,bottom)
     if fine:
         from pnw.portal_terrain import approaches,fit_approaches,local_mouths,surface_streets
-        from pnw.regional_scenery import database_path
-        path=database_path().resolve()
         segments,mouths=(),()
         if path.is_file():
             cell=(path,path.stat().st_mtime_ns,math.floor(cx/512),math.floor(cz/512))

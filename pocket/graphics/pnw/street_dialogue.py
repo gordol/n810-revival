@@ -1,0 +1,83 @@
+"""Optional local ChatML replies. Gameplay and speech stay outside the model."""
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+from pnw.street_stories import character
+from pnw.street_voices import PLAYER,STREET,voice_directory
+from pnw.weather import WEATHER
+
+MODEL='qwen2.5-0.5b-instruct-q4_k_m.gguf'
+TRAITS=('an enthusiastic trail runner who collects odd footprints',
+        'a dry, skeptical coffee addict with a bad knee',
+        'a curious radio hobbyist who notices tiny sounds',
+        'a warm amateur baker who thinks in flavors')
+DETAILS=('your neighbor','a childhood mishap','your favorite shortcut','a lost glove',
+         'a stubborn dog','your first job','a lucky find','a strange noise')
+
+
+def runtime():
+    if os.getenv('POCKET_LLAMA'):return shutil.which(os.environ['POCKET_LLAMA'])
+    return shutil.which('llama-completion') or shutil.which('llama-cli')
+
+
+def model_path():
+    return voice_directory().parent/MODEL
+
+
+def prompt(who,question,weather,night,purpose,prior,last):
+    past=f'Last time it was {WEATHER[prior[1]]} and your plan was {prior[2]}.' if prior else ''
+    detail=DETAILS[(int(who[-4:],16)+(prior[0] if prior else 0))%len(DETAILS)]
+    history=f'You just said "{last}" Continue without repeating yourself.' if last else ''
+    if question==PLAYER['weather']:
+        question+=' What did you personally do differently today because of it? Give one concrete detail.'
+    return (f'<|im_start|>system\nRoleplay {TRAITS[character(who)]}. '
+            f'It is {"night" if night else "day"}, {WEATHER[weather]}. Your plan is {purpose}. {past} '
+            f'Work {detail} into a first-person anecdote. Skip generic weather comments. {history} '
+            'Answer with one vivid sentence, 6 to 9 words. No narration or labels.<|im_end|>\n'
+            f'<|im_start|>user\n{question}<|im_end|>\n<|im_start|>assistant\n')
+
+
+def sentence(output):
+    for line in output.splitlines():
+        line=line.replace('[end of text]','').strip(' "“”')
+        if not line or line.startswith(('load_backend:', 'llama_', 'ggml_')):continue
+        if any(c in line for c in '<>[]*_#') or not line.isprintable():return ''
+        match=re.match(r"([\w ,’'…-]{2,79}[.!?])",line)
+        if match and len(match[1].split())<=11:return match[1]
+        # A complete first clause can stand alone when the model rambles.
+        clause=re.split(r', | and then | but | so I ',line,maxsplit=1)[0]
+        if clause!=line and re.fullmatch(r"[\w ’'-]{10,60}",clause) and 4<=len(clause.split())<=10:
+            return clause+'.'
+        return ''
+    return ''
+
+
+def complete(binary,model,text):
+    try:
+        result=subprocess.run([binary,'-m',str(model),'-ngl','0','-t','2','-c','512','-n','40',
+                               '--no-display-prompt','--no-conversation','--simple-io',
+                               '--temp','0.9','-p',text],stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=12,check=True)
+        return sentence(result.stdout.decode('utf8',errors='replace'))
+    except (OSError,subprocess.SubprocessError):
+        return ''
+
+
+class Dialogue:
+    def __init__(self):
+        self.model=Path(os.getenv('POCKET_DIALOGUE_MODEL') or model_path()).expanduser()
+        self.binary=runtime() if self.model.is_file() and os.getenv('POCKET_DIALOGUE_MODEL')!='off' else None
+        self.worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix='street-dialogue')
+        self.job=None
+
+    def ask(self,who,topic,weather,night,purpose,prior,last):
+        # Never queue work behind an abandoned conversation.
+        if not self.binary or (self.job and not self.job.done()):return None
+        question=PLAYER[topic] if topic in PLAYER else STREET[topic]
+        text=prompt(who,question,weather,night,purpose,prior,last)
+        self.job=self.worker.submit(complete,self.binary,self.model,text)
+        return self.job

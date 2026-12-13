@@ -23,12 +23,12 @@ def bake(lines):
         g=feature['geometry']
         if g['type']!='LineString' or feature['properties'].get('railway')!='rail':continue
         tags=feature['properties']
-        hidden=tags.get('tunnel','no')!='no'
+        structure=1 if tags.get('tunnel','no')!='no' else 2 if tags.get('bridge','no')!='no' else 0
         points=list(map(tuple,g['coordinates']))
         for a,b in zip(points,points[1:]):
             cost=distance(a,b)*(1.4 if tags.get('service') else 1.)
-            graph.setdefault(a,{})[b]=(cost,hidden)
-            graph.setdefault(b,{})[a]=(cost,hidden)
+            graph.setdefault(a,{})[b]=(cost,structure)
+            graph.setdefault(b,{})[a]=(cost,structure)
     def connect(src,dst):
         best={src:0};via={};queue=[(0,src)]
         while queue:

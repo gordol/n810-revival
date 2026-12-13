@@ -9,7 +9,7 @@ import zlib
 
 root=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(root/'graphics'),str(root/'shell'),str(root/'shell/apps/landscape-lab')]
-from pnw.regional_roads import center_dividers
+from pnw.regional_roads import center_dividers,lane_split
 from pnw.traffic import Traffic,mapped_paths,point
 
 
@@ -33,3 +33,16 @@ class CenterLaneTests(unittest.TestCase):
                 self.assertAlmostEqual((x-10)*sign,3.6 if count%2 else 1.8)
                 pilot.route=((14,45),(14,100))
                 self.assertEqual(sim.through_lane(pilot),1.4)
+
+    def test_signed_lane_count_moves_divider_with_traffic_in_both_directions(self):
+        data=zlib.compress(json.dumps([[10,20],[10,150]]).encode())
+        self.addCleanup(mapped_paths.cache_clear)
+        for total in (3,5):
+            split=lane_split({'lanes:forward':str(total//2+1)},total)
+            self.assertEqual(split,total//2)
+            self.assertEqual(center_dividers(total,split),{split})
+            self.assertEqual(lane_split({'lanes:both_ways':'1','lanes:forward':'1'},total),0)
+            with patch('pnw.traffic.mapped_decks',return_value={}):
+                forward,reverse=mapped_paths(8,(split<<10)+total*4+2,data)
+            self.assertAlmostEqual(point(forward,30,1.8)[0],10.)
+            self.assertAlmostEqual(point(reverse,30,1.8)[0],6.4)

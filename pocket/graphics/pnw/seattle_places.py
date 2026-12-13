@@ -1037,6 +1037,10 @@ def bridge_spans(height,include_region=True,*,crossing_supports=None):
                 chord=y0+(y1-y0)*fraction
                 rise=min(max(0.,deck-chord),total*.08/3.)
                 return chord+rise*weight
+            # A low DEM sample under the span belongs to the channel or
+            # underpass. Keep the deck at least as high as the bank chord.
+            if 0<d<total and all(joins_ground):
+                bed=max(bed,y0+(y1-y0)*fraction)
             result=bed+(deck-bed)*weight
             if regional and (lead or tail):
                 result=min(result,approach_start+approach_grade*(d+lead_len),

@@ -22,6 +22,18 @@ from pnw.homes import ROOF_MATERIAL
 
 ASSETS=Path(__file__).resolve().parents[1]/'assets/seattle'
 
+def next_street(x,z,vx,vz):
+    """Aim just inside the first cell entered, including a short diagonal clip."""
+    first=math.inf
+    for position,velocity in ((x,vx),(z,vz)):
+        if abs(velocity)<.01:continue
+        boundary=(math.floor(position/512)+(velocity>0))*512
+        first=min(first,(boundary-position)/velocity)
+    if first>20:return x,z
+    t=first+.001
+    return x+vx*t,z+vz*t
+
+
 class FlightCacheLimits(NamedTuple):
     cell_mib: int
     cells: int
@@ -165,6 +177,7 @@ def surface_parking(path,revision,tx,tz):
 def shell_cost(kind,row):
     n=len(row[1])
     tags=row[5] if len(row)>5 else {}
+    if tags.get('use')=='roof':return 120+12*n
     if (len(row)<5 or row[4]) and (kind=='house' or tags.get('home')):
         return n*(51 if tags.get('roof') in ('hipped','pyramidal') else 27)
     if len(row)>4 and row[4] and tags.get('roof') in ('gabled','hipped','pyramidal','skillion','shed'):
@@ -246,6 +259,10 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
 def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True):
     from pnw.building_exteriors import warehouse
     tags=tags or {}
+    if tags.get('use')=='roof':
+        from pnw.roadside_places import canopy
+        canopy(ring,roof_faces(ring),ground,face,h)
+        return
     if (kind=='house' or tags.get('home')) and solid_roof:
         from pnw.homes import house
         house(ring,roof_faces(ring),ground,face,h,cx*73+cz*19,tags,False)
@@ -566,6 +583,7 @@ class Neighborhood:
         self.cell=None
         self.escapes=[]
         self.doors=[]
+        self.counters=[]
         from pnw.park_wildlife import Encounters
         self.encounters=Encounters()
         self.wildlife=[]
@@ -630,7 +648,7 @@ class Neighborhood:
             for tile in staging.render_tiles:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
                 walls.include(tile.obstacles)
-            state={k:getattr(staging,k) for k in ('loaded_key','cell','escapes','doors','room','places','signals','lamps','parking','wildlife','foot_routes','render_tiles')}
+            state={k:getattr(staging,k) for k in ('loaded_key','cell','escapes','doors','counters','room','places','signals','lamps','parking','wildlife','foot_routes','render_tiles')}
             state.update(flight_radius=flight_radius,flight_detail=staging.flight_detail,walking_detail=staging.walking_detail)
             return mesh,walls,state
         finally:staging.close()
@@ -694,6 +712,7 @@ class Neighborhood:
         def mesh_key(cell):
             return cell,detail(*cell[:2])[1] if detail else ()
         here=tile_at((x,z))
+        if not airborne:upcoming=next_street(x,z,sn*speed,cs*speed)
         result=None,None
         first,self.first_drive=self.first_drive,None
         if first and not first[2].get('walking_detail') and first[2]['loaded_key']==mesh_key(here):
@@ -734,7 +753,7 @@ class Neighborhood:
                     self.__dict__.update(state)
                     self.loaded_key=self.pending_key
                     result=mesh,walls
-                elif self.cell==here and self.pending_cell in (tile_at(ahead(3.)),tile_at(ahead(14.))):
+                elif self.cell==here and self.pending_cell==tile_at(upcoming):
                     return result
             self.pending=None
         current_key=mesh_key(here)
@@ -764,7 +783,7 @@ class Neighborhood:
             result=mesh,walls
         if self.pending:return result
         if airborne:aim=ahead(self.air_lead)
-        else:aim=ahead(3.) if tile_at(ahead(3.))!=here else ahead(14.)
+        else:aim=upcoming
         key=tile_at(aim)
         expand=airborne and self.flight_radius==1
         # Preserve the resident survey key until the paired geometry and
@@ -810,6 +829,7 @@ class Neighborhood:
         self.bore_active=key
         self.room=None
         self.doors=[]
+        self.counters=[]
         self.escapes=[]
         self.places=[]
         self.foot_routes=()
@@ -911,6 +931,7 @@ class Neighborhood:
         self.room=None
         self.escapes=[]
         self.doors=[]
+        self.counters=[]
         self.cell=cell
         self.render_tiles=[]
         mesh=StreetMesh();self.places=[];self.signals=[];self.lamps=[];self.parking={}
@@ -933,10 +954,22 @@ class Neighborhood:
         else:
             cells=[cell[:2]]
             nearby=cells if flight_local else []
+        from pnw.waterways import draw_channel
+        wet=set()
+        for tx,tz in sorted(nearby,key=lambda ij:math.dist(ij,cell[:2])):
+            for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='waterway'",(tx,tz)):
+                if len(mesh)//7>=18000:break
+                for a,b in json.loads(zlib.decompress(blob)):
+                    if len(mesh)//7>=18000:break
+                    draw_channel(a,b,ground,face,wet)
         for tx,tz in nearby:
             for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='ground_cover'",(tx,tz)):
                 for crop,lo,hi,a,b,c,d in json.loads(zlib.decompress(blob)):
                     if len(mesh)//7>=18000:break
+                    if crop==2:
+                        pts=[(u,ground(u,v)+.08,v) for u,v in ((a,lo),(b,lo),(d,hi),(c,hi))]
+                        face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),(.12,.32,.39),.192)
+                        continue
                     pts=[(u,ground(u,v)+.018,v) for u,v in ((a,lo),(b,lo),(d,hi),(c,hi))]
                     face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),
                          (.26,.32,.15) if crop else (.27,.40,.17),.505)
@@ -1008,7 +1041,7 @@ class Neighborhood:
                     directed=styles[index]&16
                     direction=edge_directions.get(index) if directed else None
                     dividers=range(lanes+1) if direction and lanes else range(1,lanes)
-                    centers=() if directed else center_dividers(lanes)
+                    centers=() if directed else center_dividers(lanes,styles[index]>>5)
                     for divider in dividers:
                         edge=divider in (0,lanes)
                         offset=-1+2*divider/lanes
@@ -1254,6 +1287,17 @@ class Neighborhood:
             if occupies_arcade(points,arcade_origin()):continue
             authored=authored_building(height,ring,cx,cz)
             doors=None
+            if metadata and metadata[0].get('use')=='roof' and roof:
+                from pnw.roadside_places import canopy
+                station=min((site for site in roadside_sites if site[3]=='amenity=fuel'
+                             and math.hypot(site[0]-px,site[1]-pz)<18),
+                            key=lambda site:math.hypot(site[0]-px,site[1]-pz),default=None)
+                canopy(points,roof_faces(points),ground,face,height,station)
+                if station:
+                    from pnw.shop_rooms import Room
+                    self.counters.append(Room(station[2],'fuel',px,pz,0,1,2,(),0,brand=station[4]))
+                    roadside_sites.discard(station)
+                continue
             if authored and kind=='garage':continue
             if kind!='garage':
                 # Preserve room for the ordinary building after adding signs.
@@ -1275,7 +1319,9 @@ class Neighborhood:
                 if vertex_count()>246000:del mesh[start:]
                 storefront_vertices+=(len(mesh)-start)//7
                 if authored:continue
-            if (kind=='house' or metadata and metadata[0].get('home')) and roof and not doors:
+            tags=metadata[0] if metadata else {}
+            residential=tags.get('use') in ('residential','apartments','townhouse','semidetached_house','duplex')
+            if (kind=='house' or tags.get('home') or residential and height<=16) and roof and not doors:
                 from pnw.homes import house
                 house(points,roof_faces(points),ground,face,height,cx*73+cz*19,metadata[0] if metadata else {},
                       not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and vertex_count()<240000)
@@ -1365,6 +1411,7 @@ class Neighborhood:
                     for tri in triangles:face([(u,top,v) for u,v in tri],color,front_street.SNOW_ROOF_MATERIAL if alpine else 0.)
         from pnw.seattle_places import nearby_driving_segments
         def blocked(px,pz,radius):
+            if wet and (math.floor(px/4),math.floor(pz/4)) in wet:return True
             if any(l-radius<=px<=r+radius and b-radius<=pz<=t+radius for l,r,b,t in
                    buildings.get((math.floor(px/128),math.floor(pz/128)),())):return True
             segments=nearby_driving_segments(math.floor(px/32),math.floor(pz/32),1,False,path)
@@ -1414,14 +1461,20 @@ class Neighborhood:
         from pnw.park_wildlife import habitat_sites
         from pnw.roadside_places import venue
         occupied_sites=[]
-        for px,pz,name,category,brand in sorted(roadside_sites,key=lambda site:(site[3]!='highway=services',site)):
+        # Keep a small reserve for the nearest interactive forecourts even
+        # when a dense block has exhausted the ordinary facade budget.
+        venue_limit=detail_limit+(0 if airborne else 5400)
+        for px,pz,name,category,brand in sorted(roadside_sites,key=lambda site:(math.hypot(site[0]-x,site[1]-z),site)):
             if any(math.hypot(px-u,pz-v)<10.4 for u,v in occupied_sites):continue
-            if vertex_count()+1800>detail_limit:break
+            if vertex_count()+1800>venue_limit:break
             radius=5.2
             if blocked(px,pz,radius):continue
             square=carriageways.rectangle(px-radius,pz,2*radius,0.,radius)
             if any(carriageways.overlaps(square,poly) for poly in carriageways.footprints(square,path)):continue
             venue(px,pz,name,category,brand,ground,face)
+            from pnw.shop_rooms import Room
+            from pnw.storefronts import style
+            self.counters.append(Room(name,style(category),px,pz,0,1,2,(),0,brand=brand))
             occupied_sites.append((px,pz))
         from pnw.roadside_places import farm_detail
         for px,pz,kind in farm_sites:

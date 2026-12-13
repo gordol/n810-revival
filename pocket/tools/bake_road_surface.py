@@ -62,6 +62,8 @@ def bake(source,area,target,base=None):
             mouths.update((tuple(p),tuple(d)) for p,d in local_mouths(path,revision,i,j))
     streets=surface_streets(path,left-pad,bottom-pad,extent)
     if not streets:raise ValueError('No mapped surface streets in this area')
+    from pnw.waterways import fit_culverts
+    fit_culverts(path,values,size,1,left-pad,bottom-pad)
     fit_approaches(values,size,1,left-pad,bottom-pad,sorted(arms),sorted(mouths),streets)
     n=width//2+1
     heights=[]

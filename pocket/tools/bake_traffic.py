@@ -11,6 +11,7 @@ import zlib
 from geojson_sequence import geojson_features
 from pnw.terrain import location
 from pnw.road_access import motor_direction,passage_kind
+from pnw.regional_roads import lane_split
 
 
 def mapped_clearance(tags):
@@ -78,11 +79,10 @@ def bake_traffic(region,folder,database):
                 passages.append((way,passage,lanes,max(1,-layer),json.dumps(geometry),mapped_clearance(p)))
             if travel is None:continue
             if travel<0:points.reverse()
+            split=0 if directed else lane_split(p,lanes)
             if passage or p.get('bridge','no')!='no':
-                try:forward=int(p.get('lanes:forward',lanes if directed else (lanes+1)//2))
-                except ValueError:forward=(lanes+1)//2
-                bridge_styles.append((way,lanes,0 if directed else lanes-forward,travel<0))
-            groups[p.get('name',p.get('ref','')),p['highway'],directed,lanes][way]=points
+                bridge_styles.append((way,lanes,0 if directed else split or lanes//2,travel<0))
+            groups[p.get('name',p.get('ref','')),p['highway'],directed,lanes,split][way]=points
         if proc.wait():raise RuntimeError('traffic route export failed')
     with sqlite3.connect(database) as db:
         db.execute('BEGIN IMMEDIATE')
@@ -95,12 +95,12 @@ def bake_traffic(region,folder,database):
         db.execute('DROP TABLE IF EXISTS bridge_styles')
         db.execute('CREATE TABLE bridge_styles(way INTEGER PRIMARY KEY,lanes INTEGER,backward INTEGER,reversed INTEGER)')
         db.executemany('INSERT INTO bridge_styles VALUES(?,?,?,?)',bridge_styles)
-        for (_,kind,directed,lanes),ways in groups.items():
-            for way,line in chains(ways,directed):
+        for (_,kind,directed,lanes,split),ways in groups.items():
+            for way,line in chains(ways,directed or bool(split)):
                 points=[tuple(round(v,1) for v in location('sound',lat,lon)) for lon,lat in line]
                 if len(set(points))<2:continue
                 blob=zlib.compress(json.dumps(points,separators=(',',':')).encode())
-                db.execute('INSERT INTO traffic_paths VALUES(?,?,?)',(way,(lanes<<2)+(1 if directed else 2)+(256 if kind=='motorway' else 512 if kind=='residential' else 0),blob))
+                db.execute('INSERT INTO traffic_paths VALUES(?,?,?)',(way,(split<<10)+(lanes<<2)+(1 if directed else 2)+(256 if kind=='motorway' else 512 if kind=='residential' else 0),blob))
                 cells=set()
                 for (x,z),(u,v) in zip(points,points[1:]):
                     n=max(1,math.ceil(math.hypot(u-x,v-z)/32))

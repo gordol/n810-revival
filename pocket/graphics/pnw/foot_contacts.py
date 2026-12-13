@@ -38,6 +38,31 @@ class FootContacts:
         self.status = ''
         self.dodges={}
         self.age=None
+        self.reaction=None
+        self.next_warning=0.
+
+    def approach(self,road,level,age):
+        """Predict a close pass in the direction of travel, including reverse."""
+        from pnw.traffic import BODY_SIZE
+        speed=abs(road.speed)
+        if speed<3.:return
+        heading=road.heading+(math.pi if road.speed<0 else 0)
+        sn,cs=math.sin(heading),math.cos(heading)
+        nose=BODY_SIZE.get(road.actor_kind,(2.2,))[0]
+        radius=.85 if road.actor_kind in (13,19,57) else 1.55
+        soonest=min(24.,speed*1.15+nose)
+        for key,body in self.people.items():
+            if key in self.dodges or abs(level-body.elevation)>1.5:continue
+            dx,dz=body.x-road.x,body.z-road.z
+            ahead=dx*sn+dz*cs
+            cross=dx*cs-dz*sn
+            if not 0<ahead<=min(24.,speed*1.15+nose) or abs(cross)>radius:continue
+            side=math.copysign(1.,cross) if abs(cross)>.05 else (1 if key[1]%2 else -1)
+            self.dodges[key]=(age+1.4,body.x+side*cs*3.,body.z-side*sn*3.)
+            if ahead<=soonest and age>=self.next_warning and not (self.reaction and self.reaction[0]=='impact'):
+                self.reaction=('warning' if ahead>nose+.6*speed else 'startle',key[1],body.x,body.z)
+                soonest=ahead
+        if self.reaction:self.next_warning=age+2.
 
     def horn(self,x,z,heading,level,age):
         sn,cs=math.sin(heading),math.cos(heading)
@@ -60,12 +85,16 @@ class FootContacts:
                                         body.z-side*math.sin(heading)*2.))
             return
         if key not in self.incidents:
+            self.reaction=('impact',key[1],body.x,body.z)
             self.incidents[key]=Casualty(body,speed,heading,self.age or 0.)
             self.people.pop(key,None)
             return True
 
     def update(self,poses,age,observer,height,layers,traffic,player,wheel_owners=None):
-        if self.age is not None and age<self.age:self.incidents.clear()
+        if self.age is not None and age<self.age:
+            self.incidents.clear()
+            self.next_warning=0.
+            self.reaction=None
         self.dodges={key:dodge for key,dodge in self.dodges.items() if age<=dodge[0]<=age+1.41}
         # Wrecks and moving traffic can strike an exposed pedestrian between frames.
         from pnw.vehicle_impact import contact

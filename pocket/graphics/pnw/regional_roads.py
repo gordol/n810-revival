@@ -11,9 +11,25 @@ WIDTHS={'motorway':8.,'trunk':6.,'primary':6.,'secondary':5.,'tertiary':4.5,
         'track':2.,'road':3.}
 
 
+def lane_split(tags,lanes):
+    """Explicit two-way divider measured from the left in OSM way order.
+
+    Zero keeps the conservative center reservation. Three spare bits in
+    the road style hold the backward count for asymmetric through lanes.
+    """
+    if lanes<3 or tags.get('lanes:both_ways','0')!='0' or tags.get('turn:lanes:both_ways'):return 0
+    try:
+        backward=int(tags['lanes:backward']) if 'lanes:backward' in tags else lanes-int(tags['lanes:forward'])
+        forward=int(tags.get('lanes:forward',lanes-backward))
+    except (KeyError,ValueError,TypeError):return 0
+    if backward+forward!=lanes or not (0<backward<=7 and forward>0):return 0
+    return backward if forward!=backward else 0
+
+
 @lru_cache(maxsize=16)
-def center_dividers(lanes):
+def center_dividers(lanes,split=0):
     """Unspecified odd two-way layouts reserve the middle lane for turns."""
+    if split:return frozenset((split,))
     return frozenset((lanes//2,(lanes+1)//2)) if lanes>1 else frozenset()
 
 

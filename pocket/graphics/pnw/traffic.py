@@ -187,7 +187,11 @@ def mapped_paths(way,directions,blob):
                              motorway=bool(directions&256),local=bool(directions&512))
             # Two-way routes keep span[5] == 0 (no passing). Offset each
             # direction half a lane away from the shared middle turn lane.
-            if count==2 and len(center_dividers(total))==2 and not route.local:
+            split=directions>>10
+            if count==2 and split and not route.local:
+                opposing=total-split if i else split
+                route.center_buffer=(opposing-total/2)*3.6
+            elif count==2 and len(center_dividers(total))==2 and not route.local:
                 route.center_buffer=1.8
             route.direction=direction if not start else (start<<40) | direction
             if end<len(line)-1:route.continuation=(end<<40) | direction
@@ -237,6 +241,7 @@ BODY_SIZE={62:(2.6,1.95),61:(2.05,1.54),5:(2.95,2.64),9:(2.33,1.61),10:(2.25,1.1
            18:(2.24,1.51),19:(1.02,1.),22:(2.04,1.54),23:(2.44,1.63),
            24:(2.61,1.95),25:(2.62,1.83),39:(1.1,1.25),40:(1.08,1.27),41:(1.78,1.52),42:(1.24,1.78),43:(.94,1.13)}
 
+VEHICLE_MASS={9:1800.,11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.,13:90.,57:85.}
 # Unoccupied bicycle, scooter, motorcycle, dirt bike and moped masses in kg.
 PARKED_CYCLE_MASS={13:16.,57:18.,19:195.,40:110.,43:85.}
 
@@ -1671,7 +1676,7 @@ class Traffic:
                         sample=lane_point(direction,route,min(at,ends[-1]),lateral,current_lane)
                         px,pz,angle,deck,ax,az=sample
                     body=Body(px,pz,angle,speed*math.sin(angle),speed*math.cos(angle),0.,
-                              {11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.}.get(kind,1500.),length,.36 if kind==19 else 1.2 if kind in (11,12) else .95)
+                              VEHICLE_MASS.get(kind,1500.),length,.36 if kind==19 else 1.2 if kind in (11,12) else .95)
                     body.lane_pose=((direction,at,lateral,current_lane),sample)
                     body.deck,body.lane_heading=deck,angle
                     body.elevation=lane_height(ax,az,angle,deck) if moved and lane_height else py
@@ -2179,10 +2184,10 @@ class Traffic:
         self.wrecks.pop(key,None)
         self.tows.pop(key,None)
 
-    def strike(self,road,previous,elevation=None,damage=True,stationary=(),cycles=()):
+    def strike(self,road,previous,elevation=None,damage=True,stationary=(),cycles=(),responders=()):
         sn,cs=math.sin(road.heading),math.cos(road.heading)
         player=Body(*previous,road.heading,road.speed*sn+road.slip*cs,road.speed*cs-road.slip*sn,
-                    road.spin,{11:10500.,12:18000.,5:2200.,17:2250.,62:3100.,18:1950.,19:260.,13:90.,57:85.}.get(road.actor_kind,1500.),
+                    road.spin,VEHICLE_MASS.get(road.actor_kind,1500.),
                     BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0],.36 if road.actor_kind in (13,19,57) else .95,road.damage)
         dx,dz=road.x-player.x,road.z-player.z
         steps=max(1,math.ceil(math.hypot(dx,dz)/.7))
@@ -2213,12 +2218,16 @@ class Traffic:
                         road.speed,road.slip=vx*sn+vz*cs,vx*cs-vz*sn
                         road.cruise=False
                     return
-            for cycle,body in cycles:
+            for parked,body in chain(cycles,responders):
                 if elevation is not None and abs(elevation-body.elevation)>2.7:continue
                 if not contact(player,body):continue
-                collide(player,body)
-                cycle.x,cycle.z=body.x,body.z
-                cycle.parked_motion=body
+                impact=collide(player,body)
+                self.impact=max(self.impact,min(1.,impact/18.))
+                if parked is None:
+                    body.displaced=True
+                else:
+                    parked.x,parked.z=body.x,body.z
+                    parked.parked_motion=body
                 road.x,road.z=player.x,player.z
                 road.speed,road.slip=player.vx*sn+player.vz*cs,player.vx*cs-player.vz*sn
                 road.spin=player.spin

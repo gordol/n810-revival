@@ -109,6 +109,8 @@ def add_regional_roads(region,folder,database):
                 directed=bool(direction)
                 try:lanes=max(1,min(12,int(props.get('lanes',1 if directed else 2))))
                 except ValueError:lanes=1 if directed else 2
+                from pnw.regional_roads import lane_split
+                split=0 if directed else lane_split(props,lanes)
                 major=kind in ('primary','secondary','tertiary','trunk','motorway')
                 if major and props.get('lanes'):width=min(24.,lanes*1.8+.55)
                 if kind.endswith('_link') and lanes>1:width=max(width,lanes*1.8+.55)
@@ -125,7 +127,7 @@ def add_regional_roads(region,folder,database):
                         bx,bz=round(10*(x+(u-x)*i/steps)),round(10*(z+(v-z)*i/steps))
                         if (ax,az)!=(bx,bz):
                             cell=(ax+bx)//10240,(az+bz)//10240
-                            styles[cell].append((lanes if major else 0) | (16 if directed else 0))
+                            styles[cell].append(((lanes | (split<<5)) if major else 0) | (16 if directed else 0))
                             tiles[cell].extend(SEGMENT.pack(ax,az,bx,bz,round(width*10)))
                         ax,az=bx,bz
             if export.wait():raise SystemExit('Regional road export failed.')
@@ -174,7 +176,7 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 26):
+        if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= 27):
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -204,8 +206,8 @@ def install(target, region=None, *, road_region=None):
         trip_region = region is not None
         region = region or cached_region()
         features = folder / 'features.osm.pbf'
-        subprocess.run(['osmium', 'tags-filter', region, 'wr/building', 'nwr/shop', 'nwr/amenity',
-                        'nwr/tourism', 'nwr/office', 'nwr/craft', 'nwr/leisure', 'wr/landuse=residential,retail,industrial,flowerbed','wr/animal_keeping','wr/animal','wr/garden:type=flower_garden', 'n/natural=tree', 'w/natural=tree_row',
+        subprocess.run(['osmium', 'tags-filter', region, 'w/waterway=river,stream,canal', 'wr/building', 'nwr/shop', 'nwr/amenity',
+                        'nwr/tourism', 'nwr/office', 'nwr/craft', 'nwr/leisure', 'wr/landuse=residential,retail,commercial,industrial,flowerbed','wr/animal_keeping','wr/animal','wr/garden:type=flower_garden', 'n/natural=tree', 'w/natural=tree_row',
                         'w/footway=sidewalk', 'w/sidewalk', 'w/sidewalk:left', 'w/sidewalk:right', 'w/sidewalk:both', 'n/highway=traffic_signals,street_lamp', 'nwr/highway=services', 'w/parking=multi-storey',
                         'w/highway=residential,living_street,secondary,tertiary,unclassified','w/parking:left','w/parking:right','w/parking:both','w/parking:lane:left','w/parking:lane:right',
                         'w/parking:lane:both','w/highway=service','w/footway=crossing','n/highway=bus_stop,crossing',
@@ -233,7 +235,7 @@ def install(target, region=None, *, road_region=None):
         from bake_bridge_approaches import bake_approaches
         bake_approaches(database)
         with sqlite3.connect(database) as db:
-            db.execute('PRAGMA user_version=26')
+            db.execute('PRAGMA user_version=27')
         os.replace(database, target)
         print(f'Installed {target} ({dict(counts)})')
 

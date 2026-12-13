@@ -18,6 +18,47 @@ def furniture(x,z,ground,face):
     return box
 
 
+def pump(box,u,top,tone):
+    cream=(.85,.85,.78)
+    box(u,0,1.26,1.38,.01,.14,(.42,.43,.42))
+    box(u,0,.19,.19,.08,top,cream)
+    box(u,.26,1.,.6,.14,1.64,cream)
+    box(u,.26,1.03,.64,.16,.70,tone)
+    box(u,.575,.64,.02,.93,1.35,(.10,.16,.19))
+    box(u,.593,.46,.015,1.15,1.29,(.65,.83,.68),.247)
+    for i,c in enumerate(((.89,.67,.08),(.72,.18,.09),(.12,.54,.27))):
+        box(u-.21+.21*i,.593,.17,.02,.76,.86,c)
+    for side in (-1,1):
+        box(u+side*.55,.36,.07,.09,.32,1.42,(.09,.1,.11))
+        box(u+side*.49,.36,.19,.09,1.34,1.45,tone)
+    box(u,0,1.45,1.3,top-.15,top-.10,(.97,.94,.80),.247)
+
+
+def canopy(points,triangles,ground,face,height,station=None):
+    """An open mapped roof, with dispensers only at a matching fuel POI."""
+    if not triangles:return
+    shade=(.76,.76,.72)
+    tone=fascia('fuel',station[4] or station[2]) if station else (.38,.41,.43)
+    base=max(ground(*p) for p in points)
+    top=base+max(2.5,height)
+    for tri in triangles:
+        face([(x,top,z) for x,z in tri],shade,0.)
+        face([(x,top-.3,z) for x,z in reversed(tri)],shade,0.)
+    for a,b in zip(points,points[1:]+points[:1]):
+        u,v,w,q=[(p[0],top-h,p[1]) for p,h in ((a,0),(b,0),(b,.3),(a,.3))]
+        face((u,v,w,u,w,q),tone,0.)
+    cx=sum(x for x,z in points)/len(points)
+    cz=sum(z for x,z in points)/len(points)
+    for x,z in points[::max(1,math.ceil(len(points)/4))]:
+        u,v=.78*x+.22*cx,.78*z+.22*cz
+        furniture(u,v,ground,face)(0,0,.18,.18,0,top-ground(u,v),shade)
+    if station:
+        a,b=max(zip(points,points[1:]+points[:1]),key=lambda edge:math.dist(*edge))
+        for side in (-.24,.24):
+            x,z=cx+side*(b[0]-a[0]),cz+side*(b[1]-a[1])
+            pump(furniture(x,z,ground,face),0,top-.30-ground(x,z),tone)
+
+
 def venue(x,z,name,category,brand,ground,face):
     box=furniture(x,z,ground,face)
     cream=(.85,.85,.78)
@@ -37,10 +78,7 @@ def venue(x,z,name,category,brand,ground,face):
     box(0,0,width,3.4,top-.08,top,cream)
     for side in (-1,1):
         u=side*(width*.29)
-        box(u,0,.19,.19,.08,top,cream)
-        box(u,.26,1.,.6,.04,1.48,cream)
-        box(u,.26,1.03,.64,.16,.70,tone)
-        box(u,.575,.50,.02,.93,1.22,(.10,.16,.19))
+        pump(box,u,top,tone)
     base=ground(x,z)
     def panel(quad,color):
         ps=[(x+a,base+b,z+1.71+d) for a,b,d in quad]

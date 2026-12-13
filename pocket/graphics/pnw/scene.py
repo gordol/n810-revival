@@ -21,7 +21,7 @@ from pnw.river_detail import RiverQuality, shade_tree
 from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spruce_sprays, trail_cover
 from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understory
 from pnw import fremont_troll, market_visit, town_walk
-from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,MAX_DRIVE_STEP,traffic_step,vehicle_type,vehicle_paint,mirror_alerts,spray_flags
+from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,VEHICLE_MASS,MAX_DRIVE_STEP,traffic_step,vehicle_type,vehicle_paint,mirror_alerts,spray_flags
 from pnw.locomotion import FootGait
 from pnw.foot_traffic import rainwear
 from pnw.street_life import StreetLife
@@ -894,6 +894,7 @@ class RainierView:
         self.city_tools_open=False
         self.wallet=20
         self.food_order=None
+        self.delivery_pay=0
         self.navigation_car=None
         self.trip_roaming=False
         self.parked_cars=[]
@@ -1140,7 +1141,11 @@ class RainierView:
 
     def shop_counter(self):
         room=self.neighborhood.room if self.neighborhood else None
-        return room if room and self.camera and room.contains(*self.camera[:2]) else None
+        if not self.camera:return None
+        if room and room.contains(*self.camera[:2]):return room
+        x,z=self.camera[:2]
+        return next((site for site in getattr(self.neighborhood,'counters',())
+                     if abs(site.x-x)<4 and abs(site.z-z)<4 and math.hypot(site.x-x,site.z-z)<4),None)
 
     def refresh_parked_cars(self,x,z):
         from pnw.outings import StreetRide
@@ -1250,7 +1255,7 @@ class RainierView:
         if body is None:
             cycle=car.actor_kind in PARKED_CYCLE_MASS
             length=BODY_SIZE.get(car.actor_kind,(2.2,1.45))[0]
-            body=Body(car.x,car.z,car.heading,0.,0.,0.,PARKED_CYCLE_MASS.get(car.actor_kind,1500.),length,.36 if cycle else 1.)
+            body=Body(car.x,car.z,car.heading,0.,0.,0.,PARKED_CYCLE_MASS.get(car.actor_kind,VEHICLE_MASS.get(car.actor_kind,1500.)),length,.36 if cycle else 1.)
         body.elevation=self.parked_level(car)
         return body
 
@@ -1481,6 +1486,7 @@ class RainierView:
             if self.road and patrol and patrol is not self.road and patrol.patrol:
                 self.road.patrol,self.road.patrol_heading=patrol.patrol,patrol.patrol_heading
                 self.road.pursuit=patrol.pursuit
+                self.road.patrol_motion=patrol.patrol_motion
                 self.road.tracks=patrol.tracks
                 for field in ('report','dispatch_delay','search_time','collision_report'):
                     if hasattr(patrol,field):setattr(self.road,field,getattr(patrol,field))
@@ -2324,6 +2330,7 @@ class RainierView:
         if self.on_city_foot() and not (self.lens or self.binoculars):
             if not (all_controls or self.city_tools_open):
                 buttons=[b for b in buttons if b[0] not in ('book','binoculars','ground-view','jump')]
+            if all_controls or self.city_tools_open:buttons.append(('pause','Pause',(width-13,5,13,2)))
             buttons.append(('city-tools','Close tools' if self.city_tools_open else 'Tools',(width-13,0,13,2)))
         if self.winch_truck():
             current=self.winch
@@ -2510,32 +2517,28 @@ class RainierView:
                 road.autopilot.pickup=None
         if not road.assist:
             stationary=[]
-            cycles=[]
-            for parked,body in self.service_bodies(*old,8.+abs(road.speed)*dt):
-                if (parked and parked.actor_kind in PARKED_CYCLE_MASS and not getattr(parked,'tow_job',None)
+            movable=[]
+            responders=[]
+            reach=BODY_SIZE.get(road.actor_kind,(2.2,))[0]+abs(road.speed)*dt+3.
+            unit=road.patrol_body(patrol_before,dt,self.terrain_height,reach)
+            if unit:responders.append((None,unit))
+            for parked,body in self.service_bodies(*old,reach):
+                if body is self.traffic.control.cruiser:
+                    responders.append((None,body))
+                    continue
+                if (parked and not getattr(parked,'tow_job',None)
                         and not (self.winch and self.winch.load is parked)):
-                    cycles.append((parked,body))
+                    movable.append((parked,body))
                 else:stationary.append(body)
-            self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage,stationary,cycles)
+            self.traffic.strike(road,old,self.walk_height(*old),self.vehicle_damage,stationary,movable,responders)
+            if unit and getattr(unit,'displaced',False):
+                road.patrol_motion=unit
+                road.patrol=(unit.x,unit.z)
             if self.traffic.impact>.65:road.alert_patrol(incident=True)
             owner.x,owner.z=road.x,road.z
         if self.foot_contacts.people:
             road.strike_walkers(old,self.walk_height(*old),tuple(self.foot_contacts.people.values()),self.pedestrian_hit)
             owner.x,owner.z=road.x,road.z
-        if road.patrol:
-            from pnw.vehicle_impact import Body,collide
-            px,pz=road.patrol
-            if math.hypot(px-road.x,pz-road.z)<12 and abs(self.terrain_height(px,pz)-self.walk_height(*old))<2.7:
-                sn,cs=math.sin(road.heading),math.cos(road.heading)
-                player=Body(road.x,road.z,road.heading,sn*road.speed+cs*road.slip,
-                            cs*road.speed-sn*road.slip,road.spin,1500.,2.2,.95,road.damage)
-                pvx,pvz=((px-patrol_before[0])/dt,(pz-patrol_before[1])/dt) if patrol_before and dt else (0.,0.)
-                unit=Body(px,pz,road.patrol_heading,pvx,pvz,0.,1800.,2.3,.98)
-                collide(player,unit)
-                road.patrol=(unit.x,unit.z)
-                road.x,road.z=owner.x,owner.z=player.x,player.z
-                road.speed,road.slip=sn*player.vx+cs*player.vz,cs*player.vx-sn*player.vz
-                road.spin,road.damage=player.spin,player.damage
         from pnw.vehicle_impact import strike_scenery
         # The terminal apron is a raised drivable surface. Its mapped
         # quay walls lie below vehicles already on the loading bridge.
@@ -3386,7 +3389,8 @@ class RainierView:
 
     def draw_rainier(self,ctx):
         self.pixel_dirty=False
-        paused=isinstance(self.notebook,PauseMenu)
+        from pnw.shop_counter import CounterMenu,draw_delivery
+        paused=isinstance(self.notebook,(PauseMenu,CounterMenu))
         book=isinstance(self.notebook,DiscoveryBook)
         if self.world is None or self.camera is None or (self.notebook and not paused and not book and not isinstance(self.notebook,(ReliefMap,market_visit.DistrictMap))):return ()
         field,origin,data,terrain_count,indices,spans,base_count,shadows=self.world
@@ -3865,7 +3869,7 @@ class RainierView:
                 reserved.append((20,craft.x,craft.altitude,craft.z,math.degrees(craft.heading),0.,0))
             if self.outing!='scuba' and not deep:
                 from pnw.freight import nearby as freight_near
-                trains,rail_gain=freight_near(x,eye+origin.y,z,self.age,terrain)
+                trains,rail_gain=freight_near(x,eye+origin.y,z,self.age,terrain,lambda u,v:surface(field,u,v))
                 from pnw.port_work import actors as port_actors
                 reserved.extend(port_actors(x,z,self.age,terrain))
                 reserved.extend(trains)
@@ -3947,6 +3951,12 @@ class RainierView:
                 upload_rig.restype=None
                 upload_rig(ctx.handle,slot,(C.c_float*22)(*(v for joint in joints for v in joint)))
         else:self.foot_contacts.people.clear()
+        if self.road and self.foot_contacts.people and not paused:
+            self.foot_contacts.approach(self.road,self.walk_height(x,z),self.age)
+        if self.road or street.alert_active:
+            street.driving_sound(ctx,self.submit_asset,bool(self.road and self.sound and not paused),
+                                 self.camera,self.foot_contacts.reaction)
+        self.foot_contacts.reaction=None
         if local_walk:
             can_talk=not (self.lens or self.binoculars or self.roof_level is not None or self.shop_counter())
             foot=int(self.gait.phase/6) if self.gait.weight>.12 and not self.jump_height() else None
@@ -3966,10 +3976,10 @@ class RainierView:
             sound=ctx.lib.pocket_scene_road_sound
             sound.argtypes=[C.c_void_p,C.c_int,C.c_float,C.c_int,C.c_float,C.c_int]+[C.c_float]*7
             motor=4 if road.actor_kind==18 else int(road.kind in ('sports-car','car','motorcycle'))
-            surface=1. if road.loose else -.6 if self.weather==6 and not in_tunnel else .35*road.wetness
+            road_noise=1. if road.loose else -.6 if self.weather==6 and not in_tunnel else .35*road.wetness
             sound(ctx.handle,self.sound and not paused,road.speed,motor+2*int(road.siren),
                   self.traffic_gain,(-round(100*self.traffic.impact) if self.traffic.impact else self.traffic.horn),
-                  road.tyre_squeal,road.rpm if road.has_cabin else 0.,road.engine_load,closing,surface,float(in_tunnel),pan)
+                  road.tyre_squeal,road.rpm if road.has_cabin else 0.,road.engine_load,closing,road_noise,float(in_tunnel),pan)
             self.traffic.impact=0.
             self.traffic.horn=False
         ambience(ctx.handle,exposure,self.traffic_gain if self.on_city_foot() or self.road else 0.,
@@ -4362,13 +4372,13 @@ class RainierView:
                     ink.fill((1,8.1,18,.36),0x283832FF)
                     ink.fill((1,8.1,18*self.fishing.tension,.36),0xFD996EFF)
             if self.outing in market_visit.DESTINATIONS.values():
-                label=next(k for k,v in market_visit.DESTINATIONS.items() if v==self.outing)
+                label=market_visit.outing_caption(self.outing,x,z)
                 if self.outing in market_visit.FLOORS and z>3:
                     label=market_visit.FLOORS[self.outing][int(x>0)]
                 if self.outing in market_visit.STREETS and self.shop_target:
                     from pnw.seattle_places import bearing_label
                     label=bearing_label(self.shop_target,x,z)
-                ink.label(1,h-5,label,0xFFF6DD)
+                if label:ink.label(1,h-5,label,0xFFF6DD)
             if self.golf and sound_region and math.dist((x,z),self.golf.origin)<85:
                 status=f'Round complete · {self.golf.total} strokes' if self.golf.finished else f'Hole {self.golf.hole+1}/3 · {self.golf.strokes} strokes · {round(math.dist(self.golf.ball,self.golf.flag)*1.094)} yd'
                 if self.golf.charge is not None:status+=f' · {self.golf.power(self.age):.0%}'
@@ -4449,9 +4459,6 @@ class RainierView:
                 ink.label(1,5,self.photo_hint[:w-2],0xFFF6DA)
             elif self.foot_contacts.status and (self.road or self.on_city_foot()):
                 ink.label(1,5,self.foot_contacts.status[:w-2],0xFFF6DA)
-            elif self.food_order and (self.road or self.on_city_foot()):
-                name,u,v=self.food_order
-                ink.label(1,5,f'Deliver to {name} · {round(math.hypot(x-u,z-v))} m'[:w-3],0xFFF6DA)
             elif (self.lens or self.binoculars) and self.focus_key:
                 from pnw.wildlife_models import NAMES
                 subject=next(s for s in spotting if s[0]==self.focus_key)
@@ -4463,6 +4470,18 @@ class RainierView:
                 label=NAMES.get(self.focus_key.split('#')[0],self.focus_key)[:w-4]
                 ink.fill((1,5,len(label)+1,1.2),0x1E352CDB)
                 ink.label(1.5,5,label,0xFFF6DA)
+            if self.food_order and (self.road or self.on_city_foot()) and not (self.lens or self.binoculars):
+                room=self.shop_counter()
+                if not self.road and not room:
+                    _,u,v=self.food_order
+                    if math.hypot(u-x,v-z)<55:
+                        marker=project_subject(*self.frame_camera,1.,('door',u,self.walk_height(u,v)-origin.y+2.4,v,1.))
+                        if marker and .04<marker[0]<.96 and .04<marker[1]<.95:
+                            bx,by=marker[0]*(w-2),marker[1]*(h-3)
+                            ink.fill((bx-1.6,by-1.5,3.2,1.5),0x122024EA)
+                            ink.label(bx-.5,by-1.25,'$',0xFFD15A)
+                            ink.fill((bx-.15,by,.3,.7),0xFFD15AFF)
+                draw_delivery(ink,self.food_order,self.delivery_pay,x,z,yaw,room,bool(self.road),w-2)
             if self.gathering and not self.regional and not self.camp_built:
                 remaining=[(name,px,pz) for i,(name,px,pz) in enumerate(SUPPLIES) if not self.supplies & (1<<i)]
                 name,px,pz=min(remaining,key=lambda item:math.hypot(item[1]-x,item[2]-z)) if remaining else ('Camp',*CAMP)

@@ -138,7 +138,7 @@ class Room:
             elif self.kind=='museum':
                 wall(-.48,.48,0,.96,2.35,(.56,.54,.48))
                 wall(-.25,.25,.96,1.68,2.48,(.57,.39,.23))
-        elif self.kind in ('market','hardware','retail','health','garden'):
+        elif self.kind in ('market','hardware','retail','health','garden','fuel','travel_center'):
             colors=((.66,.25,.17),(.85,.68,.25),(.36,.49,.28),(.38,.49,.56),(.72,.55,.37))
             def carton(l,r,b,t,d,color):
                 wall(l,r,b,t,d,color)
@@ -151,6 +151,22 @@ class Room:
                 for i in range(count):
                     l=-w+.30+i*.34
                     carton(l,l+.25,h+.09,h+.28+.045*(i%3),3.94,colors[(i//3+round(h*4))%len(colors)])
+            if self.kind in ('market','fuel','travel_center'):
+                # Register, checkout belt and a lit refrigerated case against
+                # the side wall, clear of the central entry and customer path.
+                wall(-w+.21,-.58,1.06,1.12,3.46,(.17,.21,.20))
+                wall(.58,1.16,1.06,1.46,3.51,(.12,.15,.15))
+                wall(.64,1.10,1.16,1.38,3.50,(.42,.69,.67))
+                if w>=2.1:
+                    for i in range(3):
+                        d=1.+.72*i
+                        def side(y,h,a,b,color):
+                            panel(((w-.28,y,a),(w-.28,y,b),(w-.28,h,b),(w-.28,h,a)),color)
+                        side(.12,2.12,d,d+.69,(.13,.23,.27))
+                        for j in range(4):
+                            y=.27+.41*j
+                            panel(((w-.30,y,d+.06),(w-.30,y,d+.62),
+                                   (w-.30,y+.26,d+.62),(w-.30,y+.26,d+.06)),colors[(i+j)%5])
             if self.kind=='market':
                 for i in range(max(1,int((2*w-.7)/.55))):
                     l=-w+.30+i*.55

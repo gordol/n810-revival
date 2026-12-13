@@ -31,7 +31,7 @@ def journey(path,way,points):
             end=route[-1]
             options=[]
             for other,kind,line in tile(path,math.floor(end[0]/512),math.floor(end[1]/512)):
-                if other in used or kind in ('crossing','rail','cycleway'):continue
+                if other in used or kind in ('crossing','rail','rail_bridge','cycleway'):continue
                 if line[-1]==end:line=line[::-1]
                 if line[0]==end and not any(p in visited for p in line[1:]):options.append((other,line))
             if not options:break
@@ -237,7 +237,7 @@ def neighborhood_routes(path,cx,cz):
     for i in range(cx-1,cx+2):
         for j in range(cz-1,cz+2):
             for way,kind,points in tile(path,i,j):
-                if way%7 or kind in ('crossing','rail','cycleway') or way in candidates:continue
+                if way%7 or kind in ('crossing','rail','rail_bridge','cycleway') or way in candidates:continue
                 candidates[way]=points
     trips=tuple((way,*journey(path,way,points)) for way,points in candidates.items())
     return WalkingRoutes(trips+tuple(route for i in range(cx-1,cx+2) for j in range(cz-1,cz+2)
@@ -364,6 +364,10 @@ def draw_paths(path,cells,x,z,ground,face,limit):
         for way,kind,line in tile(path,tx,tz):
             if way in used or kind=='crossing':continue
             used.add(way)
+            if kind=='rail_bridge':
+                from pnw.freight import local_bridge
+                limit=local_bridge(line,ground,face,x,z,limit)
+                continue
             for (ax,az),(bx,bz) in zip(line,line[1:]):
                 if x<min(ax,bx)-460 or x>max(ax,bx)+460 or z<min(az,bz)-460 or z>max(az,bz)+460:continue
                 dx,dz=bx-ax,bz-az

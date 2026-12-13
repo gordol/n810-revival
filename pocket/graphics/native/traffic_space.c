@@ -317,7 +317,7 @@ static int mesh_faces(FaceList *list,const char *mesh,Py_ssize_t bytes,double ro
         double a=p[0],ay=p[1],b=p[2],m=p[6],c=p[7],by=p[8],d=p[9],e=p[14],cy=p[15],f=p[16];
         double low=fmin(ay,fmin(by,cy)),high=fmax(ay,fmax(by,cy));
         /* For binary32 materials these open intervals match round(m,3). */
-        int paved=fabs(m-.249)<.0005 || fabs(m-.260)<.0005 || fabs(m-.521)<.0005;
+        int paved=fabs(m-.191)<.0005 || fabs(m-.249)<.0005 || fabs(m-.260)<.0005 || fabs(m-.521)<.0005;
         if (paved || (high-low<.005 && m==0.) || fabs(m-roof)<1e-7 || fabs(m-snow)<1e-7) {
             double dx=c-a,dz=d-b,ex=e-a,ez=f-b,det=dx*ez-dz*ex;
             if (fabs(det)>.01 && fmax(fmax(fabs(dx),fabs(dz)),fmax(fabs(ex),fabs(ez)))<1000.) {

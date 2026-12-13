@@ -15,19 +15,37 @@ def corridors():
         points=[location('sound',lat/1e6,lon/1e6) for lon,lat,_ in rows]
         distances=[0.]
         for a,b in zip(points,points[1:]):distances.append(distances[-1]+math.dist(a,b))
-        result.append((points,distances,[bool(row[2]) for row in rows]))
+        result.append((points,distances,[row[2] for row in rows]))
     return tuple(result)
 
 
 def point(route,at):
-    points,distances,covered=route
+    points,distances,structure=route
     i=max(0,min(len(points)-2,bisect_right(distances,at)-1))
     a,b=points[i:i+2]
     f=max(0.,min(1.,(at-distances[i])/(distances[i+1]-distances[i])))
-    return a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]),math.atan2(b[0]-a[0],b[1]-a[1]),covered[i]
+    return a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]),math.atan2(b[0]-a[0],b[1]-a[1]),structure[i]==1
 
 
-def nearby(x,y,z,age,ground):
+def deck_ends(points,ground):
+    """Use the two banks, never a sample of the channel beneath the span."""
+    return tuple(max(2.5,ground(*p)) for p in (points[0],points[-1]))
+
+
+def bridge_height(route,at,ground):
+    points,distances,structure=route
+    i=max(0,min(len(points)-2,bisect_right(distances,at)-1))
+    if structure[i]!=2:
+        if at!=distances[i] or not i or structure[i-1]!=2:return None
+        i-=1
+    j=i+1
+    while i and structure[i-1]==2:i-=1
+    while j<len(points)-1 and structure[j]==2:j+=1
+    lo,hi=deck_ends((points[i],points[j]),ground)
+    return lo+(hi-lo)*(at-distances[i])/(distances[j]-distances[i])
+
+
+def nearby(x,y,z,age,ground,deck_ground=None):
     actors=[]
     rumble=0.
     for index,route in enumerate(corridors()):
@@ -48,7 +66,8 @@ def nearby(x,y,z,age,ground):
                 if covered:continue
                 distance=math.hypot(x-px,z-pz)
                 if distance>1700:continue
-                bed=ground(px,pz)
+                bed=bridge_height(route,at,deck_ground or ground)
+                if bed is None:bed=ground(px,pz)
                 distance=math.hypot(distance,y-bed)
                 rumble=max(rumble,(1. if car==0 else .48)/(1.+distance/125.)**1.6)
                 if distance<1350:
@@ -56,18 +75,77 @@ def nearby(x,y,z,age,ground):
     return actors,rumble
 
 
-def track_mesh(ground,quad):
-    for points,_,covered in corridors():
+def girders(a,b,nx,nz,quad):
+    """Slab sides and soffit between two track sections."""
+    def edge(p,w,h):
+        x,y,z=p
+        return x+w*nx,y+h,z+w*nz
+    for left,right,top,bottom in ((-1.75,-1.75,.10,-.9),(1.75,1.75,.10,-.9),(-1.75,1.75,-.9,-.9)):
+        quad((edge(a,left,top),edge(b,left,top),edge(b,right,bottom),edge(a,right,bottom)),(.23,.24,.23))
+
+
+@lru_cache(maxsize=1)
+def bundled_bridges():
+    return tuple((a,b) for points,_,kinds in corridors()
+                 for a,b,kind in zip(points,points[1:],kinds) if kind==2)
+
+
+def local_bridge(line,ground,face,x,z,limit):
+    # Regional vertices are rounded to decimeters, corridor vertices to
+    # microdegrees. Avoid a second, separately fitted slab on the same rails.
+    points=[line[0]]
+    distances=[0.]
+    for point in line[1:]:
+        length=math.dist(points[-1],point)
+        if length<.1:continue
+        points.append(point)
+        distances.append(distances[-1]+length)
+    if len(points)<2:return limit
+    a,b=points[:2]
+    for u,v in bundled_bridges():
+        if min(max(math.dist(a,u),math.dist(b,v)),max(math.dist(a,v),math.dist(b,u)))<.25:
+            return limit
+    def draw(vs,color,material):
+        nonlocal limit
+        if limit<6:return
+        face((vs[0],vs[1],vs[2],vs[0],vs[2],vs[3]),color,material[0] if isinstance(material,tuple) else material)
+        limit-=6
+    track_mesh(ground,draw,[(points,distances,[2]*(len(points)-1)+[0])],(x,z))
+    return limit
+
+
+def track_mesh(ground,quad,routes=None,viewer=None):
+    from pnw.inland_water import wet
+    for route in corridors() if routes is None else routes:
+        points,distances,structure=route
         for i,(a,b) in enumerate(zip(points,points[1:])):
-            if covered[i]:continue
+            if structure[i]==1:continue
+            if viewer and any(p<min(u,v)-460 or p>max(u,v)+460 for p,u,v in zip(viewer,a,b)):continue
             length=math.dist(a,b)
             nx,nz=(b[1]-a[1])/length,(a[0]-b[0])/length
-            pieces=math.ceil(length/50.)
-            for j in range(pieces):
-                for left,right,lift,color in ((-1.75,1.75,.10,(.30,.29,.27)),(-.76,-.68,.18,(.54,.55,.54)),(.68,.76,.18,(.54,.55,.54))):
-                    face=[]
-                    for f,lateral in ((j,left),(j,right),(j+1,right),(j+1,left)):
-                        x=a[0]+(b[0]-a[0])*f/pieces+nx*lateral
-                        z=a[1]+(b[1]-a[1])*f/pieces+nz*lateral
-                        face.append((x,ground(x,z)+lift,z))
-                    quad(face,color)
+            bridge=structure[i]==2
+            pieces=math.ceil(length/(22. if bridge else 50.))
+            for j in range(pieces+1):
+                x=a[0]+(b[0]-a[0])*j/pieces
+                z=a[1]+(b[1]-a[1])*j/pieces
+                at=distances[i]+length*j/pieces if j<pieces else distances[i+1]
+                y=bridge_height(route,at,ground)
+                section=(x,ground(x,z) if y is None else y,z)
+                row=[]
+                for side,lift in ((-1.75,.10),(1.75,.10),(-.76,.18),(-.68,.18),(.68,.18),(.76,.18)):
+                    u,v=x+nx*side,z+nz*side
+                    row.append((u,(ground(u,v) if y is None else y)+lift,v))
+                fixed=.191 if y is not None else 0.
+                if j:
+                    for k,color in ((0,(.30,.29,.27)),(2,(.54,.55,.54)),(4,(.54,.55,.54))):
+                        quad((prev[k],prev[k+1],row[k+1],row[k]),color,(last,last,fixed,fixed))
+                    if bridge:
+                        girders(start,section,nx,nz,lambda vs,c:quad(vs,c,.190))
+                        # No invented columns on streets or paths below.
+                        if (j<pieces or structure[i+1]==2) and wet(x,z):
+                            ring=[(x+nx*u-nz*v,z+nz*u+nx*v) for u,v in
+                                  ((-1.1,-.5),(1.1,-.5),(1.1,.5),(-1.1,.5))]
+                            base=min(-.4,ground(x,z)-.35)
+                            for (u,v),(r,s) in zip(ring,ring[1:]+ring[:1]):
+                                quad(((u,base,v),(r,base,s),(r,y-.9,s),(u,y-.9,v)),(.46,.45,.42),.190)
+                prev,start,last=row,section,fixed

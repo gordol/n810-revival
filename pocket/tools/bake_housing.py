@@ -32,11 +32,23 @@ class AreaMask:
 class ResidentialAreas(AreaMask):
     def __init__(self,db):
         super().__init__()
+        self.frontage=set()
         db.execute('CREATE TEMP TABLE possible_homes(id INTEGER,x INTEGER,z INTEGER)')
 
-    def finish(self,db):
+    def street(self,points):
+        # Sparse eight-meter cells along mapped residential streets.
+        for a,b in zip(points,points[1:]):
+            steps=max(1,math.ceil(math.dist(a,b)/60))
+            for i in range(steps+1):
+                x,z=(round(u+(v-u)*i/steps) for u,v in zip(a,b))
+                self.frontage.add((x//80,z//80))
+
+    def finish(self,db,workplaces=None):
         for rowid,x,z in db.execute('SELECT id,x,z FROM possible_homes'):
-            if self.contains(x,z):
+            if workplaces and any(mask.contains(x,z) for mask in workplaces.values()):continue
+            if self.contains(x,z) or (self.frontage and any(
+                    (x//80+i,z//80+j) in self.frontage for i in range(-4,5) for j in range(-4,5)
+                    if i*i+j*j<=16)):
                 db.execute("UPDATE features SET model='house' WHERE rowid=?",(rowid,))
 
 

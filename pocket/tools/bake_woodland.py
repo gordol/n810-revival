@@ -92,12 +92,15 @@ def add_ground_cover(region,folder,database):
     """Clip grass and crop polygons into terrain strips, preserving inner rings."""
     extract=folder/'ground-cover.pbf'
     subprocess.run(['osmium','tags-filter',region,'wr/landuse=grass,meadow',
-                    'wr/natural=grassland','wr/produce=blueberry,blueberries',
+                    'wr/natural=water','wr/landuse=reservoir','wr/natural=grassland','wr/produce=blueberry,blueberries',
                     'wr/crop=blueberry,blueberries','-o',extract],check=True)
     tiles=defaultdict(list)
     with subprocess.Popen(['osmium','export',extract,'-f','geojsonseq'],stdout=subprocess.PIPE) as source:
         for feature in geojson_features(source.stdout):
             shape=feature['geometry']
+            tags=feature['properties']
+            water=tags.get('natural')=='water' or tags.get('landuse')=='reservoir'
+            if water and (tags.get('intermittent')=='yes' or tags.get('covered')=='yes'):continue
             crop=int(bool(feature['properties'].get('produce') or feature['properties'].get('crop')))
             polygons=[shape['coordinates']] if shape['type']=='Polygon' else shape['coordinates'] if shape['type']=='MultiPolygon' else []
             for polygon in polygons:
@@ -124,8 +127,11 @@ def add_ground_cover(region,folder,database):
                             for i in range(steps):
                                 x,u=(a[1]+(b[1]-a[1])*t/steps for t in (i,i+1))
                                 p,q=(a[2]+(b[2]-a[2])*t/steps for t in (i,i+1))
+                                if water:
+                                    from pnw.inland_water import wet
+                                    if wet((x+u+p+q)/4,mid):continue
                                 tiles[math.floor((x+u+p+q)/2048),j//32].append(
-                                    [crop,*(round(v,1) for v in (low,high,x,u,p,q))])
+                                    [2 if water else crop,*(round(v,1) for v in (low,high,x,u,p,q))])
         if source.wait():raise RuntimeError('Ground cover export failed')
     with sqlite3.connect(database) as db:
         db.execute("DELETE FROM features WHERE model='ground_cover'")

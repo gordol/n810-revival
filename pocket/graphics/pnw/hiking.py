@@ -1,5 +1,5 @@
 """Travel choices and the full prepared Rainier elevation grid."""
-from pnw.weather import SEASONS,WEATHER
+from pnw.weather import SEASONS,WEATHER,TIMES
 from pnw.units import mph, feet
 import math
 
@@ -64,8 +64,11 @@ class HikeMenu:
                     self.view.notebook=None
                     return
             else:target=self.selected_row if self.selected_row in choices else choices[0]
-            if not self.tap_xy(0,target):self.view.notebook=None
+            if not self.activate_row(target):self.view.notebook=None
             if self.lines(80)!=rows:self.selected_row=None
+
+    def activate_row(self,target):
+        return self.tap_xy(0,target)
 
     def trip_spacing(self):
         return 2 if self.view.host.window(self.view.name).h>=23 else 1
@@ -78,7 +81,7 @@ class HikeMenu:
             if not v.regional:rows+=['Visit river overlook','Pack tent' if v.tent else 'Pitch tent at camp',
                                     'Bigfoot story   '+('On' if v.story else 'Off')]
             if not v.party:rows.append('Visit Mt Fremont lookout')
-            rows.append('Light   '+('Day','Dusk','Night','12-minute cycle')[v.time_mode])
+            rows.append('Light   '+TIMES[v.time_mode])
             if not v.regional:rows.append('Visit trout pool')
             rows.append('Back')
             if self.trip_spacing()==2:return tuple(line for row in rows for line in ('',row))

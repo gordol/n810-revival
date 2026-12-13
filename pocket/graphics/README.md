@@ -82,18 +82,36 @@ Keep these local dependencies and generated audio outside source and release arc
 
 Talk to a pedestrian, finish the greeting and visit them again. **Weather**
 can recall a change since your last meeting. **Plans** can bring up a
-commute, a wreck or a tow truck. These are short, rule-based conversations.
-The bundled voices cover both games, stories and core topics. A speech
-helper adds more personal greetings, opinions, plans and local memories.
-The helper reads authored lines. There is no language model generating
-dialogue. Nearby pairs take a break for two game minutes after an exchange
-and avoid the last four ambient topics.
+commute, a wreck or a tow truck. Bundled recordings cover the games,
+stories and core topics. A speech helper adds more personal greetings,
+opinions, plans and local memories.
+
+For generated replies, install llama.cpp (for example, `brew install llama.cpp`
+on macOS) and run `make street-dialogue` once. This also sets up the voice
+pack and downloads the pinned [Qwen2.5 0.5B Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF)
+model (about 490 MB) outside the repository. Restart the game and look for
+**Street voices → Local AI** in Pause. The game runs inference locally on a
+worker for Weather, Plans, Bigfoot, follow-ups and nearby pedestrian replies.
+**Tell me more** uses the last generated line in this conversation. The
+model has no control over missions, incident reports or money. Missing or
+slow helpers and unusable responses fall back to scripted speech.
+Nearby pairs pause for two game minutes after an exchange.
+
+Set `POCKET_LLAMA` to a compatible llama.cpp completion executable or
+`POCKET_DIALOGUE_MODEL` to an alternative ChatML GGUF file. Set
+`POCKET_DIALOGUE_MODEL=off` to keep speech without local generation.
 
 Nearby pedestrians on foot can see incidents in front of them on their
 level within 18 m. When a witness finishes speaking, listeners within 7 m
 can remember it as hearsay. Walls block both checks. Reports stay within
 120 m, expire after three minutes of game time and clear on world changes.
 Only pedestrians simulated near the player take part.
+
+Open **Counter** in a participating shop to choose a delivery. Offers show
+the destination, distance and pay ($8, $13 or $20 for longer runs). Follow
+the bearing and gold marker, then enter the destination and choose
+**Counter → Hand over order**. You can cancel at another counter. Cash and
+the active job last for the current game.
 
 A successful delivery counts at its destination. New jobs favor less
 frequently served shops within 50 m of the shortest available trip. A
@@ -149,7 +167,10 @@ to reclaim space. This leaves acquaintance and shop history intact.
 
 ### Scene lighting
 
-In Rainier Walk, **Explore → Scene lighting** controls the 3D view.
+In Rainier Walk, press **Esc** or open **Pause**. Set **Time of day** to
+**Night**, **Scene lighting** to **High** and **Season** to **Winter** for
+holiday lights where available. Use **Weather** for snow, rain or fog.
+These controls also appear when exploring on foot.
 **Auto** lowers the render size in steps when frames stay slow and restores it
 after sustained headroom. While driving, one quick frame offsets one slow
 frame so occasional spikes leave quality alone. Sustained overload can drop to

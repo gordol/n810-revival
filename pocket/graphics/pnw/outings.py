@@ -2,7 +2,7 @@
 from array import array
 from dataclasses import dataclass
 from functools import lru_cache
-from pnw.weather import SEASONS,WEATHER
+from pnw.weather import SEASONS,WEATHER,TIMES
 from pnw.units import mph, feet, road_distance
 import math
 from collections import deque
@@ -567,6 +567,7 @@ class StreetRide:
         self.drag=(0.,0.)
         self.menu=False
         self.patrol=None
+        self.patrol_motion=None
         if self.kind=='sports-car' and not planned and not self.assist and not self.scenic:
             # A fictional encounter at the start of the southbound freeway.
             freeway=next(points for _,kind,points,_,_ in tacoma_corridor() if kind=='freeway')
@@ -595,8 +596,28 @@ class StreetRide:
         self.tracks.clear()
         self.pursuit='reported'
 
+    def patrol_body(self,previous,dt,height,reach):
+        if not self.patrol or math.dist(self.patrol,(self.x,self.z))>reach:return None
+        if self.patrol_motion:return self.patrol_motion
+        from pnw.vehicle_impact import Body
+        px,pz=self.patrol
+        vx,vz=(0.,0.)
+        if previous and dt and math.dist(previous,self.patrol)<=34*dt:
+            vx,vz=(px-previous[0])/dt,(pz-previous[1])/dt
+        return Body(px,pz,self.patrol_heading,vx,vz,0.,1800.,2.33,.98,elevation=height(px,pz))
+
     def advance_patrol(self,dt):
         if self.patrol is None:return
+        if self.patrol_motion:
+            body=self.patrol_motion
+            body.coast(dt)
+            self.patrol=(body.x,body.z)
+            self.patrol_heading=body.heading
+            if math.hypot(body.vx,body.vz)<.1:
+                self.patrol_motion=None
+                self.tracks.clear()
+                self.pursuit='Clear'
+            return
         x,z=self.patrol
         gap=math.hypot(self.x-x,self.z-z)
         if self.pursuit=='reported':
@@ -1243,12 +1264,17 @@ class PauseMenu:
             return ('Resume','Back')
         if self.page=='Flight guide':
             return ('Next page','Back')
-        sky=('Weather: '+WEATHER[getattr(self.view,'weather',0)],'Season: '+SEASONS[getattr(self.view,'season',0)])
         context=getattr(self.view,'app_context',None)
-        if context and 'lighting-quality' in context.preferences:
-            sky+=('Scene lighting: '+context.preferences['lighting-quality'],)
+        quality=getattr(self.view,'lighting_quality','Auto')
+        if context:quality=context.preferences.get('lighting-quality',quality)
+        sky=('Time of day: '+TIMES[getattr(self.view,'time_mode',0)],
+             'Scene lighting: '+quality,'Weather: '+WEATHER[getattr(self.view,'weather',0)],
+             'Season: '+SEASONS[getattr(self.view,'season',0)])
         if getattr(self.view,'street',None) and self.view.on_city_foot():
-            sky+=('Street voices: '+('On' if self.view.street.enabled else 'Off'),)
+            street=self.view.street
+            mode='Off' if not street.enabled else ('Local AI' if street.narrator and street.dialogue.binary else 'On')
+            sky+=('Street voices: '+mode,)
+            if not getattr(self.view,'can_equip_winter_gear',lambda:False)():return ('Resume',*sky,'Controller')
         if getattr(self.view,'road',None):return ('Resume','Driving controls','Places',*sky,'Vehicle damage: '+('On' if self.view.vehicle_damage else 'Off'),'Controller')
         flight=self.view.outing in AIRCRAFT and self.view.glider
         rows=('Resume','Controller','Flight controls','Flight guide')
@@ -1270,12 +1296,14 @@ class PauseMenu:
             elif self.page=='Search results':title=self.search_message or self.page
             elif self.page=='Choose route' and not self.choices:title='No mapped driving route'
         ink.label(1,.4,title,0xF6EFCE)
-        for i,label in enumerate(self.rows()):
-            y=2+i*2
+        rows=self.rows()
+        self.spacing=min(2.,(height-2)/len(rows))
+        for i,label in enumerate(rows):
+            y=2+i*self.spacing
             if i==self.selected:
-                ink.fill((.5,y,panel-1,1.9),0x3E6159FF)
-                ink.fill((.5,y,.3,1.9),0xF0CC78FF)
-            ink.label(1.6,y+.42,label[:panel-2],0xFFF6DA)
+                ink.fill((.5,y,panel-1,self.spacing-.1),0x3E6159FF)
+                ink.fill((.5,y,.3,self.spacing-.1),0xF0CC78FF)
+            ink.label(1.6,y+(self.spacing-1)/2,label[:panel-2],0xFFF6DA)
         hints=(('Left stick: roll / pitch','Right stick: look','A/D or LB/RB: rudder'),
                ('LT / RT: throttle','D-pad down/up: flaps out/in','D-pad left/right: glance'),
                ('A: takeoff / approach','X: waypoint   Y: cruise','Stall: nose down, add power'))
@@ -1298,7 +1326,7 @@ class PauseMenu:
             if y+i<height:ink.label(1,y+i,line[:panel-1],0xC3D2CA)
 
     def tap_xy(self,x,y):
-        index=(int(y)-2)//2
+        index=math.floor((y-2)/getattr(self,"spacing",2))
         panel=64 if self.page in ('Find destination','Search results','Planning route','Choose route') else 36
         if 0<=x<panel and 0<=index<len(self.rows()):
             self.selected=index
@@ -1414,10 +1442,14 @@ class PauseMenu:
         elif label.startswith('Vehicle damage:'):
             self.view.vehicle_damage=not self.view.vehicle_damage
         elif label.startswith('Scene lighting:'):
-            context=self.view.app_context
+            context=getattr(self.view,'app_context',None)
             choices=('Auto','Low','High')
-            value=choices[(choices.index(context.preferences['lighting-quality'])+direction)%len(choices)]
-            context.registry.set_setting(context.identifier,'lighting-quality',value)
+            value=choices[(choices.index(label.split(': ')[1])+direction)%len(choices)]
+            if context and 'lighting-quality' in context.preferences:
+                context.registry.set_setting(context.identifier,'lighting-quality',value)
+            else:self.view.lighting_quality=value
+        elif label.startswith('Time of day:'):
+            self.view.time_mode=(getattr(self.view,'time_mode',0)+direction)%len(TIMES)
         elif label.startswith('Weather:'):
             self.view.weather=(self.view.weather+direction)%len(WEATHER)
         elif label.startswith('Season:'):
@@ -1493,7 +1525,8 @@ class PauseMenu:
         if button in (11,12):
             self.selected=(self.selected+(1 if button==12 else -1))%len(self.rows())
         elif button==0:self.activate()
-        elif button in (13,14) and self.page in ('Controller','Flight controls') and self.selected<2:
+        elif button in (13,14) and ((self.page in ('Controller','Flight controls') and self.selected<2)
+                or self.rows()[self.selected].startswith(('Scene lighting:', 'Weather:', 'Season:', 'Time of day:'))):
             self.activate(1 if button==14 else -1)
         elif button==14:self.activate()
         elif button==13:self.button(1)

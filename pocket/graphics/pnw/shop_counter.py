@@ -1,14 +1,17 @@
 """Counter menus and a single active local delivery for the current game."""
 import math
 from pnw.hiking import HikeMenu
+from pnw.river_overlay import hit
 
 MENUS={'cafe':(('Coffee',3),('Pastry',4)), 'restaurant':(('Lunch special',12),('Soup and bread',7)),
        'bakery':(('Fresh bread',5),('Pastry',4)), 'bar':(('Fish and chips',12),('Ginger beer',4)),
-       'brewery':(('Pretzel',5),('Ginger beer',4)), 'market':(('Fruit',2),('Sandwich',6)),
+       'brewery':(('Pretzel',5),('Ginger beer',4)), 'market':(('Fresh fruit',2),('Deli sandwich',6),('Trail mix',3)),
+       'fuel':(('Travel mug refill',2),('Trail mix',3)), 'travel_center':(('Hot coffee',2),('Breakfast wrap',6)),
        'cinema':(('Popcorn',4),)}
 
 
-ERRANDS={'post_office':'a parcel','hardware':'tools','garden':'seedlings',
+ERRANDS={'market':'groceries','fuel':'a supply box','travel_center':'a parcel',
+         'bakery':'fresh bread','cafe':'lunch','post_office':'a parcel','hardware':'tools','garden':'seedlings',
          'library':'a book','retail':'a package','laundry':'clean laundry'}
 
 
@@ -28,34 +31,77 @@ def menu_for(room):
 class CounterMenu(HikeMenu):
     def __init__(self,view,room):
         super().__init__(view)
+        self.boxes=[]
         self.room=room
         self.items={f'{item}  ${price}':(item,price) for item,price in menu_for(room)}
         cargo=ERRANDS.get(room.kind,'lunch' if self.items else None)
-        self.offer=None
-        # Rotate work among nearby shops. Prefer an unserved door only
-        # within a short walk of the closest available destination.
+        self.offers={}
+        self.cargo=cargo
         street=getattr(view,'street',None)
+        # One job per distance band. Keep the closest short job and rotate
+        # among nearby doors as the player completes deliveries.
         options=[(math.hypot(d.x-room.x,d.z-room.z),d) for d in view.neighborhood.doors]
-        nearest=min((dist for dist,_ in options if 18<dist<400),default=400)
-        self.destination=min(((dist,d) for dist,d in options if 18<dist<400 and dist<=nearest+50),
-                             key=lambda pair:(street.memory.deliveries(pair[1]) if street else 0,pair[0]),
-                             default=(0,None))[1]
-
-        if cargo and self.destination:self.offer=f'Deliver {cargo} to {self.destination.name} (+$8)'
+        for low,high,pay in ((18,100,8),(100,220,13),(220,400,20)):
+            band=[(dist,d) for dist,d in options if low<dist<=high]
+            if not cargo or not band:continue
+            nearest=min(dist for dist,_ in band)
+            dist,d=min(((dist,d) for dist,d in band if dist<=nearest+50),
+                       key=lambda pair:(street.memory.deliveries(pair[1]) if street else 0,pair[0]))
+            self.offers[f'Deliver {cargo} to {d.name} (+${pay})']=d,round(dist),pay
+        self.offer=next(iter(self.offers),None)
+        self.destination=self.offers[self.offer][0] if self.offer else None
 
     def lines(self,width):
         v=self.view
         rows=[f'{self.room.name} · ${v.wallet}',*self.items]
         if v.food_order:
             target=v.food_order
-            rows.append('Hand over order' if (self.room.x,self.room.z)==target[1:] else f'Deliver to {target[0]}')
-        elif self.offer:rows.append(self.offer)
+            if (self.room.x,self.room.z)==target[1:]:rows.insert(1,'Hand over order')
+            else:rows.append('Cancel delivery')
+        else:rows.extend(self.offers)
         return (*rows,'Back')
 
+    def draw(self,ink,width,height):
+        rows=self.lines(width)
+        panel=min(width-2,48)
+        top=1
+        step=min(2.6,(height-6)/(len(rows)-1))
+        left=1
+        ink.fill((left,top,panel,4+step*(len(rows)-1)),0x122024F5)
+        ink.fill((left,top,panel,.16),0xF0CC78FF)
+        cash=f'${self.view.wallet}'
+        ink.label(left+1,top+.6,self.room.name[:panel-len(cash)-3],0xFFF6DA)
+        ink.label(left+panel-len(cash)-1,top+.6,cash,0xA7E3C0)
+        target=self.view.food_order
+        if target:
+            note='Order for '+target[0]
+        elif self.offer:note=f'Paid work   Deliver {self.cargo}'
+        else:note='Menu'
+        ink.label(left+1,top+2.1,note[:panel-2],0xFFD15A)
+        self.boxes=[]
+        for i,label in enumerate(rows[1:],1):
+            y=top+3.7+(i-1)*step
+            box=left+.5,y,panel-1,step-.1
+            self.boxes.append(box)
+            selected=i==(self.selected_row or 1)
+            ink.fill(box,0x3E6159FF if selected else 0x20352FFF)
+            if selected:ink.fill((box[0],y,.3,step-.1),0xF0CC78FF)
+            if label in self.offers:
+                dest,metres,pay=self.offers[label]
+                label=f'+${pay:<2}  {metres:>3} m   {dest.name}'
+            if label=='Hand over order':label+=f'   +${self.view.delivery_pay}'
+            ink.label(left+1.5,y+(step-1)/2,label[:panel-3],0xFFF6DA)
+
     def tap_xy(self,x,y):
+        if not self.boxes:return self.activate_row(int(y))
+        for i,box in enumerate(self.boxes,1):
+            if hit(box,x+.5,y+.5):return self.activate_row(i)
+        return True
+
+    def activate_row(self,index):
         rows=self.lines(80)
-        if not 0<=int(y)<len(rows):return True
-        label=rows[int(y)];v=self.view
+        if not 0<index<len(rows):return True
+        label=rows[index];v=self.view
         if label in self.items:
             meal,price=self.items[label]
             if v.wallet<price:message='Insufficient funds'
@@ -63,15 +109,39 @@ class CounterMenu(HikeMenu):
                 v.wallet-=price
                 v.stamina=1.
                 message=f'Enjoyed {meal.lower()} · ${v.wallet} left'
+        elif label=='Cancel delivery' and v.food_order:
+            v.food_order=None
+            message='Delivery cancelled'
         elif label=='Hand over order' and v.food_order:
-            v.wallet+=8;v.food_order=None
+            v.wallet+=v.delivery_pay;v.food_order=None
             if getattr(v,'street',None):v.street.delivered(self.room)
-            message=f'Delivered · earned $8 · balance ${v.wallet}'
-        elif label==self.offer and not v.food_order:
-            d=self.destination
+            message=f'Delivered · earned ${v.delivery_pay} · balance ${v.wallet}'
+        elif label in self.offers and not v.food_order:
+            d,_,v.delivery_pay=self.offers[label]
             v.food_order=d.name,d.x,d.z
-            message=f'Delivery for {d.name}'
+            message='Go to the marked entrance and use Counter'
         else:return label!='Back'
         v.photo_hint=message;v.hint_until=v.age+4;v.pixel_dirty=True
         v.notebook=None
         return False
+
+def delivery_guide(order,x,z,yaw,room=None,driving=False):
+    name,u,v=order
+    distance=math.hypot(u-x,v-z)
+    if room and (room.x,room.z)==(u,v):action='Counter > Hand over order'
+    elif driving and distance<15:action='Park and exit to deliver'
+    elif distance<3:action='Enter the shop and use Counter'
+    else:
+        relative=math.atan2(u-x,v-z)-yaw
+        bearing=('Ahead','Ahead right','Right','Back right','Behind','Back left','Left','Ahead left')
+        action=f'{bearing[round(relative/(math.pi/4))%8]}  {distance:.0f} m'
+    return name,action
+
+
+def draw_delivery(ink,order,pay,x,z,yaw,room,driving,width):
+    name,action=delivery_guide(order,x,z,yaw,room,driving)
+    size=min(width-16,max(len(name)+8,len(action)+2,24))
+    ink.fill((.5,7.4,size,2.9),0x122024ED)
+    ink.fill((.5,7.4,.3,2.9),0xF0CC78FF)
+    ink.label(1.5,7.65,(f'+${pay}  '+name)[:size-2],0xFFD15A)
+    ink.label(1.5,8.9,action[:size-2],0xFFF6DA)

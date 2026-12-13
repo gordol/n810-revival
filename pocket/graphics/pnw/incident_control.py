@@ -163,6 +163,10 @@ class PoliceControl:
                   any(abs(p-self.at)<35 for p in closures.get((self.route,self.lane),()))):
                 self.last_demand=age
         if self.route is None:return
+        if getattr(self.cruiser,'displaced',False):
+            car=self.cruiser
+            car.coast(dt)
+            if lane_height:car.elevation=lane_height(car.x,car.z,car.heading,car.deck)
         blocked=any(abs(station-self.at)<35. for station in closures.get((self.route,self.lane),()))
         if self.reverse and not self.borrowers and not blocked:
             # A queue at a busy junction can clear in its own lane. Holding
@@ -226,7 +230,7 @@ class PoliceControl:
         if self.shoulder:self.shoulder_walls=tuple(walls)
 
     def position_cruiser(self,traffic,height):
-        if self.route is None:return
+        if self.route is None or getattr(self.cruiser,"displaced",False):return
         from pnw.vehicle_impact import Body
         x,z,h,lanes,deck=sample(traffic.network[self.route],self.car_at)
         y=height(x,z,h,deck) if height else 0.

@@ -35,6 +35,8 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
            1 if 1945<=year<=1975 else 2 if year>=1990 else seed%3)
     if not year and not tags.get('home') and length/(2*half)>2.1 and height<=8:
         style=1
+    multi=tags.get('use') in ('apartments','residential','terrace','townhouse')
+    if not shape and multi:shape='hipped' if height<10 else 'flat'
     if not shape and style==2 and seed%5==0:shape='skillion'
     form=RoofForm(points,shape,base+height,height,(.56,.29,.43)[style])
     eave=form.eave
@@ -92,10 +94,17 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                 panel(center-.53,center+.53,-.85,-.38,.07,(.24,.31,.33))
             elif exposure>.46 and i%2==0:
                 panel(center-.26,center+.26,-.33,-.17,.04,(.25,.27,.25))
-            if top((x,z))-floor>5.25:
-                panel(center-.72,center+.72,3.35,4.62,.05,trim)
-                panel(center-.62,center+.62,3.46,4.51,.08,(.26,.37,.41))
-            if p==a and i==bays//2:
+            for story in range(1,5 if multi else 2):
+                sill=3.35+3*(story-1)
+                if top((x,z))-floor<sill+1.9:break
+                panel(center-.72,center+.72,sill,sill+1.27,.05,trim)
+                lit=.296 if (seed+i*7+story)%5<2 else 0.
+                panel(center-.62,center+.62,sill+.11,sill+1.16,.08,(.26,.37,.41),lit)
+                if multi and i%2==0:
+                    panel(center-.95,center+.95,sill-.25,sill-.08,.5,trim)
+                    for offset in (.12,.46):
+                        panel(center-.95,center+.95,sill+offset,sill+offset+.05,.5,trim)
+            if p==a and (i==bays//2 or multi and bays>4 and i in (0,bays-1)):
                 panel(center-.61,center+.61,0,2.2,.045,trim)
                 panel(center-.5,center+.5,0,2.1,.08,(.30,.20,.15))
                 # A small covered stoop gives timber houses a sheltered entrance.
