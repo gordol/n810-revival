@@ -415,6 +415,6 @@ def survey_image(key,width):
             w,h=IMAGE_SIZE
             box=(w*(.5+left/(240*spacing)),h*(.5+bottom/(288*spacing)),
                  w*(.5+(left+width)/(240*spacing)),h*(.5+(bottom+width)/(288*spacing)))
-            rgb=im.transform((pixels,pixels),Image.Transform.EXTENT,box,Image.Resampling.BILINEAR).tobytes()
+            rgb=im.transform((pixels,pixels),Image.Transform.EXTENT,box,Image.Resampling.BILINEAR,fillcolor=(83,99,67)).tobytes()
     from pnw.seattle_places import survey_pavement
     return survey_pavement(rgb,pixels,left,bottom,width)

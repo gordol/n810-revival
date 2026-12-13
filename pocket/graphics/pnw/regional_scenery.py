@@ -873,6 +873,8 @@ class Neighborhood:
         mesh=array('f')
         face=mesh_writer(mesh)
         regional_landmarks(x,z,(cx,cz),field,ground,face,mesh,bridges)
+        from pnw.terrain_seams import join
+        join(ground,x,z,face)
         nearby=self.flight_detail
         regional_bridges(bridges,cells,nearby,ground,face,True)
         self.render_tiles=tiles

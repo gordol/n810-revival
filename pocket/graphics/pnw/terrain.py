@@ -522,23 +522,9 @@ def draw_map_patch(folder):
         if len(points)>=4:draw.line(points,fill=(64,114,133) if stream else (134,129,113),width=width)
     (folder/'rgb').write_bytes(image.tobytes())
 
-def map_patch(key,field,*,fetch_missing=False):
-    """Paint south-first pixels in the same Sound coordinates as the GPU mesh."""
-    from types import SimpleNamespace
-    import map_geography
-    import map_hydrography
+def relief_colors(heights,x0,z0,width):
     from pnw.elevation import surface
-    x0,z0=(v*PATCH_STEP-PATCH_WIDTH/2 for v in key)
-    bounds=(*patch_corner(x0,z0),*patch_corner(x0+PATCH_WIDTH,z0+PATCH_WIDTH))
-    relief=flight_relief(key,field,local_only=True)
-    if relief is None:
-        try:relief=relief_mesh(key,field)
-        except ValueError:
-            if not fetch_missing:raise
-            relief=flight_relief(key,field)
-            if relief is None:raise ValueError('Outside installed terrain')
-    heights=relief[0]
-    step=PATCH_WIDTH/128
+    step=width/128
     base=bytearray()
     for j in range(129):
         z=z0+j*step
@@ -550,6 +536,40 @@ def map_patch(key,field,*,fetch_missing=False):
             shade=max(.60,min(1.17,.92+.25*slope))
             color=(47,92,107) if y<=0 else (213,220,223) if y>2350 else (135,133,117) if y>1550 else (85,109,84)
             base.extend(min(255,round(c*shade)) for c in color)
+    return base
+
+
+def horizon_patch(key,field,pixels,width):
+    try:return flight_patch(key,field,pixels,width)
+    except (OSError,ValueError,subprocess.SubprocessError):
+        # A missing horizon photograph must not lose a usable elevation
+        # tile outside the regional overview. Never fetch a second source.
+        if width<=PATCH_WIDTH:raise
+        relief=flight_relief(key,field,local_only=True,width=width)
+        if relief is None:raise
+        from PIL import Image
+        x0,z0=(v*PATCH_STEP-width/2 for v in key)
+        colors=relief_colors(relief[0],x0,z0,width)
+        image=Image.frombytes('RGB',(129,129),bytes(colors))
+        return image.resize((512,512),Image.Resampling.BILINEAR).tobytes(),relief
+
+
+def map_patch(key,field,*,fetch_missing=False):
+    """Paint south-first pixels in the same Sound coordinates as the GPU mesh."""
+    from types import SimpleNamespace
+    import map_geography
+    import map_hydrography
+    x0,z0=(v*PATCH_STEP-PATCH_WIDTH/2 for v in key)
+    bounds=(*patch_corner(x0,z0),*patch_corner(x0+PATCH_WIDTH,z0+PATCH_WIDTH))
+    relief=flight_relief(key,field,local_only=True)
+    if relief is None:
+        try:relief=relief_mesh(key,field)
+        except ValueError:
+            if not fetch_missing:raise
+            relief=flight_relief(key,field)
+            if relief is None:raise ValueError('Outside installed terrain')
+    heights=relief[0]
+    base=relief_colors(heights,x0,z0,PATCH_WIDTH)
     def points(coords):
         line=[]
         for lon,lat in coords:
@@ -855,7 +875,7 @@ class FlightHorizon:
                         self.job=Future()
                         self.job.set_result(self.departure_fine[2])
                     else:self.job=self.pool.submit(self.prepare_survey,entry,self.pending_parent,parent,field)
-                else:self.job=self.pool.submit(flight_patch,entry[0],field,2048 if slot>=109 else 1024,entry[1])
+                else:self.job=self.pool.submit(horizon_patch,entry[0],field,2048 if slot>=109 else 1024,entry[1])
                 break
         if not self.job and not self.retry:self.settled=neighborhood
         return removed,patch
