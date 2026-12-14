@@ -1,18 +1,29 @@
 """Seeded residential exteriors on surveyed footprints."""
 import math
 from pnw import building_styles
+from pnw.building_styles import SHAKES,BRICK,ASHLAR,RENDER,PANELS
 from pnw.roof_form import RoofForm
 
 
 # Dedicated material identifies a load-bearing pitched roof to the collision index.
 ROOF_MATERIAL=.001
 SNOW_ROOF_MATERIAL=.292
+LIT_PANE,DARK_PANE=.296,.331
 
 # Cedar, sage, slate blue, cream, deep green, and painted timber finishes.
 SIDING=((.60,.40,.26),(.50,.58,.47),(.38,.48,.56),(.84,.80,.67),
         (.24,.37,.32),(.72,.73,.67),(.56,.32,.29),(.28,.34,.40),
         (.70,.61,.46),(.48,.52,.52),(.75,.77,.72),(.66,.68,.54))
 ROOF=((.25,.27,.27),(.34,.29,.25),(.22,.27,.30),(.36,.35,.32))
+
+
+# Craftsman, ranch and contemporary. Use the same selection in the distant
+# shell and the detailed model. None follows the style's traditional siding.
+STYLE_FINISHES=((None,SHAKES,None,BRICK),(None,BRICK,RENDER,None),(None,PANELS,None,SHAKES))
+TRIM=(((.85,.83,.74),(.81,.72,.53),(.27,.31,.25)),
+      ((.91,.88,.78),(.36,.29,.23),(.74,.76,.72)),
+      ((.22,.24,.24),(.34,.33,.29),(.78,.79,.75)))
+DOORS=((.25,.16,.09),(.44,.11,.08),(.09,.26,.22),(.08,.16,.24),(.60,.34,.09),(.35,.12,.16))
 
 
 def house(points,triangles,ground,face,height,seed,tags,detail):
@@ -55,23 +66,32 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
     palette={'main':(0,6,7,10),'urban':(7,9,10,11),'garden':(1,2,4,8),'courtyard':(0,5,6,9),
              'works':(3,5,7,9)}.get(area,range(len(SIDING)))
     default=building_styles.mapped_color(accent.get('siding')) or SIDING[palette[(seed//7)%len(palette)]]
+    material=tags.get('wall_material')
+    if material:
+        finish=building_styles.CLADDING.get(material)
+        if material=='metal':finish=.283
+        if material=='glass':finish=DARK_PANE
+    else:
+        finish=STYLE_FINISHES[style][(seed//31)%4]
+        if finish==BRICK and not accent.get('siding'):
+            default=building_styles.PALETTES['merchant'][(seed//11)%4]
     siding=building_styles.wall_color(tags,default)
     roof=building_styles.roof_color(tags,ROOF[(seed//47)%len(ROOF)])
-    trim=building_styles.mapped_color(accent.get('trim')) or ((.85,.83,.74) if style!=2 else (.34,.33,.29))
+    trim=building_styles.mapped_color(accent.get('trim')) or TRIM[style][(seed//53)%3]
+    door=DOORS[(seed//17)%len(DOORS)]
+    foundation=ASHLAR if style==0 else PANELS
     for p,q in edges:
         lo=(p[0],min(floor,ground(*p)-1),p[1]);ro=(q[0],min(floor,ground(*q)-1),q[1])
         lt=(p[0],floor,p[1]);rt=(q[0],floor,q[1])
-        face((lo,ro,rt,lo,rt,lt),(.50,.49,.45),0.)
+        face((lo,ro,rt,lo,rt,lt),(.50,.49,.45),foundation)
     for l,r in edges:
-        material=.284
-        if style==2:material=.285 if abs(r[0]-l[0])>=abs(r[1]-l[1]) else .286
-        if tags.get('wall_material') in ('brick','concrete','stone','stucco','plaster'):material=0.
-        elif tags.get('wall_material')=='metal':material=.283
+        cladding=finish or .284
+        if style==2 and not finish:cladding=.285 if abs(r[0]-l[0])>=abs(r[1]-l[1]) else .286
         chain=form.edge(l,r)
         for p,q in zip(chain,chain[1:]):
             lo=(p[0],floor,p[1]);ro=(q[0],floor,q[1])
             lt=(p[0],top(p),p[1]);rt=(q[0],top(q),q[1])
-            face((lo,ro,rt,lo,rt,lt),siding,material)
+            face((lo,ro,rt,lo,rt,lt),siding,cladding)
     form.surface(triangles,face,roof,ROOF_MATERIAL)
     if not detail:return
     winding=1 if sum(p[0]*q[1]-p[1]*q[0] for p,q in edges)>0 else -1
@@ -108,26 +128,28 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                 panel(center-.26,center+.26,-.33,-.17,.04,(.25,.27,.25))
             for story in range(1,5 if multi else 2):
                 sill=3.35+3*(story-1)
-                if top((x,z))-floor<sill+1.9:break
-                panel(center-.72,center+.72,sill,sill+1.27,.05,trim)
-                lit=.296 if (seed+i*7+story)%5<2 else 0.
-                panel(center-.62,center+.62,sill+.11,sill+1.16,.08,(.26,.37,.41),lit)
+                # Fit under both corners of a sloping roof, including low half-stories.
+                lintel=min(top((x+t*ux,z+t*uz)) for t in (-.72,.72))-floor-.24
+                head=min(sill+1.27,lintel)
+                if head-sill<.76:break
+                panel(center-.72,center+.72,sill,head,.05,trim)
+                lit=LIT_PANE if (seed+i*7+story)%5<2 else DARK_PANE
+                panel(center-.62,center+.62,sill+.11,head-.11,.08,(.26,.37,.41),lit)
                 if multi and i%2==0:
                     panel(center-.95,center+.95,sill-.25,sill-.08,.5,trim)
                     for offset in (.12,.46):
                         panel(center-.95,center+.95,sill+offset,sill+offset+.05,.5,trim)
             if p==a and (i==bays//2 or multi and bays>4 and i in (0,bays-1)):
                 panel(center-.61,center+.61,0,2.2,.045,trim)
-                door=((.25,.16,.09),(.44,.11,.08),(.09,.26,.22),(.08,.16,.24))[(seed//17)%4]
                 panel(center-.5,center+.5,0,2.1,.08,door)
-                panel(center-.32,center+.32,1.38,1.91,.10,(.32,.43,.47),.296)
+                panel(center-.32,center+.32,1.38,1.91,.10,(.32,.43,.47),LIT_PANE)
                 panel(center+.32,center+.38,.91,1.02,.12,(.83,.64,.33))
                 # A small covered stoop gives timber houses a sheltered entrance.
                 # Keep the porch and posts within the width of their host wall.
                 outer=.95 if span<6 else 1.35
                 outer=min(outer*(1.30 if style==0 else 1.)*(1+.25*detached),center-.2,span-center-.2)
                 for side in (-outer,outer):
-                    panel(center+side-.06,center+side+.06,0,2.3,.9,(.76,.73,.64))
+                    panel(center+side-.06,center+side+.06,0,2.3,.9,trim)
                 def canopy(t,depth,h):
                     x,z=p[0]+t*ux,p[1]+t*uz
                     return x+winding*uz*depth,floor+h,z-winding*ux*depth
@@ -145,21 +167,31 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                     l=canopy(center+side,.02,2.32);r=canopy(center+side,1.08,2.32)
                     m=canopy(center,.02,2.90);n=canopy(center,1.08,2.90)
                     face((l,r,n,l,n,m),roof,ROOF_MATERIAL)
+                    # Fascia and tie beam outline the porch against matching siding.
+                    low=canopy(center+side,1.10,2.21)
+                    high=canopy(center,1.10,2.79)
+                    face((r,n,high,r,high,low),trim,0.)
+                panel(center-outer-.14,center+outer+.14,2.21,2.32,1.10,trim)
                 face((canopy(center-outer-.14,1.08,2.32),canopy(center+outer+.14,1.08,2.32),
-                      canopy(center,1.08,2.90)),siding,0.)
+                      canopy(center,1.08,2.90)),siding,finish or .284)
             else:
-                panel(center-.77,center+.77,.85,2.05,.05,trim)
-                # Stable occupancy, including dark rooms between lit windows.
-                pane=.296 if (seed+3*i)%5<2 else 0.
-                panel(center-.68,center+.68,.94,1.96,.08,(.26,.37,.41),pane)
-                panel(center-.035,center+.035,.94,1.96,.10,trim)
+                # Tall divided lights, wide picture windows, or a lower sill.
+                width,sill,head=((.68,.82,2.12),(.99,.98,1.98),(.84,.61,2.13))[style]
+                width=min(width,span/bays*.5-.17)
+                panel(center-width-.09,center+width+.09,sill-.09,head+.09,.05,trim)
+                pane=LIT_PANE if (seed+3*i)%5<2 else DARK_PANE
+                panel(center-width,center+width,sill,head,.08,(.26,.37,.41),pane)
+                if style==0:panel(center-width,center+width,head-.37,head-.31,.10,trim)
+                else:
+                    bar=center+width*(.42 if style==1 else -.34)
+                    panel(bar-.035,bar+.035,sill,head,.10,trim)
                 if span/bays>2.05 and style==0:
                     for sign in (-1,1):
                         at=center+sign*.85
-                        panel(at-.11,at+.11,.87,2.02,.12,(.17,.26,.23))
+                        panel(at-.11,at+.11,sill-.06,head+.06,.12,door)
                 elif (style==1 and seed%2) or (seed+17*i)%100<65*garden or accent.get('planters'):
-                    panel(center-.76,center+.76,.78,.94,.23,(.44,.24,.14))
-                    panel(center-.70,center+.70,.94,1.04,.21,(.35,.47,.19))
+                    panel(center-width-.08,center+width+.08,sill-.16,sill,.23,(.44,.24,.14))
+                    panel(center-width,center+width,sill,sill+.10,.21,(.35,.47,.19))
 
 
 def front_yard(points,seed,ground,face,blocked,site):

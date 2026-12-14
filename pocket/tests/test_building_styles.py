@@ -12,7 +12,8 @@ pocket=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(pocket/'tools'),str(pocket/'graphics'),str(pocket/'shell')]
 from bake_region import build
 from pnw import building_styles as styles
-from pnw.regional_scenery import building_shell
+from pnw.homes import house
+from pnw.regional_scenery import building_shell,roof_faces
 from pnw.terrain import location
 from pnw.vehicle_impact import StreetObstacles
 
@@ -43,6 +44,51 @@ class BuildingStyleTests(unittest.TestCase):
         self.assertEqual(styles.wall_color(tags,(1,1,1)),(0,0,128/255))
         self.assertEqual(styles.roof_color(tags,(1,1,1)),styles.ROOFS['slate'])
         self.assertEqual(styles.wall_material(tags,'merchant',8,(0,0),(0,8)),.313)
+
+    def test_surveyed_finishes_override_inferred_exteriors(self):
+        ring=[(0,0),(14,0),(14,8),(0,8)]
+        for material in ('brick','stone','wood_shingles','stucco','concrete'):
+            solid=styles.CLADDING[material]
+            for use in ('house','commercial','industrial','warehouse'):
+                with self.subTest(material=material,use=use):
+                    tags={'osm':'way/52','use':use,'wall_color':'#123456',
+                          'wall_material':material,'roof_color':'#654321'}
+                    faces=[]
+                    kind='house' if use=='house' else 'building'
+                    building_shell(kind,8,70,40,ring,lambda *_:0,lambda *f:faces.append(f),tags)
+                    walls=[m for _,color,m in faces if color==styles.mapped_color('#123456')]
+                    expected=styles.GLAZED[solid] if use=='commercial' else solid
+                    self.assertGreaterEqual(len(walls),len(ring))
+                    self.assertEqual(set(walls),{expected})
+                    self.assertIn(styles.mapped_color('#654321'),[color for _,color,_ in faces])
+
+    def test_same_home_keeps_its_shell_when_detail_loads(self):
+        ring=[(0,0),(12,0),(12,8),(0,8)]
+        finishes=set()
+        roofs=set()
+        for index in range(32):
+            tags={'osm':f'way/{index}','home':'house','year':'1964'}
+            coarse=[]
+            building_shell('house',6.3,60,40,ring,lambda *_:0,lambda *f:coarse.append(f),tags)
+            detailed=[]
+            house(ring,roof_faces(ring),lambda *_:0,lambda *f:detailed.append(f),6.3,
+                  styles.feature_seed(tags,0),tags,True)
+            self.assertEqual(coarse,detailed[:len(coarse)])
+            finishes.add(coarse[4][2])
+            roofs.add(coarse[-1][1])
+            # The low upper floor has space for shorter windows below the eaves.
+            self.assertTrue(any(vs[0][1]>3 and color==(.26,.37,.41)
+                                for vs,color,_ in detailed))
+        self.assertGreaterEqual(len(finishes),3)
+        self.assertGreaterEqual(len(roofs),3)
+
+    def test_commercial_bays_vary_without_overriding_the_construction_era(self):
+        tags={'use':'office'}
+        def variants(style):
+            return {styles.wall_material(tags,style,12,(0,0),(12,0),seed) for seed in range(120)}
+        self.assertEqual(len(variants('plain')),4)
+        self.assertEqual(variants('ribbon'),{.312})
+        self.assertEqual(variants('curtain_wall'),{.229})
 
     def test_trim_has_no_extra_footprint_and_keeps_the_door_lintel_clear(self):
         faces=[]

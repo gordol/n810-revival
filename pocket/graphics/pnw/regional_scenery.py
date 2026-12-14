@@ -318,7 +318,7 @@ def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True):
         house(ring,roof_faces(ring),ground,face,h,style_seed,tags,False)
         return
     triangles=roof_faces(ring) if solid_roof else ()
-    if tags.get('use')=='industrial':
+    if tags.get('use') in ('industrial','warehouse'):
         warehouse(ring,triangles,ground,face,h,form_seed,tags,False)
         return
     top=ground(cx/10,cz/10)+h
@@ -328,11 +328,11 @@ def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True):
     tone=building_styles.finish(tags,style,cx/10,cz/10,h,style_seed)
     building_styles.sunshades(ring,cx/10,cz/10,top,h,face,tags)
     if solid_roof and not form:building_styles.skyline(ring,top,h,form_seed,face)
-    roof_color=building_styles.roof_color(tags,(.42,.43,.42))
+    roof_color=building_styles.commercial_roof(tags,style_seed)
     for a,b in zip(ring,ring[1:]+ring[:1]):
         lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
         roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
-        material=building_styles.wall_material(tags,style,h,a,b)
+        material=building_styles.wall_material(tags,style,h,a,b,style_seed)
         face((lo,hi,roof_b,lo,roof_b,roof_a),tone,0. if kind=='house' else material)
     if form:
         roof_cap(form,ring,triangles,face,tone,roof_color,ROOF_MATERIAL)
@@ -1444,7 +1444,7 @@ class Neighborhood:
                 continue
             from pnw.building_exteriors import warehouse
             tags=metadata[0] if metadata else {}
-            if tags.get('use')=='industrial' and not doors:
+            if tags.get('use') in ('industrial','warehouse') and not doors:
                 warehouse(points,roof_faces(points) if roof else (),ground,face,height,form_seed,tags,
                           not airborne and math.hypot(px-x,pz-z)<400)
                 continue
@@ -1497,7 +1497,7 @@ class Neighborhood:
                         for polygon in pavement_faces(piece,field,patches):
                             vs=[(u,ground(u,v)+.122,v) for u,v in polygon]
                             for i in range(1,len(vs)-1):face((vs[0],vs[i],vs[i+1]),(.67,.65,.60),.260)
-                material=building_styles.wall_material(tags,style,height,a,b)
+                material=building_styles.wall_material(tags,style,height,a,b,style_seed)
                 if self.room and doors and self.room in doors and self.room.edge==(a,b):
                     length=math.dist(a,b)
                     t=self.room.along
@@ -1532,7 +1532,7 @@ class Neighborhood:
                     ladder=escape(points,ground,top,face)
                     if ladder:self.escapes.append(ladder)
                 triangles=roof_faces(points)
-                color=building_styles.roof_color(tags,(.42,.43,.42))
+                color=building_styles.commercial_roof(tags,style_seed)
                 if form:
                     roof_cap(form,points,triangles,face,tone,color,ROOF_MATERIAL)
                 else:

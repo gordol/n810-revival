@@ -108,16 +108,40 @@ def wall_face(a,b,high_a,high_b,color,material,courses,face):
     face((a,b,high_b,a,high_b,high_a),color,material)
 
 
-def wall_material(tags,style,height,a,b):
+# Solid walls have modeled windows. The second group uses the same cladding
+# with window bays in the shader. Keep these in sync with rainier_scene.h.
+SHAKES,BRICK,ASHLAR,RENDER,PANELS=.321,.322,.323,.324,.325
+CLADDING={'shingles':SHAKES,'wood_shingles':SHAKES,'brick':BRICK,'stone':ASHLAR,
+          'stucco':RENDER,'plaster':RENDER,'concrete':PANELS,'concrete_plates':PANELS}
+GLAZED={SHAKES:.326,BRICK:.327,ASHLAR:.328,RENDER:.329,PANELS:.330}
+
+
+def commercial_roof(tags,seed):
+    colors=((.42,.43,.42),(.31,.34,.35),(.51,.49,.44),(.37,.38,.34),(.56,.57,.55))
+    return roof_color(tags,colors[(seed//47)%len(colors)])
+
+
+def wall_material(tags,style,height,a,b,seed=0):
     material=tags.get('wall_material')
     if style=='ribbon' and not material:return .312
     if material=='glass' or style=='curtain_wall':return .229 if abs(b[0]-a[0])>=abs(b[1]-a[1]) else .227
     if material in ('wood','timber'):return .313
     if material=='metal' or (not material and tags.get('use')=='industrial'):return .283
+    if material in CLADDING:
+        # Retain the distinctive arched and loft openings on historic masonry.
+        if style=='civic' and material=='stone':return .316
+        if material=='brick' and style in ('loft','walkup','warehouse_row'):
+            return {'loft':.317,'walkup':.315,'warehouse_row':.310}[style]
+        return GLAZED[CLADDING[material]]
+    if not material and 4.5<=height<=26:
+        variant=(seed//29)%4
+        if style=='retail':return (.311,.330,.329,.311)[variant]
+        if style=='plain' and tags.get('use') in ('office','commercial','mixed_use'):
+            return (.330,.328,.312,.329)[variant]
+        if style=='plain' and not tags.get('use') and variant:return (.329,.327,.328)[variant-1]
     if style=='walkup':return .315
     if style=='civic':return .316
     if style=='loft':return .317
-    if material in ('concrete','stone','plaster','stucco'):return .314
     if style=='warehouse_row':return .310
     if style=='retail' and material!='brick':return .311
     if style=='alpine' and material!='brick':return .314

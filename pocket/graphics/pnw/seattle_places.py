@@ -2523,9 +2523,10 @@ def buildings(height,quad,set_anchor=None):
                 if norm==0:continue
                 light=.82+.13*(ex-x)/norm+.09*(ez-z)/norm
                 quad(((x,height(x,z)-1,z),(ex,height(ex,ez)-1,ez),(ex,top,ez),(x,top,z)),
-                     tuple(light*c for c in tone),building_styles.wall_material(tags,style,rise,(x,z),(ex,ez)))
+                     tuple(light*c for c in tone),building_styles.wall_material(tags,style,rise,(x,z),(ex,ez),seed))
+            roof_tone=building_styles.commercial_roof(tags,seed)
             for a,b,c in zip(roof[::3],roof[1::3],roof[2::3]):
-                quad([(points[k][0],top,points[k][1]) for k in (a,b,c,c)],(.47,.48,.46))
+                quad([(points[k][0],top,points[k][1]) for k in (a,b,c,c)],roof_tone)
 
     if set_anchor:set_anchor()
 

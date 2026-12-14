@@ -36,6 +36,13 @@ streets, traffic paths and utilities. Route finding needs a separate routing pac
 
 ## Refine a feature
 
+The renderer uses mapped building materials, colours, roof forms and construction
+dates where available. It fills in missing finishes using the local context and
+a repeatable choice based on the OSM ID, with a location fallback for anonymous
+footprints. For example, two houses on the same block can have different siding,
+trim and doors. Cedar shakes, brick, cut stone, stucco and panel joints are drawn
+procedurally up close. They require no texture pack or per-building save data.
+
 Find the object on openstreetmap.org and copy the **type and numeric ID**
 from its URL. A building outline and a business inside it often have separate
 IDs. Add a top-level `features` object to the recipe, for example the

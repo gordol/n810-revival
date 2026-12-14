@@ -12,14 +12,14 @@ def warehouse(ring,triangles,ground,face,height,seed,tags,detail):
     form=mapped_roof(ring,tags,top,height,bool(triangles))
     if form:top=form.eave
     color=building_styles.wall_color(tags,((.64,.65,.61),(.62,.52,.43),(.42,.52,.55))[seed%3])
-    roof=building_styles.roof_color(tags,(.55,.57,.56))
+    roof=building_styles.commercial_roof(tags,seed)
     edges=list(zip(ring,ring[1:]+ring[:1]))
     dock=max(edges,key=lambda edge:math.dist(*edge))
     winding=1 if sum(x*v-z*u for (x,z),(u,v) in edges)>0 else -1
     material = tags.get('wall_material')
     finish = .284 if material in ('wood','timber') else .283
-    if material in ('brick','stone','concrete','stucco','plaster'):
-        finish = 0.
+    if not material:finish=(.283,.283,building_styles.PANELS,building_styles.BRICK)[(seed//17)%4]
+    else:finish=building_styles.CLADDING.get(material,finish)
     for a,b in edges:
         ax,az=a;bx,bz=b
         ay=ground(ax,az);by=ground(bx,bz)
