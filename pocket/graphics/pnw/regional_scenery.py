@@ -1006,9 +1006,11 @@ class Neighborhood:
         # Keep the room resident until the walker has left its storefront.
         if self.room and self.room.contains(x,z):return cell,self.room
         if self.home and self.home.contains(x,z):return cell,self.home
-        room=min((door for door in (*self.doors,*self.entries) if math.hypot(door.x-x,door.z-z)<7),
-                 key=lambda door:math.hypot(door.x-x,door.z-z),default=None)
-        return cell,room
+        def distance(door):
+            if isinstance(door,Entry):return door.distance(x,z)
+            return math.hypot(door.x-x,door.z-z)
+        room=min((*self.doors,*self.entries),key=distance,default=None)
+        return cell,room if room and distance(room)<7 else None
 
     def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None,obsolete=None,flight_local=None,target=None):
         if on_foot:cell,room=target or self.walk_target(x,z)
@@ -1476,8 +1478,8 @@ class Neighborhood:
                 if plan:
                     self.home=plan
                     u,v=plan.point(0.,plan.end+.75)
-                    for h in (plan.main,plan.main-STOREY):
-                        self.lamps.append((u,h+2.16,v,2.16))
+                    self.lamps.append((u,plan.main+2.16,v,2.16))
+                    if plan.basement:self.lamps.append((u,plan.main-STOREY+2.16,v,2.16))
                 continue
             from pnw.building_exteriors import warehouse
             tags=metadata[0] if metadata else {}

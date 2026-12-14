@@ -228,7 +228,20 @@ sites, construction project, firm, coverage, equipment and garage setups
 persist. Traffic, active field missions and ordinary deliveries are temporary.
 Mayhem is a separate opt-in in either profile.
 
-**Pause → Missions** starts assignments in the 3D world. For the courier
+**Pause → Missions** starts assignments in the 3D world.
+
+* **Moving day** pays $1,450. Start on foot near a mapped home with a
+  bedroom, kitchen and basement bathroom. Pause on the front porch for
+  1.5 seconds to pick up each carton. Carry it into the indicated room
+  and pause there to unpack. Follow the next prompt back to the porch.
+* **Home inspection** pays $950. Follow the prompts through both floors
+  of the same home. Face each fixture for 1.5 seconds to check it.
+* Pedestrians close to eligible homes also offer these jobs. With speech
+  synthesis, choose **Odd jobs?** to hear the request. Select the priced
+  action to accept. The resident remembers the last job you completed
+  for them. A passerby can share a job even without local AI.
+
+For the courier
 escort or police convoy, drive behind one or two moving traffic vehicles on
 your level. Follow the blue markers for 250 or 500 metres. Keep between
 5 and 110 metres away and avoid damage. Losing formation for 12 seconds,
@@ -339,14 +352,16 @@ Talk to a pedestrian, finish the greeting and visit them again. **Weather**
 can recall a change since your last meeting. **Plans** can bring up a
 commute, a wreck or a tow truck. Bundled recordings cover the games,
 stories and core topics. A speech helper adds more personal greetings,
-opinions, plans and local memories.
+opinions, plans and local memories. **Your name?**, **Workday?** and
+**Project?** use the same pedestrian identity on return visits. Names,
+occupations, interests and speaking styles can recur across the population.
 
 For generated replies, install llama.cpp (for example, `brew install llama.cpp`
 on macOS) and run `make street-dialogue` once. This also sets up the voice
 pack and downloads the pinned [Qwen2.5 0.5B Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF)
 model (about 490 MB) outside the repository. Restart the game and look for
 **Street voices → Local AI** in Pause. The game runs inference locally on a
-worker for Weather, Plans, Bigfoot, follow-ups and nearby pedestrian replies.
+worker for Weather, Plans, Bigfoot, Workday, Project, follow-ups and nearby pedestrian replies.
 **Tell me more** uses the last generated line in this conversation. The
 model has no control over missions, incident reports or money. Missing or
 slow helpers and unusable responses fall back to scripted speech.

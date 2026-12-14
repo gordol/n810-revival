@@ -2,12 +2,13 @@
 from bisect import bisect_right
 import math
 
+from pnw import house_jobs
 from pnw.street_games import interpolate,obstructed
 from pnw.street_jobs import mayhem_mode,callout
 
 GEAR={'Motion sensor':1200,'Night vision':2800,'Scout drone':4800}
 RUNS={'Title courier':('dealer','dmv','garage'),'Dealer transfer':('garage','dealer','dealer')}
-PAY={'Title courier':5400,'Dealer transfer':8500,'Courier escort':3600,'Police convoy':6400,'Lost operator':5200,'Hold the line':4800,
+PAY={**house_jobs.PAY,'Title courier':5400,'Dealer transfer':8500,'Courier escort':3600,'Police convoy':6400,'Lost operator':5200,'Hold the line':4800,
      'Relay recovery':4400,'Crew convoy':7200,'Blackout':6800}
 CONVOYS=('Courier escort','Police convoy','Crew convoy')
 RED=('Crew convoy','Blackout')
@@ -59,10 +60,16 @@ def offers(view):
     return result
 
 
-def start(view,name):
+def start(view,name,client=None):
     if name not in PAY or (name in RED and not mayhem_mode()):return 'Mission unavailable'
     if view.career.target or view.sale or view.food_order or view.work_order:return 'Finish your current job first'
-    if name in RUNS:
+    if name in house_jobs.PAY:
+        if not view.on_city_foot():return 'Continue on foot near houses'
+        entry=house_jobs.nearby(view)
+        if not entry:return 'Walk closer to a house with a full floor plan'
+        mission=Mission(name,view.camera[:2])
+        mission.house=house_jobs.HouseJob(mission,entry,client)
+    elif name in RUNS:
         from pnw import town
         if not view.road or not view.road.has_cabin:return 'Enter a car first'
         start=view.road.x,view.road.z
@@ -117,6 +124,7 @@ class Mission:
         self.partner=12.
         self.cover=12.
         self.path=None
+        self.house=None
         self.title={'Lost operator':'Meet the operator','Hold the line':'Reach the command post',
                      'Relay recovery':'Face the relay','Blackout':'Face each lamp'}.get(name,'Join the convoy')
 
@@ -179,6 +187,7 @@ class Mission:
         if self.progress>=goal:self.finish(v,True)
 
     def update(self,v,dt):
+        if self.house:return self.house.update(self,v,dt)
         if self.stops:
             car=v.road
             if self.name=='Dealer transfer' and (car is not self.car or car.damage>self.damage+.05):

@@ -12,6 +12,7 @@ from pnw.foot_traffic import OUTDOOR_WALKER
 from pnw.street_memory import StreetMemory,Reply,identity,remember
 from pnw.street_stories import greeting,outlook,plans,story
 from pnw.street_dialogue import Dialogue,LOCAL
+from pnw.residents import resident
 from pnw.street_games import FoxHunt,RadioCheck,hide_beacon
 from pnw.street_voices import Narrator,SpeechPCM,configured_pack
 from pnw.speech_cache import ClipCache,cache_path
@@ -89,6 +90,7 @@ class StreetLife:
         self.target=self.partner=None
         self.companion=None
         self.persona=''
+        self.offer=None
         self.activity={}
         self.origins={}
         self.memory=StreetMemory()
@@ -146,6 +148,7 @@ class StreetLife:
     def stop(self):
         self.partner=None
         self.persona=''
+        self.offer=None
         self.radio=None
         self.leaving=False
         self.pending=None
@@ -242,7 +245,7 @@ class StreetLife:
         self.target=key,purpose,way
         return self.begin()
 
-    def begin(self):
+    def begin(self,view=None):
         if not self.target or not self.enabled or not (self.bank or self.narrator):return False
         self.stop()
         self.partner=self.target
@@ -263,6 +266,14 @@ class StreetLife:
                   ('towers','a skyline'),('industry','workshops'),('trees','street trees'),
                   ('shops','shops'),('flats','apartments')) if counts.get(trait,0)>2]
             if name:self.setting=', '.join([name,*cues[:3]])
+        if view and not friend and not (view.career.target or view.food_order or view.sale or view.work_order):
+            from pnw import house_jobs
+            if house_jobs.nearby(view):
+                previous=self.memory.favors.get(self.person)
+                self.offer=('Moving day' if previous=='Home inspection' else 'Home inspection' if previous
+                            else tuple(house_jobs.PAY)[int(self.person[-1],16)%2])
+        if self.person in self.memory.favors:
+            self.setting+=f' The player helped with {self.memory.favors[self.person]}.'
         self.prior=self.memory.people.get(self.person)
         self.asked.clear()
         self.told=False
@@ -278,6 +289,11 @@ class StreetLife:
         if self.hunt:labels.extend(('Hint','End hunt'))
         elif self.result:labels.append('Report back')
         elif self.beacon:labels.append('Fox hunt')
+        if self.offer:
+            if self.narrator and 'Odd jobs?' not in self.asked:labels.append('Odd jobs?')
+            else:labels.append(self.job_label())
+        if self.narrator and not self.persona:
+            labels.extend(('Your name?','Project?','Workday?'))
         if self.narrator and self.dialogue.binary:
             if self.persona:
                 labels.insert(0,'Next trip?')
@@ -286,6 +302,10 @@ class StreetLife:
             if self.last_reply:labels.append('Tell me more')
         labels.append('Bye')
         return tuple(label for label in labels if label not in self.asked)
+
+    def job_label(self):
+        from pnw.house_jobs import PAY
+        return ('Move' if self.offer=='Moving day' else 'Check')+' $'+str(PAY[self.offer])
 
     def choose(self,label):
         key,purpose,_=self.partner
@@ -328,6 +348,14 @@ class StreetLife:
             return 'hunt','hunt'
         if label=='Tell me more':return 'more',plans(self.person,self.prior,Reply('walk'))
         self.asked.add(label)
+        if label=='Odd jobs?':
+            return 'jobs',Reply('work',"Can you bring three boxes in from the front porch?" if self.offer=='Moving day'
+                                else "Could you check the fixtures on both floors for me?")
+        if label in ('Your name?','Project?','Workday?'):
+            person=resident(self.person)
+            if label=='Your name?':return 'intro',Reply('hello2',f"I'm {person.name}. I work as a {person.work}.")
+            if label=='Workday?':return 'workday',Reply('work',f"I work as a {person.work}.")
+            return 'project',Reply('walk',f"These days I'm {person.project}.")
         if label in ('Remember?','Next trip?'):
             return ('together' if label=='Remember?' else 'next_trip'),Reply(self.partner[1])
         if label in ('Around here','What would you change?'):
@@ -357,10 +385,17 @@ class StreetLife:
             if self.radio and self.speaker is not None:return True
             labels=self.labels
             label=labels[self.selected%len(labels)]
+            if view and self.offer and label==self.job_label():
+                from pnw import field_missions
+                note=field_missions.start(view,self.offer,self.person)
+                view.photo_hint=note or self.offer+' · +$'+str(field_missions.PAY[self.offer])
+                view.hint_until=view.age+4.
+                self.stop()
+                return True
             answer=self.choose(label)
             if answer:
                 topic,reply=answer
-                if (self.narrator and topic in ('weather','plans','story','more','neighborhood','change','together','next_trip')
+                if (self.narrator and topic in ('project','workday','weather','plans','story','more','neighborhood','change','together','next_trip')
                         and not getattr(reply,'report',None)):
                     purpose=self.partner[1]
                     if topic=='next_trip' and view:
@@ -373,7 +408,8 @@ class StreetLife:
                         self.pending=reply,job
                 question=Reply('plans',LOCAL[topic]) if topic in LOCAL else topic
                 self.queue.extend(((0,question),(self.partner[0],reply)))
-                if label in self.asked:self.selected%=len(self.labels)
+                if label=='Odd jobs?':self.selected=self.labels.index(self.job_label())
+                elif label in self.asked:self.selected%=len(self.labels)
                 else:self.selected=(self.selected+1)%len(self.labels)
             self.until=self.last+16.
         else:return False

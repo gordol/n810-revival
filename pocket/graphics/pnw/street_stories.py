@@ -30,7 +30,7 @@ def character(who):
 def greeting(memory,who,way=None):
     base=memory.greet(who,way)
     count=memory.people.get(who,(0,))[0]
-    if hasattr(way,'x') or who in memory.finds:return base
+    if hasattr(way,'x') or who in memory.finds or who in memory.favors:return base
     if count>1:return Reply('back' if count%2==0 else 'hello2',GREETINGS[character(who)][2-count%2])
     return Reply(base.cue,GREETINGS[character(who)][count])
 

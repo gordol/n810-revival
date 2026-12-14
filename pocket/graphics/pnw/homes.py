@@ -81,17 +81,16 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
     top=form.top
     winding=1 if sum(p[0]*q[1]-p[1]*q[0] for p,q in edges)>0 else -1
     opened=None
-    if detail and entries is not None and below and not multi and eave-floor>=2.42:
-        if split or basement or any(floor-ground(*p)>1.3 for p in points):
-            from pnw.home_interior import fit
-            plan=fit(points,a,b,a[0]+dx*entry,a[1]+dz*entry,winding*dz,-winding*dx,
-                     floor,landing,ground)
-            if plan:
-                entries.append(plan)
-                # Surveys may refine heights between the closed and open
-                # meshes. Match the door in plan, use the new elevations.
-                if visit and (plan.x,plan.z,plan.nx,plan.nz)==(visit.x,visit.z,visit.nx,visit.nz):
-                    opened=plan
+    if detail and entries is not None and not multi and eave-floor>=2.42:
+        from pnw.home_interior import fit
+        lower=below and (split or bool(basement) or any(floor-ground(*p)>1.3 for p in points))
+        plan=fit(points,a,b,a[0]+dx*entry,a[1]+dz*entry,winding*dz,-winding*dx,
+                 floor,landing,ground,lower)
+        if plan:
+            entries.append(plan)
+            # Match the door even when the survey has refined its elevation.
+            if visit and (plan.x,plan.z,plan.nx,plan.nz)==(visit.x,visit.z,visit.nx,visit.nz):
+                opened=plan
     palette={'main':(0,6,7,10),'urban':(7,9,10,11),'garden':(1,2,4,8),'courtyard':(0,5,6,9),
              'works':(3,5,7,9)}.get(area,range(len(SIDING)))
     default=building_styles.mapped_color(accent.get('siding')) or SIDING[palette[(seed//7)%len(palette)]]
@@ -119,8 +118,21 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
         l=(left[0],low,left[1]);r=(right[0],low,right[1])
         hi=(right[0],top(right),right[1]);end=(left[0],top(left),left[1])
         face((l,r,hi,l,hi,end),siding,finish or .284)
-        opened.render(face)
-    for p,q in shell:
+        opened.render(face,seed)
+    foundation_edges=shell
+    if opened and opened.rear:
+        # Only the foundation is pierced. The main storey's wall continues
+        # above the rear door, including its siding and upstairs windows.
+        p,q=opened.rear
+        left,right=sorted((opened.point(u,opened.depth) for u in (-DOOR,DOOR)),
+                          key=lambda pt:math.dist(pt,p))
+        foundation_edges=[edge for edge in shell if edge!=opened.rear]+[(p,left),(right,q)]
+        from pnw.home_interior import STOREY
+        for u,h,k,tone in ((DOOR,floor-STOREY+2.16,floor,masonry),(.78,floor-STOREY+2.15,floor-STOREY+2.25,trim)):
+            l,r=opened.point(-u,opened.depth+.03),opened.point(u,opened.depth+.03)
+            v=(l[0],h,l[1]),(r[0],h,r[1]),(r[0],k,r[1]),(l[0],k,l[1])
+            face((v[0],v[1],v[2],v[0],v[2],v[3]),tone,0.)
+    for p,q in foundation_edges:
         lo=(p[0],min(floor,ground(*p)-1),p[1]);ro=(q[0],min(floor,ground(*q)-1),q[1])
         lt=(p[0],floor,p[1]);rt=(q[0],floor,q[1])
         face((lo,ro,rt,lo,rt,lt),masonry,foundation)
@@ -169,7 +181,8 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
             entrance=p==a and (i==bays//2 or multi and bays>4 and i in (0,bays-1))
             # Let the site expose only the top of the lower floor uphill.
             # Downhill it can have full daylight glazing at a fixed sill.
-            if not entrance:
+            over_exit=(opened and opened.rear==(p,q) and abs(opened.local(x,z)[0])<1.67)
+            if not entrance and not over_exit:
                 span_below=.86 if split else .62
                 terrain=grade(x,z,span_below)
                 sill=max(-1.78,terrain+.24)

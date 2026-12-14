@@ -49,14 +49,22 @@ basement windows. New scenery builds read `basement` and
 `building:levels:underground`, plus split-entry hints in `building:architecture`
 or `building:style`. Older packs still get inferred split entries on some wide
 postwar homes with adequate headroom. Approach the front door on foot to
-open a house with a fitted basement. The left flight goes down. The right
+open a fitted house. In homes with basements the left flight goes down. The right
 leads to the main room, up a half flight in a split entry or straight ahead
 in a conventional house. Return by the same side to the shared landing.
 
-The game generates this layout inside the mapped outline. Only the active
-house loads its interior. Narrow, shallow or notched footprints that cannot
-fit a safe stair and two stacked rooms stay exterior-only, as do apartment
-blocks and homes marked without a basement.
+The game generates an approximate layout inside the mapped outline. In
+wider homes, the bedroom and kitchen open off the living room. The den
+below connects to the laundry and bathroom. Single-storey homes have a
+hall bathroom. A basement gets a rear exit when the opposite wall is
+parallel and the yard is within 24 cm of the lower floor at the door.
+Approach either entrance on foot. The building seed selects cabinetry,
+paint, headboard wallpaper and bedding.
+
+Only the active house loads its rooms. Compact basement homes keep a
+smaller two-room plan. Footprints too small or irregular to fit either
+layout stay exterior-only, as do apartment blocks. Player-built lots use
+their own layout and decoration system.
 
 Find the object on openstreetmap.org and copy the **type and numeric ID**
 from its URL. A building outline and a business inside it often have separate

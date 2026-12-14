@@ -1534,7 +1534,7 @@ class RainierView:
                     if tow.driver is road:self.release_recovery(wreck,key)
             self.road=None
         elif self.camera and self.on_city_foot():
-            if self.sound and self.street.target and not self.near_rental() and self.street.begin():
+            if self.sound and self.street.target and not self.near_rental() and self.street.begin(self):
                 if getattr(self,'pause_owner',None):self.pause_owner.cancel_keys()
                 self.cruise=self.trail.guiding=False
                 self.destination=None
@@ -2431,7 +2431,7 @@ class RainierView:
         self.freight_decks=()
         self.riding=self.ride_level=None
         self.city_tile_slots.clear()
-        self.edit_tile=self.edit_key=self.edit_walls=None
+        self.edit_tile=self.edit_key=self.edit_walls=self.porch_boxes=None
         self.city_tile_buffers.clear()
         self.context=None
         self.album=[]
@@ -3671,7 +3671,7 @@ class RainierView:
             room=self.neighborhood.room if self.neighborhood else None
             if room and room.contains(*goal):return room.aisle_clearance(*goal)
             if not (home and home.contains(*goal)):return goal
-            self.neighborhood.downstairs=False
+            self.neighborhood.downstairs=bool(home.rear and home.local(*start)[1]>home.depth)
         # The street index sees both floors at the same XZ. Inside the
         # threshold the stair plan owns collision and the current storey.
         x,z,self.neighborhood.downstairs=home.move(start,goal,self.neighborhood.downstairs)
@@ -4042,11 +4042,17 @@ class RainierView:
                     self.edit_tile=mesh(visible,terrain,self.neighborhood,doors,plating)
                 else:self.edit_tile=None
                 self.edit_walls=self.edit_tile.obstacles if self.edit_tile else None
-            if changed or stand is not None or magnified or self.optic_tiles_visible:
-                if self.edit_tile:
+            mission=self.career.mission
+            boxes=None
+            if home and mission and mission.name=='Moving day' and mission.house.entry==home:
+                boxes=mission.house.boxes(mission)
+            if changed or stand is not None or magnified or self.optic_tiles_visible or boxes is not self.porch_boxes:
+                self.porch_boxes=boxes
+                if self.edit_tile or boxes:
                     from pnw.regional_scenery import flight_cache_limits
                     capacity=flight_cache_limits().gpu_slots if hasattr(ctx.lib,'pocket_scene_city_tiles_sized') else 98
-                    tiles=(*tiles[:capacity-1],self.edit_tile)
+                    extras=tuple(tile for tile in (self.edit_tile,boxes) if tile)
+                    tiles=(*tiles[:capacity-len(extras)],*extras)
                 self.present_city_tiles(ctx,tiles)
             self.optic_tiles_visible=magnified
             parking_cell=(math.floor(x/64),math.floor(z/64))
@@ -5025,7 +5031,8 @@ class RainierView:
                 if not self.road and (mission or not room):
                     _,u,v=order
                     if math.hypot(u-camera_x,v-camera_z)<55:
-                        marker=project_subject(*viewport,1.,('door',u,self.walk_height(u,v)-origin.y+2.4,v,1.))
+                        height=1. if mission and mission.house else 2.4
+                        marker=project_subject(*viewport,1.,('door',u,self.walk_height(u,v)-origin.y+height,v,1.))
                         if marker and .04<marker[0]<.96 and .04<marker[1]<.95:
                             bx,by=marker[0]*(w-2),marker[1]*(h-3)
                             ink.fill((bx-1.6,by-1.5,3.2,1.5),0x122024EA)

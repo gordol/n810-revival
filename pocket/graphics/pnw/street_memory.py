@@ -58,11 +58,17 @@ class StreetMemory:
         self.shops=OrderedDict()
         self.dirty=False
         self.finds=OrderedDict()
+        self.favors=OrderedDict()
         self.forget_news()
         if path:
             try:
                 rows=json.loads(path.read_bytes())
                 if isinstance(rows,dict) and isinstance(rows.get('people'),dict) and isinstance(rows.get('shops'),dict):
+                    favors=rows.get('favors')
+                    if isinstance(favors,dict):
+                        for key,job in favors.items():
+                            if len(key)==24 and job in ('Moving day','Home inspection'):
+                                remember(self.favors,key,job)
                     finds=rows.get('finds')
                     if isinstance(finds,dict):
                         for key,count in finds.items():
@@ -86,7 +92,7 @@ class StreetMemory:
         try:
             with tempfile.TemporaryDirectory(dir=self.path.parent) as tmp:
                 path=Path(tmp)/'people.json'
-                path.write_text(json.dumps(dict(people=self.people,shops=self.shops,finds=self.finds)))
+                path.write_text(json.dumps(dict(people=self.people,shops=self.shops,finds=self.finds,favors=self.favors)))
                 path.replace(self.path)
             self.dirty=False
         except OSError:
@@ -141,7 +147,14 @@ class StreetMemory:
         remember(self.shops,key,(min(255,count+1),witness or previous))
         self.dirty=True
 
+    def helped(self,who,job):
+        remember(self.favors,who,job)
+        self.dirty=True
+
     def greet(self,who,way=None):
+        if who in self.favors and self.people.get(who,(0,))[0]%2==0:
+            return Reply('back', "Every box is unpacked now. Thanks again!" if self.favors[who]=='Moving day'
+                         else "Thanks for checking the house. That was a relief!")
         if who in self.finds:
             count=self.people.get(who,(0,))[0]
             if count%2:return Reply('back',"Hey, it's the fox hunter! Ready for another round?")

@@ -366,6 +366,11 @@ class Office:
         elif page=='Missions':
             if c.mission:lines.extend((c.mission.name,c.mission.title))
             elif self.busy():lines.append('Finish your current job first')
+            elif index<len(self.missions) and list(self.missions.values())[index] in ('Moving day','Home inspection'):
+                lines.append('Start on foot by a split-entry house')
+                if list(self.missions.values())[index]=='Moving day':
+                    lines.extend(('Carry three boxes from the porch','Pause 1.5 s to pick up or unpack'))
+                else:lines.append('Face each fixture for 1.5 seconds')
             else:lines.extend(('Follow moving cars · two for convoys',
                                'Foot missions need mapped paths nearby',
                                'Stay near the operator or intercept runners'))

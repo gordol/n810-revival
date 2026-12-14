@@ -101,7 +101,7 @@ class MappedBasementTests(unittest.TestCase):
             self.assertAlmostEqual(e.height(*p,down),e.height(x,z,down))
 
     def test_no_cut_when_excluded_or_wall_crosses_room(self):
-        self.assertFalse(self.block(basement='no').entries)
+        self.assertFalse(self.block(basement='no').entries[0].basement)
         self.assertFalse(self.block(ring=[[-60,-20],[60,-20],[60,20],[-60,20]]).entries)
         self.assertFalse(self.block(ring=[[-60,-40],[60,-40],[60,40],[10,40],
                                           [10,5],[-10,5],[-10,40],[-60,40]]).entries)
@@ -116,3 +116,68 @@ class MappedBasementTests(unittest.TestCase):
         self.assertAlmostEqual(state['home'].main,entry.main+.4)
         self.assertEqual(state['entries'],[state['home']])
         self.assertIsNone(hood.home)
+
+    def test_both_wings_return_to_same_storey_through_open_door(self):
+        for length in (120,90):
+            half=length//2
+            hood=self.block(ring=[[-half,-40],[half,-40],[half,40],[-half,40]])
+            e,=hood.entries
+            self.assertTrue(e.wings)
+            for downstairs,names in ((True,('Laundry','Bathroom')),(False,('Bedroom','Kitchen'))):
+                for sign,name in zip((-1,1),names):
+                    u=e.passage*sign
+                    p=e.point(u,e.end+.65)
+                    x,z,level=e.move(p,e.point(u,1.6),downstairs)
+                    self.assertEqual(e.room(x,z,level),name)
+                    self.assertEqual(level,downstairs)
+                    self.assertAlmostEqual(e.height(x,z,level),e.main-STOREY*downstairs)
+                    x,z,level=e.move((x,z),e.point(0,1.6),level)
+                    self.assertEqual(e.room(x,z,level),name)
+                    x,z,level=e.move((x,z),e.point(u,1.6),level)
+                    x,z,level=e.move((x,z),p,level)
+                    self.assertGreater(e.local(x,z)[1],e.end)
+                    self.assertEqual(level,downstairs)
+
+    def test_walkout_access_from_yard_and_den_only_when_grade_permits(self):
+        hood=self.block()
+        self.assertFalse(hood.entries[0].rear)
+        def slope(x,z):return 100.-.1075*(z-96)
+        hood.loaded_key=None
+        hood.update(100,108,slope,on_foot=True)
+        e,=hood.entries
+        self.assertTrue(e.rear)
+        yard=e.point(0,e.depth+1.4)
+        self.assertEqual(hood.walk_target(*yard)[1],e)
+        mesh=hood.update(*yard,slope,on_foot=True)
+        v=RainierView(SimpleNamespace())
+        v.regional=True
+        v.outing='market'
+        v.neighborhood=hood
+        v.surface_walk_height=slope
+        v.nearby_walls=StreetObstacles(mesh,len(mesh)//7,streamed=True)
+        p=yard
+        den=e.point(0,e.depth-1)
+        for goal in (den,yard):
+            for _ in range(28):
+                q=v.walk_through_doors(p,(100,p[1]+max(-.12,min(.12,goal[1]-p[1]))))
+                self.assertLess(abs(v.walk_height(*p)-v.walk_height(*q)),.16)
+                p=q
+            self.assertLess(math.dist(p,goal),.005)
+            self.assertTrue(hood.downstairs)
+        hood.downstairs=False
+        self.assertTrue(e.contains(*v.walk_through_doors(den,yard)))
+
+    def test_single_storey_hall_and_bath_keep_one_floor(self):
+        hood=self.block(basement='no')
+        e,=hood.entries
+        hood.update(e.x,e.z-2,ground,on_foot=True)
+        self.assertEqual(hood.home,e)
+        p=e.point(0,.72)
+        for u,d,name in ((.77,.72,'Hall'),(.77,5.,'Living room'),(-.6,5.,'Living room'),
+                         (-.6,2.77,'Bathroom'),(-.6,5.,'Living room'),
+                         (e.passage,5.,'Living room'),(e.passage,2.,'Kitchen')):
+            x,z,down=e.move(p,e.point(u,d),False)
+            self.assertFalse(down)
+            self.assertEqual(e.room(x,z,down),name)
+            self.assertEqual(e.height(x,z,down),e.main)
+            p=x,z

@@ -7,11 +7,16 @@ import shutil
 import subprocess
 
 from pnw.street_stories import character
+from pnw.residents import resident
 from pnw.street_voices import PLAYER,STREET,voice_directory
 from pnw.weather import WEATHER
 
 MODEL='qwen2.5-0.5b-instruct-q4_k_m.gguf'
-LOCAL={'together':'What do you remember about our time together?',
+LOCAL={'intro':"I don't think I caught your name.",
+       'project':'What are you working on for fun?',
+       'jobs':'Need a hand around the house?',
+       'workday':'What happened at work recently?',
+       'together':'What do you remember about our time together?',
        'next_trip':'What should we try together next?',
        'neighborhood':'What do you like about this neighborhood?',
        'change':'What would you change around here?'}
@@ -45,20 +50,32 @@ def prompt(who,question,weather,night,purpose,prior,last,setting="",persona=""):
     if persona and question==LOCAL['next_trip']:
         anecdote='Invite your friend to this activity. Use its name.'
         question+=f' Suggest {purpose} and tell me why.'
-    return (f'<|im_start|>system\nRoleplay {persona or TRAITS[character(who)]}. '
+    if not persona:
+        person=resident(who)
+        persona=(f'{person.name}, {TRAITS[character(who)]}. You sound {person.style}. '
+                 f'You work as a {person.work}. Your hobby is {person.project}')
+        if question in (LOCAL['project'],LOCAL['workday']):
+            # Give small models a single concrete task. Don't bury the
+            # requested detail under unrelated topics and weather cues.
+            subject=person.project if question==LOCAL['project'] else f'working as a {person.work}'
+            return (f'<|im_start|>system\nYou are {person.name}, {person.style}. You spend your time {subject}. '
+                    f'{history} Answer in one short family-friendly sentence, under eleven words.<|im_end|>\n'
+                    f'<|im_start|>user\nWhat surprised you while {subject}?<|im_end|>\n'
+                    '<|im_start|>assistant\nI')
+    return (f'<|im_start|>system\nRoleplay {persona}. '
             f'It is {"night" if night else "day"}, {WEATHER[weather]}. Your plan is {purpose}. {past} '
             f'{anecdote} Skip generic weather comments. {history} '
             'Answer with one vivid, family-friendly sentence, 6 to 9 words. No narration or labels.<|im_end|>\n'
             f'<|im_start|>user\n{question}<|im_end|>\n<|im_start|>assistant\n')
 
 
-def sentence(output):
+def sentence(output,limit=11):
     for line in output.splitlines():
         line=line.replace('[end of text]','').strip(' "“”')
         if not line or line.startswith(('load_backend:', 'llama_', 'ggml_')):continue
         if any(c in line for c in '<>[]*_#') or not line.isprintable():return ''
-        match=re.match(r"([\w ,’'…-]{2,79}[.!?])",line)
-        if match and len(match[1].split())<=11:return match[1]
+        match=re.match(r"([\w ,’'…-]{2,109}[.!?])",line)
+        if match and len(match[1].split())<=limit:return match[1]
         # A complete first clause can stand alone when the model rambles.
         clause=re.split(r', | and then | but | so I ',line,maxsplit=1)[0]
         if clause!=line and re.fullmatch(r"[\w ’'-]{10,60}",clause) and 4<=len(clause.split())<=10:
@@ -73,7 +90,11 @@ def complete(binary,model,text):
                                '--no-display-prompt','--no-conversation','--simple-io',
                                '--temp','0.9','-p',text],stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=12,check=True)
-        return sentence(result.stdout.decode('utf8',errors='replace'))
+        output=result.stdout.decode('utf8',errors='replace')
+        if text.endswith('<|im_start|>assistant\nI'):
+            # llama.cpp omits the assistant prefix along with the prompt.
+            return sentence('I'+output,16)
+        return sentence(output)
     except (OSError,subprocess.SubprocessError):
         return ''
 
