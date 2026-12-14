@@ -55,8 +55,11 @@ class StreetMemory:
     def __init__(self,path=None):
         self.path=path
         self.locals=OrderedDict()
+        self.professions=OrderedDict()
         self.people=OrderedDict()
         self.shops=OrderedDict()
+        self.shifts=OrderedDict()
+        self.experience={}
         self.dirty=False
         self.finds=OrderedDict()
         self.favors=OrderedDict()
@@ -74,11 +77,26 @@ class StreetMemory:
                                     and type(row[2]) is int and 0<=row[2]<=255
                                     and isinstance(row[3],str) and len(row[3])<=48):
                                 remember(self.locals,key,tuple(row))
+                    codes=rows.get('professions')
+                    from pnw.professions import catalog
+                    if isinstance(codes,dict):
+                        for who,code in codes.items():
+                            if who in self.locals and isinstance(code,str) and code in catalog():
+                                remember(self.professions,who,code)
+                    experience=rows.get('experience')
+                    if isinstance(experience,dict):
+                        self.experience={code:n for code,n in experience.items()
+                                         if code in catalog() and type(n) is int and 0<n<=255}
                     favors=rows.get('favors')
                     if isinstance(favors,dict):
                         for key,job in favors.items():
                             if len(key)==24 and job in ('Moving day','Home inspection'):
                                 remember(self.favors,key,job)
+                    shifts=rows.get('shifts')
+                    if isinstance(shifts,dict):
+                        for key,count in shifts.items():
+                            if len(key)==24 and type(count) is int and 0<count<=255:
+                                remember(self.shifts,key,count)
                     finds=rows.get('finds')
                     if isinstance(finds,dict):
                         for key,count in finds.items():
@@ -102,7 +120,9 @@ class StreetMemory:
         try:
             with tempfile.TemporaryDirectory(dir=self.path.parent) as tmp:
                 path=Path(tmp)/'people.json'
-                path.write_text(json.dumps(dict(locals=self.locals,people=self.people,shops=self.shops,finds=self.finds,favors=self.favors)))
+                path.write_text(json.dumps(dict(locals=self.locals,people=self.people,shops=self.shops,
+                                                professions=self.professions,shifts=self.shifts,experience=self.experience,
+                                                finds=self.finds,favors=self.favors)))
                 path.replace(self.path)
             self.dirty=False
         except OSError:

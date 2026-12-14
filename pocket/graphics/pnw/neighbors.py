@@ -55,6 +55,13 @@ def settle(v,e,level=None):
         job,place=choices[int(who[-2:],16)%min(4,len(choices))] if choices else ('','Home studio')
         remember(memory.locals,who,(job,place,0,''))
         memory.dirty=True
+    if who not in memory.professions:
+        from pnw.professions import profession
+        job=memory.locals[who][0]
+        kind=next((d.kind for d in v.neighborhood.doors if business(d)==job),None) if job else None
+        if kind or not job:
+            remember(memory.professions,who,profession(who,kind).code)
+            memory.dirty=True
     return who
 
 

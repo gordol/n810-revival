@@ -37,7 +37,7 @@ def model_path():
     return voice_directory().parent/MODEL
 
 
-def prompt(who,question,weather,night,purpose,prior,last,setting="",persona=""):
+def prompt(who,question,weather,night,purpose,prior,last,setting="",persona="",code=None):
     past=f'Last time it was {WEATHER[prior[1]]} and your plan was {prior[2]}.' if prior else ''
     detail=DETAILS[(int(who[-4:],16)+(prior[0] if prior else 0))%len(DETAILS)]
     history=f'You just said "{last}" Continue without repeating yourself.' if last else ''
@@ -51,13 +51,13 @@ def prompt(who,question,weather,night,purpose,prior,last,setting="",persona=""):
         anecdote='Invite your friend to this activity. Use its name.'
         question+=f' Suggest {purpose} and tell me why.'
     if not persona:
-        person=resident(who)
+        person=resident(who,code)
         persona=(f'{person.name}, {TRAITS[character(who)]}. You sound {person.style}. '
-                 f'You work as a {person.work}. Your hobby is {person.project}')
+                 f'Job title: {person.work}. Your hobby is {person.project}')
         if question in (LOCAL['project'],LOCAL['workday']):
             # Give small models a single concrete task. Don't bury the
             # requested detail under unrelated topics and weather cues.
-            subject=person.project if question==LOCAL['project'] else f'working as a {person.work}'
+            subject=person.project if question==LOCAL['project'] else f'doing your job ({person.work})'
             return (f'<|im_start|>system\nYou are {person.name}, {person.style}. You spend your time {subject}. '
                     f'{history} Answer in one short family-friendly sentence, under eleven words.<|im_end|>\n'
                     f'<|im_start|>user\nWhat surprised you while {subject}?<|im_end|>\n'
@@ -106,10 +106,10 @@ class Dialogue:
         self.worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix='street-dialogue')
         self.job=None
 
-    def ask(self,who,topic,weather,night,purpose,prior,last,setting='',persona=''):
+    def ask(self,who,topic,weather,night,purpose,prior,last,setting='',persona='',code=None):
         # Never queue work behind an abandoned conversation.
         if not self.binary or (self.job and not self.job.done()):return None
         question=LOCAL.get(topic) or PLAYER.get(topic) or STREET[topic]
-        text=prompt(who,question,weather,night,purpose,prior,last,setting,persona)
+        text=prompt(who,question,weather,night,purpose,prior,last,setting,persona,code)
         self.job=self.worker.submit(complete,self.binary,self.model,text)
         return self.job

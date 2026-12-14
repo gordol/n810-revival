@@ -266,7 +266,7 @@ class Room:
             return
         oak=(.48,.30,.19)
         slate=(.13,.24,.28)
-        wood=self.kind in ('cafe','restaurant','bakery','bar','library','retail')
+        wood=self.kind in ('cafe','restaurant','bakery','bar','library','retail','clothing')
         wall(-w+.15,w-.15,0,1.05,3.48,oak if wood else slate)
         if wood:
             for i in range(int((2*w-.36)/.15)):
@@ -286,6 +286,12 @@ class Room:
                 panel((rim(j,2.46,.25),rim(j+1,2.46,.25),rim(j+1,2.4,.06),rim(j,2.4,.06)),
                       (1.,.83,.49),.293)
         panel(((-w+.15,1.05,3.48),(w-.15,1.05,3.48),(w-.15,1.05,4.16),(-w+.15,1.05,4.16)),(.65,.64,.58))
+        if self.kind in ('restaurant','cafe','bakery','clothing','retail'):
+            from pnw.shop_floor import fixtures
+            box,_=fixtures(panel)
+            box(0,3.68,1.05,.38,.27,.09,slate)
+            box(0,3.71,1.14,.31,.08,.21,slate)
+            wall(-.13,.13,1.17,1.33,3.66,(.52,.77,.68))
         if self.kind=='office':
             wall(-w,w,1.06,3.24,4.17,(.22,.29,.30))
             for i in range(int(w*4)):
@@ -383,10 +389,32 @@ class Room:
             from pnw.shop_counter import menu_for
             for i,(meal,price) in enumerate(menu_for(self)):
                 lettering(f'{meal.upper()}  {price}',-w+.45,2.28-.33*i,4.14,.18,panel,(.93,.89,.72),board_width=2*w-.9)
+            if self.kind in ('restaurant','cafe','bakery'):
+                for side,name in ((-1,'PREP'),(1,'PICKUP')):
+                    mid=side*(w-.67)
+                    lettering(name,mid-.42,1.21,4.13,.15,panel,slate,board_width=.84)
+                    box(mid,3.73,1.05,.82,.39,.036,slate)
+                    for j in (-1,0,1):
+                        box(mid+.20*j,3.74,1.09,.14,.15,.14 if side<0 else .055,(.87,.82,.67))
             for side in (-1,1):
                 mid=side*(w-.62)
                 panel(((mid-.40,.76,1.5),(mid+.40,.76,1.5),(mid+.40,.76,2.15),(mid-.40,.76,2.15)),(.52,.35,.22))
                 wall(mid-.10,mid+.10,0,.76,1.82,(.28,.28,.27))
+        elif self.kind=='clothing':
+            palette=((.63,.16,.12),(.13,.35,.44),(.91,.74,.46),(.29,.37,.21))
+            for s in (-1,1):
+                mid=s*(w-.65)
+                box(mid,3.96,2.37,1.15,.045,.045,slate)
+                for j in range(3):
+                    u=mid+(j-1)*.34
+                    color=palette[(j+seed+s)%4]
+                    wall(u-.012,u+.012,2.23,2.39,3.94,slate)
+                    for sign in (-1,1):
+                        panel(((u,2.29,3.91),(u+.21*sign,2.13,3.91),
+                               (u+.16*sign,2.06,3.91),(u,2.19,3.91)),color)
+                    wall(u-.126,u+.126,1.77,2.23,3.90,color)
+                    wall(u-.06,u+.06,2.20,2.25,3.89,plaster)
+                    for k in range(3):box(u,3.77,1.05+k*.053,.30,.35,.05,palette[(k+j)%4])
         elif self.kind=='library':
             colors=((.32,.42,.34),(.51,.30,.23),(.27,.36,.49),(.67,.54,.35))
             for row in range(3):
@@ -396,6 +424,14 @@ class Room:
                     left=-w+.27+i*.18
                     wall(left,left+.15,h+.07,h+.35+.03*(i%3),4.03,colors[(i+row)%4])
         elif self.kind=='school':
+            from pnw.shop_floor import fixtures
+            box,_=fixtures(panel)
+            for side in (-1,0,1):
+                mid=side*(w-.67)
+                box(mid,3.79,1.05,.75,.42,.105,slate)
+                for i in range(5):
+                    box(mid+.14*(i-2),3.79,1.155,.115,.37,.044,(.64,.67,.66))
+                box(mid-.31,3.96,1.20,.105,.09,.1,(.81,.40,.12))
             wall(-w+.30,w-.30,1.38,2.52,4.14,(.20,.32,.29))
             wall(-w+.26,w-.26,1.32,1.38,4.10,(.60,.59,.52))
             for side in (-1,1):

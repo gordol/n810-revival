@@ -127,6 +127,9 @@ class Round:
                     a,b=e.point(.79,-.56)
                     yield 73,a,e.main-e.landing,b,angle,0,0
 
+    def completed(self,v):
+        return ''
+
     def work(self,m,v):
         if v.career.mission is not m or not self.ready(m,v):return False
         stop=self.stops[m.stage]
@@ -146,7 +149,9 @@ class Round:
             if isinstance(stop.site,Entry):
                 who=neighbors.settle(v,stop.site,level=stop.level)
                 neighbors.bond(v,who)
+            note=self.completed(v)
             m.finish(v,True)
+            if note:v.photo_hint+=' · '+note
         else:
             self.update(m,v)
             v.photo_hint='Next · '+m.target[0]

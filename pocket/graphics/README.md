@@ -140,6 +140,27 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
 * **Locker transfer** starts at the left wall inside participating markets,
   fuel shops and travel centers. Deliver at the marked apartment lobby.
   Locker availability is generated. It does not describe real pickup sites.
+* Press **E** at a blue **NEWS** box to buy the local paper for $1. Reopen
+  it with **Tools → Local paper** during the session. Mailboxes and lobby
+  lockers have a free copy. Select an ad for a route to the first stop.
+  Inside participating businesses, **Ask about work** lists local shifts.
+* At office reception, choose **Ask about work → Browse all fields** to
+  select a desk assignment in any of 23 fields. Clock in at the middle,
+  press **E** at each indicated computer, then return to the middle to hand
+  over. Two and four completed assignments raise your pay tier for that
+  occupation at every office. Open mode starts at the top tier.
+  These short support shifts cover the paperwork side of the job.
+  Selecting an industrial truck operator assignment, for example, gives
+  you dispatch work. It doesn't put you behind the wheel of a forklift.
+* At restaurants, cafés, bakeries, clothing shops and general retailers,
+  complete two shifts at the same location to cover a shift. One is enough
+  when a friend works there and is on duty. Four unlock shift lead. Check
+  the counter for progress. Each stop requires visiting a station on foot.
+* Take a free three-stop **Repair class** at a fitted school or college,
+  or complete a paid warehouse trainee shift. The certificate unlocks
+  higher-paying robot maintenance at warehouses. Check **Pause → Career**.
+  `POCKET_OPEN_MODE=1 make explore` bypasses these qualification checks.
+  Open mode still needs a suitable venue and equipment.
 * Visit a parcel depot or post office to sort, weigh and pack shipments.
   Press **E** at the marked part of the bench. Depots also offer sorter
   maintenance. For **Parcel driver**, park a car within 40 m of the depot,
@@ -927,3 +948,49 @@ own connectivity settings.
 ## Local scenery
 
 See [Contributing a town](TOWNS.md) to generate buildings, neighborhood styles and vehicle services from an OpenStreetMap extract or add a small feature-specific detail.
+
+
+### Occupation data
+
+The occupation catalog and service jobs use [O*NET® 31.0 Database](https://www.onetcenter.org/database.html)
+information from the U.S. Department of Labor, Employment and Training
+Administration (USDOL/ETA), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+O*NET® is a trademark of USDOL/ETA. Pocket uses occupation names, adapts job titles, and
+maps work activities to in-game actions. USDOL/ETA has not approved, endorsed,
+or tested these modifications. Pay, progression, staffing, and business
+openings are fictional.
+
+The 1,016 catalog rows contain the occupation code, official title, short
+role, wage source code, three hourly rates in cents and up to two common
+activity IDs. The activity ranking counts task links. Roles without enough
+links use assignment review and logging. Residents draw a stable role from
+the occupations associated with their workplace. Neighborhood memory stores
+a code, so conversations and the office staff listing can use the same role.
+
+New office and service shifts use the [BLS May 2025 national OEWS](https://www.bls.gov/oes/tables.htm)
+25th, 50th and 75th hourly wage percentiles as game dollars per station,
+rounded to whole dollars, plus the usual travel allowance. Of 1,016 codes,
+904 match a detailed SOC wage series, 93 use the major group and 19 use
+all occupations. The listed amount is the total for that shift.
+
+Regenerate from `pocket/` with Python 3 and `openpyxl==3.1.5` for the workbook.
+Keep both downloads outside the repository.
+
+* [O*NET 31.0 CSV](https://www.onetcenter.org/dl_files/database/db_31_0_csv.zip)
+  SHA-256 `55033fc68b4c13ec23e7f74dc6378660f6e854e75d55d6e333ae0a761d3987cd`
+* [BLS national workbook](https://www.bls.gov/oes/special-requests/oesm25nat.zip)
+  SHA-256 `b5855a37f3e03e779f6fbf173d3bbc94aeeff33426aef32fa95ce6d025bab1af`
+
+```sh
+python3 tools/compile_occupations.py /path/to/db_31_0_csv.zip > /tmp/occupations.py
+diff -u graphics/pnw/occupations.py /tmp/occupations.py
+python3 tools/compile_occupations.py /path/to/db_31_0_csv.zip /path/to/oesm25nat.zip > /tmp/occupations.tsv
+diff -u graphics/assets/occupations.tsv /tmp/occupations.tsv
+```
+
+Review changes before replacing the catalog. The tool joins occupations to
+task IDs and detailed work activities. To add a role, associate its occupation
+code with venue kinds and an ordered set of candidate activities in the
+compiler. Reuse the station bindings in `pnw/service_work.py`. Add fixtures
+and interactions for any new actions before enabling a role. Keep the source
+archive outside the repository. Ordinary builds and gameplay work offline.

@@ -1490,7 +1490,9 @@ class Neighborhood:
                 allowance=110000 if room and room in (doors or ()) and room.sales_floor else 0
                 if doors and vertex_count()<=246000+allowance:
                     self.doors.extend(doors)
+                    from pnw.classifieds import newsbox
                     for door in doors:
+                        newsbox(door,ground,face)
                         if door.kind=='bank':
                             from pnw.block_power import cabinet
                             from pnw.street_jobs import mayhem_mode

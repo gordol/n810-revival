@@ -1,6 +1,7 @@
 """Shared workstations for neighborhood staff and paid shifts."""
 from dataclasses import dataclass
 import math
+from pnw.block_jobs import Round,Stop
 
 
 @dataclass(frozen=True)
@@ -36,25 +37,54 @@ def shifts(room):
 
 def worker(room,age,ground,identity):
     """Walk the service bench, pausing at each machine to work."""
-    jobs=shifts(room)
-    if not jobs:return
-    job=jobs[identity%len(jobs)]
+    if room.kind=='office' and room.width>=2.1:
+        span=.44*room.width
+        positions=(0,-1,1,0) if identity%2 else (0,1,-1,0)
+    else:
+        jobs=shifts(room)
+        if not jobs:return
+        job=jobs[identity%len(jobs)]
+        positions=tuple(side for side,_ in job.steps)
+        span=room.width-.67
     clock=age+identity%37
-    slot=int(clock//10)%len(job.steps)
-    a=job.steps[slot][0]
-    b=job.steps[(slot+1)%len(job.steps)][0]
-    dx=(b-a)*(room.width-.67)
+    slot=int(clock//10)%len(positions)
+    a=positions[slot]
+    b=positions[(slot+1)%len(positions)]
+    dx=(b-a)*span
     remaining=max(0.,abs(dx)-(10.-clock%10)*1.12)
-    x,z=station(room,a+math.copysign(remaining,dx)/(room.width-.67))
+    x,z=room.point(a*span+math.copysign(remaining,dx),2.9)
     heading=math.atan2(-room.nx,-room.nz)
     if remaining:heading+=math.copysign(math.pi/2,dx)
     return 0,x,room.floor(ground,x,z),z,math.degrees(heading),remaining*9%12 if remaining else 12.5,identity
 
 
+class Training(Round):
+    def completed(self,v):
+        if v.career.repair_certificate:return ''
+        v.career.repair_certificate=True
+        return 'Repair certificate earned'
+
+
 def offers(v,rooms,homes):
-    from pnw.block_jobs import Round,Stop
     from pnw import neighbors
     here=v.camera[:2]
+    from pnw import service_work
+    # Keep the neighborhood list short. A counter asks for its own location.
+    venues=sorted((r for r in rooms if (r.kind in ('school','office') or r.kind in service_work.PLACES) and r.width>=2.1),
+                  key=lambda r:math.dist(here,(r.x,r.z)))
+    seen=set()
+    for room in venues:
+        if room.kind not in seen:
+            seen.add(room.kind)
+            if room.kind=='office':
+                from pnw.placements import openings
+                yield from openings(v,room)
+            elif room.kind=='school':
+                if v.career.open_mode or not v.career.repair_certificate:
+                    steps=((-1,'Inspect demo unit'),(0,'Fit practice belt'),(1,'Test conveyor'))
+                    stops=[Stop(room,action,station(room,i),station=i) for i,action in steps]
+                    yield Training('Repair class',stops,0,room)
+            else:yield from service_work.offers(v,room)
     from pnw.shop_floor import customers
     for room in rooms:
         if getattr(room,'form','')=='grocery':
@@ -100,13 +130,19 @@ def offers(v,rooms,homes):
             level=(index//len(choices))%e.floors
             if driver:stops.append(Stop(room,'Load your vehicle',room.point(0,-1),outside=True))
             stops.append(Stop(e,'Deliver parcel' if driver else 'Deliver clothes',e.point(0,.82),level))
-        yield Round(job.role,stops,job.rate,employer=room)
+        if job.role=='Robot technician':
+            if v.career.open_mode or not v.career.repair_certificate:
+                yield Training('Robot technician · trainee',stops,38,room)
+            if v.career.open_mode or v.career.repair_certificate:
+                checks=[Stop(room,'Calibrate sorter',station(room,-1),station=-1),
+                        Stop(room,'Sign off repair',station(room,0),station=0)]
+                yield Round(job.role,stops+checks,job.rate,room)
+        else:yield Round(job.role,stops,job.rate,employer=room)
 
 
 def sidewalk_jobs(v,homes):
     """Anchor both jobs on an uninterrupted public footway near the door."""
     from bisect import bisect_right
-    from pnw.block_jobs import Round,Stop
     from pnw.routines import project
     from pnw.street_games import interpolate
     routes=getattr(v.neighborhood,'foot_routes',())

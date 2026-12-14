@@ -949,6 +949,7 @@ class RainierView:
         self.airport_traffic=RunwayTraffic()
         self.upper_room=self.roof_level=self.climb_trip=None
         self.city_tools_open=False
+        self.newspaper=False
         from pnw.field_radio import Scanner
         self.scanner=Scanner()
         from pnw.career import Career
@@ -1076,6 +1077,7 @@ class RainierView:
         if self.road:labels=('Exit','Stop' if self.road.cruise or self.road.autopilot else 'Go','Explore','Pause','View (0)')
         if self.on_city_foot():
             from pnw import block_power
+            from pnw import classifieds
             label='Action'
             climb=self.climb_target()
             rental=self.near_rental()
@@ -1083,6 +1085,7 @@ class RainierView:
             elif self.riding:label='Hop off'
             elif self.hoops:label=self.hoops.name if self.hoops.turn else 'Shoot'
             elif self.near_cabinet():label='Shoot hoops'
+            elif classifieds.nearby(self):label='Newspaper'
             elif self.visiting():
                 e=self.neighborhood.home
                 label='Lift' if e.floors>1 and e.local(*self.camera[:2])[1]<1.55 else e.room(*self.camera[:2],False)
@@ -1532,6 +1535,12 @@ class RainierView:
                     block_power.trip(self,relay.x,relay.z)
                     self.photo_hint='Local blackout · 120 s'
                 self.hint_until=self.age+4
+                self.pixel_dirty=True
+                return True
+            from pnw import classifieds
+            seller=classifieds.nearby(self)
+            if seller:
+                self.notebook=classifieds.Classifieds(self,seller=None if self.newspaper else seller)
                 self.pixel_dirty=True
                 return True
             box=block_jobs.near_box(self)
@@ -2018,6 +2027,10 @@ class RainierView:
             if action.startswith('speak'):
                 self.street.selected=int(action[-1])
                 self.street.button(0,self)
+            elif action=='paper':
+                from pnw.classifieds import Classifieds
+                self.notebook=Classifieds(self)
+                self.city_tools_open=False
             elif action=='take-item':self.take_product()
             elif action=='review-cart':
                 from pnw.domestic import LifeMenu
@@ -2377,7 +2390,8 @@ class RainierView:
                 if not self.take_product():self.change_car()
                 return
             if button==0 and self.on_city_foot() and not self.lens:
-                if (self.hoops or self.upper_room or self.riding or self.visiting() or self.home_site() or self.camp_site(3.6) or self.near_cabinet() or self.near_helicopter()
+                from pnw import classifieds
+                if (classifieds.nearby(self) or self.hoops or self.upper_room or self.riding or self.visiting() or self.home_site() or self.camp_site(3.6) or self.near_cabinet() or self.near_helicopter()
                         or self.near_rental() or self.shop_counter() or self.climb_target()):self.change_car()
                 else:self.jump()
                 return
@@ -2676,6 +2690,7 @@ class RainierView:
                 buttons=[b for b in buttons if b[0] not in ('book','binoculars','ground-view','jump')]
             if all_controls or self.city_tools_open:buttons.append(('pause','Pause',(width-13,5,13,2)))
             buttons.append(('city-tools','Close tools' if self.city_tools_open else 'Tools',(width-13,0,13,2)))
+            if self.city_tools_open and self.newspaper:buttons.append(('paper','Local paper',(1,3,14,3)))
             room=self.shopping_room()
             if room and not (self.city_tools_open or all_controls):
                 from pnw.shop_goods import focus
@@ -3892,7 +3907,8 @@ class RainierView:
         from pnw.domestic import LifeMenu
         from pnw.field_trips import WalkerMenu
         choosing=isinstance(self.notebook,WalkerMenu)
-        paused=isinstance(self.notebook,(PauseMenu,CounterMenu,LifeMenu,WalkerMenu))
+        from pnw.classifieds import Classifieds
+        paused=isinstance(self.notebook,(PauseMenu,CounterMenu,LifeMenu,WalkerMenu,Classifieds))
         book=isinstance(self.notebook,DiscoveryBook)
         if self.world is None or self.camera is None or (self.notebook and not paused and not book and not isinstance(self.notebook,(ReliefMap,market_visit.DistrictMap))):return ()
         field,origin,data,terrain_count,indices,spans,base_count,shadows=self.world

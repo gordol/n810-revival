@@ -294,6 +294,7 @@ class LifeMenu(HikeMenu):
         h=self.house
         job=neighbors.meal_job(self.view)
         if self.mailbox:
+            yield 'Local paper · Help wanted','paper',None
             for route in self.routes:yield route.label(),'round',route
             yield 'Household directory','directory',None
         elif self.page in AISLES:
@@ -487,6 +488,10 @@ class LifeMenu(HikeMenu):
         if self.mailbox:
             from pnw import block_jobs,field_missions
             if block_jobs.near_box(v)!=self.mailbox:return False
+            if action=='paper':
+                from pnw.classifieds import Classifieds
+                v.notebook=Classifieds(v)
+                return True
             if action=='round':
                 self.note=field_missions.start(v,value)
                 return bool(self.note)
@@ -511,7 +516,7 @@ class LifeMenu(HikeMenu):
             if neighbors.talk(v,value):return False
             self.note='Move closer and enable street voices'
         elif action=='about':
-            p=neighbors.resident(self.who)
+            p=neighbors.resident(self.who,v.street.memory.professions.get(self.who))
             self.note=p.work+' · '+p.project
         elif action=='bouquet':
             if not h.count('Flowers'):self.note='Find flowers in Outdoor supplies'

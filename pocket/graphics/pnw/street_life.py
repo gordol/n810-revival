@@ -366,9 +366,10 @@ class StreetLife:
             return 'jobs',Reply('work',"Can you bring three boxes in from the front porch?" if self.offer=='Moving day'
                                 else "Could you check the fixtures on both floors for me?")
         if label in ('Your name?','Project?','Workday?'):
-            person=resident(self.person)
-            if label=='Your name?':return 'intro',Reply('hello2',f"I'm {person.name}. I work as a {person.work}.")
-            if label=='Workday?':return 'workday',Reply('work',f"I work as a {person.work}.")
+            person=resident(self.person,self.memory.professions.get(self.person))
+            article='an' if person.work[0] in 'aeiou' else 'a'
+            if label=='Your name?':return 'intro',Reply('hello2',f"I'm {person.name}. I work as {article} {person.work}.")
+            if label=='Workday?':return 'workday',Reply('work',f"I work as {article} {person.work}.")
             return 'project',Reply('walk',f"These days I'm {person.project}.")
         if label in ('Remember?','Next trip?'):
             return ('together' if label=='Remember?' else 'next_trip'),Reply(self.partner[1])
@@ -416,7 +417,8 @@ class StreetLife:
                         circle=view.career.circle
                         purpose=circle.propose(view,circle.guest,(self.prior or (0,))[0])
                     job=self.dialogue.ask(self.person,topic,self.weather,self.night,
-                                          purpose,self.prior,self.last_reply,self.setting,self.persona)
+                                          purpose,self.prior,self.last_reply,self.setting,self.persona,
+                                          self.memory.professions.get(self.person))
                     if job:
                         reply=reply if isinstance(reply,Reply) else Reply(reply)
                         self.pending=reply,job
@@ -459,7 +461,7 @@ class StreetLife:
             if self.narrator and self.dialogue.binary:
                 other=self.who(friend)
                 job=self.dialogue.ask(other,line,weather,self.night,self.activity.get(friend,('walk',))[0],
-                                      self.memory.people.get(other),'')
+                                      self.memory.people.get(other),'',code=self.memory.professions.get(other))
                 if job:
                     answer=Reply(answer)
                     self.pending=answer,job

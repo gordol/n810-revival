@@ -1212,7 +1212,10 @@ class ExploreMenu(HikeMenu):
                     'Open Database License (ODbL)','openstreetmap.org/copyright','',
                     'Land cover sampled from','ESA WorldCover 2021 © ESA WorldCover project',
                     'CC BY 4.0 · doi.org/10.5281/zenodo.7254221',
-                    'Vegetation regions: US EPA Level III (2015)','','Back')
+                    'Vegetation regions: US EPA Level III (2015)','',
+                    'Job activities adapted from O*NET® 31.0',
+                    'USDOL/ETA · CC BY 4.0',
+                    'onetcenter.org/database.html','Pay bands · BLS OEWS May 2025','','Back')
         if v.party:return ('Explore','Local trails and activities','Credits','Back')
         if self.group:return (self.group,'',*self.groups[self.group],'','Back',v.travel_error[:width])
         return ('Explore','',*self.groups,'Pocket field radio','Ohanapecosh regional trails','Credits','','Return to Ohanapecosh' if v.regional else 'Back',v.travel_error[:width])

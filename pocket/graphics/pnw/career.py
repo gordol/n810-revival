@@ -84,6 +84,7 @@ class Career:
         self.claims=0
         self.owner=False
         self.profit=0
+        self.repair_certificate=False
         self.open_mode=os.getenv('POCKET_OPEN_MODE')=='1'
         self.gear=set()
         self.active=set()
@@ -114,6 +115,8 @@ class Career:
                 project.client,project.depot=site(project.client),site(project.depot)
                 if (project.client in built or type(project.stage)!=int or not 0<=project.stage<=3
                         or not 0<=project.remaining<=60):raise ValueError
+            certificate=data.get('repair_certificate',False)
+            if type(certificate) is not bool:raise ValueError
             gear=set(data['gear'])
             garage=data['garage']
             bays=Bays(data.get('bays'),data.get('homes'),data.get('order'))
@@ -127,6 +130,7 @@ class Career:
             self.warning='Cannot read career · saving disabled'
             return
         view.wallet,self.policy,self.claims,self.profit=numbers
+        self.repair_certificate=certificate
         self.edits=edits
         self.circle=circle
         self.household=household
@@ -138,7 +142,7 @@ class Career:
     def save(self,view):
         self.bays.sync(view)
         if not self.path:return
-        data=dict(circle=self.circle.record(),household=self.household.record(),edits=world_edits.encode(self.edits),wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
+        data=dict(repair_certificate=self.repair_certificate,circle=self.circle.record(),household=self.household.record(),edits=world_edits.encode(self.edits),wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
                   profit=self.profit,garage=self.garage,bays=self.bays.records(),homes=self.bays.homes,
                   order=asdict(self.bays.order) if self.bays.order else None,gear=sorted(self.gear),
                   built=sorted(self.built),project=asdict(self.project) if self.project else None,
@@ -380,6 +384,10 @@ class Office:
                                'Foot missions need mapped paths nearby',
                                'Stay near the operator or intercept runners'))
         else:lines.append(f'Projects {len(c.built)}   Net ${c.profit}   Claims left {c.policy}')
+        if page=='Career':
+            if c.open_mode:lines.append('Open · All shift levels available')
+            elif c.repair_certificate:lines.append('Certified · Warehouse equipment repair')
+            else:lines.append('Learn repair at a school or parcel depot')
         return (c.warning or self.note,*lines) if c.warning or self.note else lines
 
     def refresh(self):

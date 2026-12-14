@@ -411,6 +411,199 @@ class NeighborTests(unittest.TestCase):
         self.assertIsNone(v.career.mission)
         self.assertEqual(v.wallet,80+m.pay)
 
+    def finish_shift(self,route):
+        v=self.v
+        self.assertEqual(field_missions.start(v,route),'')
+        m=v.career.mission
+        wallet=v.wallet
+        for stop in route.stops:
+            self.assertEqual(v.wallet,wallet)
+            self.assertTrue(stop.site.contains(*stop.point))
+            v.camera=(*stop.point,0.,0.)
+            self.assertTrue(v.change_car())
+        self.assertIsNone(v.career.mission)
+        self.assertEqual(v.wallet,wallet+route.pay)
+        self.assertFalse(route.work(m,v))
+
+    def test_newspaper_counter_and_local_shift_progression(self):
+        from pnw import classifieds,service_work
+        v=self.v
+        v.career.open_mode=False
+        v.time_mode=0
+        cafe=Room('Harbor Coffee','cafe',142,82,0,-1,3,(),0)
+        self.hood.room=cafe
+        self.hood.home=None
+        self.hood.doors=[cafe]
+        v.camera=(*cafe.point(classifieds.rack(cafe),-1.1),0.,0.)
+        self.assertTrue(v.change_car())
+        paper=v.notebook
+        v.wallet=0
+        self.assertTrue(self.press(paper,'Buy newspaper'))
+        self.assertFalse(v.newspaper)
+        v.wallet=8
+        self.assertTrue(self.press(paper,'Buy newspaper'))
+        self.assertEqual(v.wallet,7)
+        self.assertTrue(v.newspaper)
+        self.assertFalse(self.press(paper,'Barista'))
+        m=v.career.mission
+        self.assertFalse(m.route.work(m,v))
+        m.finish(v,False)
+        self.assertEqual(service_work.standing(v,cafe),(0,None))
+        v.notebook=None
+        v.change_car()
+        self.assertEqual(v.notebook.lines(80)[0],'Help wanted')
+        self.assertEqual(v.wallet,7)
+        v.camera=(*cafe.point(0,1),0.,0.)
+        who=neighbors.settle(v,self.e,0)
+        neighbors.bond(v,who)
+        menu=CounterMenu(v,cafe)
+        self.assertTrue(self.press(menu,'Ask about work'))
+        self.assertTrue(v.notebook.lines(80)[1].startswith('Barista'))
+        v.notebook=None
+        route,=service_work.offers(v,cafe)
+        self.finish_shift(route)
+        v.street.memory=StreetMemory(v.street.memory.path)
+        self.assertEqual(service_work.standing(v,cafe),(1,who))
+        _,cover=service_work.offers(v,cafe)
+        self.assertIn(neighbors.resident(who).name,cover.name)
+        v.time_mode=2
+        self.assertEqual(len(list(service_work.offers(v,cafe))),1)
+        v.time_mode=0
+        for i in range(3):self.finish_shift(cover)
+        base,cover,lead=service_work.offers(v,cafe)
+        self.assertGreater(lead.pay,cover.pay)
+        self.assertGreater(cover.pay,base.pay)
+        self.assertEqual(service_work.standing(v,replace(cafe,x=161)),(0,None))
+
+    def test_all_catalog_roles_bind_to_reachable_stations(self):
+        from pnw import service_work,occupations
+        v=self.v
+        v.career.open_mode=True
+        self.hood.home=None
+        seen=set()
+        for kind in sorted(service_work.PLACES):
+            r=Room('Test',kind,146,85,.6,-.8,2.1,(),0)
+            self.assertFalse(list(service_work.offers(v,replace(r,width=1.8))))
+            self.hood.room=r
+            for job in service_work.offers(v,r):
+                seen.add((job.occupation,job.name,kind))
+                for i,stop in enumerate(job.stops):
+                    self.assertLess(math.dist(stop.point,r.constrain(*stop.point)),.01)
+                    self.assertFalse(list(job.props(i,r.x,r.z,flat,None)))
+                    list(job.props(i,r.x,r.z,flat,r))
+                self.finish_shift(job)
+        for code,name,places,keys in occupations.ROLES:
+            self.assertTrue(set(keys)<=service_work.ACTIONS.keys())
+            for kind in places:self.assertIn((code,name,kind),seen)
+
+    def test_office_all_occupations_have_completable_shifts(self):
+        from pnw import placements,professions
+        v=self.v
+        v.career.open_mode=False
+        path=v.street.memory.path
+        v.street.memory.path=None
+        v.career.path=None
+        self.hood.home=None
+        room=self.hood.room=Room('Staffing','office',140,85,.6,-.8,2.1,(),0)
+        jobs=professions.catalog()
+        self.assertEqual(len(jobs),1016)
+        self.assertEqual(len(placements.fields()),23)
+        self.assertEqual({j.code for group in placements.fields().values() for j in group},jobs.keys())
+        self.assertEqual(jobs['41-2011.00'].cents,(1381,1581,1747))
+        self.assertEqual(jobs['11-1031.00'].source,'11-0000')
+        self.assertEqual(jobs['55-1011.00'].source,'00-0000')
+        series=set()
+        for job in jobs.values():
+            self.assertTrue(0<job.cents[0]<=job.cents[1]<=job.cents[2])
+            shift=placements.Placement(v,room,job)
+            self.assertEqual(shift.tier,0)
+            series.add(tuple(s.action for s in shift.stops))
+            for stop in shift.stops:
+                self.assertLess(math.dist(stop.point,room.constrain(*stop.point)),.01)
+            self.finish_shift(shift)
+        self.assertGreater(len(series),100)
+        v.street.memory.path=path
+        v.street.memory.save()
+        self.assertEqual(StreetMemory(path).experience,dict.fromkeys(jobs,1))
+
+    def test_office_browser_assignment_and_pay_tiers(self):
+        from pnw import placements,professions
+        from pnw.street_dialogue import prompt,LOCAL
+        v=self.v
+        v.time_mode=0
+        v.career.open_mode=False
+        room=next(d for d in self.hood.doors if d.kind=='office')
+        self.hood.doors=[room]
+        who=neighbors.settle(v,self.e,0)
+        code=v.street.memory.professions[who]
+        self.assertIn(professions.catalog()[code],professions.pool('office'))
+        self.assertEqual(next(placements.openings(v,room)).occupation,code)
+        person=neighbors.resident(who,code)
+        self.assertIn(person.work,prompt(who,LOCAL['workday'],0,False,'work',None,'',code=code))
+        self.assertGreater(len({neighbors.resident(f'{i:024x}').work for i in range(100)}),40)
+        self.hood.home=None
+        self.hood.room=room
+        v.camera=(*room.point(0,1),0.,0.)
+        self.press(CounterMenu(v,room),'Ask about work')
+        paper=v.notebook
+        self.press(paper,'Browse all fields')
+        self.press(paper,'Next page')
+        self.press(paper,'Science')
+        self.assertFalse(paper.activate_row(1))
+        m=v.career.mission
+        job=professions.catalog()[m.route.occupation]
+        self.assertEqual(job.code[:2],'19')
+        v.age+=900
+        v.camera=(*room.point(0,2.9),0.,0.)
+        self.hood.room=replace(room,name='Other office',x=room.x+60)
+        self.assertFalse(m.route.work(m,v))
+        m.finish(v,False)
+        self.assertNotIn(job.code,v.street.memory.experience)
+        self.hood.room=room
+        v.notebook=None
+        for tier in (0,0,1,1,2):
+            shift=placements.Placement(v,room,job)
+            self.assertEqual(shift.tier,tier)
+            self.finish_shift(shift)
+            v.street.memory=StreetMemory(v.street.memory.path)
+            self.assertEqual(v.street.memory.professions[who],code)
+        self.assertGreater(shift.pay,m.pay)
+        v.career.open_mode=True
+        self.assertEqual(placements.Placement(v,room,professions.catalog()[code]).tier,2)
+
+    def test_training_certificate_and_open_mode(self):
+        from pnw import work_shifts
+        from pnw.career import Career
+        from pnw.storefronts import style
+        v=self.v
+        v.career.open_mode=False
+        v.career.path=v.street.memory.path.with_name('career.json')
+        self.hood.home=None
+        school=Room('College',style('amenity=college'),120,80,0,-1,3,(),0)
+        depot=replace(school,x=134,kind='warehouse',name='Depot')
+        clothes=replace(school,x=170,kind=style('shop=clothes'),name='Denim')
+        def jobs(room):
+            return {job.name:job for job in work_shifts.offers(v,[room],[])}
+        self.assertNotIn('Robot technician',jobs(depot))
+        trainee=jobs(depot)['Robot technician · trainee']
+        self.hood.room=school
+        self.finish_shift(jobs(school)['Repair class'])
+        v.career=Career()
+        v.career.load(v,v.street.memory.path.with_name('career.json'))
+        self.assertTrue(v.career.repair_certificate)
+        self.assertGreater(jobs(depot)['Robot technician'].pay,trainee.pay)
+        self.assertFalse(jobs(school))
+        v.career.repair_certificate=False
+        v.career.open_mode=True
+        self.assertIn('Robot technician',jobs(depot))
+        self.assertIn('Shift lead',jobs(clothes))
+        self.assertFalse(v.career.repair_certificate)
+        self.hood.room=clothes
+        self.finish_shift(jobs(clothes)['Clothing assistant'])
+        self.hood.room=depot
+        self.finish_shift(trainee)
+        self.assertTrue(v.career.repair_certificate)
+
     def test_warehouse_counter_shifts_and_driver(self):
         from pnw import work_shifts
         from pnw.outings import StreetRide

@@ -5,8 +5,6 @@ from pnw.street_stories import character
 
 NAMES=('Jun','Emery','Alex','Lou','Sasha','Morgan','Avery','Kit','Maya','Lee','Max','Sam',
        'Theo','Ivy','Ren','Ash','Bea','Nico','Drew','Noor','Ari','Cam','Dev','Jo')
-WORK=('bike mechanic','dog groomer','bus driver','florist','library aide','boat painter',
-      'cabinetmaker','music teacher','park gardener','barber','potter','bookseller')
 # Each interest fits one of the recorded voices' four story backgrounds.
 PROJECTS=(
     ('photographing tracks after rain','drawing a trail map for my nephew',
@@ -29,10 +27,14 @@ class Resident(NamedTuple):
     style:str
 
 
-def resident(who):
+def resident(who,code=None):
+    from pnw.professions import catalog,profession
     seed=int(who,16)
     def pick(options):
         nonlocal seed
         seed,i=divmod(seed,len(options))
         return options[i]
-    return Resident(pick(NAMES),pick(WORK),pick(PROJECTS[character(who)]),pick(STYLE))
+    name=pick(NAMES)
+    seed//=12  # Preserve the interests and voice styles of existing neighbors.
+    job=catalog()[code] if code else profession(who)
+    return Resident(name,job.role.lower(),pick(PROJECTS[character(who)]),pick(STYLE))

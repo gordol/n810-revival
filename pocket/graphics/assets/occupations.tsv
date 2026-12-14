@@ -1,0 +1,1016 @@
+11-1011.00	Chief Executives	Executive Director	11-1011	6228	10288	17125	4.A.4.b.4,4.A.4.b.1
+11-1011.03	Chief Sustainability Officers	Chief Sustainability Officer	11-1011	6228	10288	17125	4.A.2.a.1,4.A.3.b.6
+11-1021.00	General and Operations Managers	Operations General Manager	11-1021	3477	5085	8042	4.A.4.b.4,4.A.2.b.1
+11-1031.00	Legislators	Legislator	11-0000	3989	6083	8475	4.A.4.b.1,4.A.1.a.1
+11-2011.00	Advertising and Promotions Managers	Promotions Manager	11-2011	4393	6426	9666	4.A.4.b.4,4.A.2.b.2
+11-2021.00	Marketing Managers	Product Marketing Manager	11-2021	5915	8019	10404	4.A.2.b.2,4.A.4.a.2
+11-2022.00	Sales Managers	Sales Manager	11-2022	4825	7128	9968	4.A.4.b.4,4.A.2.a.1
+11-2032.00	Public Relations Managers	Public Information Relations Manager	11-2032	5124	7063	9833	4.A.2.b.2,4.A.4.b.4
+11-2033.00	Fundraising Managers	Fundraising Manager	11-2033	4614	6032	8173	4.A.2.b.2,4.A.4.b.4
+11-3012.00	Administrative Services Managers	Administrative Services Manager	11-3012	4157	5487	7569	4.A.4.b.4,4.A.3.b.6
+11-3013.00	Facilities Managers	Facilities Manager	11-3013	3943	5128	6676	4.A.4.c.3,4.A.4.b.4
+11-3013.01	Security Managers	Security Manager	11-3013	3943	5128	6676	4.A.4.b.4,4.A.2.b.2
+11-3021.00	Computer and Information Systems Managers	Information Systems Manager	11-3021	6638	8420	10612	4.A.2.b.2,4.A.4.b.4
+11-3031.00	Financial Managers	Financial Manager	11-3031	6033	8008	10576	4.A.2.a.4,4.A.4.b.4
+11-3031.01	Treasurers and Controllers	Treasurer	11-3031	6033	8008	10576	4.A.4.b.4,4.A.4.b.6
+11-3031.03	Investment Fund Managers	Investment Fund Manager	11-3031	6033	8008	10576	4.A.4.b.4,4.A.1.a.2
+11-3051.00	Industrial Production Managers	Industrial Production Manager	11-3051	4719	6061	7783	4.A.4.b.4,4.A.3.b.6
+11-3051.01	Quality Control Systems Managers	Quality Control Systems Manager	11-3051	4719	6061	7783	4.A.4.b.4,4.A.2.a.1
+11-3051.02	Geothermal Production Managers	Geothermal Production Manager	11-3051	4719	6061	7783	4.A.4.b.4,4.A.3.b.6
+11-3051.03	Biofuels Production Managers	Biofuels Production Manager	11-3051	4719	6061	7783	4.A.4.b.4,4.A.4.b.3
+11-3051.04	Biomass Power Plant Managers	Biomass Power Plant Manager	11-3051	4719	6061	7783	4.A.1.a.2,4.A.4.b.4
+11-3051.06	Hydroelectric Production Managers	Hydroelectric Production Manager	11-3051	4719	6061	7783	4.A.4.b.4,4.A.1.a.2
+11-3061.00	Purchasing Managers	Purchasing Manager	11-3061	5555	7119	8763	4.A.3.b.6,4.A.4.b.4
+11-3071.00	Transportation, Storage, and Distribution Managers	Storage and Distribution Manager	11-3071	3964	5155	7056	4.A.2.b.1,4.A.2.a.4
+11-3071.04	Supply Chain Managers	Supply Chain Manager	11-3071	3964	5155	7056	4.A.2.b.1,4.A.2.b.2
+11-3111.00	Compensation and Benefits Managers	Compensation and Benefits Manager	11-3111	5441	7175	9645	4.A.4.b.4,4.A.3.b.6
+11-3121.00	Human Resources Managers	Human Services Manager	11-3121	5342	7177	9581	4.A.4.b.4,4.A.4.c.2
+11-3131.00	Training and Development Managers	Training and Development Manager	11-3131	4897	6394	8504	4.A.4.b.3,4.A.2.a.1
+11-9013.00	Farmers, Ranchers, and Other Agricultural Managers	Agricultural Manager	11-9013	3187	4322	5714	4.A.4.b.4,4.A.3.b.6
+11-9021.00	Construction Managers	Construction Manager	11-9021	4257	5528	7291	4.A.4.b.4,4.A.2.b.1
+11-9031.00	Education and Childcare Administrators, Preschool and Daycare	Childcare Center Administrator	11-9031	2262	2851	3630	4.A.4.b.4,4.A.3.b.6
+11-9032.00	Education Administrators, Kindergarten through Secondary	School Administrator	11-0000	3989	6083	8475	4.A.4.b.4,4.A.2.b.2
+11-9033.00	Education Administrators, Postsecondary	Higher Education Administrator	11-9033	3888	5029	6941	4.A.4.b.4,4.A.4.b.1
+11-9039.00	Education Administrators, All Other	Special Education Administrator	11-9039	3316	4577	6086	-
+11-9041.00	Architectural and Engineering Managers	Civil Engineering Manager	11-9041	6700	8234	10216	4.A.4.b.4,4.A.2.b.1
+11-9041.01	Biofuels/Biodiesel Technology and Product Development Managers	Biofuels Product Development Manager	11-9041	6700	8234	10216	4.A.3.b.2,4.A.1.b.2
+11-9051.00	Food Service Managers	Food Service Manager	11-9051	2734	3336	4173	4.A.4.b.4,4.A.2.a.1
+11-9071.00	Gambling Managers	Gambling Manager	11-9071	3489	4482	5913	4.A.4.c.3,4.A.4.b.4
+11-9072.00	Entertainment and Recreation Managers, Except Gambling	Entertainment and Recreation Manager	11-9072	2936	3823	5037	4.A.4.a.1,4.A.3.a.1
+11-9081.00	Lodging Managers	Lodging Manager	11-9081	2381	3329	4521	4.A.4.c.3,4.A.1.a.2
+11-9111.00	Medical and Health Services Managers	Health Information Services Manager	11-9111	4553	5955	7985	4.A.4.b.4,4.A.4.b.3
+11-9121.00	Natural Sciences Managers	Natural Sciences Manager	11-9121	5742	8039	10651	4.A.4.b.4,4.A.2.b.4
+11-9121.01	Clinical Research Coordinators	Clinical Research Coordinator	11-9121	5742	8039	10651	4.A.4.b.1,4.A.3.b.6
+11-9121.02	Water Resource Specialists	Water Resource Specialist	11-9121	5742	8039	10651	4.A.1.b.2,4.A.3.b.6
+11-9131.00	Postmasters and Mail Superintendents	Mail Superintendent	11-9131	4358	4647	4950	4.A.4.b.1,4.A.4.b.4
+11-9141.00	Property, Real Estate, and Community Association Managers	Real Estate Manager	11-9141	2439	3365	4707	4.A.4.b.4,4.A.3.b.6
+11-9151.00	Social and Community Service Managers	Social Services Manager	11-9151	3091	3865	4961	4.A.4.b.4,4.A.3.b.6
+11-9161.00	Emergency Management Directors	Emergency Management Director	11-9161	3265	4487	6081	4.A.2.b.2,4.A.3.b.6
+11-9171.00	Funeral Home Managers	Funeral Home Manager	11-9171	2975	3788	4997	4.A.2.a.4,4.A.3.b.6
+11-9179.00	Personal Service Managers, All Other	Travel Agency Manager	11-9179	2603	3354	4541	-
+11-9179.01	Fitness and Wellness Coordinators	Fitness and Wellness Coordinator	11-9179	2603	3354	4541	4.A.4.b.3,4.A.4.b.4
+11-9179.02	Spa Managers	Spa Operation Manager	11-9179	2603	3354	4541	4.A.2.b.2,4.A.4.b.4
+11-9199.00	Managers, All Other	Gym Manager	11-9199	4946	6822	8957	-
+11-9199.01	Regulatory Affairs Managers	CMC Regulatory Affairs Manager	11-9199	4946	6822	8957	4.A.2.b.4,4.A.4.b.1
+11-9199.02	Compliance Managers	Compliance Manager	11-9199	4946	6822	8957	4.A.2.a.3,4.A.4.a.2
+11-9199.08	Loss Prevention Managers	Loss Prevention Manager	11-9199	4946	6822	8957	4.A.4.b.4,4.A.1.a.2
+11-9199.09	Wind Energy Operations Managers	Wind Operations Manager	11-9199	4946	6822	8957	4.A.4.b.4,4.A.3.b.6
+11-9199.10	Wind Energy Development Managers	Wind Energy Project Manager	11-9199	4946	6822	8957	4.A.4.b.4,4.A.3.b.6
+11-9199.11	Brownfield Redevelopment Specialists and Site Managers	Brownfield Redevelopment Site Manager	11-9199	4946	6822	8957	4.A.2.b.1,4.A.2.b.2
+13-1011.00	Agents and Business Managers of Artists, Performers, and Athletes	Artist Manager	13-1011	3061	3985	7040	4.A.4.a.6,4.A.4.b.1
+13-1021.00	Buyers and Purchasing Agents, Farm Products	Farm Products Purchasing Agent	13-0000	3026	3974	5520	4.A.4.b.4,4.A.4.c.3
+13-1022.00	Wholesale and Retail Buyers, Except Farm Products	Retail Buyer	13-0000	3026	3974	5520	4.A.4.a.2,4.A.2.b.1
+13-1023.00	Purchasing Agents, Except Wholesale, Retail, and Farm Products	Purchasing Agent	13-0000	3026	3974	5520	4.A.4.c.3,4.A.2.a.4
+13-1031.00	Claims Adjusters, Examiners, and Investigators	Claims Adjuster	13-1031	2940	3750	4713	4.A.1.a.1,4.A.3.b.6
+13-1032.00	Insurance Appraisers, Auto Damage	Auto Damage Insurance Appraiser	13-1032	3128	3761	4417	4.A.2.b.1,4.A.1.b.2
+13-1041.00	Compliance Officers	Compliance Officer	13-1041	2946	3881	5241	4.A.2.a.3,4.A.4.c.2
+13-1041.01	Environmental Compliance Inspectors	Environmental Compliance Inspector	13-1041	2946	3881	5241	4.A.1.a.1,4.A.3.b.6
+13-1041.03	Equal Opportunity Representatives and Officers	Equal Employment Opportunity Officer	13-1041	2946	3881	5241	4.A.1.a.2,4.A.1.a.1
+13-1041.04	Government Property Inspectors and Investigators	Property Inspector	13-1041	2946	3881	5241	4.A.1.a.1,4.A.4.a.3
+13-1041.06	Coroners	Coroner	13-1041	2946	3881	5241	4.A.3.b.6,4.A.1.a.1
+13-1041.07	Regulatory Affairs Specialists	Drug Regulatory Affairs Specialist	13-1041	2946	3881	5241	4.A.2.a.4,4.A.3.b.6
+13-1041.08	Customs Brokers	Customs House Broker	13-1041	2946	3881	5241	4.A.4.b.6,4.A.4.c.1
+13-1051.00	Cost Estimators	Cost Estimator	13-1051	2940	3786	4897	4.A.2.b.1,4.A.2.a.4
+13-1071.00	Human Resources Specialists	Human Resources Specialist	13-1071	2818	3651	4778	4.A.4.c.2,4.A.3.b.6
+13-1074.00	Farm Labor Contractors	Farm Contractor	13-1074	1717	2811	3827	4.A.4.b.4,4.A.4.c.3
+13-1075.00	Labor Relations Specialists	Labor Relations Specialist	13-1075	3458	4587	5934	4.A.4.a.7,4.A.1.a.2
+13-1081.00	Logisticians	Logistician	13-1081	3098	3958	5105	4.A.4.b.4,4.A.3.b.6
+13-1081.01	Logistics Engineers	Logistics Engineer	13-1081	3098	3958	5105	4.A.2.a.4,4.A.1.b.1
+13-1081.02	Logistics Analysts	Logistics Analyst	13-1081	3098	3958	5105	4.A.2.a.4,4.A.3.b.6
+13-1082.00	Project Management Specialists	Movie Project Management Specialist	13-1082	3771	4919	6399	4.A.4.b.4,4.A.3.b.6
+13-1111.00	Management Analysts	Management Analyst	13-1111	3748	4897	6412	4.A.1.a.1,4.A.2.a.4
+13-1121.00	Meeting, Convention, and Event Planners	Event Planner	13-1121	2258	2941	3788	4.A.4.b.1,4.A.2.b.2
+13-1131.00	Fundraisers	Fundraiser	13-1131	2763	3488	4432	4.A.2.b.2,4.A.4.b.4
+13-1141.00	Compensation, Benefits, and Job Analysis Specialists	Compensation and Benefits Specialist	13-1141	2928	3760	4827	4.A.2.a.4,4.A.4.b.6
+13-1151.00	Training and Development Specialists	Training Specialist	13-1151	2409	3331	4570	4.A.4.b.4,4.A.2.a.1
+13-1161.00	Market Research Analysts and Marketing Specialists	Market Research Analyst	13-1161	2805	3787	5207	4.A.2.a.4,4.A.1.a.1
+13-1161.01	Search Marketing Strategists	Paid Search Marketing Strategist	13-1161	2805	3787	5207	4.A.2.b.2,4.A.2.b.1
+13-1199.00	Business Operations Specialists, All Other	Business Service Specialist	13-1199	3012	3993	5481	-
+13-1199.04	Business Continuity Planners	Business Continuity Planner	13-1199	3012	3993	5481	4.A.2.a.4,4.A.2.b.2
+13-1199.05	Sustainability Specialists	Sustainability Specialist	13-1199	3012	3993	5481	4.A.1.a.1,4.A.2.b.2
+13-1199.06	Online Merchants	Online Merchant	13-1199	3012	3993	5481	4.A.2.b.2,4.A.4.c.3
+13-1199.07	Security Management Specialists	Security Management Specialist	13-1199	3012	3993	5481	4.A.3.b.2,4.A.2.a.4
+13-2011.00	Accountants and Auditors	Auditor	13-2011	3222	4023	5280	4.A.2.a.3,4.A.3.b.6
+13-2022.00	Appraisers of Personal and Business Property	Personal Property Appraiser	13-0000	3026	3974	5520	4.A.3.b.6,4.A.2.a.1
+13-2023.00	Appraisers and Assessors of Real Estate	Real Estate Appraiser	13-0000	3026	3974	5520	4.A.2.a.1,4.A.2.a.4
+13-2031.00	Budget Analysts	Budget Analyst	13-2031	3621	4406	5491	4.A.2.a.4,4.A.3.b.6
+13-2041.00	Credit Analysts	Credit Analyst	13-2041	3135	4015	5888	4.A.2.a.4,4.A.3.b.6
+13-2051.00	Financial and Investment Analysts	Financial Analyst	13-2051	3812	4940	6411	4.A.2.a.4,4.A.4.b.6
+13-2052.00	Personal Financial Advisors	Personal Financial Advisor	13-2052	3483	5051	8499	4.A.4.a.1,4.A.4.b.6
+13-2053.00	Insurance Underwriters	Insurance Underwriter	13-2053	3107	3912	5307	4.A.2.b.1,4.A.2.a.4
+13-2054.00	Financial Risk Specialists	Risk Specialist	13-2054	4037	5641	7608	4.A.2.a.4,4.A.3.b.2
+13-2061.00	Financial Examiners	Financial Examiner	13-2061	3397	4527	6231	4.A.2.a.3,4.A.1.a.2
+13-2071.00	Credit Counselors	Budget Credit Counselor	13-2071	2198	2511	3081	4.A.4.a.1,4.A.2.b.2
+13-2072.00	Loan Officers	Loan Officer	13-2072	2535	3687	5004	4.A.2.a.2,4.A.3.b.6
+13-2081.00	Tax Examiners and Collectors, and Revenue Agents	Tax Examiner	13-2081	2377	2998	4009	4.A.2.a.3,4.A.4.a.3
+13-2082.00	Tax Preparers	Tax Preparer	13-2082	1871	2640	3668	4.A.1.b.3,4.A.2.b.2
+13-2099.00	Financial Specialists, All Other	Financial Aid Officer	13-2099	2947	3899	5308	-
+13-2099.01	Financial Quantitative Analysts	Financial Quantitative Analyst	13-2099	2947	3899	5308	4.A.3.b.2,4.A.2.a.4
+13-2099.04	Fraud Examiners, Investigators and Analysts	Fraud Analyst	13-2099	2947	3899	5308	4.A.1.a.1,4.A.3.b.6
+15-1211.00	Computer Systems Analysts	Computer Systems Analyst	15-1211	3984	5089	6448	4.A.2.b.2,4.A.3.b.1
+15-1211.01	Health Informatics Specialists	Health Informatics Specialist	15-1211	3984	5089	6448	4.A.2.b.2,4.A.2.a.1
+15-1212.00	Information Security Analysts	Information Security Analyst	15-1212	4703	6211	7861	4.A.3.b.1,4.A.4.b.3
+15-1221.00	Computer and Information Research Scientists	Research Computer Scientist	15-1221	4979	6745	9072	4.A.2.b.2,4.A.4.b.4
+15-1231.00	Computer Network Support Specialists	Computer Network Support Specialist	15-1231	2800	3664	4748	4.A.3.b.1,4.A.3.b.6
+15-1232.00	Computer User Support Specialists	Computer Support Specialist	15-1232	2356	2974	3800	4.A.3.b.1,4.A.4.b.6
+15-1241.00	Computer Network Architects	Network Architect	15-1241	5030	6445	8086	4.A.3.b.2,4.A.4.b.4
+15-1241.01	Telecommunications Engineering Specialists	Telecommunications Specialist	15-1241	5030	6445	8086	4.A.3.b.1,4.A.3.b.6
+15-1242.00	Database Administrators	Database Administrator	15-1242	3828	5030	6513	4.A.3.b.1,4.A.2.b.2
+15-1243.00	Database Architects	Database Architect	15-1243	5258	6707	8139	4.A.2.b.2,4.A.3.b.2
+15-1243.01	Data Warehousing Specialists	Data Warehousing Specialist	15-1243	5258	6707	8139	4.A.2.b.2,4.A.3.b.2
+15-1244.00	Network and Computer Systems Administrators	Network Systems Administrator	15-1244	3751	4766	6089	4.A.3.b.1,4.A.4.b.6
+15-1251.00	Computer Programmers	Computer Programmer	15-1251	3647	4826	6283	4.A.2.b.2,4.A.1.b.2
+15-1252.00	Software Developers	Software Developer	15-1252	5058	6538	8268	4.A.2.a.4,4.A.4.b.4
+15-1253.00	Software Quality Assurance Analysts and Testers	Software Quality Assurance Analyst	15-1253	3861	5014	6403	4.A.1.b.2,4.A.3.b.2
+15-1254.00	Web Developers	Web Developer	15-1254	3088	4454	6069	4.A.3.b.1,4.A.2.b.2
+15-1255.00	Web and Digital Interface Designers	Web Designer	15-1255	3524	5000	7636	4.A.2.b.2,4.A.3.b.2
+15-1255.01	Video Game Designers	Video Game Designer	15-1255	3524	5000	7636	4.A.2.b.2,4.A.4.a.2
+15-1299.00	Computer Occupations, All Other	Computer Operator	15-1299	3816	5605	7572	-
+15-1299.01	Web Administrators	Web Administrator	15-1299	3816	5605	7572	4.A.3.b.1,4.A.3.b.2
+15-1299.02	Geographic Information Systems Technologists and Technicians	Geospatial Information Technologist	15-1299	3816	5605	7572	4.A.2.b.2,4.A.3.b.1
+15-1299.03	Document Management Specialists	Document Management Specialist	15-1299	3816	5605	7572	4.A.3.b.2,4.A.1.a.1
+15-1299.04	Penetration Testers	Tester	15-1299	3816	5605	7572	4.A.2.a.4,4.A.3.b.2
+15-1299.05	Information Security Engineers	Information Security Engineer	15-1299	3816	5605	7572	4.A.4.b.4,4.A.3.b.1
+15-1299.06	Digital Forensics Analysts	Digital Forensic Analyst	15-1299	3816	5605	7572	4.A.3.b.6,4.A.1.a.1
+15-1299.07	Blockchain Engineers	Blockchain Software Engineer	15-1299	3816	5605	7572	4.A.3.b.1,4.A.2.b.2
+15-1299.08	Computer Systems Engineers/Architects	Computer Systems Architect	15-1299	3816	5605	7572	4.A.2.b.2,4.A.4.b.6
+15-1299.09	Information Technology Project Managers	Technology Project Manager	15-1299	3816	5605	7572	4.A.4.b.4,4.A.2.b.6
+15-2011.00	Actuaries	Actuary	15-2011	4696	6250	8204	4.A.4.b.4,4.A.2.a.4
+15-2021.00	Mathematicians	Mathematician	15-2021	4258	6092	7549	4.A.2.a.4,4.A.2.b.3
+15-2031.00	Operations Research Analysts	Operations Research Analyst	15-2031	3286	4276	6057	4.A.2.a.4,4.A.2.b.2
+15-2041.00	Statisticians	Statistician	15-2041	3953	5079	6803	4.A.2.b.2,4.A.3.b.1
+15-2041.01	Biostatisticians	Biostatistician	15-2041	3953	5079	6803	4.A.2.a.4,4.A.2.b.2
+15-2051.00	Data Scientists	Data Analytic Scientist	15-2051	4118	5780	7639	4.A.2.a.4,4.A.2.b.1
+15-2051.01	Business Intelligence Analysts	Business Intelligence Analyst	15-2051	4118	5780	7639	4.A.2.a.4,4.A.3.b.2
+15-2051.02	Clinical Data Managers	Clinical Data Manager	15-2051	4118	5780	7639	4.A.4.a.2,4.A.3.b.2
+15-2099.00	Mathematical Science Occupations, All Other	Mathematical Scientist	15-2099	2921	3918	5153	-
+15-2099.01	Bioinformatics Technicians	Bioinformatics Research Technician	15-2099	2921	3918	5153	4.A.2.b.2,4.A.3.b.1
+17-1011.00	Architects, Except Landscape and Naval	Architect	17-1011	3748	4773	6084	4.A.3.b.6,4.A.3.b.2
+17-1012.00	Landscape Architects	Landscape Architect	17-1012	3085	3840	5004	4.A.2.b.2,4.A.4.a.2
+17-1021.00	Cartographers and Photogrammetrists	Cartographer	17-1021	3157	3913	4902	4.A.2.b.2,4.A.1.b.3
+17-1022.00	Surveyors	Surveyor	17-1022	2797	3627	4718	4.A.1.b.3,4.A.4.b.4
+17-1022.01	Geodetic Surveyors	Geodetic Surveyor	17-1022	2797	3627	4718	4.A.1.b.3,4.A.2.a.4
+17-2011.00	Aerospace Engineers	Aerospace Stress Engineer	17-2011	5102	6489	8158	4.A.4.b.4,4.A.3.b.2
+17-2021.00	Agricultural Engineers	Agricultural Engineer	17-2021	3955	4740	6004	4.A.2.b.2,4.A.3.b.2
+17-2031.00	Bioengineers and Biomedical Engineers	Biomedical Engineer	17-2031	4182	5258	6568	4.A.2.b.2,4.A.1.a.1
+17-2041.00	Chemical Engineers	Chemical Engineer	17-2041	4703	6012	7557	4.A.1.a.1,4.A.3.b.2
+17-2051.00	Civil Engineers	Civil Engineer	17-2051	3843	4848	6234	4.A.3.b.2,4.A.2.b.1
+17-2051.01	Transportation Engineers	Transportation Engineer	17-2051	3843	4848	6234	4.A.3.b.2,4.A.2.b.2
+17-2051.02	Water/Wastewater Engineers	Water/Wastewater Engineer	17-2051	3843	4848	6234	4.A.3.b.2,4.A.2.a.4
+17-2061.00	Computer Hardware Engineers	Computer Hardware Engineer	17-2061	6062	7776	9759	4.A.4.b.6,4.A.2.a.4
+17-2071.00	Electrical Engineers	Electrical Engineer	17-2071	4463	5800	7353	4.A.2.b.2,4.A.4.b.4
+17-2072.00	Electronics Engineers, Except Computer	Electronics Design Engineer	17-2072	4888	6260	8061	4.A.4.b.6,4.A.3.b.2
+17-2072.01	Radio Frequency Identification Device Specialists	Cardiac Device Specialist	17-2072	4888	6260	8061	4.A.1.b.2,4.A.2.a.4
+17-2081.00	Environmental Engineers	Environmental Engineer	17-2081	4018	5150	6463	4.A.3.b.6,4.A.4.b.6
+17-2111.00	Health and Safety Engineers, Except Mining Safety Engineers and Inspectors	Health and Safety Engineer	17-2111	4372	5536	6874	4.A.1.a.1,4.A.1.b.2
+17-2111.02	Fire-Prevention and Protection Engineers	Fire Protection Engineer	17-2111	4372	5536	6874	4.A.2.b.3,4.A.4.b.4
+17-2112.00	Industrial Engineers	Industrial Engineer	17-2112	4019	4925	6214	4.A.3.b.6,4.A.2.a.4
+17-2112.01	Human Factors Engineers and Ergonomists	Human Factors Engineer	17-2112	4019	4925	6214	4.A.1.a.1,4.A.3.b.2
+17-2112.02	Validation Engineers	Validation Engineer	17-2112	4019	4925	6214	4.A.1.b.2,4.A.3.b.6
+17-2112.03	Manufacturing Engineers	Manufacturing Engineer	17-2112	4019	4925	6214	4.A.2.b.1,4.A.3.b.2
+17-2121.00	Marine Engineers and Naval Architects	Naval Marine Engineer	17-2121	4771	5396	6620	4.A.4.b.4,4.A.3.b.6
+17-2131.00	Materials Engineers	Materials Research Engineer	17-2131	4235	5426	6861	4.A.4.b.4,4.A.3.b.6
+17-2141.00	Mechanical Engineers	Mechanical Engineer	17-2141	4045	5005	6375	4.A.4.b.4,4.A.3.b.2
+17-2141.01	Fuel Cell Engineers	Fuel Cell Engineer	17-2141	4045	5005	6375	4.A.2.b.2,4.A.3.b.2
+17-2141.02	Automotive Engineers	Automotive Engineer	17-2141	4045	5005	6375	4.A.3.b.2,4.A.2.b.2
+17-2151.00	Mining and Geological Engineers, Including Mining Safety Engineers	Mining Engineer	17-2151	4100	5107	6567	4.A.2.b.1,4.A.3.b.2
+17-2161.00	Nuclear Engineers	Nuclear Engineer	17-2161	5226	6441	7867	4.A.1.a.1,4.A.3.b.6
+17-2171.00	Petroleum Engineers	Petroleum Engineer	17-2171	5109	6967	9516	4.A.4.b.4,4.A.2.a.4
+17-2199.00	Engineers, All Other	Engineer	17-2199	4373	5910	7601	-
+17-2199.03	Energy Engineers, Except Wind and Solar	Energy Engineer	17-2199	4373	5910	7601	4.A.4.b.6,4.A.4.b.4
+17-2199.05	Mechatronics Engineers	Mechatronic Engineer	17-2199	4373	5910	7601	4.A.3.b.2,4.A.2.b.1
+17-2199.06	Microsystems Engineers	Microsystems Engineer	17-2199	4373	5910	7601	4.A.3.b.2,4.A.2.b.2
+17-2199.07	Photonics Engineers	Photonics Engineer	17-2199	4373	5910	7601	4.A.3.b.2,4.A.3.b.6
+17-2199.08	Robotics Engineers	Robotics Engineer	17-2199	4373	5910	7601	4.A.3.b.2,4.A.3.b.1
+17-2199.09	Nanosystems Engineers	Nanosystems Engineer	17-2199	4373	5910	7601	4.A.2.b.2,4.A.3.b.6
+17-2199.10	Wind Energy Engineers	Wind Energy Engineer	17-2199	4373	5910	7601	4.A.3.b.2,4.A.4.b.4
+17-2199.11	Solar Energy Systems Engineers	Solar Energy Systems Engineer	17-2199	4373	5910	7601	4.A.2.b.2,4.A.1.b.2
+17-3011.00	Architectural and Civil Drafters	Civil Drafter	17-3011	2676	3180	3888	4.A.2.b.2,4.A.1.b.3
+17-3012.00	Electrical and Electronics Drafters	Electrical Drafter	17-3012	2953	3696	4650	4.A.2.b.2,4.A.1.a.1
+17-3013.00	Mechanical Drafters	Mechanical Design Drafter	17-3013	2793	3440	4141	4.A.2.b.2,4.A.4.a.2
+17-3019.00	Drafters, All Other	Hull Drafter	17-3019	2483	3054	3832	-
+17-3021.00	Aerospace Engineering and Operations Technologists and Technicians	Aerospace Operations Technologist	17-3021	3254	3985	5350	4.A.3.a.2,4.A.1.b.2
+17-3022.00	Civil Engineering Technologists and Technicians	Civil Engineering Technician	17-3022	2476	3123	3878	4.A.2.b.2,4.A.1.b.2
+17-3023.00	Electrical and Electronic Engineering Technologists and Technicians	Electrical Engineering Technician	17-3023	2962	3759	4695	4.A.3.b.5,4.A.2.a.4
+17-3024.00	Electro-Mechanical and Mechatronics Technologists and Technicians	Mechatronics Technician	17-3024	2874	3553	4257	4.A.1.b.2,4.A.3.a.2
+17-3024.01	Robotics Technicians	Robotic Technician	17-3024	2874	3553	4257	4.A.3.a.2,4.A.3.b.1
+17-3025.00	Environmental Engineering Technologists and Technicians	Environmental Engineering Technician	17-3025	2318	2881	3652	4.A.1.a.1,4.A.3.b.6
+17-3026.00	Industrial Engineering Technologists and Technicians	Industrial Engineering Technician	17-3026	2681	3179	3859	4.A.3.b.2,4.A.1.a.2
+17-3026.01	Nanotechnology Engineering Technologists and Technicians	Nanotechnology Engineering Technician	17-3026	2681	3179	3859	4.A.1.a.1,4.A.3.b.6
+17-3027.00	Mechanical Engineering Technologists and Technicians	Mechanical Engineering Technician	17-3027	2861	3582	4236	4.A.1.b.2,4.A.2.a.4
+17-3027.01	Automotive Engineering Technicians	Automotive Engineering Technician	17-3027	2861	3582	4236	4.A.1.b.2,4.A.3.b.2
+17-3028.00	Calibration Technologists and Technicians	Calibration Technician	17-3028	2711	3261	4427	4.A.3.a.2,4.A.1.b.2
+17-3029.00	Engineering Technologists and Technicians, Except Drafters, All Other	Engineering Technician	17-3029	2903	3767	4775	-
+17-3029.01	Non-Destructive Testing Specialists	NDT Specialist	17-3029	2903	3767	4775	4.A.1.b.2,4.A.1.b.3
+17-3029.08	Photonics Technicians	Photonics Technician	17-3029	2903	3767	4775	4.A.3.a.2,4.A.3.b.2
+17-3031.00	Surveying and Mapping Technicians	Mapping Technician	17-3031	2184	2608	3207	4.A.1.b.3,4.A.2.b.2
+19-1011.00	Animal Scientists	Animal Scientist	19-1011	2393	3314	4967	4.A.1.a.1,4.A.4.b.6
+19-1012.00	Food Scientists and Technologists	Food Scientist	19-1012	3308	4265	5608	4.A.1.a.1,4.A.3.b.2
+19-1013.00	Soil and Plant Scientists	Plant Scientist	19-1013	2965	3791	4988	4.A.1.a.1,4.A.3.b.2
+19-1021.00	Biochemists and Biophysicists	Biochemist	19-1021	4567	6126	7859	4.A.1.a.1,4.A.3.b.6
+19-1022.00	Microbiologists	Microbiologist	19-1022	3226	4230	5882	4.A.1.a.1,4.A.2.a.4
+19-1023.00	Zoologists and Wildlife Biologists	Wildlife Biologist	19-1023	2941	3691	4620	4.A.1.a.1,4.A.4.b.4
+19-1029.00	Biological Scientists, All Other	Biomedical Scientist	19-1029	3692	4756	6138	-
+19-1029.01	Bioinformatics Scientists	Bioinformatics Computer Scientist	19-1029	3692	4756	6138	4.A.2.b.2,4.A.4.b.6
+19-1029.02	Molecular and Cellular Biologists	Molecular Biologist	19-1029	3692	4756	6138	4.A.4.b.4,4.A.3.b.6
+19-1029.03	Geneticists	Geneticist	19-1029	3692	4756	6138	4.A.1.a.1,4.A.2.b.2
+19-1029.04	Biologists	Biologist	19-1029	3692	4756	6138	4.A.1.a.1,4.A.3.b.6
+19-1031.00	Conservation Scientists	Conservation Scientist	19-1031	2774	3510	4402	4.A.2.b.2,4.A.4.b.6
+19-1031.02	Range Managers	Forest Range Program Manager	19-1031	2774	3510	4402	4.A.2.b.2,4.A.4.b.4
+19-1031.03	Park Naturalists	Naturalist	19-1031	2774	3510	4402	4.A.2.b.2,4.A.4.a.3
+19-1032.00	Foresters	Area Forester	19-1032	3015	3673	4406	4.A.2.b.2,4.A.4.b.4
+19-1041.00	Epidemiologists	Epidemiologist	19-1041	3418	4193	5415	4.A.3.b.6,4.A.4.b.4
+19-1042.00	Medical Scientists, Except Epidemiologists	Medical Scientist	19-1042	3839	4972	6701	4.A.3.b.6,4.A.1.a.1
+19-1099.00	Life Scientists, All Other	Forensic Scientist	19-1099	3317	4507	6342	-
+19-2011.00	Astronomers	Astronomer	19-2011	4804	6194	7981	4.A.4.b.4,4.A.4.a.3
+19-2012.00	Physicists	Health Physicist	19-2012	5371	8281	10710	4.A.3.b.6,4.A.2.b.2
+19-2021.00	Atmospheric and Space Scientists	Space Scientist	19-2021	3526	4763	6248	4.A.1.a.1,4.A.2.b.2
+19-2031.00	Chemists	Chemist	19-2031	3339	4387	6036	4.A.2.a.4,4.A.3.b.2
+19-2032.00	Materials Scientists	Materials Scientist	19-2032	4326	5663	7238	4.A.2.b.2,4.A.1.a.1
+19-2041.00	Environmental Scientists and Specialists, Including Health	Environmental Health Specialist	19-2041	3101	3953	5191	4.A.2.b.2,4.A.1.a.1
+19-2041.01	Climate Change Policy Analysts	Climate Change Analyst	19-2041	3101	3953	5191	4.A.3.b.6,4.A.4.a.6
+19-2041.02	Environmental Restoration Planners	Environmental Restoration Planner	19-2041	3101	3953	5191	4.A.2.b.2,4.A.3.b.6
+19-2041.03	Industrial Ecologists	Industrial Ecologist	19-2041	3101	3953	5191	4.A.1.a.1,4.A.2.b.2
+19-2042.00	Geoscientists, Except Hydrologists and Geographers	Geoscientist	19-2042	3611	4900	6701	4.A.2.a.4,4.A.1.a.1
+19-2043.00	Hydrologists	Research Hydrologist	19-2043	3712	4644	5906	4.A.1.a.1,4.A.2.b.2
+19-2099.00	Physical Scientists, All Other	Physical Scientist	19-2099	4164	5893	7783	-
+19-2099.01	Remote Sensing Scientists and Technologists	Remote Sensing Scientist	19-2099	4164	5893	7783	4.A.2.b.2,4.A.2.a.4
+19-3011.00	Economists	Economist	19-3011	4295	5996	8400	4.A.4.a.3,4.A.3.b.6
+19-3011.01	Environmental Economists	Environmental Economist	19-3011	4295	5996	8400	4.A.2.b.2,4.A.2.a.4
+19-3022.00	Survey Researchers	Survey Researcher	19-3022	2465	3340	4796	4.A.3.b.6,4.A.1.a.1
+19-3032.00	Industrial-Organizational Psychologists	Psychologist	19-3032	5159	9324	10686	4.A.1.a.1,4.A.4.b.6
+19-3033.00	Clinical and Counseling Psychologists	Clinical Psychologist	19-3033	3520	4836	6500	4.A.4.b.6,4.A.2.b.2
+19-3034.00	School Psychologists	Bilingual School Psychologist	19-3034	3725	4615	5784	4.A.4.b.6,4.A.1.a.1
+19-3039.00	Psychologists, All Other	Health Psychologist	19-3039	3310	5329	7079	-
+19-3039.02	Neuropsychologists	Neuropsychologist	19-3039	3310	5329	7079	4.A.2.b.1,4.A.2.b.3
+19-3039.03	Clinical Neuropsychologists	Clinical Neuropsychologist	19-3039	3310	5329	7079	4.A.2.b.1,4.A.2.b.3
+19-3041.00	Sociologists	Sociologist	19-3041	3957	5098	6607	4.A.3.b.6,4.A.1.a.1
+19-3051.00	Urban and Regional Planners	Regional Planner	19-3051	3463	4294	5290	4.A.2.b.2,4.A.2.a.3
+19-3091.00	Anthropologists and Archeologists	Archeologist	19-3091	2856	3402	4311	4.A.1.a.1,4.A.3.b.6
+19-3092.00	Geographers	Geographer	19-3092	3860	4906	5859	4.A.2.b.2,4.A.1.a.1
+19-3093.00	Historians	Historian	19-3093	2754	3690	4807	4.A.1.a.1,4.A.3.b.6
+19-3094.00	Political Scientists	Political Research Scientist	19-3094	5482	6831	8374	4.A.4.b.6,4.A.3.b.6
+19-3099.00	Social Scientists and Related Workers, All Other	Social Scientist	19-3099	3887	4861	6248	-
+19-3099.01	Transportation Planners	Transportation Planner	19-3099	3887	4861	6248	4.A.2.a.4,4.A.3.b.6
+19-4012.00	Agricultural Technicians	Agricultural Technician	19-4012	1969	2386	3059	4.A.1.a.1,4.A.3.a.2
+19-4012.01	Precision Agriculture Technicians	Precision Agriculture Technician	19-4012	1969	2386	3059	4.A.2.a.4,4.A.3.a.2
+19-4013.00	Food Science Technicians	Food Technician	19-4013	2212	2506	3042	4.A.2.a.4,4.A.3.b.6
+19-4021.00	Biological Technicians	Biological Science Technician	19-4021	2314	2765	3439	4.A.1.a.1,4.A.3.a.2
+19-4031.00	Chemical Technicians	Chemical Technician	19-4031	2333	2903	3649	4.A.2.a.4,4.A.3.a.2
+19-4042.00	Environmental Science and Protection Technicians, Including Health	Environmental Science Technician	19-4042	2203	2649	3361	4.A.3.a.2,4.A.3.b.6
+19-4043.00	Geological Technicians, Except Hydrologic Technicians	Geological Technician	19-4043	2156	2565	3467	4.A.2.a.4,4.A.3.a.2
+19-4044.00	Hydrologic Technicians	Hydrologic Technician	19-4044	2502	3115	4071	4.A.4.b.6,4.A.2.b.2
+19-4051.00	Nuclear Technicians	Nuclear Technician	19-4051	4765	5300	5961	4.A.1.a.2,4.A.1.b.2
+19-4051.02	Nuclear Monitoring Technicians	Nuclear Technician	19-4051	4765	5300	5961	4.A.3.a.1,4.A.1.b.3
+19-4061.00	Social Science Research Assistants	Social Science Research Assistant	19-4061	2338	2981	3738	4.A.3.b.6,4.A.2.b.2
+19-4071.00	Forest and Conservation Technicians	Forest Technician	19-4071	2277	2623	3298	4.A.3.b.6,4.A.4.b.4
+19-4092.00	Forensic Science Technicians	Forensic Science Technician	19-4092	2781	3465	4544	4.A.2.a.4,4.A.1.a.1
+19-4099.00	Life, Physical, and Social Science Technicians, All Other	Science Technician	19-4099	2309	2994	3836	-
+19-4099.01	Quality Control Analysts	Quality Control Analyst	19-4099	2309	2994	3836	4.A.3.b.6,4.A.2.a.1
+19-4099.03	Remote Sensing Technicians	Remote Sensing Technician	19-4099	2309	2994	3836	4.A.2.b.2,4.A.3.a.2
+19-5011.00	Occupational Health and Safety Specialists	Safety Specialist	19-5011	3344	4334	5370	4.A.1.b.2,4.A.3.a.2
+19-5012.00	Occupational Health and Safety Technicians	Health and Safety Technician	19-5012	2522	2959	3791	4.A.1.b.2,4.A.1.a.2
+21-1011.00	Substance Abuse and Behavioral Disorder Counselors	Residential Substance Abuse Counselor	21-0000	2229	2803	3650	4.A.4.a.2,4.A.2.b.2
+21-1012.00	Educational, Guidance, and Career Counselors and Advisors	Career Guidance Counselor	21-1012	2465	3093	3984	4.A.4.b.6,4.A.2.b.2
+21-1013.00	Marriage and Family Therapists	Family Therapist	21-1013	2407	3218	4512	4.A.4.b.6,4.A.1.a.1
+21-1014.00	Mental Health Counselors	Mental Health Counselor	21-0000	2229	2803	3650	4.A.3.b.6,4.A.4.b.6
+21-1015.00	Rehabilitation Counselors	Veterans Rehabilitation Counselor	21-1015	1864	2252	2849	4.A.4.a.5,4.A.2.a.1
+21-1019.00	Counselors, All Other	HIV Counselor	21-1019	2100	2445	3198	-
+21-1021.00	Child, Family, and School Social Workers	School Social Worker	21-1021	2321	2863	3657	4.A.4.b.6,4.A.4.a.5
+21-1022.00	Healthcare Social Workers	Healthcare Social Worker	21-1022	2727	3263	3954	4.A.4.b.6,4.A.2.b.2
+21-1023.00	Mental Health and Substance Abuse Social Workers	Mental Health Social Worker	21-1023	2263	2898	3833	4.A.4.b.6,4.A.1.a.1
+21-1029.00	Social Workers, All Other	Social Worker	21-1029	2495	3457	4665	-
+21-1091.00	Health Education Specialists	Health Education Specialist	21-1091	2434	3080	4189	4.A.2.b.2,4.A.3.b.6
+21-1092.00	Probation Officers and Correctional Treatment Specialists	Correctional Probation Officer	21-1092	2608	3186	4076	4.A.4.b.6,4.A.1.a.1
+21-1093.00	Social and Human Service Assistants	Social and Human Services Assistant	21-1093	1834	2208	2613	4.A.4.a.5,4.A.3.b.6
+21-1094.00	Community Health Workers	Community Health Outreach Worker	21-1094	2194	2493	3007	4.A.4.b.6,4.A.4.a.5
+21-1099.00	Community and Social Service Specialists, All Other	Social Worker	21-1099	2208	2728	3361	-
+21-2011.00	Clergy	Clergy Member	21-2011	2320	2924	3685	4.A.4.b.3,4.A.4.b.6
+21-2021.00	Directors, Religious Activities and Education	Religious Education Director	21-2021	2116	2505	3545	4.A.2.b.2,4.A.4.b.3
+21-2099.00	Religious Workers, All Other	Bible Worker	21-2099	1698	2177	2904	-
+23-1011.00	Lawyers	Lawyer	23-1011	4951	7676	10643	4.A.4.a.3,4.A.1.a.1
+23-1012.00	Judicial Law Clerks	Judicial Law Clerk	23-1012	2542	3121	3867	4.A.3.b.6,4.A.4.b.4
+23-1021.00	Administrative Law Judges, Adjudicators, and Hearing Officers	Administrative Law Judge	23-1021	3901	5667	7677	4.A.1.a.1,4.A.2.b.1
+23-1022.00	Arbitrators, Mediators, and Conciliators	Mediator	23-1022	2758	3631	5192	4.A.1.a.1,4.A.2.b.1
+23-1023.00	Judges, Magistrate Judges, and Magistrates	Magistrate Judge	23-1023	4121	7403	9373	4.A.2.b.1,4.A.4.b.4
+23-2011.00	Paralegals and Legal Assistants	Legal Assistant	23-2011	2420	3024	3850	4.A.3.b.6,4.A.1.a.1
+23-2093.00	Title Examiners, Abstractors, and Searchers	Title Examiner	23-2093	2280	2820	3597	4.A.1.a.1,4.A.3.b.6
+23-2099.00	Legal Support Workers, All Other	Legal Technician	23-2099	2641	3467	5258	-
+25-1011.00	Business Teachers, Postsecondary	Business Teacher	25-0000	2111	2912	3821	4.A.4.b.6,4.A.3.b.6
+25-1021.00	Computer Science Teachers, Postsecondary	Computer Science Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.4.b.6
+25-1022.00	Mathematical Science Teachers, Postsecondary	Mathematical Sciences Professor	25-0000	2111	2912	3821	4.A.2.a.1,4.A.2.b.3
+25-1031.00	Architecture Teachers, Postsecondary	Landscape Architecture Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1032.00	Engineering Teachers, Postsecondary	Engineering Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.2.b.3
+25-1041.00	Agricultural Sciences Teachers, Postsecondary	Agricultural Science Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.4.b.4
+25-1042.00	Biological Science Teachers, Postsecondary	Biological Sciences Professor	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1043.00	Forestry and Conservation Science Teachers, Postsecondary	Forestry Professor	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1051.00	Atmospheric, Earth, Marine, and Space Sciences Teachers, Postsecondary	Earth Science Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.4.b.4
+25-1052.00	Chemistry Teachers, Postsecondary	Organic Chemistry Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1053.00	Environmental Science Teachers, Postsecondary	Environmental Sciences Professor	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1054.00	Physics Teachers, Postsecondary	Atomic Physics Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1061.00	Anthropology and Archeology Teachers, Postsecondary	Anthropology Lecturer	25-0000	2111	2912	3821	4.A.2.a.1,4.A.2.b.3
+25-1062.00	Area, Ethnic, and Cultural Studies Teachers, Postsecondary	Ethnic Studies Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.2.b.3
+25-1063.00	Economics Teachers, Postsecondary	Labor Economics Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1064.00	Geography Teachers, Postsecondary	Geography Professor	25-0000	2111	2912	3821	4.A.2.a.1,4.A.4.b.4
+25-1065.00	Political Science Teachers, Postsecondary	Political Science Professor	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1066.00	Psychology Teachers, Postsecondary	Child Psychology Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1067.00	Sociology Teachers, Postsecondary	Sociology Professor	25-0000	2111	2912	3821	4.A.4.b.6,4.A.2.a.1
+25-1069.00	Social Sciences Teachers, Postsecondary, All Other	Science Teacher	25-0000	2111	2912	3821	-
+25-1071.00	Health Specialties Teachers, Postsecondary	Health Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.2.b.3
+25-1072.00	Nursing Instructors and Teachers, Postsecondary	Nursing Instructor	25-0000	2111	2912	3821	4.A.2.a.1,4.A.4.b.6
+25-1081.00	Education Teachers, Postsecondary	Education Teacher	25-0000	2111	2912	3821	4.A.3.b.6,4.A.2.a.1
+25-1082.00	Library Science Teachers, Postsecondary	Library Science Professor	25-0000	2111	2912	3821	4.A.3.b.6,4.A.2.a.1
+25-1111.00	Criminal Justice and Law Enforcement Teachers, Postsecondary	Criminal Justice Professor	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1112.00	Law Teachers, Postsecondary	Law Professor	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1113.00	Social Work Teachers, Postsecondary	Social Work Lecturer	25-0000	2111	2912	3821	4.A.4.b.6,4.A.2.a.1
+25-1121.00	Art, Drama, and Music Teachers, Postsecondary	Arts Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.4.b.3
+25-1122.00	Communications Teachers, Postsecondary	Communication Lecturer	25-0000	2111	2912	3821	4.A.4.b.4,4.A.2.a.1
+25-1123.00	English Language and Literature Teachers, Postsecondary	English Teacher	25-0000	2111	2912	3821	4.A.4.b.3,4.A.2.a.1
+25-1124.00	Foreign Language and Literature Teachers, Postsecondary	Language Teacher	25-0000	2111	2912	3821	4.A.3.b.6,4.A.2.a.1
+25-1125.00	History Teachers, Postsecondary	History Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1126.00	Philosophy and Religion Teachers, Postsecondary	Religion Professor	25-0000	2111	2912	3821	4.A.3.b.6,4.A.2.a.1
+25-1192.00	Family and Consumer Sciences Teachers, Postsecondary	Family Consumer Science Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1193.00	Recreation and Fitness Studies Teachers, Postsecondary	Fitness Studies Teacher	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-1194.00	Career/Technical Education Teachers, Postsecondary	Adult Education Teacher	25-1194	2419	3068	3960	4.A.4.b.3,4.A.2.a.1
+25-1199.00	Postsecondary Teachers, All Other	Teacher	25-0000	2111	2912	3821	-
+25-2011.00	Preschool Teachers, Except Special Education	Preschool Teacher	25-2011	1660	1834	2286	4.A.2.b.2,4.A.3.a.2
+25-2012.00	Kindergarten Teachers, Except Special Education	Bilingual Kindergarten Teacher	25-0000	2111	2912	3821	4.A.2.b.2,4.A.2.a.1
+25-2021.00	Elementary School Teachers, Except Special Education	Elementary School Teacher	25-0000	2111	2912	3821	4.A.2.b.2,4.A.2.a.1
+25-2022.00	Middle School Teachers, Except Special and Career/Technical Education	Middle School Teacher	25-0000	2111	2912	3821	4.A.2.b.2,4.A.2.a.1
+25-2023.00	Career/Technical Education Teachers, Middle School	Business Education Teacher	25-0000	2111	2912	3821	4.A.2.b.2,4.A.1.a.2
+25-2031.00	Secondary School Teachers, Except Special and Career/Technical Education	Secondary Teacher	25-0000	2111	2912	3821	4.A.2.b.2,4.A.2.a.1
+25-2032.00	Career/Technical Education Teachers, Secondary School	Technology Education Teacher	25-0000	2111	2912	3821	4.A.2.b.2,4.A.1.a.2
+25-2051.00	Special Education Teachers, Preschool	Special Education Teacher	25-0000	2111	2912	3821	4.A.2.b.2,4.A.3.b.6
+25-2055.00	Special Education Teachers, Kindergarten	Special Education Kindergarten Teacher	25-0000	2111	2912	3821	4.A.2.b.2,4.A.2.a.1
+25-2056.00	Special Education Teachers, Elementary School	Elementary School SPED Teacher	25-0000	2111	2912	3821	4.A.2.b.2,4.A.2.a.1
+25-2057.00	Special Education Teachers, Middle School	Middle School Resource Teacher	25-0000	2111	2912	3821	4.A.2.b.2,4.A.4.b.3
+25-2058.00	Special Education Teachers, Secondary School	Secondary School SPED Teacher	25-0000	2111	2912	3821	4.A.2.b.2,4.A.4.b.3
+25-2059.00	Special Education Teachers, All Other	Special Education Teacher	25-0000	2111	2912	3821	-
+25-2059.01	Adapted Physical Education Specialists	Adapted Physical Activity Specialist	25-0000	2111	2912	3821	4.A.2.a.1,4.A.3.b.6
+25-3011.00	Adult Basic Education, Adult Secondary Education, and English as a Second Language Instructors	Adult Basic Education Instructor	25-3011	2361	2959	3735	4.A.2.a.1,4.A.2.b.2
+25-3021.00	Self-Enrichment Teachers	Teacher	25-3021	1749	2250	3039	4.A.2.a.1,4.A.2.b.2
+25-3031.00	Substitute Teachers, Short-Term	Short-Term Sub Teacher	25-3031	1643	2003	2639	4.A.4.b.3,4.A.1.a.2
+25-3041.00	Tutors	Tutor	25-3041	1683	2084	2638	4.A.4.b.3,4.A.3.b.6
+25-3099.00	Teachers and Instructors, All Other	Teacher	25-0000	2111	2912	3821	-
+25-4011.00	Archivists	Archivist	25-4011	2437	3103	3992	4.A.3.b.2,4.A.3.b.6
+25-4012.00	Curators	Curator	25-4012	2349	3049	3994	4.A.1.b.2,4.A.4.c.3
+25-4013.00	Museum Technicians and Conservators	Museum Technician	25-4013	1973	2473	3252	4.A.3.a.2,4.A.3.b.6
+25-4022.00	Librarians and Media Collections Specialists	Media Librarian	25-4022	2707	3282	4062	4.A.4.c.3,4.A.4.b.3
+25-4031.00	Library Technicians	Library Technician	25-4031	1718	2143	2521	4.A.4.c.1,4.A.3.b.6
+25-9021.00	Farm and Home Management Educators	Farm Management Advisor	25-9021	2259	2895	3516	4.A.3.b.6,4.A.4.a.6
+25-9031.00	Instructional Coordinators	Instructional Coordinator	25-9031	2922	3723	4751	4.A.3.b.6,4.A.2.a.1
+25-9042.00	Teaching Assistants, Preschool, Elementary, Middle, and Secondary School, Except Special Education	Elementary Teacher Assistant	25-0000	2111	2912	3821	4.A.4.b.3,4.A.3.b.6
+25-9043.00	Teaching Assistants, Special Education	Assistant Instructor	25-0000	2111	2912	3821	4.A.3.b.6,4.A.1.a.2
+25-9044.00	Teaching Assistants, Postsecondary	Teaching Assistant	25-0000	2111	2912	3821	4.A.4.b.3,4.A.2.a.1
+25-9049.00	Teaching Assistants, All Other	Tutor Assistant	25-0000	2111	2912	3821	-
+25-9099.00	Educational Instruction and Library Workers, All Other	Encyclopedia Research Worker	25-9099	1733	2447	3554	-
+27-1011.00	Art Directors	Art Director	27-1011	3965	5522	7819	4.A.2.b.2,4.A.1.a.1
+27-1012.00	Craft Artists	Fine Craft Artist	27-1012	1684	2215	2800	4.A.3.a.2,4.A.2.b.2
+27-1013.00	Fine Artists, Including Painters, Sculptors, and Illustrators	Fine Artist	27-1013	1806	2668	4000	4.A.3.a.2,4.A.2.b.2
+27-1014.00	Special Effects Artists and Animators	Special Effects Artist	27-1014	3629	4906	6689	4.A.2.b.2,4.A.3.a.2
+27-1019.00	Artists and Related Workers, All Other	Tattoo Artist	27-1019	2020	3425	5536	-
+27-1021.00	Commercial and Industrial Designers	Industrial Designer	27-1021	3195	4034	5243	4.A.2.b.2,4.A.2.a.1
+27-1022.00	Fashion Designers	Fashion Designer	27-1022	2497	3892	5119	4.A.2.b.2,4.A.4.a.2
+27-1023.00	Floral Designers	Floral Studio Designer	27-1023	1578	1796	2197	4.A.3.a.2,4.A.3.a.1
+27-1024.00	Graphic Designers	Graphic Designer	27-1024	2358	3027	3934	4.A.2.b.2,4.A.1.a.1
+27-1025.00	Interior Designers	Interior Designer	27-1025	2492	3231	4122	4.A.3.b.2,4.A.1.a.1
+27-1026.00	Merchandise Displayers and Window Trimmers	Window Trimmer	27-1026	1689	1894	2270	4.A.3.a.2,4.A.4.a.2
+27-1027.00	Set and Exhibit Designers	Set Designer	27-1027	2540	3617	5001	4.A.2.b.2,4.A.4.b.4
+27-1029.00	Designers, All Other	Designer	27-1029	2453	3123	4609	-
+27-2011.00	Actors	Film Actor	27-2011	2034	2905	9795	4.A.4.a.8,4.A.1.a.1
+27-2012.00	Producers and Directors	Director	27-2012	3013	4344	6481	4.A.2.b.1,4.A.4.b.4
+27-2012.03	Media Programming Directors	Programming Director	27-2012	3013	4344	6481	4.A.4.b.4,4.A.2.b.2
+27-2012.04	Talent Directors	Talent Scout	27-2012	3013	4344	6481	4.A.4.c.2,4.A.4.b.4
+27-2012.05	Media Technical Directors/Managers	Technical Director	27-2012	3013	4344	6481	4.A.4.b.4,4.A.4.b.1
+27-2021.00	Athletes and Sports Competitors	Athlete	27-0000	2150	3017	4545	4.A.3.a.1,4.A.3.b.5
+27-2022.00	Coaches and Scouts	Hockey Scout	27-0000	2150	3017	4545	4.A.4.b.1,4.A.2.a.1
+27-2023.00	Umpires, Referees, and Other Sports Officials	Sports Official	27-0000	2150	3017	4545	4.A.4.b.1,4.A.2.a.2
+27-2031.00	Dancers	Dancer	27-2031	1723	2480	3836	4.A.4.a.8,4.A.3.a.1
+27-2032.00	Choreographers	Choreographer	27-2032	2000	2659	3640	4.A.2.b.2,4.A.4.b.3
+27-2041.00	Music Directors and Composers	Music Composer	27-2041	2553	3544	5004	4.A.2.b.2,4.A.4.b.1
+27-2042.00	Musicians and Singers	Singer	27-2042	2757	4780	7533	4.A.4.a.8,4.A.3.a.1
+27-2091.00	Disc Jockeys, Except Radio	Mobile Disc Jockey	27-2091	1691	2161	3750	4.A.2.b.1,4.A.4.a.8
+27-2099.00	Entertainers and Performers, Sports and Related Workers, All Other	Performer	27-2099	1717	1882	2983	-
+27-3011.00	Broadcast Announcers and Radio Disc Jockeys	Radio Announcer	27-3011	1700	2276	3629	4.A.4.a.3,4.A.1.a.1
+27-3023.00	News Analysts, Reporters, and Journalists	News Reporter	27-3023	2181	2991	4733	4.A.1.a.1,4.A.2.b.2
+27-3031.00	Public Relations Specialists	Public Relations Specialist	27-3031	2705	3594	4825	4.A.2.b.2,4.A.3.b.6
+27-3041.00	Editors	Legal Editor	27-3041	2755	3746	5101	4.A.2.b.1,4.A.2.b.2
+27-3042.00	Technical Writers	Global Technical Writer	27-3042	3408	4346	5553	4.A.2.b.1,4.A.2.b.2
+27-3043.00	Writers and Authors	Author	27-3043	2800	3698	4901	4.A.3.b.6,4.A.4.a.2
+27-3043.05	Poets, Lyricists and Creative Writers	Creative Writer	27-3043	2800	3698	4901	4.A.3.b.6,4.A.2.b.1
+27-3091.00	Interpreters and Translators	Translator	27-3091	2237	2893	3886	4.A.4.a.1,4.A.2.a.2
+27-3092.00	Court Reporters and Simultaneous Captioners	Court Reporter	27-3092	2585	3482	4845	4.A.3.b.6,4.A.4.c.1
+27-3099.00	Media and Communication Workers, All Other	Reader	27-3099	2394	3539	4991	-
+27-4011.00	Audio and Video Technicians	Audio Video Technician	27-4011	2230	2793	3729	4.A.3.b.6,4.A.3.a.3
+27-4012.00	Broadcast Technicians	Broadcast Operations Technician	27-4012	1938	2864	4016	4.A.3.a.3,4.A.3.b.6
+27-4014.00	Sound Engineering Technicians	Sound Engineering Technician	27-4014	2399	3516	4821	4.A.3.a.3,4.A.2.b.1
+27-4015.00	Lighting Technicians	Lighting Technician	27-4015	2537	3272	4598	4.A.3.a.2,4.A.1.b.2
+27-4021.00	Photographers	Photographer	27-4021	1733	2147	3016	4.A.3.a.2,4.A.2.b.1
+27-4031.00	Camera Operators, Television, Video, and Film	Video Camera Operator	27-4031	2448	3605	5128	4.A.3.a.3,4.A.2.b.1
+27-4032.00	Film and Video Editors	Film Editor	27-4032	2535	3626	5063	4.A.2.b.1,4.A.2.b.2
+27-4099.00	Media and Communication Equipment Workers, All Other	Best Worker	27-4099	2372	3400	5134	-
+29-1011.00	Chiropractors	Chiropractic Doctor	29-1011	2888	3808	5051	4.A.4.b.6,4.A.3.a.3
+29-1021.00	Dentists, General	General Dentist	29-1021	6044	8219	10771	4.A.4.a.5,4.A.3.a.3
+29-1022.00	Oral and Maxillofacial Surgeons	Oral Surgeon	29-1022	9837	16934	20611	4.A.4.a.5,4.A.2.a.1
+29-1023.00	Orthodontists	Orthodontist	29-1023	7047	13901	16457	4.A.3.a.2,4.A.4.a.1
+29-1024.00	Prosthodontists	Prosthodontist	29-1024	12118	14961	16033	4.A.4.a.5,4.A.3.a.2
+29-1029.00	Dentists, All Other Specialists	Cosmetic Dentist	29-1029	7987	10817	13490	-
+29-1031.00	Dietitians and Nutritionists	Dietitian	29-1031	3033	3673	4295	4.A.4.b.4,4.A.1.a.2
+29-1041.00	Optometrists	Optometrist	29-1041	5259	6566	7939	4.A.4.a.5,4.A.4.c.3
+29-1051.00	Pharmacists	Retail Pharmacist	29-1051	6220	6775	7781	4.A.2.a.4,4.A.4.c.3
+29-1071.00	Physician Assistants	Physician Assistant	29-1071	5802	6533	7884	4.A.4.c.3,4.A.4.a.5
+29-1071.01	Anesthesiologist Assistants	Anesthesia Assistant	29-1071	5802	6533	7884	4.A.4.a.5,4.A.3.a.2
+29-1081.00	Podiatrists	Podiatrist	29-1081	4987	7707	10861	4.A.4.a.5,4.A.4.c.3
+29-1122.00	Occupational Therapists	Occupational Therapist	29-1122	3967	4824	5609	4.A.2.b.2,4.A.4.b.3
+29-1122.01	Low Vision Therapists, Orientation and Mobility Specialists, and Vision Rehabilitation Therapists	Vision Rehabilitation Therapist	29-1122	3967	4824	5609	4.A.4.b.3,4.A.3.b.6
+29-1123.00	Physical Therapists	Inpatient Physical Therapist	29-1123	4142	4940	5825	4.A.4.a.5,4.A.3.b.6
+29-1124.00	Radiation Therapists	Radiation Therapist	29-1124	4426	5063	6074	4.A.4.a.5,4.A.3.a.3
+29-1125.00	Recreational Therapists	Recreational Therapist	29-1125	2416	2979	3843	4.A.2.b.2,4.A.3.b.6
+29-1126.00	Respiratory Therapists	Oxygen Therapist	29-1126	3583	3956	4747	4.A.4.a.5,4.A.1.a.2
+29-1127.00	Speech-Language Pathologists	Speech-Language Pathologist	29-1127	3737	4705	5508	4.A.3.b.6,4.A.2.b.2
+29-1128.00	Exercise Physiologists	Clinical Exercise Physiologist	29-1128	2386	2859	3232	4.A.4.b.3,4.A.1.b.2
+29-1129.00	Therapists, All Other	Sex Therapist	29-1129	2829	3747	5085	-
+29-1129.01	Art Therapists	Clinical Art Therapist	29-1129	2829	3747	5085	4.A.2.b.2,4.A.2.a.4
+29-1129.02	Music Therapists	Music Therapist	29-1129	2829	3747	5085	4.A.2.b.2,4.A.4.a.2
+29-1131.00	Veterinarians	Zoo Veterinarian	29-1131	4878	6255	7987	4.A.4.a.5,4.A.2.b.3
+29-1141.00	Registered Nurses	Registered Nurse	29-1141	3862	4690	5402	4.A.4.a.5,4.A.1.a.2
+29-1141.01	Acute Care Nurses	Acute Care Nurse	29-1141	3862	4690	5402	4.A.4.a.5,4.A.2.a.1
+29-1141.02	Advanced Practice Psychiatric Nurses	Advanced Practice Psychiatric Nurse	29-1141	3862	4690	5402	4.A.4.a.5,4.A.4.a.2
+29-1141.03	Critical Care Nurses	Critical Care Nurse	29-1141	3862	4690	5402	4.A.4.a.5,4.A.1.a.2
+29-1141.04	Clinical Nurse Specialists	Clinical Specialist Nurse	29-1141	3862	4690	5402	4.A.4.b.3,4.A.3.b.2
+29-1151.00	Nurse Anesthetists	Nurse Anesthetist	29-1151	9939	11375	14151	4.A.4.a.5,4.A.4.c.3
+29-1161.00	Nurse Midwives	Nurse Midwife	29-1161	5601	6444	7567	4.A.4.a.5,4.A.1.b.2
+29-1171.00	Nurse Practitioners	Nurse Practitioner	29-1171	5673	6361	7534	4.A.4.a.5,4.A.4.c.3
+29-1181.00	Audiologists	Audiologist	29-1181	3814	4605	5351	4.A.4.b.3,4.A.1.b.2
+29-1211.00	Anesthesiologists	Anesthesiologist MD	29-1211	9952	18822	23583	4.A.4.a.5,4.A.4.b.3
+29-1212.00	Cardiologists	Cardiologist	29-1212	13187	23847	29330	4.A.4.a.5,4.A.1.b.2
+29-1213.00	Dermatologists	Dermatologist MD	29-1213	6730	15804	21752	4.A.4.a.5,4.A.4.c.3
+29-1214.00	Emergency Medicine Physicians	Emergency Medicine Physician	29-1214	8886	16132	20139	4.A.4.a.5,4.A.2.a.4
+29-1215.00	Family Medicine Physicians	Family Medicine Physician	29-1215	7809	11739	16071	4.A.4.c.3,4.A.3.b.6
+29-1216.00	General Internal Medicine Physicians	General Internal Medicine Physician	29-1216	5984	12335	18022	4.A.4.a.5,4.A.4.b.6
+29-1217.00	Neurologists	Neurologist	29-1217	7500	11950	17211	4.A.2.a.4,4.A.4.a.5
+29-1218.00	Obstetricians and Gynecologists	Physician	29-1218	8645	14082	17759	4.A.4.a.5,4.A.4.b.6
+29-1221.00	Pediatricians, General	General Pediatrician	29-1221	6649	10098	13159	4.A.4.a.5,4.A.4.c.3
+29-1222.00	Physicians, Pathologists	Pathologist Physician	29-1222	8957	15019	17922	4.A.2.a.4,4.A.4.b.4
+29-1223.00	Psychiatrists	Adult Psychiatrist	29-1223	7411	13551	17439	4.A.3.b.6,4.A.1.a.1
+29-1224.00	Radiologists	Radiologist	29-1224	10423	20234	24327	4.A.1.a.2,4.A.2.b.2
+29-1229.00	Physicians, All Other	Physician	29-1229	4948	12785	18210	-
+29-1229.01	Allergists and Immunologists	Allergist	29-1229	4948	12785	18210	4.A.1.b.2,4.A.3.b.6
+29-1229.02	Hospitalists	Hospitalist	29-1229	4948	12785	18210	4.A.4.b.4,4.A.4.a.5
+29-1229.03	Urologists	Urologist	29-1229	4948	12785	18210	4.A.4.a.5,4.A.4.c.3
+29-1229.04	Physical Medicine and Rehabilitation Physicians	Physical Medicine Physician	29-1229	4948	12785	18210	4.A.1.b.2,4.A.4.c.3
+29-1229.05	Preventive Medicine Physicians	Preventive Medicine Physician	29-1229	4948	12785	18210	4.A.2.b.2,4.A.4.b.4
+29-1229.06	Sports Medicine Physicians	Pediatric Sports Medicine Physician	29-1229	4948	12785	18210	4.A.4.b.6,4.A.4.a.5
+29-1241.00	Ophthalmologists, Except Pediatric	Ophthalmologist	29-1241	8349	14427	20266	4.A.4.a.5,4.A.4.c.3
+29-1242.00	Orthopedic Surgeons, Except Pediatric	Orthopedic Surgeon	29-1242	8683	17238	25515	4.A.4.a.5,4.A.4.c.3
+29-1243.00	Pediatric Surgeons	Pediatric Surgeon	29-1243	16172	26876	28038	4.A.4.a.5,4.A.4.c.3
+29-1249.00	Surgeons, All Other	Brain Surgeon	29-1249	6483	19904	24587	-
+29-1291.00	Acupuncturists	Acupuncturist	29-1291	2663	3656	4917	4.A.4.a.5,4.A.2.a.3
+29-1292.00	Dental Hygienists	Dental Hygienist	29-1292	4018	4716	5216	4.A.4.a.5,4.A.1.b.2
+29-1299.00	Healthcare Diagnosing or Treating Practitioners, All Other	Holistic Health Practitioner	29-1299	4028	5539	7763	-
+29-1299.01	Naturopathic Physicians	Physician	29-1299	4028	5539	7763	4.A.4.a.5,4.A.4.c.3
+29-1299.02	Orthoptists	Clinical Orthoptist	29-1299	4028	5539	7763	4.A.4.a.5,4.A.1.b.2
+29-2011.00	Medical and Clinical Laboratory Technologists	Clinical Laboratory Technologist	29-0000	3070	4160	5939	4.A.3.a.2,4.A.2.a.4
+29-2011.01	Cytogenetic Technologists	Certified Cytogenetic Technologist	29-0000	3070	4160	5939	4.A.3.a.2,4.A.2.b.1
+29-2011.02	Cytotechnologists	Cytotechnologist	29-0000	3070	4160	5939	4.A.2.a.4,4.A.3.a.2
+29-2011.04	Histotechnologists	Histotechnologist	29-0000	3070	4160	5939	4.A.3.a.2,4.A.2.a.4
+29-2012.00	Medical and Clinical Laboratory Technicians	Medical Technician	29-0000	3070	4160	5939	4.A.3.a.2,4.A.2.a.4
+29-2012.01	Histology Technicians	Histology Technician	29-0000	3070	4160	5939	4.A.3.a.2,4.A.3.b.4
+29-2031.00	Cardiovascular Technologists and Technicians	Cardiovascular Technologist	29-2031	2302	3573	4717	4.A.4.a.5,4.A.3.a.3
+29-2032.00	Diagnostic Medical Sonographers	Medical Sonographer	29-2032	3867	4644	5141	4.A.4.a.5,4.A.3.a.3
+29-2033.00	Nuclear Medicine Technologists	Nuclear Medicine Technologist	29-2033	4169	4874	5631	4.A.3.a.3,4.A.4.a.5
+29-2034.00	Radiologic Technologists and Technicians	Radiologic Technician	29-2034	3116	3852	4747	4.A.3.a.3,4.A.3.a.2
+29-2035.00	Magnetic Resonance Imaging Technologists	Imaging Technologist	29-2035	3896	4591	5112	4.A.3.a.3,4.A.4.a.5
+29-2036.00	Medical Dosimetrists	Medical Dosimetrist	29-2036	6350	7090	8031	4.A.3.a.3,4.A.3.a.2
+29-2042.00	Emergency Medical Technicians	Emergency Medical Technician	29-2042	1825	2138	2409	4.A.4.a.5,4.A.4.a.2
+29-2043.00	Paramedics	ED Paramedic	29-2043	2388	2913	3532	4.A.4.a.5,4.A.4.a.2
+29-2051.00	Dietetic Technicians	Dietetic Technician Registered	29-2051	1629	1809	2200	4.A.4.b.4,4.A.4.a.2
+29-2052.00	Pharmacy Technicians	Pharmacy Technician	29-2052	1820	2200	2404	4.A.3.a.1,4.A.4.c.1
+29-2053.00	Psychiatric Technicians	Psychiatric Technician	29-2053	1848	2170	2412	4.A.4.a.5,4.A.4.b.3
+29-2055.00	Surgical Technologists	OR Surgical Technologist	29-2055	2629	3108	3834	4.A.4.a.5,4.A.3.a.1
+29-2056.00	Veterinary Technologists and Technicians	Veterinary Technician	29-2056	1871	2278	2772	4.A.4.a.5,4.A.3.a.1
+29-2057.00	Ophthalmic Medical Technicians	Ophthalmic Medical Technician	29-2057	1835	2191	2471	4.A.1.b.2,4.A.4.a.5
+29-2061.00	Licensed Practical and Licensed Vocational Nurses	Licensed Vocational Nurse	29-2061	2837	3096	3655	4.A.4.a.5,4.A.3.b.6
+29-2072.00	Medical Records Specialists	ROI Medical Records Specialist	29-2072	2091	2459	3117	4.A.4.c.1,4.A.3.b.6
+29-2081.00	Opticians, Dispensing	Dispensing Optician	29-2081	1866	2272	2966	4.A.3.a.2,4.A.4.c.1
+29-2091.00	Orthotists and Prosthetists	Orthotist and Prosthetist	29-2091	2947	3899	4807	4.A.3.a.2,4.A.4.b.3
+29-2092.00	Hearing Aid Specialists	Hearing Aid Specialist	29-2092	2327	3133	3847	4.A.1.b.2,4.A.4.b.3
+29-2099.00	Health Technologists and Technicians, All Other	Health Type Technician	29-2099	2124	2418	3093	-
+29-2099.01	Neurodiagnostic Technologists	Neurodiagnostic Technologist	29-2099	2124	2418	3093	4.A.1.b.2,4.A.1.a.1
+29-2099.05	Ophthalmic Medical Technologists	Ophthalmic Medical Technologist	29-2099	2124	2418	3093	4.A.1.b.2,4.A.3.a.3
+29-2099.08	Patient Representatives	Patient Service Representative	29-2099	2124	2418	3093	4.A.4.b.3,4.A.4.a.5
+29-9021.00	Health Information Technologists and Medical Registrars	Public Health Registrar	29-9021	2353	3270	4598	4.A.3.b.6,4.A.4.c.1
+29-9091.00	Athletic Trainers	Athletic Trainer	29-0000	3070	4160	5939	4.A.3.a.1,4.A.4.b.6
+29-9092.00	Genetic Counselors	Lab Genetic Counselor	29-9092	4274	4809	5584	4.A.4.a.1,4.A.3.b.6
+29-9093.00	Surgical Assistants	Surgical First Assistant	29-9093	2412	3211	4231	4.A.4.a.5,4.A.3.a.2
+29-9099.00	Healthcare Practitioners and Technical Workers, All Other	Kinesiologist	29-9099	2296	3163	4664	-
+29-9099.01	Midwives	Lay Midwife	29-9099	2296	3163	4664	4.A.4.a.5,4.A.1.b.2
+31-1121.00	Home Health Aides	Home Health Preventative Aide	31-0000	1650	1843	2208	4.A.4.a.5,4.A.4.b.3
+31-1122.00	Personal Care Aides	Personal Care Aide	31-0000	1650	1843	2208	4.A.4.a.5,4.A.3.b.6
+31-1131.00	Nursing Assistants	Nursing Assistant	31-1131	1791	2032	2270	4.A.4.a.5,4.A.3.a.1
+31-1132.00	Orderlies	Orderly	31-1132	1710	1841	2142	4.A.3.a.1,4.A.4.a.5
+31-1133.00	Psychiatric Aides	Psychiatric Aide	31-1133	1815	2159	2401	4.A.4.a.5,4.A.3.b.6
+31-2011.00	Occupational Therapy Assistants	Occupational Therapy Assistant	31-2011	2967	3476	3806	4.A.4.b.3,4.A.4.a.2
+31-2012.00	Occupational Therapy Aides	Occupational Therapy Aide	31-2012	1727	1883	2249	4.A.4.b.3,4.A.3.b.6
+31-2021.00	Physical Therapist Assistants	Physical Therapist Assistant	31-2021	2876	3288	3783	4.A.4.a.5,4.A.4.b.3
+31-2022.00	Physical Therapist Aides	Physical Therapist Aide	31-2022	1462	1694	1866	4.A.4.a.5,4.A.3.a.1
+31-9011.00	Massage Therapists	Clinical Massage Therapist	31-9011	2091	2810	3766	4.A.4.a.5,4.A.3.a.1
+31-9091.00	Dental Assistants	Dental Assistant	31-9091	2132	2311	2793	4.A.3.a.2,4.A.4.a.5
+31-9092.00	Medical Assistants	Medical Assistant	31-9092	1850	2197	2365	4.A.4.a.5,4.A.3.a.1
+31-9093.00	Medical Equipment Preparers	Oxygen Equipment Preparer	31-9093	1913	2293	2816	4.A.3.a.1,4.A.3.a.2
+31-9094.00	Medical Transcriptionists	Medical Transcriptionist	31-9094	1642	1943	2308	4.A.3.b.6,4.A.4.c.1
+31-9095.00	Pharmacy Aides	Pharmacy Clerk	31-9095	1682	1812	2098	4.A.4.c.3,4.A.4.a.3
+31-9096.00	Veterinary Assistants and Laboratory Animal Caretakers	Laboratory Animal Caretaker	31-9096	1715	1834	2198	4.A.4.a.5,4.A.3.a.2
+31-9097.00	Phlebotomists	Registered Phlebotomist	31-9097	1836	2175	2353	4.A.3.a.2,4.A.3.a.1
+31-9099.00	Healthcare Support Workers, All Other	Blood Bank Worker	31-9099	1898	2328	2871	-
+31-9099.01	Speech-Language Pathology Assistants	Speech-Language Pathology Assistant	31-9099	1898	2328	2871	4.A.3.b.6,4.A.4.a.5
+31-9099.02	Endoscopy Technicians	Endoscopy Technician	31-9099	1898	2328	2871	4.A.3.a.1,4.A.3.b.4
+33-1011.00	First-Line Supervisors of Correctional Officers	Correctional Supervisor	33-1011	2880	3749	4968	4.A.4.b.4,4.A.3.a.1
+33-1012.00	First-Line Supervisors of Police and Detectives	Police Supervisor	33-1012	3935	5098	6376	4.A.4.b.4,4.A.3.b.6
+33-1021.00	First-Line Supervisors of Firefighting and Prevention Workers	Fire Supervisor	33-1021	3468	4496	5745	4.A.4.b.4,4.A.1.a.2
+33-1091.00	First-Line Supervisors of Security Workers	Security Workers First-Line Supervisor	33-1091	2165	2690	3459	4.A.3.b.6,4.A.3.a.1
+33-1099.00	First-Line Supervisors of Protective Service Workers, All Other	Guard Supervisor	33-1099	2519	3673	4466	-
+33-2011.00	Firefighters	Rescue Firefighter	33-2011	2139	2850	3714	4.A.3.a.1,4.A.4.a.5
+33-2021.00	Fire Inspectors and Investigators	Fire Inspector	33-2021	2822	3650	4573	4.A.4.b.3,4.A.1.b.2
+33-2022.00	Forest Fire Inspectors and Prevention Specialists	Fire Prevention Officer	33-2022	2104	2734	3918	4.A.4.b.3,4.A.1.a.2
+33-3011.00	Bailiffs	Bailiff	33-3011	2102	2721	3588	4.A.3.a.1,4.A.4.a.2
+33-3012.00	Correctional Officers and Jailers	Correctional Officer	33-3012	2338	2834	3647	4.A.3.a.1,4.A.1.b.2
+33-3021.00	Detectives and Criminal Investigators	Criminal Investigator	33-3021	3333	4509	5794	4.A.1.a.1,4.A.4.a.2
+33-3021.02	Police Identification and Records Officers	Police Officer	33-3021	3333	4509	5794	4.A.3.b.6,4.A.4.c.1
+33-3021.06	Intelligence Analysts	Crime Intelligence Analyst	33-3021	3333	4509	5794	4.A.1.a.1,4.A.3.b.6
+33-3031.00	Fish and Game Wardens	Game Warden	33-3031	2953	3560	4284	4.A.3.b.6,4.A.1.a.1
+33-3041.00	Parking Enforcement Workers	Parking Enforcement Officer	33-3041	1917	2247	2908	4.A.4.a.2,4.A.1.a.2
+33-3051.00	Police and Sheriff's Patrol Officers	Police Patrol Officer	33-3051	2850	3664	4693	4.A.3.a.1,4.A.1.a.1
+33-3051.04	Customs and Border Protection Officers	US Customs and Border Officer	33-3051	2850	3664	4693	4.A.1.a.1,4.A.3.a.1
+33-3052.00	Transit and Railroad Police	Railroad Police	33-3052	3317	4338	5735	4.A.4.b.4,4.A.1.a.2
+33-9011.00	Animal Control Workers	Animal Control Specialist	33-9011	1815	2195	2744	4.A.4.a.5,4.A.1.a.1
+33-9021.00	Private Detectives and Investigators	Private Investigator	33-9021	1957	2462	3557	4.A.1.a.1,4.A.3.b.6
+33-9031.00	Gambling Surveillance Officers and Gambling Investigators	Gambling Surveillance Officer	33-9031	1744	2085	2366	4.A.1.b.2,4.A.2.a.2
+33-9032.00	Security Guards	Security Guard	33-9032	1693	1828	2221	4.A.3.a.1,4.A.4.a.5
+33-9091.00	Crossing Guards and Flaggers	Crossing Guard	33-9091	1655	1832	2286	4.A.4.a.2,4.A.3.a.2
+33-9092.00	Lifeguards, Ski Patrol, and Other Recreational Protective Service Workers	Ski Patrol Paramedic	33-9092	1389	1614	1804	4.A.1.b.2,4.A.4.a.5
+33-9093.00	Transportation Security Screeners	Transportation Security Screener	33-9093	2743	3210	3501	4.A.4.a.2,4.A.1.b.2
+33-9094.00	School Bus Monitors	SPED School Bus Monitor	33-9094	1527	1688	1815	4.A.4.a.5,4.A.4.a.2
+33-9099.00	Protective Service Workers, All Other	Community Service Patrol Officer	33-9099	1703	2045	2640	-
+33-9099.02	Retail Loss Prevention Specialists	Retail Loss Prevention Specialist	33-9099	1703	2045	2640	4.A.1.a.2,4.A.1.b.2
+35-1011.00	Chefs and Head Cooks	Head Cook	35-1011	2329	3003	3786	4.A.4.b.4,4.A.1.b.2
+35-1012.00	First-Line Supervisors of Food Preparation and Serving Workers	Food Supervisor	35-1012	1730	2119	2624	4.A.4.b.4,4.A.4.c.2
+35-2011.00	Cooks, Fast Food	Fast Food Cook	35-2011	1311	1485	1792	4.A.3.a.2,4.A.3.a.1
+35-2012.00	Cooks, Institution and Cafeteria	Cafeteria Cook	35-2012	1560	1801	2154	4.A.3.a.2,4.A.3.a.1
+35-2013.00	Cooks, Private Household	Household Cook	35-2013	1954	2305	2666	4.A.3.a.2,4.A.2.b.2
+35-2014.00	Cooks, Restaurant	Restaurant Cook	35-2014	1635	1798	2145	4.A.3.a.2,4.A.1.b.2
+35-2015.00	Cooks, Short Order	Short Order Cook	35-2015	1471	1725	2041	4.A.3.a.2,4.A.3.a.1
+35-2019.00	Cooks, All Other	Assistant Cook	35-2019	1546	1812	2100	-
+35-2021.00	Food Preparation Workers	Food Preparation Worker	35-2021	1440	1698	1853	4.A.3.a.2,4.A.3.a.1
+35-3011.00	Bartenders	Bartender	35-3011	1317	1651	2287	4.A.3.a.1,4.A.3.a.2
+35-3023.00	Fast Food and Counter Workers	Fast Food Worker	35-3023	1332	1500	1734	4.A.3.a.1,4.A.3.a.2
+35-3023.01	Baristas	Catering Barista	35-3023	1332	1500	1734	4.A.3.a.2,4.A.3.a.1
+35-3031.00	Waiters and Waitresses	Waiter	35-3031	1334	1694	2265	4.A.3.a.1,4.A.3.a.2
+35-3041.00	Food Servers, Nonrestaurant	Food Server	35-3041	1499	1700	1851	4.A.3.a.2,4.A.3.a.1
+35-9011.00	Dining Room and Cafeteria Attendants and Bartender Helpers	Dining Room Attendant	35-9011	1362	1634	1791	4.A.3.a.1,4.A.3.a.2
+35-9021.00	Dishwashers	Dishwasher	35-9021	1427	1673	1800	4.A.3.a.1,4.A.3.a.2
+35-9031.00	Hosts and Hostesses, Restaurant, Lounge, and Coffee Shop	Restaurant Host	35-9031	1325	1500	1743	4.A.4.a.3,4.A.4.c.1
+35-9099.00	Food Preparation and Serving Related Workers, All Other	Food Aide	35-9099	1500	1723	1917	-
+37-1011.00	First-Line Supervisors of Housekeeping and Janitorial Workers	Janitorial Supervisor	37-1011	1928	2361	3010	4.A.4.a.2,4.A.2.b.1
+37-1012.00	First-Line Supervisors of Landscaping, Lawn Service, and Groundskeeping Workers	Lawn Services Supervisor	37-1012	2279	2809	3490	4.A.3.a.1,4.A.1.b.2
+37-2011.00	Janitors and Cleaners, Except Maids and Housekeeping Cleaners	Cleaner	37-2011	1550	1771	2118	4.A.3.a.1,4.A.3.a.2
+37-2012.00	Maids and Housekeeping Cleaners	Housekeeping Cleaner	37-2012	1459	1707	1903	4.A.3.a.1,4.A.4.c.3
+37-2019.00	Building Cleaning Workers, All Other	Building Pressure Washer	37-2019	1800	2117	2424	-
+37-2021.00	Pest Control Workers	Pest Control Operator	37-2021	1800	2175	2385	4.A.3.a.2,4.A.3.a.1
+37-3011.00	Landscaping and Groundskeeping Workers	Groundskeeping Maintenance Worker	37-3011	1740	1882	2252	4.A.3.a.1,4.A.3.a.3
+37-3012.00	Pesticide Handlers, Sprayers, and Applicators, Vegetation	Pesticide Applicator	37-3012	1883	2228	2463	4.A.3.a.1,4.A.3.a.3
+37-3013.00	Tree Trimmers and Pruners	Tree Trimmer	37-3013	2156	2450	3072	4.A.3.a.1,4.A.3.a.2
+37-3019.00	Grounds Maintenance Workers, All Other	Trail Maintenance Worker	37-3019	1804	2253	2780	-
+39-1013.00	First-Line Supervisors of Gambling Services Workers	Gambling Supervisor	39-1013	2468	3068	3643	4.A.1.a.2,4.A.4.a.8
+39-1014.00	First-Line Supervisors of Entertainment and Recreation Workers, Except Gambling Services	Recreation Supervisor	39-1014	1894	2334	2996	4.A.4.b.4,4.A.4.a.8
+39-1022.00	First-Line Supervisors of Personal Service Workers	Child Care Worker Supervisor	39-1022	1878	2336	2937	4.A.4.b.1,4.A.1.b.2
+39-2011.00	Animal Trainers	Animal Trainer	39-2011	1622	1922	2576	4.A.3.a.2,4.A.2.a.1
+39-2021.00	Animal Caretakers	Animal Caretaker	39-2021	1434	1700	1926	4.A.4.a.5,4.A.3.a.1
+39-3011.00	Gambling Dealers	Gambling Dealer	39-3011	1241	1650	2365	4.A.4.a.8,4.A.4.c.1
+39-3012.00	Gambling and Sports Book Writers and Runners	Sports Book Writer	39-3012	1354	1682	2156	4.A.4.a.8,4.A.4.c.1
+39-3019.00	Gambling Service Workers, All Other	Shill	39-3019	1365	1746	2228	-
+39-3021.00	Motion Picture Projectionists	Motion Picture Projectionist	39-3021	1444	1840	3737	4.A.3.a.3,4.A.1.b.2
+39-3031.00	Ushers, Lobby Attendants, and Ticket Takers	Ticket Taker	39-3031	1361	1582	1776	4.A.4.a.3,4.A.4.a.6
+39-3091.00	Amusement and Recreation Attendants	Recreation Attendant	39-3091	1330	1546	1759	4.A.4.a.1,4.A.4.a.3
+39-3092.00	Costume Attendants	Costume Attendant	39-3092	1856	2423	3734	4.A.4.c.3,4.A.3.a.1
+39-3093.00	Locker Room, Coatroom, and Dressing Room Attendants	Locker Room Attendant	39-3093	1500	1745	2110	4.A.3.a.1,4.A.4.c.3
+39-3099.00	Entertainment Attendants and Related Workers, All Other	Game Attendant	39-3099	1288	1569	1863	-
+39-4011.00	Embalmers	Embalmer	39-4011	2308	2826	3180	4.A.3.a.2,4.A.3.a.1
+39-4012.00	Crematory Operators	Crematory Operator	39-4012	1780	2098	2422	4.A.3.a.1,4.A.3.a.2
+39-4021.00	Funeral Attendants	Funeral Attendant	39-4021	1461	1716	2061	4.A.3.a.1,4.A.4.c.1
+39-4031.00	Morticians, Undertakers, and Funeral Arrangers	Funeral Arranger	39-4031	2040	2645	3462	4.A.4.b.4,4.A.3.a.1
+39-5011.00	Barbers	Barber Stylist	39-5011	1518	1837	2835	4.A.3.a.2,4.A.3.a.1
+39-5012.00	Hairdressers, Hairstylists, and Cosmetologists	Hairdresser	39-5012	1448	1721	2348	4.A.3.a.2,4.A.3.a.1
+39-5091.00	Makeup Artists, Theatrical and Performance	Makeup Artist	39-5091	1660	4671	6886	4.A.3.a.2,4.A.1.a.1
+39-5092.00	Manicurists and Pedicurists	Manicurist	39-5092	1635	1719	2003	4.A.3.a.2,4.A.4.a.6
+39-5093.00	Shampooers	Shampooer	39-5093	1372	1567	1709	4.A.3.a.2,4.A.4.a.5
+39-5094.00	Skincare Specialists	Skincare Specialist	39-5094	1733	2179	2870	4.A.3.a.2,4.A.4.b.6
+39-6011.00	Baggage Porters and Bellhops	Baggage Porter	39-6011	1500	1783	2122	4.A.3.a.1,4.A.4.a.3
+39-6012.00	Concierges	Concierge	39-6012	1715	1873	2276	4.A.4.a.5,4.A.4.a.3
+39-7011.00	Tour Guides and Escorts	Tour Guide	39-0000	1482	1751	2214	4.A.4.b.3,4.A.4.a.3
+39-7012.00	Travel Guides	Travel Guide	39-0000	1482	1751	2214	4.A.4.a.5,4.A.4.a.6
+39-9011.00	Childcare Workers	Childcare Worker	39-9011	1412	1682	1855	4.A.4.b.3,4.A.4.a.5
+39-9011.01	Nannies	Nanny	39-9011	1412	1682	1855	4.A.4.b.3,4.A.4.a.5
+39-9031.00	Exercise Trainers and Group Fitness Instructors	Group Fitness Instructor	39-9031	1696	2267	2968	4.A.4.b.3,4.A.2.b.2
+39-9032.00	Recreation Workers	Recreation Worker	39-9032	1528	1758	2090	4.A.4.b.1,4.A.3.b.6
+39-9041.00	Residential Advisors	Residential Advisor	39-9041	1707	2031	2400	4.A.3.a.1,4.A.4.b.4
+39-9099.00	Personal Care and Service Workers, All Other	Brush Worker	39-9099	1644	2000	2053	-
+41-1011.00	First-Line Supervisors of Retail Sales Workers	Sales Supervisor	41-1011	1855	2333	2987	4.A.2.b.2,4.A.4.b.4
+41-1012.00	First-Line Supervisors of Non-Retail Sales Workers	Sales Supervisor	41-1012	3074	4208	5868	4.A.4.b.4,4.A.4.a.2
+41-2011.00	Cashiers	Cashier	41-2011	1381	1581	1747	4.A.4.c.1,4.A.3.b.6
+41-2012.00	Gambling Change Persons and Booth Cashiers	Booth Cashier	41-2012	1425	1741	1996	4.A.2.a.2,4.A.4.c.1
+41-2021.00	Counter and Rental Clerks	Rental Counter Clerk	41-2021	1713	1986	2413	4.A.4.c.1,4.A.4.b.6
+41-2022.00	Parts Salespersons	Parts Salesperson	41-2022	1592	1857	2397	4.A.4.c.1,4.A.4.c.3
+41-2031.00	Retail Salespersons	Retail Salesperson	41-2031	1438	1703	1859	4.A.2.b.1,4.A.4.a.5
+41-3011.00	Advertising Sales Agents	Advertising Agent	41-3011	2261	3116	4807	4.A.2.b.2,4.A.3.b.6
+41-3021.00	Insurance Sales Agents	Insurance Sales Agent	41-3021	2253	2994	4661	4.A.4.a.1,4.A.4.a.6
+41-3031.00	Securities, Commodities, and Financial Services Sales Agents	Financial Report Service Sales Agent	41-3031	2718	3782	6248	4.A.3.b.6,4.A.4.a.6
+41-3041.00	Travel Agents	Travel Agent	41-3041	2017	2411	3032	4.A.3.b.6,4.A.1.a.1
+41-3091.00	Sales Representatives of Services, Except Advertising, Insurance, Financial Services, and Travel	Customer Service Sales Representative	41-3091	2292	3365	4831	4.A.4.b.6,4.A.1.a.2
+41-4011.00	Sales Representatives, Wholesale and Manufacturing, Technical and Scientific Products	Technical Sales Representative	41-4011	3607	5044	7604	4.A.4.a.6,4.A.3.b.6
+41-4011.07	Solar Sales Representatives and Assessors	Solar Sales Representative	41-4011	3607	5044	7604	4.A.2.b.2,4.A.4.a.6
+41-4012.00	Sales Representatives, Wholesale and Manufacturing, Except Technical and Scientific Products	Food Products Sales Representative	41-4012	2427	3465	4790	4.A.3.b.6,4.A.4.a.6
+41-9011.00	Demonstrators and Product Promoters	Product Demonstrator	41-9011	1690	1891	2579	4.A.4.a.6,4.A.3.a.2
+41-9012.00	Models	Model	41-9012	1717	2330	4775	4.A.4.a.6,4.A.1.a.1
+41-9021.00	Real Estate Brokers	Commercial Real Estate Broker	41-9021	2235	3520	4969	4.A.2.b.3,4.A.4.a.6
+41-9022.00	Real Estate Sales Agents	Licensed Real Estate Sales Agent	41-9022	1925	2540	3943	4.A.4.b.6,4.A.4.a.6
+41-9031.00	Sales Engineers	Sales Engineer	41-9031	4466	6005	7752	4.A.4.a.6,4.A.3.b.6
+41-9041.00	Telemarketers	Telemarketer	41-9041	1425	1704	1934	4.A.4.a.6,4.A.3.b.6
+41-9091.00	Door-to-Door Sales Workers, News and Street Vendors, and Related Workers	Street Vendor	41-9091	1754	1989	2278	4.A.4.a.6,4.A.4.b.4
+41-9099.00	Sales and Related Workers, All Other	Sales Assistant	41-9099	1772	2321	3397	-
+43-1011.00	First-Line Supervisors of Office and Administrative Support Workers	Office Supervisor	43-1011	2690	3341	4091	4.A.4.b.4,4.A.2.b.4
+43-2011.00	Switchboard Operators, Including Answering Service	Answering Service Telephone Operator	43-2011	1674	1857	2237	4.A.3.a.3,4.A.4.c.1
+43-2021.00	Telephone Operators	Local Telephone Operator	43-2021	1775	2007	2476	4.A.3.a.3,4.A.4.a.3
+43-2099.00	Communications Equipment Operators, All Other	Communications Equipment Operator	43-2099	2234	2629	3773	-
+43-3011.00	Bill and Account Collectors	Bill Collector	43-3011	1876	2261	2728	4.A.3.b.6,4.A.4.a.3
+43-3021.00	Billing and Posting Clerks	Billing Clerk	43-3021	2060	2332	2802	4.A.3.b.6,4.A.2.a.2
+43-3031.00	Bookkeeping, Accounting, and Auditing Clerks	Accounting Clerk	43-3031	2092	2436	2955	4.A.2.a.2,4.A.3.b.6
+43-3041.00	Gambling Cage Workers	Gaming Cage Worker	43-3041	1659	1807	2148	4.A.2.a.2,4.A.4.c.1
+43-3051.00	Payroll and Timekeeping Clerks	Payroll Clerk	43-3051	2307	2801	3346	4.A.3.b.6,4.A.2.a.2
+43-3061.00	Procurement Clerks	Procurement Clerk	43-3061	2088	2432	2889	4.A.3.b.6,4.A.4.b.4
+43-3071.00	Tellers	Teller	43-3071	1781	2069	2239	4.A.2.a.2,4.A.4.c.1
+43-3099.00	Financial Clerks, All Other	Financial Reserve Clerk	43-3099	2284	2588	2996	-
+43-4011.00	Brokerage Clerks	Brokerage Clerk	43-4011	2818	3161	3836	4.A.3.b.6,4.A.4.a.3
+43-4021.00	Correspondence Clerks	Correspondence Clerk	43-4021	1856	2250	2697	4.A.4.c.1,4.A.2.a.2
+43-4031.00	Court, Municipal, and License Clerks	Municipal Court Clerk	43-4031	1962	2341	2925	4.A.3.b.6,4.A.1.a.1
+43-4041.00	Credit Authorizers, Checkers, and Clerks	Credit Clerk	43-4041	1948	2408	2926	4.A.1.a.1,4.A.4.c.1
+43-4051.00	Customer Service Representatives	Customer Service Representative	43-4051	1772	2153	2489	4.A.4.a.8,4.A.3.b.6
+43-4061.00	Eligibility Interviewers, Government Programs	Program Eligibility Specialist	43-4061	2207	2606	3058	4.A.1.a.1,4.A.4.a.1
+43-4071.00	File Clerks	File Clerk	43-4071	1751	2096	2489	4.A.2.a.2,4.A.3.a.3
+43-4081.00	Hotel, Motel, and Resort Desk Clerks	Hotel Desk Clerk	43-4081	1433	1686	1832	4.A.3.b.6,4.A.4.a.5
+43-4111.00	Interviewers, Except Eligibility and Loan	Interviewer	43-4111	1843	2208	2553	4.A.1.a.1,4.A.2.a.2
+43-4121.00	Library Assistants, Clerical	Library Clerical Assistant	43-4121	1530	1774	2193	4.A.3.b.6,4.A.4.c.1
+43-4131.00	Loan Interviewers and Clerks	Loan Clerk	43-4131	2169	2405	2914	4.A.3.b.6,4.A.2.a.2
+43-4141.00	New Accounts Clerks	New Accounts Clerk	43-4141	2112	2292	2649	4.A.4.c.1,4.A.4.a.1
+43-4151.00	Order Clerks	Order Clerk	43-4151	1907	2220	2611	4.A.3.b.6,4.A.1.b.2
+43-4161.00	Human Resources Assistants, Except Payroll and Timekeeping	Human Resources Assistant	43-4161	2117	2433	2875	4.A.4.c.2,4.A.1.a.1
+43-4171.00	Receptionists and Information Clerks	Information Receptionist	43-4171	1633	1827	2170	4.A.4.c.1,4.A.2.b.5
+43-4181.00	Reservation and Transportation Ticket Agents and Travel Clerks	Ticket Agent	43-4181	1820	2134	2868	4.A.4.a.5,4.A.4.a.1
+43-4199.00	Information and Record Clerks, All Other	Code Clerk	43-4199	1967	2380	2883	-
+43-5011.00	Cargo and Freight Agents	Cargo Agent	43-5011	2198	2513	3048	4.A.4.b.4,4.A.3.a.1
+43-5011.01	Freight Forwarders	Freight Forwarder	43-5011	2198	2513	3048	4.A.2.a.4,4.A.3.b.6
+43-5021.00	Couriers and Messengers	Courier	43-5021	1734	1885	2177	4.A.3.a.1,4.A.4.a.2
+43-5031.00	Public Safety Telecommunicators	Public Safety Telecommunicator	43-5031	2174	2550	3090	4.A.4.a.2,4.A.1.a.2
+43-5032.00	Dispatchers, Except Police, Fire, and Ambulance	Dispatcher	43-5032	2056	2420	3002	4.A.4.a.2,4.A.3.b.6
+43-5041.00	Meter Readers, Utilities	Meter Reader	43-5041	1895	2315	3161	4.A.3.a.2,4.A.3.b.4
+43-5051.00	Postal Service Clerks	Postal Service Clerk	43-5051	2728	2987	3408	4.A.4.c.1,4.A.4.a.5
+43-5052.00	Postal Service Mail Carriers	Postal Mail Carrier	43-5052	2353	2911	3894	4.A.4.c.1,4.A.3.b.6
+43-5053.00	Postal Service Mail Sorters, Processors, and Processing Machine Operators	Postal Service Mail Processor	43-5053	2350	2811	3607	4.A.4.c.1,4.A.3.a.2
+43-5061.00	Production, Planning, and Expediting Clerks	Production Clerk	43-5061	2299	2868	3606	4.A.3.b.6,4.A.4.a.2
+43-5071.00	Shipping, Receiving, and Inventory Clerks	Shipping and Receiving Clerk	43-5071	1837	2176	2479	4.A.2.a.4,4.A.3.a.2
+43-5111.00	Weighers, Measurers, Checkers, and Samplers, Recordkeeping	Checker	43-5111	1884	2230	2637	4.A.1.b.2,4.A.3.a.2
+43-6011.00	Executive Secretaries and Executive Administrative Assistants	Executive Administrative Assistant	43-6011	2952	3682	4538	4.A.3.b.6,4.A.4.b.4
+43-6012.00	Legal Secretaries and Administrative Assistants	Legal Administrative Assistant	43-6012	2137	2672	3460	4.A.3.b.6,4.A.4.c.1
+43-6013.00	Medical Secretaries and Administrative Assistants	Medical Administrative Assistant	43-6013	1854	2208	2432	4.A.3.b.6,4.A.4.c.1
+43-6014.00	Secretaries and Administrative Assistants, Except Legal, Medical, and Executive	Administrative Assistant	43-6014	1867	2286	2789	4.A.4.c.1,4.A.4.c.3
+43-9021.00	Data Entry Keyers	Data Keyer	43-9021	1719	1988	2327	4.A.2.a.2,4.A.3.b.1
+43-9022.00	Word Processors and Typists	Word Processor	43-9022	1962	2369	2773	4.A.2.a.2,4.A.3.b.1
+43-9031.00	Desktop Publishers	Desktop Publisher	43-9031	2102	2658	3550	4.A.3.b.1,4.A.2.a.3
+43-9041.00	Insurance Claims and Policy Processing Clerks	Insurance Claims Clerk	43-9041	2129	2367	2908	4.A.3.b.6,4.A.2.a.2
+43-9051.00	Mail Clerks and Mail Machine Operators, Except Postal Service	Mail Machine Operator	43-9051	1705	1889	2233	4.A.4.c.1,4.A.3.a.2
+43-9061.00	Office Clerks, General	General Office Clerk	43-9061	1748	2164	2611	4.A.2.a.2,4.A.3.b.6
+43-9071.00	Office Machine Operators, Except Computer	Office Machine Embossograph Operator	43-9071	1735	1969	2303	4.A.3.a.3,4.A.3.a.2
+43-9081.00	Proofreaders and Copy Markers	Proofreader	43-9081	1979	2458	2999	4.A.2.a.3,4.A.1.a.1
+43-9111.00	Statistical Assistants	Statistical Research Assistant	43-9111	2060	2420	3075	4.A.2.a.2,4.A.3.b.1
+43-9199.00	Office and Administrative Support Workers, All Other	Tube Worker	43-9199	1650	2196	2811	-
+45-1011.00	First-Line Supervisors of Farming, Fishing, and Forestry Workers	Forestry Supervisor	45-1011	2244	2852	3620	4.A.1.a.2,4.A.4.b.4
+45-2011.00	Agricultural Inspectors	Agricultural Commodities Inspector	45-2011	2035	2401	3101	4.A.1.a.2,4.A.4.b.6
+45-2021.00	Animal Breeders	Animal Breeder	45-2021	2131	2458	2985	4.A.4.a.5,4.A.3.b.6
+45-2041.00	Graders and Sorters, Agricultural Products	Agricultural Produce Sorter	45-2041	1650	1718	1839	4.A.3.a.2,4.A.2.a.2
+45-2091.00	Agricultural Equipment Operators	Agricultural Equipment Operator	45-2091	1770	2006	2312	4.A.3.a.3,4.A.3.a.1
+45-2092.00	Farmworkers and Laborers, Crop, Nursery, and Greenhouse	Crop Farmworker	45-2092	1650	1715	1867	4.A.3.a.1,4.A.3.a.3
+45-2093.00	Farmworkers, Farm, Ranch, and Aquacultural Animals	Farm Animal Caretaker	45-2093	1491	1763	2197	4.A.4.a.5,4.A.3.a.1
+45-2099.00	Agricultural Workers, All Other	Chore Worker	45-2099	1593	1916	2562	-
+45-3031.00	Fishing and Hunting Workers	Fishing Worker	45-0000	1660	1761	2163	4.A.3.a.2,4.A.3.a.4
+45-4011.00	Forest and Conservation Workers	Forest and Conservation Worker	45-4011	1800	2100	2200	4.A.3.a.2,4.A.3.a.1
+45-4021.00	Fallers	Tree Faller	45-4021	1989	2505	3048	4.A.3.a.2,4.A.3.a.3
+45-4022.00	Logging Equipment Operators	Logging Equipment Operator	45-4022	2114	2391	2935	4.A.3.a.3,4.A.1.b.2
+45-4023.00	Log Graders and Scalers	Log Grader	45-4023	1816	2227	2704	4.A.2.a.1,4.A.3.b.6
+45-4029.00	Logging Workers, All Other	Logging Worker	45-4029	2015	2444	2954	-
+47-1011.00	First-Line Supervisors of Construction Trades and Extraction Workers	Construction Supervisor	47-1011	3048	3842	4878	4.A.4.b.4,4.A.2.b.1
+47-1011.03	Solar Energy Installation Managers	Solar Energy Installation Manager	47-1011	3048	3842	4878	4.A.4.b.4,4.A.2.b.1
+47-2011.00	Boilermakers	Boilermaker	47-2011	3113	3674	4588	4.A.3.a.2,4.A.1.b.2
+47-2021.00	Brickmasons and Blockmasons	Blockmason	47-2021	2457	2987	3815	4.A.3.a.2,4.A.3.a.1
+47-2022.00	Stonemasons	Stonemason	47-2022	2185	2759	3444	4.A.3.a.2,4.A.3.a.1
+47-2031.00	Carpenters	Form Carpenter	47-2031	2332	2912	3694	4.A.3.a.2,4.A.3.a.1
+47-2041.00	Carpet Installers	Carpet Flooring Installer	47-2041	2018	2420	3189	4.A.3.a.2,4.A.3.a.1
+47-2042.00	Floor Layers, Except Carpet, Wood, and Hard Tiles	Rubber Tile Floor Layer	47-2042	2195	2715	3550	4.A.3.a.1,4.A.3.a.2
+47-2043.00	Floor Sanders and Finishers	Floor Sander and Finisher	47-2043	2000	2425	2866	4.A.3.a.1,4.A.3.a.2
+47-2044.00	Tile and Stone Setters	Tile Setter	47-2044	2173	2677	3376	4.A.3.a.2,4.A.3.a.1
+47-2051.00	Cement Masons and Concrete Finishers	Cement Mason Concrete Finisher	47-2051	2260	2741	3215	4.A.3.a.2,4.A.3.a.1
+47-2053.00	Terrazzo Workers and Finishers	Terrazzo Worker	47-2053	2636	3662	5518	4.A.3.a.2,4.A.3.a.1
+47-2061.00	Construction Laborers	Construction Laborer	47-2061	1857	2266	2872	4.A.3.a.1,4.A.3.a.2
+47-2071.00	Paving, Surfacing, and Tamping Equipment Operators	Paving Equipment Operator	47-2071	2193	2564	3112	4.A.3.a.3,4.A.3.a.2
+47-2072.00	Pile Driver Operators	Pile Driver Operator	47-2072	2813	3524	5117	4.A.3.a.3,4.A.1.b.2
+47-2073.00	Operating Engineers and Other Construction Equipment Operators	Equipment Operating Engineer	47-2073	2340	2878	3710	4.A.3.a.3,4.A.3.a.2
+47-2081.00	Drywall and Ceiling Tile Installers	Ceiling Installer	47-2081	2281	2833	3569	4.A.3.a.2,4.A.1.b.3
+47-2082.00	Tapers	Drywall Taper	47-2082	2535	3282	4257	4.A.3.a.2,4.A.3.a.1
+47-2111.00	Electricians	Electrician	47-2111	2376	3038	4036	4.A.3.a.2,4.A.1.b.2
+47-2121.00	Glaziers	Glazier	47-2121	2227	2744	3203	4.A.3.a.2,4.A.3.a.1
+47-2131.00	Insulation Workers, Floor, Ceiling, and Wall	Insulation Worker	47-2131	2077	2362	2932	4.A.3.a.2,4.A.3.a.1
+47-2132.00	Insulation Workers, Mechanical	Insulation Worker	47-2132	2313	2805	3719	4.A.3.a.2,4.A.2.b.1
+47-2141.00	Painters, Construction and Maintenance	Maintenance Painter	47-2141	2146	2375	2965	4.A.3.a.2,4.A.3.a.1
+47-2142.00	Paperhangers	Hanger	47-2142	2158	2507	2893	4.A.3.a.2,4.A.3.a.1
+47-2151.00	Pipelayers	Pipelayer	47-2151	2115	2356	2952	4.A.3.a.2,4.A.3.a.1
+47-2152.00	Plumbers, Pipefitters, and Steamfitters	Plumber	47-2152	2413	3067	4092	4.A.3.a.2,4.A.3.b.4
+47-2152.04	Solar Thermal Installers and Technicians	Solar Thermal Installer	47-2152	2413	3067	4092	4.A.3.a.2,4.A.1.b.2
+47-2161.00	Plasterers and Stucco Masons	Stucco Mason	47-2161	2306	2772	3428	4.A.3.a.2,4.A.3.a.1
+47-2171.00	Reinforcing Iron and Rebar Workers	Reinforcing Iron Worker	47-2171	2307	2835	3717	4.A.3.a.2,4.A.3.a.1
+47-2181.00	Roofers	Flat Roofer	47-2181	2224	2665	3144	4.A.3.a.2,4.A.3.a.1
+47-2211.00	Sheet Metal Workers	Sheet Metal Worker	47-2211	2299	2971	3924	4.A.3.a.2,4.A.1.b.2
+47-2221.00	Structural Iron and Steel Workers	Structural Steel Worker	47-2221	2398	3018	3974	4.A.3.a.2,4.A.3.a.1
+47-2231.00	Solar Photovoltaic Installers	Solar Installer	47-2231	2245	2555	3023	4.A.2.b.1,4.A.3.a.2
+47-3011.00	Helpers--Brickmasons, Blockmasons, Stonemasons, and Tile and Marble Setters	Marble Helper	47-3011	1928	2286	2788	4.A.3.a.1,4.A.3.a.2
+47-3012.00	Helpers--Carpenters	Carpenter Helper	47-3012	1766	2105	2375	4.A.3.a.2,4.A.3.a.1
+47-3013.00	Helpers--Electricians	Apprentice	47-3013	1771	2051	2330	4.A.3.a.2,4.A.3.a.1
+47-3014.00	Helpers--Painters, Paperhangers, Plasterers, and Stucco Masons	Plasterer Tender	47-3014	1771	1946	2360	4.A.3.a.1,4.A.3.a.2
+47-3015.00	Helpers--Pipelayers, Plumbers, Pipefitters, and Steamfitters	Plumber Helper	47-3015	1776	2036	2294	4.A.3.a.1,4.A.3.a.2
+47-3016.00	Helpers--Roofers	Roofer Helper	47-3016	1780	2123	2354	4.A.3.a.1,4.A.3.a.2
+47-3019.00	Helpers, Construction Trades, All Other	Construction Helper	47-3019	1780	2051	2350	-
+47-4011.00	Construction and Building Inspectors	Building Inspector	47-4011	2830	3591	4554	4.A.1.b.2,4.A.1.a.2
+47-4011.01	Energy Auditors	Energy Auditor	47-4011	2830	3591	4554	4.A.2.a.4,4.A.1.b.2
+47-4021.00	Elevator and Escalator Installers and Repairers	Elevator Installer	47-4021	3812	5284	6525	4.A.3.a.2,4.A.1.b.2
+47-4031.00	Fence Erectors	Fence Erector	47-4031	1943	2307	2818	4.A.3.a.2,4.A.3.a.1
+47-4041.00	Hazardous Materials Removal Workers	Hazardous Materials Handler	47-4041	2150	2378	2958	4.A.3.a.2,4.A.3.a.1
+47-4051.00	Highway Maintenance Workers	Highway Maintenance Worker	47-4051	2091	2416	2935	4.A.3.a.1,4.A.3.a.2
+47-4061.00	Rail-Track Laying and Maintenance Equipment Operators	Track Laying Equipment Operator	47-4061	2465	3369	3927	4.A.3.a.3,4.A.3.a.2
+47-4071.00	Septic Tank Servicers and Sewer Pipe Cleaners	Sewer Pipe Cleaner	47-4071	2093	2398	2936	4.A.3.a.1,4.A.1.b.2
+47-4091.00	Segmental Pavers	Segmental Paver	47-0000	2254	2863	3749	4.A.3.a.1,4.A.3.a.2
+47-4099.00	Construction and Related Workers, All Other	Tie Worker	47-0000	2254	2863	3749	-
+47-4099.03	Weatherization Installers and Technicians	Weatherization Installer	47-0000	2254	2863	3749	4.A.3.a.2,4.A.1.b.2
+47-5011.00	Derrick Operators, Oil and Gas	Gas Derrick Operator	47-5011	2398	2818	3443	4.A.3.a.2,4.A.3.a.1
+47-5012.00	Rotary Drill Operators, Oil and Gas	Rotary Drill Operator	47-5012	2587	3264	3912	4.A.3.a.2,4.A.3.a.3
+47-5013.00	Service Unit Operators, Oil and Gas	Oil Well Service Unit Operator	47-5013	2283	2796	3521	4.A.3.a.3,4.A.1.b.2
+47-5022.00	Excavating and Loading Machine and Dragline Operators, Surface Mining	Dragline Operator	47-5022	2303	2761	3160	4.A.3.a.3,4.A.3.a.1
+47-5023.00	Earth Drillers, Except Oil and Gas	Driller	47-5023	2399	2894	3483	4.A.3.a.2,4.A.3.a.3
+47-5032.00	Explosives Workers, Ordnance Handling Experts, and Blasters	Explosive Expert	47-5032	2386	2951	3864	4.A.3.a.2,4.A.3.a.1
+47-5041.00	Continuous Mining Machine Operators	Continuous Mining Machine Operator	47-5041	2481	2972	3729	4.A.3.a.3,4.A.3.a.2
+47-5043.00	Roof Bolters, Mining	Roof Bolter	47-5043	3432	3776	3936	4.A.3.a.2,4.A.1.b.2
+47-5044.00	Loading and Moving Machine Operators, Underground Mining	Loading Machine Operator	47-5044	2952	3582	3805	4.A.3.a.1,4.A.3.a.2
+47-5049.00	Underground Mining Machine Operators, All Other	Machine Operator	47-5049	2484	3372	3996	-
+47-5051.00	Rock Splitters, Quarry	Rock Splitter	47-5051	2051	2344	2886	4.A.3.a.3,4.A.3.a.2
+47-5071.00	Roustabouts, Oil and Gas	Oil and Gas Roustabout	47-5071	1868	2258	2794	4.A.3.a.1,4.A.3.a.2
+47-5081.00	Helpers--Extraction Workers	Mine Milling Worker	47-5081	1992	2295	2784	4.A.3.a.1,4.A.3.a.2
+47-5099.00	Extraction Workers, All Other	Quarry Extraction Worker	47-5099	2133	2741	3144	-
+49-1011.00	First-Line Supervisors of Mechanics, Installers, and Repairers	Mechanics Supervisor	49-1011	3014	3839	4873	4.A.4.b.4,4.A.3.b.6
+49-2011.00	Computer, Automated Teller, and Office Machine Repairers	Computer Repairer	49-2011	1870	2299	2878	4.A.3.a.2,4.A.3.b.1
+49-2021.00	Radio, Cellular, and Tower Equipment Installers and Repairers	Radio Equipment Repairer	49-2021	2432	3054	3960	4.A.3.a.2,4.A.1.b.2
+49-2022.00	Telecommunications Equipment Installers and Repairers, Except Line Installers	Telecommunication Equipment Repairer	49-2022	2492	3072	3927	4.A.3.a.2,4.A.3.b.5
+49-2091.00	Avionics Technicians	Avionic Technician	49-2091	3072	3956	4765	4.A.3.a.2,4.A.1.b.2
+49-2092.00	Electric Motor, Power Tool, and Related Repairers	Electric Tool Repairer	49-2092	2173	2702	3322	4.A.3.a.2,4.A.1.b.2
+49-2093.00	Electrical and Electronics Installers and Repairers, Transportation Equipment	Electrical and Electronics Repairer	49-2093	3056	4081	4753	4.A.3.a.2,4.A.1.b.2
+49-2094.00	Electrical and Electronics Repairers, Commercial and Industrial Equipment	Electronic Device Repairer	49-2094	2886	3562	4265	4.A.1.b.2,4.A.3.a.2
+49-2095.00	Electrical and Electronics Repairers, Powerhouse, Substation, and Relay	Relay Technician	49-2095	3935	4953	5715	4.A.1.b.2,4.A.3.b.5
+49-2096.00	Electronic Equipment Installers and Repairers, Motor Vehicles	Electronic Equipment Installer	49-2096	2082	2328	2812	4.A.3.a.2,4.A.3.b.5
+49-2097.00	Audiovisual Equipment Installers and Repairers	Stereo Equipment Repairer	49-2097	2139	2529	3236	4.A.3.a.2,4.A.3.b.5
+49-2098.00	Security and Fire Alarm Systems Installers	Fire Alarm Installer	49-2098	2299	2888	3543	4.A.3.a.2,4.A.1.b.2
+49-3011.00	Aircraft Mechanics and Service Technicians	Aircraft Service Technician	49-3011	3011	3840	4766	4.A.3.a.2,4.A.1.b.2
+49-3021.00	Automotive Body and Related Repairers	Automotive Body Technician	49-3021	2199	2639	3327	4.A.3.a.2,4.A.3.a.1
+49-3022.00	Automotive Glass Installers and Repairers	Glass Installer	49-3022	1928	2290	2863	4.A.3.b.4,4.A.3.a.2
+49-3023.00	Automotive Service Technicians and Mechanics	Service Technician	49-3023	1870	2434	3386	4.A.3.b.4,4.A.3.a.2
+49-3031.00	Bus and Truck Mechanics and Diesel Engine Specialists	Bus Engine Mechanic	49-3031	2430	2970	3629	4.A.3.b.4,4.A.3.a.2
+49-3041.00	Farm Equipment Mechanics and Service Technicians	Farm Equipment Service Technician	49-3041	2233	2719	3153	4.A.3.a.2,4.A.3.b.4
+49-3042.00	Mobile Heavy Equipment Mechanics, Except Engines	Mobile Heavy Equipment Mechanic	49-3042	2739	3150	3811	4.A.3.a.2,4.A.3.b.4
+49-3043.00	Rail Car Repairers	Rail Car Repairer	49-3043	2621	3246	4066	4.A.3.a.2,4.A.3.b.4
+49-3051.00	Motorboat Mechanics and Service Technicians	Service Technician	49-3051	2248	2767	3203	4.A.3.b.4,4.A.3.a.2
+49-3052.00	Motorcycle Mechanics	Motorcycle Mechanic	49-3052	1901	2335	2957	4.A.3.a.2,4.A.3.b.4
+49-3053.00	Outdoor Power Equipment and Other Small Engine Mechanics	Outdoor Power Equipment Mechanic	49-3053	1956	2302	2815	4.A.3.a.2,4.A.3.b.4
+49-3091.00	Bicycle Repairers	Bicycle Fitter	49-3091	1748	2057	2309	4.A.3.a.2,4.A.3.b.4
+49-3092.00	Recreational Vehicle Service Technicians	Service Technician	49-3092	2159	2500	3072	4.A.3.a.2,4.A.1.b.2
+49-3093.00	Tire Repairers and Changers	Tire Changer	49-3093	1668	1813	2178	4.A.3.a.2,4.A.3.b.4
+49-9011.00	Mechanical Door Repairers	Door Installer	49-9011	2241	2679	3156	4.A.3.a.2,4.A.3.a.1
+49-9012.00	Control and Valve Installers and Repairers, Except Mechanical Door	Control Valve Mechanic	49-9012	2642	3574	4669	4.A.3.a.2,4.A.3.b.4
+49-9021.00	Heating, Air Conditioning, and Refrigeration Mechanics and Installers	Refrigeration Mechanic	49-9021	2325	2933	3705	4.A.3.a.2,4.A.3.b.4
+49-9031.00	Home Appliance Repairers	Appliance Repairer	49-9031	2105	2451	3047	4.A.3.a.2,4.A.1.b.2
+49-9041.00	Industrial Machinery Mechanics	Industrial Machinery Mechanic	49-9041	2645	3102	3788	4.A.3.a.2,4.A.1.b.2
+49-9043.00	Maintenance Workers, Machinery	Maintenance Worker	49-9043	2352	2925	3616	4.A.3.a.2,4.A.3.a.1
+49-9044.00	Millwrights	Millwright	49-9044	2711	3159	3918	4.A.3.a.2,4.A.3.b.5
+49-9045.00	Refractory Materials Repairers, Except Brickmasons	Refractory Materials Repairer	49-9045	2406	2947	3606	4.A.3.a.1,4.A.3.a.2
+49-9051.00	Electrical Power-Line Installers and Repairers	Cable Installer Repairer	49-9051	3234	4583	5276	4.A.3.a.2,4.A.1.b.2
+49-9052.00	Telecommunications Line Installers and Repairers	Telecommunication Lines Repairer	49-9052	2611	3573	4608	4.A.3.a.2,4.A.3.a.1
+49-9061.00	Camera and Photographic Equipment Repairers	Camera Repairer	49-9061	2002	2535	3177	4.A.3.a.2,4.A.1.b.2
+49-9062.00	Medical Equipment Repairers	Medical Equipment Repairer	49-9062	2282	2964	3774	4.A.3.a.2,4.A.1.b.2
+49-9063.00	Musical Instrument Repairers and Tuners	Stringed Instrument Repairer	49-9063	1811	2232	2809	4.A.3.a.2,4.A.1.b.2
+49-9064.00	Watch and Clock Repairers	Watch and Clock Repairer	49-9064	2291	3232	4399	4.A.3.a.2,4.A.3.b.5
+49-9069.00	Precision Instrument and Equipment Repairers, All Other	Optical Instrument Repairer	49-9069	2456	3317	4057	-
+49-9071.00	Maintenance and Repair Workers, General	General Maintenance Worker	49-9071	1964	2384	3010	4.A.3.a.2,4.A.3.b.5
+49-9081.00	Wind Turbine Service Technicians	Wind Turbine Service Technician	49-9081	2829	3083	3751	4.A.1.b.2,4.A.3.b.4
+49-9091.00	Coin, Vending, and Amusement Machine Servicers and Repairers	Coin Machine Servicer Repairer	49-9091	1911	2281	2794	4.A.3.a.2,4.A.3.b.6
+49-9092.00	Commercial Divers	Area Commercial Diver	49-9092	2635	3509	4882	4.A.3.a.2,4.A.3.a.1
+49-9094.00	Locksmiths and Safe Repairers	Locksmith	49-9094	2075	2468	3104	4.A.3.a.2,4.A.3.b.4
+49-9095.00	Manufactured Building and Mobile Home Installers	Mobile Home Installer	49-9095	1721	2211	2499	4.A.3.a.2,4.A.1.b.2
+49-9096.00	Riggers	Rigger	49-9096	2318	3012	3855	4.A.3.a.2,4.A.3.a.1
+49-9097.00	Signal and Track Switch Repairers	Electric Track Switch Maintainer	49-9097	3833	4445	4775	4.A.1.b.2,4.A.3.b.5
+49-9098.00	Helpers--Installation, Maintenance, and Repair Workers	Maintenance Aide	49-9098	1678	1905	2255	4.A.3.a.2,4.A.3.a.1
+49-9099.00	Installation, Maintenance, and Repair Workers, All Other	Maintenance and Repair Worker	49-9099	2028	2367	2976	-
+49-9099.01	Geothermal Technicians	Geothermal Technician	49-9099	2028	2367	2976	4.A.3.a.2,4.A.2.b.1
+51-1011.00	First-Line Supervisors of Production and Operating Workers	First-Line Production Supervisor	51-1011	2819	3579	4408	4.A.2.b.6,4.A.4.b.3
+51-2011.00	Aircraft Structure, Surfaces, Rigging, and Systems Assemblers	Aircraft Surface Assembler	51-2011	2817	3143	4010	4.A.3.a.2,4.A.3.a.3
+51-2021.00	Coil Winders, Tapers, and Finishers	Coil Winder	51-2021	2021	2318	2826	4.A.3.a.2,4.A.3.a.3
+51-2022.00	Electrical and Electronic Equipment Assemblers	Electrical Assembler	51-0000	1833	2259	2881	4.A.3.a.2,4.A.1.b.2
+51-2023.00	Electromechanical Equipment Assemblers	Electromechanical Equipment Assembler	51-0000	1833	2259	2881	4.A.3.a.2,4.A.3.a.3
+51-2031.00	Engine and Other Machine Assemblers	Engine Assembler	51-2031	2175	2582	3602	4.A.3.a.2,4.A.3.b.4
+51-2041.00	Structural Metal Fabricators and Fitters	Structural Metal Fitter	51-2041	2193	2468	2945	4.A.3.a.2,4.A.3.a.3
+51-2051.00	Fiberglass Laminators and Fabricators	Fiberglass Laminator	51-2051	1896	2254	2620	4.A.3.a.1,4.A.3.a.2
+51-2061.00	Timing Device Assemblers and Adjusters	Electrical Timing Device Adjuster	51-2061	1396	3011	3497	4.A.3.a.2,4.A.1.b.2
+51-2092.00	Team Assemblers	Team Automobile Assembler	51-0000	1833	2259	2881	4.A.3.a.2,4.A.2.a.1
+51-2099.00	Assemblers and Fabricators, All Other	Assembler	51-0000	1833	2259	2881	-
+51-3011.00	Bakers	Cake Baker	51-3011	1570	1786	2133	4.A.3.a.2,4.A.3.a.3
+51-3021.00	Butchers and Meat Cutters	Meat Cutter	51-3021	1707	1930	2310	4.A.3.a.2,4.A.1.b.1
+51-3022.00	Meat, Poultry, and Fish Cutters and Trimmers	Meat Cutter	51-3022	1700	1841	2124	4.A.3.a.2,4.A.1.b.2
+51-3023.00	Slaughterers and Meat Packers	Meat Packer	51-3023	1738	1929	2254	4.A.3.a.2,4.A.3.a.1
+51-3091.00	Food and Tobacco Roasting, Baking, and Drying Machine Operators and Tenders	Drying Machine Operator	51-3091	1805	2154	2437	4.A.3.a.2,4.A.1.b.2
+51-3092.00	Food Batchmakers	Food Processor	51-3092	1747	2033	2388	4.A.3.a.3,4.A.3.a.1
+51-3093.00	Food Cooking Machine Operators and Tenders	Food Cooking Machine Operator	51-3093	1740	2000	2278	4.A.3.a.3,4.A.3.a.2
+51-3099.00	Food Processing Workers, All Other	Yeast Maker	51-3099	1751	1908	2122	-
+51-4021.00	Extruding and Drawing Machine Setters, Operators, and Tenders, Metal and Plastic	Wire Drawing Machine Tender	51-4021	1945	2294	2733	4.A.2.b.1,4.A.3.a.2
+51-4022.00	Forging Machine Setters, Operators, and Tenders, Metal and Plastic	Forging Machine Operator	51-4022	2040	2357	2891	4.A.3.a.2,4.A.3.a.3
+51-4023.00	Rolling Machine Setters, Operators, and Tenders, Metal and Plastic	Spline Rolling Machine Job Setter	51-4023	2116	2410	2975	4.A.3.a.2,4.A.3.a.3
+51-4031.00	Cutting, Punching, and Press Machine Setters, Operators, and Tenders, Metal and Plastic	Plastic Press Operator	51-4031	1869	2227	2664	4.A.3.a.2,4.A.3.a.3
+51-4032.00	Drilling and Boring Machine Tool Setters, Operators, and Tenders, Metal and Plastic	Metal Drilling Machine Operator	51-4032	2005	2360	2785	4.A.3.a.2,4.A.1.a.1
+51-4033.00	Grinding, Lapping, Polishing, and Buffing Machine Tool Setters, Operators, and Tenders, Metal and Plastic	Tool Polishing Machine Operator	51-4033	1894	2238	2610	4.A.3.a.2,4.A.3.a.3
+51-4034.00	Lathe and Turning Machine Tool Setters, Operators, and Tenders, Metal and Plastic	Tool Lathe Operator	51-4034	2079	2434	2918	4.A.3.a.2,4.A.3.a.3
+51-4035.00	Milling and Planing Machine Setters, Operators, and Tenders, Metal and Plastic	Metal Milling Machine Operator	51-4035	2174	2539	3120	4.A.3.a.2,4.A.1.a.1
+51-4041.00	Machinists	Machinist	51-4041	2287	2824	3255	4.A.3.a.2,4.A.3.a.3
+51-4051.00	Metal-Refining Furnace Operators and Tenders	Furnace Operator	51-4051	2215	2617	3020	4.A.3.a.2,4.A.3.a.1
+51-4052.00	Pourers and Casters, Metal	White Metal Caster	51-4052	2173	2491	2967	4.A.3.a.2,4.A.3.a.1
+51-4061.00	Model Makers, Metal and Plastic	Metal Model Maker	51-4061	2277	3045	4170	4.A.3.a.2,4.A.3.a.3
+51-4062.00	Patternmakers, Metal and Plastic	Metal Patternmaker	51-4062	2359	2789	3363	4.A.3.a.2,4.A.3.a.3
+51-4071.00	Foundry Mold and Coremakers	Coremaker	51-4071	2013	2313	2757	4.A.3.a.2,4.A.3.a.1
+51-4072.00	Molding, Coremaking, and Casting Machine Setters, Operators, and Tenders, Metal and Plastic	Molding Machine Setter	51-4072	1792	2132	2453	4.A.3.a.2,4.A.3.a.1
+51-4081.00	Multiple Machine Tool Setters, Operators, and Tenders, Metal and Plastic	Machine Tool Operator	51-4081	1895	2268	2779	4.A.3.a.2,4.A.3.a.3
+51-4111.00	Tool and Die Makers	Tool and Die Maker	51-4111	2475	3079	3787	4.A.3.a.2,4.A.3.a.3
+51-4121.00	Welders, Cutters, Solderers, and Brazers	Brazer	51-4121	2250	2584	3029	4.A.3.a.2,4.A.3.a.1
+51-4122.00	Welding, Soldering, and Brazing Machine Setters, Operators, and Tenders	Brazing Machine Setter Operator	51-4122	1950	2304	2759	4.A.3.a.2,4.A.3.a.1
+51-4191.00	Heat Treating Equipment Setters, Operators, and Tenders, Metal and Plastic	Heat Treating Operator	51-4191	1955	2344	2808	4.A.3.a.2,4.A.3.a.1
+51-4192.00	Layout Workers, Metal and Plastic	Layout Worker	51-4192	2448	3071	3821	4.A.3.a.2,4.A.2.b.2
+51-4193.00	Plating Machine Setters, Operators, and Tenders, Metal and Plastic	Plating Machine Operator	51-4193	1791	2114	2385	4.A.3.a.2,4.A.3.a.1
+51-4194.00	Tool Grinders, Filers, and Sharpeners	Tool Grinder	51-4194	1961	2407	2988	4.A.3.a.2,4.A.3.a.3
+51-4199.00	Metal Workers and Plastic Workers, All Other	Metal Worker	51-4199	1884	2209	2601	-
+51-5111.00	Prepress Technicians and Workers	Prepress Technician	51-5111	1968	2341	2816	4.A.3.a.3,4.A.3.b.1
+51-5112.00	Printing Press Operators	Printing Press Operator	51-5112	1798	2201	2680	4.A.3.a.2,4.A.3.a.1
+51-5113.00	Print Binding and Finishing Workers	Print Binding and Finishing Worker	51-5113	1775	2033	2362	4.A.3.a.2,4.A.3.a.3
+51-6011.00	Laundry and Dry-Cleaning Workers	Laundry Worker	51-6011	1460	1678	1806	4.A.3.a.1,4.A.3.a.2
+51-6021.00	Pressers, Textile, Garment, and Related Materials	Garment Presser	51-6021	1436	1685	1824	4.A.3.a.2,4.A.3.a.3
+51-6031.00	Sewing Machine Operators	Sewing Machine Operator	51-6031	1537	1763	2059	4.A.3.a.2,4.A.3.a.1
+51-6041.00	Shoe and Leather Workers and Repairers	Shoe Repairer	51-6041	1503	1817	2196	4.A.3.a.2,4.A.2.b.1
+51-6042.00	Shoe Machine Operators and Tenders	Shoe Sewing Machine Tender	51-6042	1399	1714	2072	4.A.3.a.2,4.A.3.a.1
+51-6051.00	Sewers, Hand	Hand Sewer	51-6051	1603	1754	1958	4.A.3.a.2,4.A.1.b.3
+51-6052.00	Tailors, Dressmakers, and Custom Sewers	Custom Sewer	51-6052	1694	2002	2414	4.A.3.a.2,4.A.1.b.3
+51-6061.00	Textile Bleaching and Dyeing Machine Operators and Tenders	Jet Dyeing Machine Operator	51-6061	1716	1836	2177	4.A.3.a.2,4.A.3.a.1
+51-6062.00	Textile Cutting Machine Setters, Operators, and Tenders	Textile Slitting Machine Operator	51-6062	1646	1864	2174	4.A.3.a.2,4.A.3.a.3
+51-6063.00	Textile Knitting and Weaving Machine Setters, Operators, and Tenders	Knitting Machine Operator	51-6063	1750	1901	2174	4.A.3.a.2,4.A.1.b.2
+51-6064.00	Textile Winding, Twisting, and Drawing Out Machine Setters, Operators, and Tenders	Drawing Machine Operator	51-6064	1751	1859	2065	4.A.3.a.2,4.A.3.a.3
+51-6091.00	Extruding and Forming Machine Setters, Operators, and Tenders, Synthetic and Glass Fibers	Fiber Machine Tender	51-6091	1892	2229	2754	4.A.3.a.1,4.A.3.a.2
+51-6092.00	Fabric and Apparel Patternmakers	Apparel Patternmaker	51-6092	2049	3017	4516	4.A.3.a.2,4.A.2.b.2
+51-6093.00	Upholsterers	Upholsterer	51-6093	1795	2228	2624	4.A.3.a.2,4.A.3.b.4
+51-6099.00	Textile, Apparel, and Furnishings Workers, All Other	Textile Worker	51-6099	1650	1793	2145	-
+51-7011.00	Cabinetmakers and Bench Carpenters	Woodworking Bench Carpenter	51-7011	1867	2244	2681	4.A.3.a.2,4.A.1.b.3
+51-7021.00	Furniture Finishers	Furniture Finisher	51-7021	1811	2141	2391	4.A.3.a.2,4.A.3.a.1
+51-7031.00	Model Makers, Wood	Wood Model Maker	51-7031	1810	2719	4190	4.A.3.a.2,4.A.1.b.3
+51-7032.00	Patternmakers, Wood	Wood Patternmaker	51-7032	1979	2386	2853	4.A.3.a.2,4.A.4.c.3
+51-7041.00	Sawing Machine Setters, Operators, and Tenders, Wood	Chucking and Sawing Machine Operator	51-7041	1755	2056	2337	4.A.3.a.2,4.A.3.b.5
+51-7042.00	Woodworking Machine Setters, Operators, and Tenders, Except Sawing	Woodworking Machine Setter	51-7042	1784	2086	2342	4.A.3.a.2,4.A.3.a.3
+51-7099.00	Woodworkers, All Other	Airplane Woodworker	51-7099	1746	2141	2653	-
+51-8011.00	Nuclear Power Reactor Operators	Nuclear Power Reactor Operator	51-8011	5261	5908	6273	4.A.4.b.4,4.A.3.a.3
+51-8012.00	Power Distributors and Dispatchers	Power System Dispatcher	51-8012	4337	5131	6295	4.A.3.a.3,4.A.2.b.6
+51-8013.00	Power Plant Operators	Power Plant Operator	51-8013	3831	4906	5725	4.A.3.a.3,4.A.1.a.2
+51-8013.03	Biomass Plant Technicians	Biomass Plant Technician	51-8013	3831	4906	5725	4.A.3.a.3,4.A.1.b.2
+51-8013.04	Hydroelectric Plant Technicians	Hydroelectric Plant Technician	51-8013	3831	4906	5725	4.A.3.a.2,4.A.3.a.3
+51-8021.00	Stationary Engineers and Boiler Operators	Boiler Operator	51-8021	3037	3780	4863	4.A.3.a.2,4.A.3.a.3
+51-8031.00	Water and Wastewater Treatment Plant and System Operators	Water Treatment Plant Operator	51-8031	2310	2886	3595	4.A.3.b.5,4.A.3.a.1
+51-8091.00	Chemical Plant and System Operators	Chemical Plant Operator	51-8091	2901	3756	4744	4.A.3.a.3,4.A.1.a.2
+51-8092.00	Gas Plant Operators	Gas Plant Operator	51-8092	3696	4222	4849	4.A.3.a.3,4.A.1.b.2
+51-8093.00	Petroleum Pump System Operators, Refinery Operators, and Gaugers	Petroleum Refinery Operator	51-8093	3727	4650	5112	4.A.1.a.2,4.A.3.a.2
+51-8099.00	Plant and System Operators, All Other	Bulk Plant Operator	51-8099	2351	3003	3773	-
+51-8099.01	Biofuels Processing Technicians	Biofuels Processing Technician	51-8099	2351	3003	3773	4.A.3.a.3,4.A.3.a.2
+51-9011.00	Chemical Equipment Operators and Tenders	Chemical Process Equipment Operator	51-9011	2210	2790	3562	4.A.3.a.1,4.A.3.a.2
+51-9012.00	Separating, Filtering, Clarifying, Precipitating, and Still Machine Setters, Operators, and Tenders	Filtering Machine Tender	51-9012	2135	2481	3074	4.A.3.a.2,4.A.3.a.1
+51-9021.00	Crushing, Grinding, and Polishing Machine Setters, Operators, and Tenders	Polishing Machine Tender	51-9021	1944	2334	2887	4.A.3.a.1,4.A.3.a.3
+51-9022.00	Grinding and Polishing Workers, Hand	Grinding and Polishing Laborer	51-9022	1800	2051	2403	4.A.3.a.2,4.A.3.a.1
+51-9023.00	Mixing and Blending Machine Setters, Operators, and Tenders	Mixing Machine Tender	51-9023	2060	2355	2878	4.A.3.a.1,4.A.3.a.3
+51-9031.00	Cutters and Trimmers, Hand	Hand Cutter	51-9031	1637	1828	2301	4.A.3.a.2,4.A.3.a.3
+51-9032.00	Cutting and Slicing Machine Setters, Operators, and Tenders	Cutting Machine Operator	51-9032	1896	2239	2587	4.A.3.a.3,4.A.3.a.2
+51-9041.00	Extruding, Forming, Pressing, and Compacting Machine Setters, Operators, and Tenders	Forming Machine Tender	51-9041	1844	2200	2528	4.A.3.a.2,4.A.3.a.3
+51-9051.00	Furnace, Kiln, Oven, Drier, and Kettle Operators and Tenders	Furnace Operator and Tender	51-9051	1977	2310	2877	4.A.3.a.2,4.A.3.a.1
+51-9061.00	Inspectors, Testers, Sorters, Samplers, and Weighers	Sampler Tester	51-9061	1918	2335	2954	4.A.3.a.2,4.A.1.b.2
+51-9071.00	Jewelers and Precious Stone and Metal Workers	Jeweler	51-9071	1900	2526	3356	4.A.3.a.2,4.A.2.b.2
+51-9071.06	Gem and Diamond Workers	Gem Carver	51-9071	1900	2526	3356	4.A.3.a.2,4.A.1.b.2
+51-9081.00	Dental Laboratory Technicians	Dental Laboratory Technician	51-9081	1943	2385	2984	4.A.3.a.2,4.A.3.a.1
+51-9082.00	Medical Appliance Technicians	Medical Appliance Maker	51-9082	2029	2309	2912	4.A.3.a.2,4.A.1.b.3
+51-9083.00	Ophthalmic Laboratory Technicians	Ophthalmic Technician	51-9083	1753	1897	2260	4.A.3.a.2,4.A.3.b.4
+51-9111.00	Packaging and Filling Machine Operators and Tenders	Filling Machine Tender	51-9111	1772	2078	2359	4.A.3.a.2,4.A.3.a.1
+51-9123.00	Painting, Coating, and Decorating Workers	Painting Worker	51-9123	1780	2000	2421	4.A.3.a.1,4.A.3.a.2
+51-9124.00	Coating, Painting, and Spraying Machine Setters, Operators, and Tenders	Coating Machine Operator	51-9124	1952	2320	2869	4.A.3.a.2,4.A.3.a.1
+51-9141.00	Semiconductor Processing Technicians	Semiconductor Technician	51-9141	2194	2473	3125	4.A.3.a.2,4.A.3.a.1
+51-9151.00	Photographic Process Workers and Processing Machine Operators	Photographic Process Worker	51-9151	1691	1952	2411	4.A.3.a.3,4.A.3.a.2
+51-9161.00	Computer Numerically Controlled Tool Operators	Operator	51-9161	2160	2437	2969	4.A.3.a.2,4.A.3.b.1
+51-9162.00	Computer Numerically Controlled Tool Programmers	CNC Tool Programmer	51-9162	2801	3275	3937	4.A.3.b.1,4.A.2.b.1
+51-9191.00	Adhesive Bonding Machine Operators and Tenders	Bonding Machine Operator	51-9191	1790	2234	2577	4.A.3.a.2,4.A.3.a.1
+51-9192.00	Cleaning, Washing, and Metal Pickling Equipment Operators and Tenders	Metal Pickling Equipment Operator	51-9192	1794	2093	2371	4.A.3.a.2,4.A.3.a.1
+51-9193.00	Cooling and Freezing Equipment Operators and Tenders	Cooling Pan Tender	51-9193	1749	1987	2382	4.A.3.a.2,4.A.3.a.1
+51-9194.00	Etchers and Engravers	Etcher	51-9194	1798	2082	2551	4.A.3.a.2,4.A.1.b.2
+51-9195.00	Molders, Shapers, and Casters, Except Metal and Plastic	Hand Molder and Caster	51-9195	1888	2220	2548	4.A.3.a.2,4.A.3.a.1
+51-9195.03	Stone Cutters and Carvers, Manufacturing	Stone Carver	51-9195	1888	2220	2548	4.A.3.a.2,4.A.1.b.3
+51-9195.04	Glass Blowers, Molders, Benders, and Finishers	Glass Bender	51-9195	1888	2220	2548	4.A.3.a.2,4.A.1.b.3
+51-9195.05	Potters, Manufacturing	Manufacturing Potter	51-9195	1888	2220	2548	4.A.3.a.2,4.A.3.a.3
+51-9196.00	Paper Goods Machine Setters, Operators, and Tenders	Paper Goods Machine Set-Up Operator	51-9196	2160	2417	2893	4.A.3.a.2,4.A.3.a.1
+51-9197.00	Tire Builders	Tire Builder	51-9197	2303	2759	3095	4.A.3.a.2,4.A.3.a.1
+51-9198.00	Helpers--Production Workers	Assembly Line Worker	51-9198	1693	1878	2211	4.A.3.a.2,4.A.3.a.1
+51-9199.00	Production Workers, All Other	Production Worker	51-9199	1732	1929	2356	-
+53-1041.00	Aircraft Cargo Handling Supervisors	Cargo Supervisor	53-1041	2395	2797	3775	4.A.1.b.3,4.A.3.a.1
+53-1042.00	First-Line Supervisors of Helpers, Laborers, and Material Movers, Hand	Materials Supervisor	53-0000	1745	2132	2692	4.A.2.b.6,4.A.1.a.2
+53-1042.01	Recycling Coordinators	Recycling Coordinator	53-0000	1745	2132	2692	4.A.2.b.6,4.A.4.b.4
+53-1043.00	First-Line Supervisors of Material-Moving Machine and Vehicle Operators	Motor Vehicle Operator Road Supervisor	53-0000	1745	2132	2692	4.A.4.b.4,4.A.3.b.6
+53-1044.00	First-Line Supervisors of Passenger Attendants	Passenger Service Supervisor	53-0000	1745	2132	2692	4.A.4.a.1,4.A.1.b.2
+53-1049.00	First-Line Supervisors of Transportation Workers, All Other	Gas Station Supervisor	53-0000	1745	2132	2692	-
+53-2011.00	Airline Pilots, Copilots, and Flight Engineers	Airline Pilot Flight Instructor	53-0000	1745	2132	2692	4.A.4.a.2,4.A.3.a.4
+53-2012.00	Commercial Pilots	Commercial Pilot	53-0000	1745	2132	2692	4.A.4.a.2,4.A.3.a.4
+53-2021.00	Air Traffic Controllers	Radar Air Traffic Controller	53-2021	5025	7119	9162	4.A.4.a.2,4.A.1.a.2
+53-2022.00	Airfield Operations Specialists	Airfield Operations Specialist	53-2022	2019	2733	3718	4.A.4.a.2,4.A.4.b.4
+53-2031.00	Flight Attendants	Flight Attendant	53-0000	1745	2132	2692	4.A.4.a.5,4.A.4.a.3
+53-3011.00	Ambulance Drivers and Attendants, Except Emergency Medical Technicians	Ambulance Driver	53-3011	1478	1704	1847	4.A.4.a.5,4.A.3.a.1
+53-3031.00	Driver/Sales Workers	Relay Worker	53-3031	1452	1864	2356	4.A.3.b.6,4.A.4.c.3
+53-3032.00	Heavy and Tractor-Trailer Truck Drivers	Heavy Truck Driver	53-3032	2306	2819	3323	4.A.3.a.4,4.A.3.a.1
+53-3033.00	Light Truck Drivers	Light Truck Driver	53-3033	1792	2157	2515	4.A.4.a.2,4.A.3.a.4
+53-3051.00	Bus Drivers, School	School Bus Driver	53-3051	1858	2304	2809	4.A.3.a.4,4.A.4.a.2
+53-3052.00	Bus Drivers, Transit and Intercity	Transit Bus Driver	53-3052	2285	2839	3399	4.A.4.a.3,4.A.3.a.4
+53-3053.00	Shuttle Drivers and Chauffeurs	Shuttle Driver	53-3053	1573	1793	2197	4.A.4.a.2,4.A.3.a.4
+53-3054.00	Taxi Drivers	Taxi Driver	53-3054	1817	2024	2931	4.A.4.a.2,4.A.3.a.4
+53-3099.00	Motor Vehicle Operators, All Other	Leaf Sucker Operator	53-3099	1501	1787	2355	-
+53-4011.00	Locomotive Engineers	Steam Locomotive Engineer	53-4011	3615	3914	4484	4.A.1.a.2,4.A.3.a.4
+53-4013.00	Rail Yard Engineers, Dinkey Operators, and Hostlers	Rail Yard Engineer	53-4013	2537	2914	3863	4.A.3.a.4,4.A.4.a.2
+53-4022.00	Railroad Brake, Signal, and Switch Operators and Locomotive Firers	Locomotive Switch Operator	53-4022	2780	3310	3682	4.A.1.a.2,4.A.3.a.4
+53-4031.00	Railroad Conductors and Yardmasters	Railroad Conductor	53-4031	3154	3750	4030	4.A.4.b.4,4.A.3.b.6
+53-4041.00	Subway and Streetcar Operators	Streetcar Operator	53-4041	2980	4153	4334	4.A.3.a.4,4.A.1.a.2
+53-4099.00	Rail Transportation Workers, All Other	Rail Transportation Tabeler	53-4099	2287	2710	3562	-
+53-5011.00	Sailors and Marine Oilers	Marine Oiler	53-5011	1992	2477	3250	4.A.3.b.4,4.A.3.a.2
+53-5021.00	Captains, Mates, and Pilots of Water Vessels	Water Vessel Captain	53-5021	3071	4445	6114	4.A.4.b.4,4.A.1.a.2
+53-5022.00	Motorboat Operators	Motorboat Operator	53-5022	2056	2285	3318	4.A.3.a.4,4.A.4.b.4
+53-5031.00	Ship Engineers	Ship Engineer	53-5031	3949	5266	6527	4.A.3.b.4,4.A.3.b.6
+53-6011.00	Bridge and Lock Tenders	Lock Tender	53-6011	1858	2774	3347	4.A.1.a.2,4.A.3.a.4
+53-6021.00	Parking Attendants	Parking Attendant	53-6021	1441	1690	1811	4.A.4.a.5,4.A.2.a.2
+53-6031.00	Automotive and Watercraft Service Attendants	Service Attendant	53-6031	1505	1715	1890	4.A.3.b.4,4.A.3.a.1
+53-6032.00	Aircraft Service Attendants	Aircraft Deicer	53-6032	1718	1945	2252	4.A.3.b.4,4.A.3.a.1
+53-6041.00	Traffic Technicians	Traffic Signal Technician	53-6041	2233	2841	3647	4.A.2.a.4,4.A.3.a.2
+53-6051.00	Transportation Inspectors	Transportation Security Inspector	53-6051	2826	4428	5235	4.A.1.b.3,4.A.1.a.2
+53-6051.01	Aviation Inspectors	Aviation Safety Inspector	53-6051	2826	4428	5235	4.A.1.b.2,4.A.4.b.6
+53-6051.07	Transportation Vehicle, Equipment and Systems Inspectors, Except Aviation	Vehicle Inspector	53-6051	2826	4428	5235	4.A.1.b.2,4.A.1.a.1
+53-6061.00	Passenger Attendants	Attendant	53-6061	1502	1814	2004	4.A.4.a.5,4.A.4.a.3
+53-6099.00	Transportation Workers, All Other	Shop Worker	53-6099	1839	2195	2904	-
+53-7011.00	Conveyor Operators and Tenders	Conveyor Tender	53-7011	1835	2039	2333	4.A.3.a.3,4.A.3.a.2
+53-7021.00	Crane and Tower Operators	Tower Crane Operator	53-7021	2529	3273	4000	4.A.1.b.2,4.A.3.a.1
+53-7031.00	Dredge Operators	Dredge Operator	53-7031	2232	2386	2984	4.A.3.a.3,4.A.1.b.3
+53-7041.00	Hoist and Winch Operators	Hoist Operator	53-7041	2053	2714	4536	4.A.3.a.3,4.A.3.a.1
+53-7051.00	Industrial Truck and Tractor Operators	Industrial Truck Operator	53-7051	1924	2232	2633	4.A.3.a.1,4.A.3.a.4
+53-7061.00	Cleaners of Vehicles and Equipment	Vehicle and Equipment Cleaner	53-7061	1462	1723	1973	4.A.3.a.1,4.A.3.a.2
+53-7062.00	Laborers and Freight, Stock, and Material Movers, Hand	Stock Mover	53-7062	1735	1935	2256	4.A.3.a.1,4.A.3.a.2
+53-7062.04	Recycling and Reclamation Workers	Recycling and Reclamation Worker	53-7062	1735	1935	2256	4.A.3.a.1,4.A.3.a.3
+53-7063.00	Machine Feeders and Offbearers	Stitching Machine Feeder or Offbearer	53-7063	1751	1982	2331	4.A.3.a.1,4.A.1.b.2
+53-7064.00	Packers and Packagers, Hand	Hand Packer	53-7064	1549	1744	2070	4.A.3.a.1,4.A.1.b.3
+53-7065.00	Stockers and Order Fillers	Order Filler	53-7065	1656	1795	2147	4.A.3.a.2,4.A.3.a.1
+53-7071.00	Gas Compressor and Gas Pumping Station Operators	Compressor Station Operator	53-7071	2817	3717	4376	4.A.3.a.3,4.A.3.b.6
+53-7072.00	Pump Operators, Except Wellhead Pumpers	Pump Operator	53-7072	2286	2970	3712	4.A.4.a.2,4.A.3.a.1
+53-7073.00	Wellhead Pumpers	Wellhead Pumper	53-7073	2516	3363	3952	4.A.3.a.2,4.A.3.a.3
+53-7081.00	Refuse and Recyclable Material Collectors	Recyclable Materials Collector	53-7081	1879	2389	2982	4.A.3.a.1,4.A.3.a.3
+53-7121.00	Tank Car, Truck, and Ship Loaders	Tank Car Loader	53-7121	2226	2830	3369	4.A.3.a.2,4.A.3.a.3
+53-7199.00	Material Moving Workers, All Other	Dope Worker	53-7199	1759	2010	2414	-
+55-1011.00	Air Crew Officers	Helicopter Officer	00-0000	1807	2451	3871	-
+55-1012.00	Aircraft Launch and Recovery Officers	Flight Deck Officer	00-0000	1807	2451	3871	-
+55-1013.00	Armored Assault Vehicle Officers	Assault Amphibious Vehicle	00-0000	1807	2451	3871	-
+55-1014.00	Artillery and Missile Officers	Field Artillery Officer	00-0000	1807	2451	3871	-
+55-1015.00	Command and Control Center Officers	Command and Control Officer	00-0000	1807	2451	3871	-
+55-1016.00	Infantry Officers	Infantry Officer	00-0000	1807	2451	3871	-
+55-1017.00	Special Forces Officers	Special Forces Officer	00-0000	1807	2451	3871	-
+55-1019.00	Military Officer Special and Tactical Operations Leaders, All Other	Military Source Operations Officer	00-0000	1807	2451	3871	-
+55-2011.00	First-Line Supervisors of Air Crew Members	C-40A Crew Chief	00-0000	1807	2451	3871	-
+55-2012.00	First-Line Supervisors of Weapons Specialists/Crew Members	Airborne Weapons Technical Manager	00-0000	1807	2451	3871	-
+55-2013.00	First-Line Supervisors of All Other Tactical Operations Specialists	Cryptologic Supervisor	00-0000	1807	2451	3871	-
+55-3011.00	Air Crew Members	Crew Chief	00-0000	1807	2451	3871	-
+55-3012.00	Aircraft Launch and Recovery Specialists	C-13 Catapult Operator	00-0000	1807	2451	3871	-
+55-3013.00	Armored Assault Vehicle Crew Members	Assault Amphibious Vehicle	00-0000	1807	2451	3871	-
+55-3014.00	Artillery and Missile Crew Members	HONEST JOHN Rocket Crew Member	00-0000	1807	2451	3871	-
+55-3015.00	Command and Control Center Specialists	Combat Control Specialist	00-0000	1807	2451	3871	-
+55-3016.00	Infantry	Infantry Assaultman	00-0000	1807	2451	3871	-
+55-3018.00	Special Forces	Special Forces Medical Sergeant	00-0000	1807	2451	3871	-
+55-3019.00	Military Enlisted Tactical Operations and Air/Weapons Specialists and Crew Members, All Other	Military Source Operations Specialist	00-0000	1807	2451	3871	-

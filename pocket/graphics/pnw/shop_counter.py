@@ -13,7 +13,7 @@ MENUS={'cafe':(('Coffee',3),('Pastry',4)), 'restaurant':(('Lunch special',12),('
 
 ERRANDS={'market':'groceries','fuel':'a supply box','travel_center':'a parcel',
          'bakery':'fresh bread','cafe':'lunch','post_office':'a parcel','hardware':'tools','garden':'seedlings',
-         'library':'a book','retail':'a package','laundry':'clean laundry'}
+         'library':'a book','clothing':'a package','retail':'a package','laundry':'clean laundry'}
 
 
 CUISINES={'pizza':('Pizza slice','Side salad'),'mexican':('Tacos','Burrito'),'japanese':('Rice bowl','Miso soup'),
@@ -86,7 +86,10 @@ class CounterMenu(HikeMenu):
             rows.append('Lift to sky lounge')
             if self.room.gallery():rows.append('Lift to gallery · stairs to lounge')
         if self.room.kind in SHOPS:rows.append(SHOPS[self.room.kind])
-        if self.shifts and not v.career.target:rows.extend(self.shifts)
+        if self.shifts and not v.career.target:
+            rows.append('Ask about work')
+            if self.room.kind in ('warehouse','post_office','laundry','cleaners','market','fuel','travel_center'):
+                rows.extend(self.shifts)
         if self.room.kind=='climbing':rows.append('Climb the wall')
         if self.room.kind=='arcade' and self.room==v.neighborhood.room:rows.append('Shoot hoops')
         if self.room.kind in ('dmv','garage','dealer'):
@@ -162,6 +165,10 @@ class CounterMenu(HikeMenu):
                 v.photo_hint='Move closer and enable street voices'
                 v.hint_until=v.age+4
             return False
+        if not self.board and label=='Ask about work':
+            from pnw.classifieds import Classifieds
+            v.notebook=Classifieds(v,counter=self)
+            return True
         if not self.board and label in self.shifts:
             from pnw.field_missions import start
             v.photo_hint=start(v,self.shifts[label]) or v.career.mission.title

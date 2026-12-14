@@ -26,6 +26,7 @@ def style(category):
     if category=='craft=brewery':return 'brewery'
     if key=='shop':
         if value in ('hardware','doityourself','paint'):return 'hardware'
+        if value in ('clothes','fashion','boutique'):return 'clothing'
         if value=='laundry':return 'laundry'
         if value=='dry_cleaning':return 'cleaners'
         if value in ('garden_centre','florist'):return 'garden'
@@ -221,7 +222,7 @@ def fascia(kind,name):
     tones={'warehouse':(.12,.31,.34),'climbing':(.11,.33,.36),'outdoor':(.18,.32,.21),'pet':(.15,.42,.42),'shelter':(.39,.26,.15),'arcade':(.1,.22,.37),'dmv':(.06,.29,.35),'driver':(.11,.27,.41),'dealer':(.55,.11,.08),'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
            'fire_station':(.52,.13,.10),'police':(.12,.22,.31),'office':(.24,.30,.34),'museum':(.30,.32,.34),'gallery':(.40,.39,.36),'cinema':(.50,.14,.18),'restaurant':(.48,.24,.14),'bar':(.17,.28,.21),'bakery':(.51,.32,.18),'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
-           'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),
+           'clothing':(.16,.22,.32),'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),
            'worship':(.37,.29,.24),'brewery':(.42,.27,.13),'cleaners':(.27,.35,.44),'garden':(.24,.36,.17)}
     label=' '.join(name.casefold().replace("’","'").split())
     for brand,tone in CHAIN_COLORS.items():
