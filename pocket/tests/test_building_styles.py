@@ -1,4 +1,5 @@
 """Massing and facade regressions on mapped and anonymous footprints."""
+from array import array
 import io
 import json
 from pathlib import Path
@@ -13,9 +14,16 @@ sys.path[:0]=[str(pocket/'tools'),str(pocket/'graphics'),str(pocket/'shell')]
 from bake_region import build
 from pnw import building_styles as styles
 from pnw.homes import house
-from pnw.regional_scenery import building_shell,roof_faces
+from pnw.regional_scenery import building_shell,mesh_writer,roof_faces
 from pnw.terrain import location
 from pnw.vehicle_impact import StreetObstacles
+
+
+def decode_window(value):
+    # Match the native vertex shader after the float32 buffer round trip.
+    code=value*256-96
+    style=int(code)
+    return (style+(226 if style<4 else 306 if style<12 else 314))/1000,(code-style)*256-32
 
 
 class BuildingStyleTests(unittest.TestCase):
@@ -59,6 +67,8 @@ class BuildingStyleTests(unittest.TestCase):
                     walls=[m for _,color,m in faces if color==styles.mapped_color('#123456')]
                     expected=styles.GLAZED[solid] if use=='commercial' else solid
                     self.assertGreaterEqual(len(walls),len(ring))
+                    if use=='commercial':
+                        walls=[decode_window(value)[0] for row in walls for value in row]
                     self.assertEqual(set(walls),{expected})
                     self.assertIn(styles.mapped_color('#654321'),[color for _,color,_ in faces])
 
@@ -67,7 +77,7 @@ class BuildingStyleTests(unittest.TestCase):
         finishes=set()
         roofs=set()
         for index in range(32):
-            tags={'osm':f'way/{index}','home':'house','year':'1964'}
+            tags={'osm':f'way/{index}','home':'house','year':'1964','basement':'no'}
             coarse=[]
             building_shell('house',6.3,60,40,ring,lambda *_:0,lambda *f:coarse.append(f),tags)
             detailed=[]
@@ -90,6 +100,77 @@ class BuildingStyleTests(unittest.TestCase):
         self.assertEqual(variants('ribbon'),{.312})
         self.assertEqual(variants('curtain_wall'),{.229})
 
+    def test_commercial_rows_fit_grade_and_trim_at_any_elevation(self):
+        ring=[(0,0),(20,0),(20,10),(0,10)]
+        for elevation in (-6.4,0.,1185.125):
+            def ground(x,z):return elevation+.06*x+.04*z+2*(x==10 and z==0)
+            grade=styles.facade_grade(ring,ground)
+            self.assertAlmostEqual(grade,elevation+2.6)
+            for material in styles._BAYS:
+                mesh=array('f')
+                top=elevation+12.
+                styles.wall_face((0,ground(0,0)-1,0),(20,ground(20,0)-1,0),
+                                 (0,top,0),(20,top,0),(.5,.3,.2),material,
+                                 styles.COURSES['retail'],mesh_writer(mesh),grade)
+                self.assertTrue(all(v==0 for v in mesh[6:-42:7]))
+                last=mesh[-42:]
+                decoded=[decode_window(value) for value in last[6::7]]
+                self.assertEqual({style for style,_ in decoded},{material})
+                a,b,trim=[level for _,level in decoded[:3]]
+                far=styles.window_levels(material,grade,top,[(0,y,0) for y in (last[1],last[8],top)])
+                low,end,count=[decode_window(v)[1] for v in far]
+                self.assertAlmostEqual(a,low,delta=.002)
+                self.assertAlmostEqual(b,end,delta=.002)
+                self.assertEqual(count,round(count))
+                self.assertGreater(count,0)
+                self.assertLess(trim,count)
+                self.assertGreater(trim,count-.15)
+                for bottom,level in ((last[1],a),(last[8],b)):
+                    self.assertLess(level,0)
+                    datum=bottom-level*(last[15]-bottom)/(trim-level)
+                    self.assertAlmostEqual(datum,grade+.32,delta=.01)
+        self.assertEqual(styles.window_levels(.327,2.,3.,ring),0.)
+
+    def test_split_landing_and_daylight_basements_follow_the_lot(self):
+        ring=[(0,0),(12,0),(12,8),(0,8)]
+        def exterior(grade,**tags):
+            faces=[]
+            house(ring,roof_faces(ring),grade,lambda *row:faces.append(row),
+                  7.,11,dict(home='house',year='1968',**tags),True)
+            return faces
+        def panes(faces,color):return [vs for vs,tone,_ in faces if tone==color]
+        flat=lambda *_:0.
+        split=exterior(flat)
+        foundation=panes(split,(.46,.29,.22))[0][2][1]
+        door=panes(split,(.83,.64,.33))[0][0][1]-.91
+        self.assertAlmostEqual(foundation-door,1.32)
+        lower=(.24,.31,.33)
+        self.assertTrue(panes(split,lower))
+        self.assertTrue(all(0<v[1]<foundation for vs in panes(split,lower) for v in vs))
+        self.assertTrue(all(v[1]>foundation for vs in panes(split,(.26,.37,.41)) for v in vs))
+        self.assertFalse(panes(exterior(flat,basement='no'),lower))
+        self.assertTrue(panes(exterior(flat,split_entry=False,basement='yes'),lower))
+        def hill(x,z):return (x-6)*.3-z*.15
+        sloped=exterior(hill,split_entry=True)
+        self.assertTrue(panes(sloped,lower))
+        for color in (lower,(.26,.37,.41)):
+            for vs in panes(sloped,color):
+                for x,y,z in vs:self.assertGreater(y,hill(x,z))
+
+    def test_basement_and_split_entry_tags_reach_scenery(self):
+        geometry={'type':'Polygon','coordinates':[[[-122.2,47.2],[-122.1999,47.2],
+                    [-122.1999,47.2001],[-122.2,47.2001],[-122.2,47.2]]]}
+        properties=({'building':'house','building:architecture':'split_level','building:levels:underground':'1'},
+                    {'building':'house','building:levels:underground':'0'})
+        stream=io.BytesIO(b'\n'.join(json.dumps(dict(type='Feature',geometry=geometry,properties=t)).encode()
+                                      for t in properties))
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'homes.sqlite'
+            build([stream],path)
+            with sqlite3.connect(path) as db:
+                tags=[json.loads(zlib.decompress(b))[5] for b, in db.execute("select data from features where model='building'")]
+        self.assertEqual({(t['basement'],t.get('split_entry')) for t in tags},{('yes',True),('no',None)})
+
     def test_trim_has_no_extra_footprint_and_keeps_the_door_lintel_clear(self):
         faces=[]
         styles.wall_face((0,3.28,0),(5,3.28,0),(0,6,0),(5,6,0),(.5,.3,.2),.228,
@@ -102,10 +183,8 @@ class BuildingStyleTests(unittest.TestCase):
     def test_mapped_commercial_roof_is_solid_at_ridge_and_eaves(self):
         ring=[(0,0),(16,0),(16,8),(0,8)]
         for shape in ('flat','gabled','hipped','pyramidal','skillion'):
-            mesh=[]
-            def collect(points,color,material):
-                for point in points:mesh.extend((*point,*color,material))
-            building_shell('building',8,80,40,ring,lambda *_:0,collect,{'roof':shape})
+            mesh=array('f')
+            building_shell('building',8,80,40,ring,lambda *_:0,mesh_writer(mesh),{'roof':shape})
             layer=StreetObstacles(mesh,len(mesh)//7)
             if shape=='skillion':
                 self.assertGreater(abs(layer.roof_height(8,1)-layer.roof_height(8,7)),1.)

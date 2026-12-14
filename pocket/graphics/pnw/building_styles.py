@@ -94,18 +94,66 @@ COURSES = {
 }
 
 
-def wall_face(a,b,high_a,high_b,color,material,courses,face):
+def facade_grade(points,ground):
+    """One level datum around the footprint, including uphill mid-wall crests."""
+    highest=max(ground(*p) for p in points)
+    for (x,z),(u,v) in zip(points,points[1:]+points[:1]):
+        count=min(16,math.ceil(math.hypot(u-x,v-z)/5.))
+        for i in range(1,count):
+            highest=max(highest,ground(x+(u-x)*i/count,z+(v-z)*i/count))
+    return highest
+
+
+# Each style has a preferred floor pitch in metres. The shader decodes these
+# three contiguous groups (.226-.229, .310-.317 and .326-.330) in this order.
+_BAYS=(.226,.227,.228,.229,.310,.311,.312,.313,.314,.315,.316,.317,.326,.327,.328,.329,.330)
+_PITCH=(3.15,3.65,3.15,3.65,3.8,3.5,3.45,3.15,3.15,3.05,4.25,3.65,3.3,3.3,3.3,3.1,3.35)
+_WINDOW_CODES={m:((96+i)/256+32/65536,pitch) for i,(m,pitch) in enumerate(zip(_BAYS,_PITCH))}
+
+
+def floor_pitch(span,preferred):
+    return span/min(220,max(1,round(span/preferred)))
+
+
+def window_levels(material,grade,top,vertices):
+    """Fit complete rows between plinth and cornice, with no extra triangles.
+
+    A float carries the style and fractional floor (-32..223) to the vertex
+    shader. Negative coordinates form a solid skirt on the downhill side.
+    """
+    code=_WINDOW_CODES.get(round(material,3))
+    if code is None:return material
+    origin,pitch=code
+    start=grade+.32
+    span=top-start
+    if span<2.1:return 0.
+    scale=1/(floor_pitch(span,pitch)*65536)
+    return tuple(origin+max(-31/65536,(p[1]-start)*scale) for p in vertices)
+
+
+def wall_face(a,b,high_a,high_b,color,material,courses,face,grade=None):
     # Split the wall itself. Centimetre offsets on an overlaid panel disappear
     # in single-precision meshes far from the regional origin.
     peak=high_a[1]
     if courses and peak-max(a[1],b[1])>courses[-1][1]:
+        # A cornice is close-up detail. Fit it above the last pane without
+        # moving any window when the untrimmed distance mesh is exchanged.
+        scale=1.
+        code=_WINDOW_CODES.get(round(material,3))
+        if grade is not None and code and peak-grade>=2.42:
+            gap=.065 if round(material,3) in (.227,.229) else .14
+            scale=min(1.,gap*floor_pitch(peak-grade-.32,code[1])/courses[-1][1])
         for upper,lower,tone in courses:
+            upper*=scale
+            lower*=scale
             u=(a[0],peak-upper,a[2]);v=(b[0],peak-upper,b[2])
-            face((u,v,high_b,u,high_b,high_a),color,material)
+            face((u,v,high_b,u,high_b,high_a),color,0.)
             low=(a[0],peak-lower,a[2]);end=(b[0],peak-lower,b[2])
             face((low,end,v,low,v,u),tone,0.)
             high_a,high_b=low,end
-    face((a,b,high_b,a,high_b,high_a),color,material)
+    vertices=(a,b,high_b,a,high_b,high_a)
+    if grade is not None:material=window_levels(material,grade,peak,vertices)
+    face(vertices,color,material)
 
 
 # Solid walls have modeled windows. The second group uses the same cladding

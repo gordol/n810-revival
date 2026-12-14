@@ -2486,7 +2486,11 @@ def buildings(height,quad,set_anchor=None):
     def triangles(vertices,color,material):
         for k in range(0,len(vertices),3):
             a,b,c=vertices[k:k+3]
-            quad((a,b,c,c),color,material)
+            mat=material
+            if isinstance(material,tuple):
+                l,m,n=material[k:k+3]
+                mat=(l,m,n,n)
+            quad((a,b,c,c),color,mat)
     with closing(sqlite3.connect(database_path().resolve().as_uri()+'?mode=ro',uri=True)) as db:
         @lru_cache(maxsize=128)
         def finishes(tx,tz):return mapped_skyline_finishes(db,tx,tz)
@@ -2517,13 +2521,15 @@ def buildings(height,quad,set_anchor=None):
             style=building_styles.facade(tags,cx,cz,rise,'building')
             building_styles.skyline(points,top,rise,seed,triangles)
             building_styles.sunshades(points,cx,cz,top,rise,triangles,tags)
+            grade=building_styles.facade_grade(points,height)
             tone=building_styles.finish(tags,style,cx,cz,rise,seed)
             for (x,z),(ex,ez) in zip(points,points[1:]+points[:1]):
                 norm=math.hypot(ex-x,ez-z)
                 if norm==0:continue
                 light=.82+.13*(ex-x)/norm+.09*(ez-z)/norm
-                quad(((x,height(x,z)-1,z),(ex,height(ex,ez)-1,ez),(ex,top,ez),(x,top,z)),
-                     tuple(light*c for c in tone),building_styles.wall_material(tags,style,rise,(x,z),(ex,ez),seed))
+                wall=((x,height(x,z)-1,z),(ex,height(ex,ez)-1,ez),(ex,top,ez),(x,top,z))
+                mat=building_styles.wall_material(tags,style,rise,(x,z),(ex,ez),seed)
+                quad(wall,tuple(light*c for c in tone),building_styles.window_levels(mat,grade,top,wall))
             roof_tone=building_styles.commercial_roof(tags,seed)
             for a,b,c in zip(roof[::3],roof[1::3],roof[2::3]):
                 quad([(points[k][0],top,points[k][1]) for k in (a,b,c,c)],roof_tone)

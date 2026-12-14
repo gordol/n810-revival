@@ -216,6 +216,14 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                             tags['use']='industrial'
                         if use in ('house','detached','bungalow','semidetached_house','terrace','cabin'):
                             tags.update(home=use,year=props.get('start_date',''))
+                        basement=props.get('basement')
+                        if basement:tags['basement']=basement
+                        elif 'building:levels:underground' in props:
+                            depth=str(props['building:levels:underground'])
+                            if depth.isdecimal():tags['basement']='yes' if int(depth)>0 else 'no'
+                        architecture=props.get('building:architecture') or props.get('building:style')
+                        if architecture in ('split_level','split-level','split_entry','split_foyer'):
+                            tags['split_entry']=True
                         if source_id:tags['osm']=source_id
                         if tags:row.append(tags)
                         record=store(x,z,model,row)

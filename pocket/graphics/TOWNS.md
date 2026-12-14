@@ -43,6 +43,13 @@ footprints. For example, two houses on the same block can have different siding,
 trim and doors. Cedar shakes, brick, cut stone, stucco and panel joints are drawn
 procedurally up close. They require no texture pack or per-building save data.
 
+Commercial window rows fit between the uphill grade and roof, with a solid
+base on the downhill side. On houses, only exposed foundation areas receive
+basement windows. New scenery builds read `basement` and
+`building:levels:underground`, plus split-entry hints in `building:architecture`
+or `building:style`. Older packs still get inferred split entries on some wide
+postwar homes with adequate headroom. These details describe the exterior only.
+
 Find the object on openstreetmap.org and copy the **type and numeric ID**
 from its URL. A building outline and a business inside it often have separate
 IDs. Add a top-level `features` object to the recipe, for example the

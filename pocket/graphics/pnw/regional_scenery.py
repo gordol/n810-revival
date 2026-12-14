@@ -328,12 +328,13 @@ def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True):
     tone=building_styles.finish(tags,style,cx/10,cz/10,h,style_seed)
     building_styles.sunshades(ring,cx/10,cz/10,top,h,face,tags)
     if solid_roof and not form:building_styles.skyline(ring,top,h,form_seed,face)
+    grade=building_styles.facade_grade(ring,ground)
     roof_color=building_styles.commercial_roof(tags,style_seed)
     for a,b in zip(ring,ring[1:]+ring[:1]):
         lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
         roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
         material=building_styles.wall_material(tags,style,h,a,b,style_seed)
-        face((lo,hi,roof_b,lo,roof_b,roof_a),tone,0. if kind=='house' else material)
+        building_styles.wall_face(lo,hi,roof_a,roof_b,tone,0. if kind=='house' else material,(),face,grade)
     if form:
         roof_cap(form,ring,triangles,face,tone,roof_color,ROOF_MATERIAL)
     else:
@@ -577,6 +578,12 @@ def mesh_writer(mesh):
     pack_quad=Struct('=42f').pack
     pack_vertex=Struct('=7f').pack
     def face(vertices,color,material):
+        if isinstance(material,tuple):
+            a,b,c,d,e,f=vertices
+            i,j,k,l,m,n=material
+            mesh.frombytes(pack_quad(*a,*color,i,*b,*color,j,*c,*color,k,
+                                     *d,*color,l,*e,*color,m,*f,*color,n))
+            return
         tint=(*color,material)
         if isinstance(vertices,(tuple,list)) and len(vertices)==3:
             a,b,c=vertices
@@ -1484,6 +1491,7 @@ class Neighborhood:
             if vertex_count()<220000:building_styles.sunshades(points,px,pz,top,height,face,tags)
             if roof and not form and vertex_count()<220000:
                 building_styles.skyline(points,top,height,form_seed,face)
+            grade=building_styles.facade_grade(points,ground)
             courses=building_styles.COURSES.get(style,())
             if height>28 and not courses:
                 courses=((.18,.82,(.18,.24,.26)),(1.05,1.45,(.59,.62,.60)))
@@ -1516,8 +1524,9 @@ class Neighborhood:
                             upper=self.room.lounge-(3.6 if self.room.gallery() else 0.)
                         hi=(u[0],upper,u[1]);far=(v[0],upper,v[1])
                         if i==1 and upper<=max(low[1],end[1]):continue
-                        building_styles.wall_face(low,end,hi,far,tone,material,courses,face)
-                else:building_styles.wall_face(av,bv,at,bt,tone,material,courses,face)
+                        building_styles.wall_face(low,end,hi,far,tone,material,courses,face,
+                                                  max(grade,low[1],end[1]) if i==1 else grade)
+                else:building_styles.wall_face(av,bv,at,bt,tone,material,courses,face,grade)
             # Attach the bay to the footprint that actually contains the POI.
             for shop,curb in services:
                 sx,sz=shop

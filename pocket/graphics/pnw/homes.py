@@ -60,8 +60,20 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
     if not shape and style==2 and seed%5==0:shape='skillion'
     form=RoofForm(points,shape,base+height,height,(.56,.29,.43)[style])
     eave=form.eave
-    entry_ground=ground((a[0]+b[0])*.5,(a[1]+b[1])*.5)
-    floor=min(entry_ground+(.65,.40,.55)[style],max(base,eave-2.7))
+    bays=max(1,min(8,int(length/3)))
+    entry=length*(bays//2+.5)/bays
+    entry_ground=ground(a[0]+dx*entry,a[1]+dz*entry)
+    basement=tags.get('basement')
+    below=basement not in ('no','0','none','crawl_space')
+    # A raised ranch has its door on the landing between two half flights.
+    # Reserve headroom before inferring this layout on wide postwar houses.
+    inferred=(style==1 and (not year or 1955<=year<=1985) and
+              tags.get('home') not in ('bungalow','cabin','terrace') and seed%5==1)
+    split=(below and not multi and length>=9 and eave-entry_ground>=4.25
+           and tags.get('split_entry',inferred))
+    landing=1.32 if split else 0.
+    rise=1.78 if split else 1.16 if basement and below else (.65,.40,.55)[style]
+    floor=min(entry_ground+rise,max(base,eave-2.45))
     top=form.top
     palette={'main':(0,6,7,10),'urban':(7,9,10,11),'garden':(1,2,4,8),'courtyard':(0,5,6,9),
              'works':(3,5,7,9)}.get(area,range(len(SIDING)))
@@ -79,11 +91,12 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
     roof=building_styles.roof_color(tags,ROOF[(seed//47)%len(ROOF)])
     trim=building_styles.mapped_color(accent.get('trim')) or TRIM[style][(seed//53)%3]
     door=DOORS[(seed//17)%len(DOORS)]
-    foundation=ASHLAR if style==0 else PANELS
+    foundation=BRICK if split else ASHLAR if style==0 else PANELS
+    masonry=(.46,.29,.22) if split else (.50,.49,.45)
     for p,q in edges:
         lo=(p[0],min(floor,ground(*p)-1),p[1]);ro=(q[0],min(floor,ground(*q)-1),q[1])
         lt=(p[0],floor,p[1]);rt=(q[0],floor,q[1])
-        face((lo,ro,rt,lo,rt,lt),(.50,.49,.45),foundation)
+        face((lo,ro,rt,lo,rt,lt),masonry,foundation)
     for l,r in edges:
         cladding=finish or .284
         if style==2 and not finish:cladding=.285 if abs(r[0]-l[0])>=abs(r[1]-l[1]) else .286
@@ -114,24 +127,35 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                 band.append((x+winding*uz*.09,top((x,z))+h,z-winding*ux*.09))
             l,r,s,t=band
             face((l,r,s,l,s,t),trim,0.)
+        if split:panel(0.,span,-.09,.06,.04,trim)
         bays=max(1,min(8,int(span/3)))
+        def grade(x,z,radius):
+            return max(ground(x+t*ux,z+t*uz) for t in (-radius,0.,radius))-floor
+        stories=5 if multi else 1 if split else 2
         for i in range(bays):
             center=span*(i+.5)/bays
             x,z=p[0]+center*ux,p[1]+center*uz
-            # Leave basement glazing or a crawl-space vent exposed only
-            # where the terrain clears both ends of the opening.
-            exposure=floor-max(ground(x+t*ux,z+t*uz) for t in (-.65,.65))
-            if exposure>1.3:
-                panel(center-.62,center+.62,-.93,-.30,.04,trim)
-                panel(center-.53,center+.53,-.85,-.38,.07,(.24,.31,.33))
-            elif exposure>.46 and i%2==0:
-                panel(center-.26,center+.26,-.33,-.17,.04,(.25,.27,.25))
-            for story in range(1,5 if multi else 2):
+            entrance=p==a and (i==bays//2 or multi and bays>4 and i in (0,bays-1))
+            # Let the site expose only the top of the lower floor uphill.
+            # Downhill it can have full daylight glazing at a fixed sill.
+            if not entrance:
+                span_below=.86 if split else .62
+                terrain=grade(x,z,span_below)
+                sill=max(-1.78,terrain+.24)
+                if below and sill<=-.72:
+                    panel(center-span_below,center+span_below,sill,-.28,.055,trim)
+                    panel(center-span_below+.09,center+span_below-.09,sill+.08,-.36,
+                          .08,(.24,.31,.33),LIT_PANE if split and (seed+i)%4==0 else DARK_PANE)
+                    panel(center-.04,center+.04,sill+.08,-.36,.10,trim)
+                elif terrain<-.50 and basement not in ('no','0','none'):
+                    panel(center-.26,center+.26,-.33,-.17,.04,(.25,.27,.25))
+            for story in range(1,stories):
                 sill=3.35+3*(story-1)
                 # Fit under both corners of a sloping roof, including low half-stories.
                 lintel=min(top((x+t*ux,z+t*uz)) for t in (-.72,.72))-floor-.24
                 head=min(sill+1.27,lintel)
                 if head-sill<.76:break
+                if sill<grade(x,z,.72)+.2:continue
                 panel(center-.72,center+.72,sill,head,.05,trim)
                 lit=LIT_PANE if (seed+i*7+story)%5<2 else DARK_PANE
                 panel(center-.62,center+.62,sill+.11,head-.11,.08,(.26,.37,.41),lit)
@@ -139,21 +163,26 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                     panel(center-.95,center+.95,sill-.25,sill-.08,.5,trim)
                     for offset in (.12,.46):
                         panel(center-.95,center+.95,sill+offset,sill+offset+.05,.5,trim)
-            if p==a and (i==bays//2 or multi and bays>4 and i in (0,bays-1)):
-                panel(center-.61,center+.61,0,2.2,.045,trim)
-                panel(center-.5,center+.5,0,2.1,.08,door)
-                panel(center-.32,center+.32,1.38,1.91,.10,(.32,.43,.47),LIT_PANE)
-                panel(center+.32,center+.38,.91,1.02,.12,(.83,.64,.33))
+            if entrance:
+                def entry_panel(left,right,bottom,upper,depth,color,material=0.):
+                    panel(left,right,bottom-landing,upper-landing,depth,color,material)
+                if split:
+                    panel(center-.61,center+.61,1.78,2.31,.06,trim)
+                    panel(center-.52,center+.52,1.86,2.23,.09,(.32,.43,.47),DARK_PANE)
+                entry_panel(center-.61,center+.61,0,2.2,.045,trim)
+                entry_panel(center-.5,center+.5,0,2.1,.08,door)
+                entry_panel(center-.32,center+.32,1.38,1.91,.10,(.32,.43,.47),LIT_PANE)
+                entry_panel(center+.32,center+.38,.91,1.02,.12,(.83,.64,.33))
                 # A small covered stoop gives timber houses a sheltered entrance.
                 # Keep the porch and posts within the width of their host wall.
                 outer=.95 if span<6 else 1.35
                 outer=min(outer*(1.30 if style==0 else 1.)*(1+.25*detached),center-.2,span-center-.2)
                 for side in (-outer,outer):
-                    panel(center+side-.06,center+side+.06,0,2.3,.9,trim)
+                    entry_panel(center+side-.06,center+side+.06,0,2.3,.9,trim)
                 def canopy(t,depth,h):
                     x,z=p[0]+t*ux,p[1]+t*uz
-                    return x+winding*uz*depth,floor+h,z-winding*ux*depth
-                drop=max(0.,floor-ground(x+winding*uz,z-winding*ux))
+                    return x+winding*uz*depth,floor-landing+h,z-winding*ux*depth
+                drop=max(0.,floor-landing-ground(x+winding*uz,z-winding*ux))
                 steps=min(9,math.ceil(drop/.18))
                 for step in range(steps):
                     near=0. if step==0 else 1.+(step-1)*.26
@@ -171,13 +200,14 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                     low=canopy(center+side,1.10,2.21)
                     high=canopy(center,1.10,2.79)
                     face((r,n,high,r,high,low),trim,0.)
-                panel(center-outer-.14,center+outer+.14,2.21,2.32,1.10,trim)
+                entry_panel(center-outer-.14,center+outer+.14,2.21,2.32,1.10,trim)
                 face((canopy(center-outer-.14,1.08,2.32),canopy(center+outer+.14,1.08,2.32),
                       canopy(center,1.08,2.90)),siding,finish or .284)
             else:
                 # Tall divided lights, wide picture windows, or a lower sill.
                 width,sill,head=((.68,.82,2.12),(.99,.98,1.98),(.84,.61,2.13))[style]
                 width=min(width,span/bays*.5-.17)
+                if sill-.16<grade(x,z,width+.09)+.16:continue
                 panel(center-width-.09,center+width+.09,sill-.09,head+.09,.05,trim)
                 pane=LIT_PANE if (seed+3*i)%5<2 else DARK_PANE
                 panel(center-width,center+width,sill,head,.08,(.26,.37,.41),pane)

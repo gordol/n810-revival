@@ -20,11 +20,15 @@ def warehouse(ring,triangles,ground,face,height,seed,tags,detail):
     finish = .284 if material in ('wood','timber') else .283
     if not material:finish=(.283,.283,building_styles.PANELS,building_styles.BRICK)[(seed//17)%4]
     else:finish=building_styles.CLADDING.get(material,finish)
+    grade=building_styles.facade_grade(ring,ground) if material=='glass' else None
     for a,b in edges:
         ax,az=a;bx,bz=b
         ay=ground(ax,az);by=ground(bx,bz)
         lo=(ax,ay-1,az);end=(bx,by-1,bz);hi=(ax,top,az);far=(bx,top,bz)
-        face((lo,end,far,lo,far,hi),color,building_styles.wall_material(tags,'plain',height,a,b) if material=='glass' else finish)
+        if grade is not None:
+            glass=building_styles.wall_material(tags,'plain',height,a,b)
+            building_styles.wall_face(lo,end,hi,far,color,glass,(),face,grade)
+        else:face((lo,end,far,lo,far,hi),color,finish)
         span=math.dist(a,b)
         if not detail or (a,b)!=dock or span<10 or height<4:continue
         ux,uz=(bx-ax)/span,(bz-az)/span
