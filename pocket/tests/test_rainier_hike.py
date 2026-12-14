@@ -442,7 +442,16 @@ class HikeTests(TestCase):
             overview.tap_xy(1,rows-4)
             self.assertEqual(overview.normalized(*target),(.5,.5))
             self.assertFalse(overview.tap_xy(cols//2,rows-4))
-            self.assertEqual(view.destination,target)
+            # Walk here hands off to the incremental trail search. The first
+            # destination is a step on the dry route, not the far endpoint.
+            from pnw.field_trips import guide_step
+            for _ in range(300):
+                if view.path_search is None:break
+                guide_step(view,*view.camera[:2])
+            self.assertIsNone(view.path_search)
+            self.assertTrue(view.path_steps)
+            self.assertEqual(view.destination,view.path_steps[0])
+            self.assertEqual(view.path_steps[-1],target)
             self.assertFalse(view.trail.free_look)
 
     def test_paradise_outing_and_seasonal_discoveries(self):
