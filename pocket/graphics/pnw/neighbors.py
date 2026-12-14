@@ -89,7 +89,8 @@ def actor(v,ground,room=None):
     if room:
         who=staff(v,room)
         if not who:return
-        pose=room.walker(v.age,ground)
+        from pnw.work_shifts import worker
+        pose=worker(room,v.age,ground,actor_key(who)) or room.walker(v.age,ground)
         purpose='work'
     else:
         e=inside(v)

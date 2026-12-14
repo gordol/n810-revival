@@ -76,6 +76,51 @@ def exterior_lights(view,x,z,slots,dark):
     return street[:reserve]+sorted(homes+street[reserve:])[:slots-reserve]
 
 
+def verge(e,u,segments):
+    """Distance from the facade to the near edge of the first crossing road."""
+    x,z=e.point(u,0)
+    reach=None
+    for a,b,dx,dz,l2,w in segments:
+        cross=e.nx*dz-e.nz*dx
+        if not l2 or abs(cross)<.65*math.sqrt(l2):continue
+        t=((a-x)*dz-(b-z)*dx)/cross
+        f=((a-x)*e.nz-(b-z)*e.nx)/cross
+        if 0<=f<=1 and t>0:
+            near=t-w*math.sqrt(l2)/abs(cross)
+            reach=near if reach is None else min(near,reach)
+    return reach
+
+
+def porch_on(e):
+    # A separate circuit from the windows, including empty homes.
+    return (lot_seed(e)//127)%5>=2
+
+
+def mail_slot(e):
+    return e.floors==1 and lot_seed(e)%5==3
+
+
+def lockers(panel,count):
+    """Local face of the shared letter boxes and larger parcel compartments."""
+    def front(l,r,b,t,d,tone):
+        panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),tone)
+    front(-.62,.62,.18,1.92,0,DARK)
+    for x in (-.62,.62):
+        panel(((x,.18,0),(x,1.92,0),(x,1.92,.19),(x,.18,.19)),DARK)
+    panel(((-.62,1.92,0),(.62,1.92,0),(.62,1.92,.19),(-.62,1.92,.19)),DARK)
+    for i in range(count):
+        y=1.77-i*.292
+        front(-.58,.008,y-.257,y,-.012,(.46,.55,.55))
+        front(-.53,-.17,y-.082,y-.056,-.02,DARK)
+        plaque(panel,str(i+1),-.32,y-.173,-.024,.16)
+        front(-.09,-.055,y-.173,y-.13,-.026,CREAM)
+    for y in (.23,.99):
+        front(.04,.58,y,y+.73,-.012,(.18,.39,.44))
+        front(.08,.113,y+.24,y+.48,-.024,CREAM)
+    from pnw.market_visit import lettering
+    lettering('PARCEL',.07,1.77,-.02,.105,panel,CREAM,board_width=.48)
+
+
 def furnish(e,ground,face,blocked,segments):
     """Prefer a clear verge in front of the stoop. Use a wall box on tight lots."""
     def panel(corners,tone,material=0.):
@@ -92,45 +137,49 @@ def furnish(e,ground,face,blocked,segments):
             panel((base[k-1],base[k],top[k],top[k-1]),tone,material)
     threshold=e.main-e.landing
     plaque(panel,e.number,0.,threshold+2.47,-1.12,.90)
-    def spot(u,r):
-        x,z=e.point(u,0)
-        # Intersect the outward ray with the road edge rather than dropping
-        # bins on whichever side of the building has the nearest lane.
-        reach=20.
-        for a,b,dx,dz,l2,w in segments:
-            cross=e.nx*dz-e.nz*dx
-            if abs(cross)<.65*math.sqrt(l2):continue
-            t=((a-x)*dz-(b-z)*dx)/cross
-            f=((a-x)*e.nz-(b-z)*e.nx)/cross
-            if 0<=f<=1 and t>0:reach=min(reach,t-(w+r+.42)*math.sqrt(l2)/abs(cross))
-        if reach==20.:reach=4.
-        if reach<2.7:return
-        def clear(distance):
-            a,b=e.point(u,-distance)
-            return not blocked(a,b,r) and abs(ground(a,b)-threshold+e.drop)<1.25
-        steps=math.ceil(reach)
-        if all(clear(reach*i/steps) for i in range(2,steps+1)):
-            return -reach
-    u=2.36
-    d=spot(u,.4)
-    if d is None:
-        u,d,y=1.08,-.17,threshold+1.02
+    seed=lot_seed(e)
+    # A shared bank belongs opposite the lift on the street floor.
+    if e.floors>1:
+        post=e.point(1.12,.82)
+    elif mail_slot(e):
+        post=e.point(0,-.38)
     else:
-        x,z=e.point(u,d)
-        y=ground(x,z)+.93
-        box(u,d,y-1.12,.072,.072,1.15,(.48,.32,.19))
-        box(u,d,y-.07,.20,.31,.08,(.63,.46,.28))
-    post=e.point(u,d)
-    r=.27 if d<-1 else .085
-    box(u,d,y,.225,r,.29,(.16,.28,.32))
-    box(u,d,y+.29,.24,r+.02,.035,DARK)
-    box(u,d-r-.01,y+.215,.16,.012,.027,DARK)
-    plaque(panel,e.number,u,y+.115,d-r-.02,.417)
-    box(u+.246,d,y+.20,.022,.019,.31,(.85,.12,.06))
-    box(u+.303,d,y+.43,.077,.023,.08,(.85,.12,.06))
+        u=2.36
+        reach=verge(e,u,segments) if seed%5!=1 else None
+        curb=reach and reach>=3.52 and reach<=20.
+        if curb:
+            d=.82-reach
+            x,z=e.point(u,d)
+            curb=(abs(ground(x,z)-threshold+e.drop)<1.25 and
+                  all(not blocked(*e.point(u,d*i/12),.40) for i in range(3,13)))
+        if curb:
+            y=ground(x,z)+.94
+            box(u,d,y-1.12,.072,.072,1.15,(.48,.32,.19))
+            box(u,d,y-.07,.20,.31,.08,(.63,.46,.28))
+            box(u+.246,d,y+.20,.022,.019,.31,(.85,.12,.06))
+            box(u+.303,d,y+.43,.077,.023,.08,(.85,.12,.06))
+        else:
+            u,d,y=1.08,-.17,threshold+1.02
+        post=e.point(u,d)
+        r=.27 if curb else .085
+        box(u,d,y,.225,r,.29,(.16,.28,.32))
+        box(u,d,y+.29,.24,r+.02,.035,DARK)
+        box(u,d-r-.01,y+.215,.16,.012,.027,DARK)
+        plaque(panel,e.number,u,y+.115,d-r-.02,.417)
     bins=bed=()
+    # Tuck bins by a side wall where possible. Some are out at the curb.
     u=-2.64
-    d=spot(u,.89)
+    reach=verge(e,u,segments)
+    spots=[]
+    if seed%6==2 and reach and 4<reach<18:spots.append((u,1.36-reach))
+    left=e.sides[0] if e.sides else e.width
+    spots.extend(((-left-1.6,1.25),(-left+.98,-1.22),(-3.88,-1.25)))
+    d=None
+    for lateral,depth in spots:
+        x,z=e.point(lateral,depth)
+        if not blocked(x,z,.89) and abs(ground(x,z)-threshold+e.drop)<1.25:
+            u,d=lateral,depth
+            break
     if d is not None:
         bins=e.point(u,d)
         for i,tone in enumerate(((.19,.26,.23),(.08,.32,.63))):
@@ -152,16 +201,15 @@ def furnish(e,ground,face,blocked,segments):
         draw_ground_plant(x,y+.4,z,GENERIC,30,round(x+z),face)
     # Keep residential fixtures separate from municipal repair targets.
     fixtures=[]
-    seed=lot_seed(e)
     def fixture(u,d,y,kind):
         px,pz=e.point(u,d)
         fixtures.append((px,y,pz,kind))
     metal=(.14,.16,.17)
     glass=(.83,.76,.62)
     box(.96,-.09,threshold+1.66,.105,.09,.34,metal)
-    box(.96,-.21,threshold+1.70,.085,.06,.21,glass,.293)
+    box(.96,-.21,threshold+1.70,.085,.06,.21,glass,.293 if porch_on(e) else 0.)
     box(.96,-.21,threshold+1.91,.115,.09,.055,metal)
-    fixture(.96,-.25,threshold+1.8,PORCH)
+    if porch_on(e):fixture(.96,-.25,threshold+1.8,PORCH)
     if seed%3==0:
         box(-.86,-1.14,threshold+2.2,.19,.07,.13,metal)
         box(-.86,-1.20,threshold+2.19,.15,.04,.09,glass)

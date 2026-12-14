@@ -1253,14 +1253,15 @@ class RainierView:
             u,v=value[:2]
             if slot in occupied or slot in self.garage_taken:continue
             rental=slot[0] in ('bicycle','scooter')
+            bike=slot[0]=='surface' and len(value)>3 and value[3]=='bike'
             held_beetle=slot==fremont_troll.BEETLE_SLOT
-            car=StreetRide('beetle' if held_beetle else slot[0] if rental else 'car')
+            car=StreetRide('beetle' if held_beetle else 'bicycle' if bike else slot[0] if rental else 'car')
             car.x,car.z=u,v
             car.heading=car.chase_heading=value[2] if len(value)>2 else 0.
             if held_beetle:
                 car.heading=car.chase_heading=heading
                 car.paint=9
-            elif not rental:
+            elif not rental and not bike:
                 identity=(slot[1]*73856093 ^ slot[2]*19349663 if slot[0]=='surface' else
                           slot[0]*73856093 ^ slot[1]*19349663 ^ slot[2])
                 car.actor_kind=vehicle_type(identity,household=True)
@@ -1291,7 +1292,9 @@ class RainierView:
 
     def near_rental(self):
         if not self.camera:return None
-        return min((c for c in self.parked_cars if c.kind in ('bicycle','scooter') and math.dist(self.camera[:2],(c.x,c.z))<2. and abs(self.parked_level(c)-self.walk_height(*self.camera[:2]))<1.5),
+        return min((c for c in self.parked_cars if c.kind in ('bicycle','scooter')
+                    and not (getattr(c,'garage_slot',None) and c.garage_slot[0]=='surface')
+                    and math.dist(self.camera[:2],(c.x,c.z))<2. and abs(self.parked_level(c)-self.walk_height(*self.camera[:2]))<1.5),
                    key=lambda c:math.dist(self.camera[:2],(c.x,c.z)),default=None)
 
     def near_helicopter(self):
@@ -4381,6 +4384,10 @@ class RainierView:
                     for person in (neighbors.actor(self,ground),routines.family_actor(self)):
                         if person:reserved.append(person)
                 reserved.extend(routines.walkers(self,pedestrian_ground))
+                mission=self.career.mission
+                if mission and mission.route:
+                    dog=mission.route.dog(mission,self,pedestrian_ground)
+                    if dog:reserved.append(dog)
                 if self.visiting() and self.career.household.servings:
                     from pnw.home_interior import STOREY
                     e=self.neighborhood.home
@@ -5000,7 +5007,8 @@ class RainierView:
                 elif self.neighborhood and self.neighborhood.entries and not self.notebook and not street.partner:
                     from pnw.block_jobs import near_box
                     box=near_box(self)
-                    note='E · Mailbox · '+box.label if box else street.notice
+                    note=street.notice
+                    if box:note=('E · Lobby lockers · ' if box.floors>1 else 'E · Mailbox · ')+box.label
                     if note:ink.label(1,6,note[:w-18],0xFFD15A)
                 elif street.notice and not street.partner:
                     ink.label(1,6,street.notice[:w-18],0xFFD15A)

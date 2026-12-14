@@ -25,12 +25,20 @@ class Room:
         v=-self.nx*dx-self.nz*dz
         return self.point(max(.38-self.width,min(self.width-.38,u)),max(.48,min(3.1,v)))
 
+    def locker(self):
+        if self.kind not in ('market','fuel','travel_center') or self.width<2.1:return
+        # A fixed subset of fitted stores offers local pickup.
+        if self.kind=='travel_center' or (round(self.x*10)*31+round(self.z*10)*71)%3==0:
+            return self.point(.65-self.width,1.80)
+
     def has_aisles(self):
         return self.width>=3.05 and self.kind in ('market','fuel','travel_center','pet','hardware')
 
     def shelf(self,x,z):
         # Walk up to the inner or outer face of either numbered gondola.
         if not self.has_aisles() or self.kind=='pet':return
+        locker=self.locker()
+        if locker and math.dist((x,z),locker)<.56:return
         dx,dz=x-self.x,z-self.z
         u=-self.nz*dx+self.nx*dz
         d=-self.nx*dx-self.nz*dz
@@ -197,6 +205,11 @@ class Room:
         panel(tuple((u,3.28,d) for u,d in corners),(.80,.79,.71))
         panel(((-.55,3.18,1.94),(.55,3.18,1.94),(.55,3.18,2.26),(-.55,3.18,2.26)),(1.,.92,.72),.247)
         wall(-w,w,0,3.28,4.2,plaster)
+        if self.locker():
+            from pnw.postal import lockers
+            def bank(corners,tone):
+                panel([(.20-w-d,h,1.80+u) for u,h,d in corners],tone)
+            lockers(bank,5)
         for s in (-1,1):
             panel(((s*w,0,0),(s*w,0,4.2),(s*w,3.28,4.2),(s*w,3.28,0)),plaster)
             l,r=sorted((s*.80,s*w))
@@ -313,7 +326,7 @@ class Room:
                 x=s*(w-.44)
                 wall(x-.18,x+.18,1.06,1.45,3.54,(.13,.19,.23))
                 wall(x-.14,x+.14,1.15,1.38,3.53,(.42,.69,.67))
-        elif self.kind=='laundry':
+        elif self.kind in ('laundry','cleaners'):
             for i in range(max(1,int(2*w)-1)):
                 center=-w+1+i
                 for k in range(8):
@@ -345,7 +358,7 @@ class Room:
                 mid=side*(w-.63)
                 panel(((mid-.42,.72,1.7),(mid+.42,.72,1.7),(mid+.42,.72,2.26),(mid-.42,.72,2.26)),(.57,.43,.29))
                 for offset in (-.34,.34):wall(mid+offset-.03,mid+offset+.03,0,.72,2.03,(.33,.34,.32))
-        elif self.kind=='post_office':
+        elif self.kind in ('post_office','warehouse'):
             wall(-w,w,1.06,3.23,4.18,(.13,.23,.36))
             wall(-w,w,2.41,2.47,4.14,(.74,.23,.16))
             lettering('PARCELS',-w+.12,2.60,4.12,.32,panel,(.97,.93,.83),board_width=2*w-.24)
@@ -361,6 +374,17 @@ class Room:
                     left=-w+.3+i*.45
                     wall(left,left+.41,1.22+row*.36,1.54+row*.36,4.12,(.56,.58,.57))
                     wall(left+.26,left+.31,1.36+row*.36,1.39+row*.36,4.10,(.21,.23,.22))
+            if self.kind=='warehouse':
+                # Powered roller bed with a scanner arch and status display.
+                for i in range(-7,8):
+                    x=i*.12
+                    wall(x,x+.11,1.05,1.23,3.44,(.51,.57,.59) if i%2 else (.35,.43,.46))
+                for x in (-.90,.90):wall(x-.055,x+.055,1.06,1.96,3.43,(.96,.57,.13))
+                wall(-.96,.96,1.90,2.04,3.42,(.96,.57,.13))
+                wall(-.35,.35,1.81,1.91,3.41,(.13,.18,.21))
+                wall(w-1.1,w-.23,1.18,1.78,3.49,(.06,.12,.16))
+                for i in range(3):
+                    wall(w-.98,w-.45+i*.045,1.31+i*.12,1.35+i*.12,3.48,(.34,.76,.64))
         elif self.kind in ('gallery','museum','cinema'):
             for i in range(1 if self.kind=='cinema' else 3):
                 mid=0 if self.kind=='cinema' else (i-1)*w*.61
@@ -461,6 +485,11 @@ class Room:
     def walker(self,age,ground,outside=False):
         from pnw.market_life import stroll
         index=int(outside)
+        if not outside and self.kind in ('warehouse','post_office','laundry','cleaners'):
+            from pnw.work_shifts import worker
+            from pnw.market_life import shopper
+            pose=worker(self,age,ground,shopper(self.name,index))
+            if pose:return pose
         radius=.42+.08*index
         length=2*max(.16,min(1.25,self.width-.65)-radius)
         offset=(round(self.x)+round(self.z))%97

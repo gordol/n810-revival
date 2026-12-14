@@ -28,6 +28,7 @@ class Entry:
     bins:tuple=field(default=(),compare=False)
     bed:tuple=field(default=(),compare=False)
     fixtures:tuple=field(default=(),compare=False)
+    sides:tuple=field(default=(),compare=False)
 
     @property
     def label(self):

@@ -38,6 +38,18 @@ class CounterMenu(HikeMenu):
         self.worker=staff(view,room)
         self.board=None
         self.job=None
+        self.shifts={}
+        if room==getattr(view.neighborhood,'room',None) and getattr(view,'camera',None):
+            from pnw import block_jobs,work_shifts
+            homes=[e for e in getattr(view.neighborhood,'entries',()) if e.post and math.dist(e.post,(room.x,room.z))<120]
+            for route in work_shifts.offers(view,[room],homes):
+                self.shifts[route.label()]=route
+            locker=room.locker()
+            if locker:
+                home=min((e for e in homes if e.floors>1),key=lambda e:math.dist(e.post,locker),default=None)
+                if home:
+                    route=block_jobs.locker_run(room,home)
+                    self.shifts[route.label()]=route
         if getattr(room,'edge',None) and hasattr(view,'completed_work'):
             from pnw.street_jobs import callout
             self.job=callout(room)
@@ -74,6 +86,7 @@ class CounterMenu(HikeMenu):
             rows.append('Lift to sky lounge')
             if self.room.gallery():rows.append('Lift to gallery · stairs to lounge')
         if self.room.kind in SHOPS:rows.append(SHOPS[self.room.kind])
+        if self.shifts and not v.career.target:rows.extend(self.shifts)
         if self.room.kind=='climbing':rows.append('Climb the wall')
         if self.room.kind=='arcade' and self.room==v.neighborhood.room:rows.append('Shoot hoops')
         if self.room.kind in ('dmv','garage','dealer'):
@@ -148,6 +161,11 @@ class CounterMenu(HikeMenu):
             if not talk(v,self.worker):
                 v.photo_hint='Move closer and enable street voices'
                 v.hint_until=v.age+4
+            return False
+        if not self.board and label in self.shifts:
+            from pnw.field_missions import start
+            v.photo_hint=start(v,self.shifts[label]) or v.career.mission.title
+            v.hint_until=v.age+5
             return False
         if not self.board and label==SHOPS.get(self.room.kind):
             v.notebook=LifeMenu(v,self.room)

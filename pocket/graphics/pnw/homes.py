@@ -80,9 +80,9 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
     floor=min(entry_ground+rise,max(base,eave-2.45))
     top=form.top
     winding=1 if sum(p[0]*q[1]-p[1]*q[0] for p,q in edges)>0 else -1
-    opened=None
+    opened=plan=None
     apartments=tags.get('use')=='apartments'
-    if detail and entries is not None and (not multi or apartments) and eave-floor>=2.42:
+    if entries is not None and eave-floor>=2.42:
         from pnw.home_interior import fit
         lower=below and (split or bool(basement) or any(floor-ground(*p)>1.3 for p in points))
         plan=fit(points,a,b,a[0]+dx*entry,a[1]+dz*entry,winding*dz,-winding*dx,
@@ -94,7 +94,8 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
         if plan:
             from dataclasses import replace
             from pnw.postal import lot_number
-            plan=replace(plan,number=tags.get('number') or lot_number(plan),street=tags.get('street',''))
+            sides=(entry,length-entry) if winding>0 else (length-entry,entry)
+            plan=replace(plan,sides=sides,number=tags.get('number') or lot_number(plan),street=tags.get('street',''))
             entries.append(plan)
             # Match the door even when the survey has refined its elevation.
             if visit and (plan.x,plan.z,plan.nx,plan.nz)==(visit.x,visit.z,visit.nx,visit.nz):
@@ -153,7 +154,9 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
             lt=(p[0],top(p),p[1]);rt=(q[0],top(q),q[1])
             face((lo,ro,rt,lo,rt,lt),siding,cladding)
     form.surface(triangles,face,roof,ROOF_MATERIAL)
-    if not detail:return
+    if not detail and not plan:return
+    # Some households are asleep. A visit turns the hall light on.
+    awake=bool(opened or (seed//11)%4!=0)
     for p,q in edges:
         span=math.dist(p,q)
         if span<3.:continue
@@ -165,6 +168,27 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
                 vertices.append((x+winding*uz*depth,floor+h,z-winding*ux*depth))
             l,r,s,t=vertices
             face((l,r,s,l,s,t),color,material)
+        if not detail:
+            # Only a few panes survive at flight distance. Keep their actual
+            # bay and light state as the full facade replaces this shell.
+            count=max(1,min(8,int(span/3)))
+            if p==a and split and count%2==0:count-=1
+            if p==a:
+                panel(entry-.66,entry+.66,-landing,2.18-landing,.055,door)
+                panel(entry-.4,entry+.4,1.30-landing,1.95-landing,.11,(.32,.43,.47),LIT_PANE if awake else DARK_PANE)
+            for i in (range(count) if multi and count<=5 else sorted({0,count-1})):
+                c=span*(i+.5)/count
+                if multi:
+                    for story in range(1,5):
+                        sill=3.35+3*(story-1)
+                        if floor+sill+1.1>eave:break
+                        pane=LIT_PANE if awake and (seed+i*7+story)%5<2 else DARK_PANE
+                        panel(c-.62,c+.62,sill+.11,sill+1.16,.11,(.26,.37,.41),pane)
+                if p==a and (i==count//2 or multi and count>4 and i in (0,count-1)):continue
+                if ground(p[0]+c*ux,p[1]+c*uz)>floor+.41:continue
+                pane=LIT_PANE if awake and (seed+3*i)%5<2 else DARK_PANE
+                panel(c-.68,c+.68,.82,1.99,.11,(.26,.37,.41),pane)
+            continue
         # Trim follows the wall under each eave, even on sloping streets.
         if abs(across(p)-across(q))<.12:
             band=[]
@@ -197,7 +221,7 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
                 if below and sill<=-.72:
                     panel(center-span_below,center+span_below,sill,-.28,.055,trim)
                     panel(center-span_below+.09,center+span_below-.09,sill+.08,-.36,
-                          .08,(.24,.31,.33),LIT_PANE if split and (seed+i)%4==0 else DARK_PANE)
+                          .08,(.24,.31,.33),LIT_PANE if awake and split and (seed+i)%4==0 else DARK_PANE)
                     panel(center-.04,center+.04,sill+.08,-.36,.10,trim)
                 elif terrain<-.50 and basement not in ('no','0','none'):
                     panel(center-.26,center+.26,-.33,-.17,.04,(.25,.27,.25))
@@ -209,7 +233,7 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
                 if head-sill<.76:break
                 if sill<grade(x,z,.72)+.2:continue
                 panel(center-.72,center+.72,sill,head,.05,trim)
-                lit=LIT_PANE if (seed+i*7+story)%5<2 else DARK_PANE
+                lit=LIT_PANE if awake and (seed+i*7+story)%5<2 else DARK_PANE
                 panel(center-.62,center+.62,sill+.11,head-.11,.08,(.26,.37,.41),lit)
                 if multi and i%2==0:
                     panel(center-.95,center+.95,sill-.25,sill-.08,.5,trim)
@@ -243,8 +267,13 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
                     l,r,s,t=swung(left,bottom),swung(right,bottom),swung(right,upper),swung(left,upper)
                     face((l,r,s,l,s,t),color,material)
                 leaf(-.66,.66,0,2.18,0.,door)
-                leaf(-.4,.4,1.30,1.95,.02,(.32,.43,.47),LIT_PANE)
+                leaf(-.4,.4,1.30,1.95,.02,(.32,.43,.47),LIT_PANE if awake else DARK_PANE)
                 leaf(.43,.49,.91,1.02,.04,(.83,.64,.33))
+                if plan:
+                    from pnw.postal import mail_slot
+                    if mail_slot(plan):
+                        leaf(-.215,.215,.79,.89,.028,(.77,.57,.27))
+                        leaf(-.18,.18,.835,.868,.034,(.11,.09,.075))
                 drop=max(0.,floor-landing-ground(x+winding*uz,z-winding*ux))
                 steps=min(9,math.ceil(drop/.18))
                 for step in range(steps):
@@ -277,7 +306,7 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
                 width=min(width,span/bays*.5-.17)
                 if sill-.16<grade(x,z,width+.09)+.16:continue
                 panel(center-width-.09,center+width+.09,sill-.09,head+.09,.05,trim)
-                pane=LIT_PANE if (seed+3*i)%5<2 else DARK_PANE
+                pane=LIT_PANE if awake and (seed+3*i)%5<2 else DARK_PANE
                 panel(center-width,center+width,sill,head,.08,(.26,.37,.41),pane)
                 if style==0:panel(center-width,center+width,head-.37,head-.31,.10,trim)
                 else:

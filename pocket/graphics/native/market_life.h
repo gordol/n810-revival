@@ -1055,9 +1055,12 @@ static void distant_car(struct traffic_batch *batch,int kind,unsigned paint,int 
  for(int side=-1;side<=1;side+=2){
   int flash=lamps&(side<0?4:8);
   float red=flash||(lamps&1)?1.f:(lamps&2)?.8f:.48f;
+  /* Give a lit lens a visible top edge in an oblique aerial view.
+   * Keep the same panel count in both rendering paths. */
+  float lens=(lamps&2) && day<.6f?.16f:.035f;
   float front=flash||(lamps&2)?1.f:.55f;
-  traffic_panel(batch,side*.67f,belt-.21f,-length,.21f,.15f,.035f,red,flash?.55f:.03f,.02f);
-  traffic_panel(batch,side*.67f,belt-.21f,length,.21f,.15f,.035f,front,flash?.55f:front*.94f,flash?.02f:front*.80f);
+  traffic_panel(batch,side*.67f,belt-.21f,-length,.21f,.15f,lens,red,flash?.55f:.03f,.02f);
+  traffic_panel(batch,side*.67f,belt-.21f,length,.21f,.15f,lens,front,flash?.55f:front*.94f,flash?.02f:front*.80f);
  }
  if(!batch)glEnd();
 }
@@ -1081,9 +1084,12 @@ static void distant_commercial(struct traffic_batch *batch,int kind,unsigned pai
  traffic_panel(batch,0,van?1.25f:1.59f,nose+.01f,width*.88f,van?.94f:1.2f,.025f,.13f*light,.20f*light,.23f*light);
  for(int side=-1;side<=1;side+=2){
   int flash=lamps&(side<0?4:8);
+  /* Give a lit lens a visible top edge in an oblique aerial view.
+   * Keep the same panel count in both rendering paths. */
+  float lens=(lamps&2) && day<.6f?.16f:.035f;
   float front=flash||(lamps&2)?1.f:.55f;
-  traffic_panel(batch,side*width*.77f,.79f,nose+.04f,.19f,.14f,.025f,front,flash?.55f:front*.94f,flash?.02f:front*.80f);
-  traffic_panel(batch,side*width*.77f,.98f,-tail-.03f,.17f,.14f,.025f,flash||(lamps&1)?1.f:.6f,flash?.55f:.035f,.025f);
+  traffic_panel(batch,side*width*.77f,.79f,nose+.04f,.19f,.14f,lens,front,flash?.55f:front*.94f,flash?.02f:front*.80f);
+  traffic_panel(batch,side*width*.77f,.98f,-tail-.03f,.17f,.14f,lens,flash||(lamps&1)?1.f:.6f,flash?.55f:.035f,.025f);
  }
  if(!batch)glEnd();
 }

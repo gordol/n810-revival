@@ -5,7 +5,7 @@ from pnw.roof_form import mapped_roof,roof_cap
 from pnw.homes import ROOF_MATERIAL
 
 
-def warehouse(ring,triangles,ground,face,height,seed,tags,detail):
+def warehouse(ring,triangles,ground,face,height,seed,tags,detail,*,depot=None,opened=False):
     cx=sum(x for x,z in ring)/len(ring)
     cz=sum(z for x,z in ring)/len(ring)
     top=ground(cx,cz)+height
@@ -14,7 +14,7 @@ def warehouse(ring,triangles,ground,face,height,seed,tags,detail):
     color=building_styles.wall_color(tags,((.64,.65,.61),(.62,.52,.43),(.42,.52,.55))[seed%3])
     roof=building_styles.commercial_roof(tags,seed)
     edges=list(zip(ring,ring[1:]+ring[:1]))
-    dock=max(edges,key=lambda edge:math.dist(*edge))
+    dock=max((edge for edge in edges if not depot or edge!=depot.edge),key=lambda edge:math.dist(*edge))
     winding=1 if sum(x*v-z*u for (x,z),(u,v) in edges)>0 else -1
     material = tags.get('wall_material')
     finish = .284 if material in ('wood','timber') else .283
@@ -25,6 +25,17 @@ def warehouse(ring,triangles,ground,face,height,seed,tags,detail):
         ax,az=a;bx,bz=b
         ay=ground(ax,az);by=ground(bx,bz)
         lo=(ax,ay-1,az);end=(bx,by-1,bz);hi=(ax,top,az);far=(bx,top,bz)
+        if opened and (a,b)==depot.edge:
+            for start,end_at,sill in ((0.,depot.along-depot.width,-1.),
+                                       (depot.along-depot.width,depot.along+depot.width,3.28),
+                                       (depot.along+depot.width,math.dist(a,b),-1.)):
+                def corner(t):
+                    x,z=depot.point(t-depot.along if winding>0 else depot.along-t,0)
+                    return (x,ground(x,z)+sill,z),(x,top,z)
+                l,p=corner(start)
+                r,q=corner(end_at)
+                face((l,r,q,l,q,p),color,finish)
+            continue
         if grade is not None:
             glass=building_styles.wall_material(tags,'plain',height,a,b)
             building_styles.wall_face(lo,end,hi,far,color,glass,(),face,grade)

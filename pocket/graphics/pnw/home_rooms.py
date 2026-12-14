@@ -69,6 +69,11 @@ def furnish(room,face,seed,level=0):
             d=.24+i*.21
             side(-HALF+.06,2.17,2.27,d,d+.12,brass if i==level else steel_blue)
         if level:front(-DOOR,DOOR,0,2.18,.035,sage)
+        else:
+            from pnw.postal import lockers
+            def bank(corners,tone):
+                panel(*[(HALF-.20+d,h,.82-u) for u,h,d in corners],tone)
+            lockers(bank,room.floors)
     if not room.basement:
         # Use the space reserved for a descending stair as a compact bath.
         finish(((-HALF,0,FOYER),(0,0,FOYER),(0,0,end),(-HALF,0,end)),4,'floor')

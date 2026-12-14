@@ -118,9 +118,14 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   stores, press **E** beside the shelves to pick goods. At home, cook
   in **Kitchen**, then **Serve family** to finish the job. Eating restores
   stamina. A meal has two portions.
-* Look for a numbered porch and matching mailbox near a fitted home.
-  **L** on a plaque means a game lot number. Walk up to the mailbox and
-  press **E** for the address, household directory and local jobs. You can
+* Nearby homes can have concrete walks, pavers or flagstones, driveways,
+  carports, garages and parked vehicles where road access and grade allow.
+  A stable lot seed varies porch, motion and solar lighting independently
+  of lit windows. Local flight tiles use simpler paths and window geometry.
+* Look for a curbside box, wall box or door slot at a fitted home. In an
+  apartment block, enter on floor 1 and turn right to the shared lockers.
+  **L** on a plaque means a game lot number. Press **E** at the mail point
+  for the address, household directory and local jobs. You can
   also start nearby rounds in **Pause → Missions**. Jobs depend on which
   homes, businesses, planters and bins are available.
 * Follow the marker and press **E** at each stop. Mail goes to mailboxes.
@@ -129,6 +134,16 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   travel the other way. Stand by the blue bin for recycling or the dark
   bin for trash. The garden round changes with the weather. Payment
   comes after the final stop.
+* **Locker transfer** starts at the left wall inside participating markets,
+  fuel shops and travel centers. Deliver at the marked apartment lobby.
+  Locker availability is generated. It does not describe real pickup sites.
+* Visit a parcel depot or post office to sort, weigh and pack shipments.
+  Press **E** at the marked part of the bench. Depots also offer sorter
+  maintenance. For **Parcel driver**, park a car within 40 m of the depot,
+  collect the manifest and carton, then press **E** by your car to load.
+  Drive that vehicle within 32 m of the destination and deliver upstairs
+  or on floor 1 as indicated. Laundry and dry cleaning counters have their
+  own shifts. Nearby public paths can unlock dog walks and sidewalk cleanup.
 * In a furnished neighborhood house, press **E** on the main floor to
   visit the resident. In a fitted apartment block use **E** in the entry
   hall to choose a floor. Return to floor 1 to leave.

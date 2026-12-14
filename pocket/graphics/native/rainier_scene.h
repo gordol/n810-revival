@@ -736,6 +736,12 @@ static GLuint rainier_program(void){
   "float stall=exp(-2.*length(max(vec2(bay-1.65,abs(local.z-5.25)-.75),0.)));"
   "if(local.x> -2. && local.x<6.)stall=0.;lit*=1.-.38*stall-.24*base;}"
   "if(abs(tint.a-.256)<.0001||abs(tint.a-.244)<.0001||abs(tint.a-.259)<.0001)lit+=vec3(.67,.49,.30)*spec;}}"
+  /* The near flight tiles bake a porch pool into the walk. No per-house
+   * uniforms or extra lights in the fragment loop. */
+  "if(regional==2 && animal==0 && abs(tint.a-.332)<.0001){"
+  "vec3 path=tint.b<.25?vec3(.59,.57,.53):tint.b<.75?vec3(.51,.40,.31):vec3(.44,.45,.41);"
+  "float fall=1.-smoothstep(0.,1.,length(vec2((tint.r-.82)*.52,tint.g)));"
+  "lit=path*(.35+daylight*.55+vec3(1.,.68,.38)*fall*(1.-smoothstep(.08,.65,daylight)));}"
   "if(regional==2 && animal==0 && abs(tint.a-.293)<.0001)lit=mix(vec3(1.,.65,.28),lit,smoothstep(.05,.8,daylight));"
   "if(regional==2 && abs(tint.a-.247)<.0001)lit=tint.rgb;lit+=marketSpec+emission;"
   "if(beacon.w!=0. && distanceToEye<100.){vec3 d=beacon.xyz-relativePos;"

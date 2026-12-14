@@ -383,3 +383,101 @@ class NeighborTests(unittest.TestCase):
             v.hoops.update(v,.2)
             self.assertIsNone(v.hoops)
         self.assertEqual(v.street.memory.locals[who][2],0)
+
+    def test_locker_delivery_from_store_to_ground_floor(self):
+        v,e=self.v,self.e
+        room=Room('Corner fuel','fuel',150,90,0,-1,3.4,(),0)
+        self.assertTrue(room.locker())
+        self.assertFalse(replace(room,kind='office').locker())
+        self.assertFalse(replace(room,width=1.9).locker())
+        self.assertIsNone(room.shelf(*room.locker()))
+        room.render(flat,lambda *a:None)
+        self.hood.doors=[room]
+        self.hood.room=room
+        v.camera=(*room.locker(),0.,0.)
+        self.assertFalse(self.press(CounterMenu(v,room),'Locker transfer'))
+        m=v.career.mission
+        v.camera=(*room.point(0,2.85),0.,0.)
+        self.assertFalse(m.route.work(m,v))
+        v.camera=(*room.locker(),0.,0.)
+        v.change_car()
+        self.assertEqual(m.stage,1)
+        self.hood.room=None
+        v.camera=(*e.post,0.,0.)
+        v.apartment=((e.x,e.z),1)
+        self.assertFalse(m.route.work(m,v))
+        v.apartment=((e.x,e.z),0)
+        v.change_car()
+        self.assertIsNone(v.career.mission)
+        self.assertEqual(v.wallet,80+m.pay)
+
+    def test_warehouse_counter_shifts_and_driver(self):
+        from pnw import work_shifts
+        from pnw.outings import StreetRide
+        v,e=self.v,self.e
+        with sqlite3.connect(self.hood.scenery_path) as db:
+            row=[7.,[[-120,-60],[120,-60],[120,60],[-120,60]],1840,980,True,dict(use='warehouse')]
+            db.execute("insert into features values(0,0,'building',?)",(zlib.compress(json.dumps(row).encode()),))
+        self.hood.loaded_key=None
+        self.hood.update(184,91,flat,on_foot=True)
+        room=next(r for r in self.hood.doors if r.kind=='warehouse')
+        self.hood.update(*room.point(0,-1),flat,on_foot=True)
+        self.assertEqual(self.hood.room,room)
+        self.assertEqual(len(work_shifts.shifts(room)),3)
+        positions={work_shifts.worker(room,i,flat,0)[1:4:2] for i in range(40)}
+        self.assertTrue(all(room.contains(*p) for p in positions))
+        self.assertTrue(all(work_shifts.station(room,i) in positions for i in (-1,0,1)))
+        v.camera=(*room.point(0,1),0.,0.)
+        for role in ('Robot technician','Parcel sorter','Parcel driver'):
+            menu=CounterMenu(v,room)
+            self.assertFalse(self.press(menu,role))
+            m=v.career.mission
+            for stop in m.route.stops:
+                if stop.outside:break
+                v.camera=(*room.point(0,.9),0.,0.)
+                self.assertFalse(m.route.work(m,v))
+                v.camera=(*stop.point,0.,0.)
+                self.assertTrue(v.change_car())
+        self.assertEqual(v.street.memory.deliveries(room),0)
+        self.hood.room=None
+        v.terrain_height=v.walk_height=flat
+        v.camera=(*room.point(0,-3),0.,0.)
+        self.assertFalse(m.route.work(m,v))
+        car=StreetRide('car')
+        car.x,car.z=v.camera[:2]
+        car.parked_at=1.
+        v.parked_cars.append(car)
+        self.assertTrue(m.route.work(m,v))
+        self.hood.update(*e.point(0,-1),flat,on_foot=True)
+        self.place(0,.82)
+        v.apartment=((e.x,e.z),m.route.stops[-1].level)
+        self.assertFalse(m.route.work(m,v))
+        car.x,car.z=e.point(0,-6)
+        self.assertFalse(m.route.work(m,v))
+        car.parked_at=12.
+        self.assertTrue(m.route.work(m,v))
+        self.assertIsNone(v.career.mission)
+        self.assertEqual(v.street.memory.deliveries(room),1)
+
+    def test_generated_path_jobs_and_cleaning_shift(self):
+        from pnw import block_jobs
+        v,e=self.v,self.e
+        self.hood.doors=[Room('Laundry','cleaners',145,81,0,-1,3,(),0)]
+        before={r.name for r in block_jobs.offers(v)}
+        self.assertIn('Dry cleaning delivery',before)
+        self.assertNotIn('Dog walking',before)
+        a,b=e.point(0,-6)
+        line=((a,b),(a+20,b),(a+20,b-40))
+        self.hood.foot_routes=((9,line,(0,20,60)),)
+        routes={r.name:r for r in block_jobs.offers(v)}
+        for name in ('Sidewalk cleanup','Dog walking'):
+            route=routes[name]
+            self.assertEqual(field_missions.start(v,route),'')
+            m=v.career.mission
+            for i,stop in enumerate(route.stops):
+                v.camera=(*stop.point,0.,0.)
+                if i and name=='Dog walking':self.assertEqual(route.dog(m,v,flat)[0],7)
+                if name=='Sidewalk cleanup':
+                    self.assertEqual(len(list(m.actors(a,b,flat))),3-i)
+                self.assertTrue(m.route.work(m,v))
+            self.assertIsNone(v.career.mission)

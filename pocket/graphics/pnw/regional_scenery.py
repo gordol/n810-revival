@@ -302,7 +302,7 @@ def overhead_shell(points,ground,face,height,clearance,roof):
             face([(u,floor,v) for u,v in reversed(tri)],(.31,.33,.34),0.)
 
 
-def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True):
+def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True,approaches=None):
     from pnw.building_exteriors import warehouse
     tags=tags or {}
     if tags.get('use')=='roof':
@@ -316,7 +316,7 @@ def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True):
     form_seed=style_seed if tags.get('osm') else cx+cz
     if solid_roof and building_styles.cottage(kind,tags,ring,h):
         from pnw.homes import house
-        house(ring,roof_faces(ring),ground,face,h,style_seed,tags,False)
+        house(ring,roof_faces(ring),ground,face,h,style_seed,tags,False,approaches)
         return
     triangles=roof_faces(ring) if solid_roof else ()
     if tags.get('use') in ('industrial','warehouse'):
@@ -1312,6 +1312,12 @@ class Neighborhood:
                             face((u,v,n,u,n,m),(.71,.69,.59),0.)
         woods=[point for key in nearby for point in woodland.get(key,())]
         trees=[];buildings={};yards=[]
+        # A small, independent allowance per cached local tile. Never add
+        # these transient shells to the directory of playable interiors.
+        approaches=[]
+        def previews(tx,tz):
+            if (tx,tz) not in nearby or on_foot:return None
+            if len(approaches)<(32 if flight_local else 48):return approaches
         village = math.dist((x,z), front_street.GAZEBO) < 650.
         def features():
             for tx,tz in nearby:
@@ -1474,15 +1480,16 @@ class Neighborhood:
                     yards.append((math.hypot(px-x,pz-z),points,style_seed,site))
                 detailed=not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and (on_foot or vertex_count()<240000)
                 plan=house(points,roof_faces(points),ground,face,height,style_seed,tags,detailed,
-                           self.entries if on_foot or (not airborne and math.hypot(px-x,pz-z)<120) else None,visit)
+                           self.entries if detailed and (on_foot or math.hypot(px-x,pz-z)<120) else previews(tx,tz),visit)
                 if plan:
                     self.home=plan
                 continue
             from pnw.building_exteriors import warehouse
             tags=metadata[0] if metadata else {}
-            if tags.get('use') in ('industrial','warehouse') and not doors:
+            depot=doors[0] if doors and doors[0].kind=='warehouse' else None
+            if tags.get('use') in ('industrial','warehouse') and (not doors or depot):
                 warehouse(points,roof_faces(points) if roof else (),ground,face,height,form_seed,tags,
-                          not airborne and math.hypot(px-x,pz-z)<400)
+                          not airborne and math.hypot(px-x,pz-z)<400,depot=depot,opened=bool(depot and self.room==depot))
                 continue
             top=ground(px,pz)+height
             if kind=='garage':
@@ -1576,24 +1583,43 @@ class Neighborhood:
                 else:
                     for tri in triangles:face([(u,top,v) for u,v in tri],color,front_street.SNOW_ROOF_MATERIAL if alpine else 0.)
         from pnw.seattle_places import nearby_driving_segments
+        reserved={}
+        def reserve(item):
+            a,b,r=item
+            reserved.setdefault((math.floor(a/8),math.floor(b/8)),[]).append(item)
+        @lru_cache(maxsize=128)
+        def roads_at(i,j):
+            return nearby_driving_segments(i,j,1,False,path)
         def blocked(px,pz,radius):
             if wet and (math.floor(px/4),math.floor(pz/4)) in wet:return True
             if any(l-radius<=px<=r+radius and b-radius<=pz<=t+radius for l,r,b,t in
                    buildings.get((math.floor(px/128),math.floor(pz/128)),())):return True
-            segments=nearby_driving_segments(math.floor(px/32),math.floor(pz/32),1,False,path)
+            if reserved:
+                ix,iz=math.floor(px/8),math.floor(pz/8)
+                for i in range(ix-1,ix+2):
+                    for j in range(iz-1,iz+2):
+                        for a,b,r in reserved.get((i,j),()):
+                            if abs(px-a)<r+radius and abs(pz-b)<r+radius:return True
+            segments=roads_at(math.floor(px/32),math.floor(pz/32))
             for ax,az,dx,dz,l2,w in segments:
                 f=max(0.,min(1.,((px-ax)*dx+(pz-az)*dz)/l2))
                 if math.hypot(px-ax-f*dx,pz-az-f*dz)<radius+w:return True
             return False
         if self.entries:
-            from pnw import postal
+            from pnw import postal,frontage
             distance=lambda e:math.hypot(x-e.x,z-e.z)
             self.entries.sort(key=distance)
-            for i,e in enumerate(self.entries[:16]):
-                if distance(e)>105:break
-                lanes=nearby_driving_segments(math.floor(e.x/32),math.floor(e.z/32),1,False,path)
+            # Resolve shared space between adjacent yards in stable lot order.
+            for i,e in sorted(enumerate(self.entries[:16]),key=lambda pair:(pair[1].x,pair[1].z)):
+                if distance(e)>105:continue
+                lanes=roads_at(math.floor(e.x/32),math.floor(e.z/32))
                 self.entries[i]=postal.furnish(e,ground,face,blocked,lanes)
                 if self.home is e:self.home=self.entries[i]
+                claims=[]
+                frontage.furnish(self.entries[i],ground,face,blocked,lanes,self.parking,claims)
+                for point in (self.entries[i].bins,self.entries[i].post,self.entries[i].bed):
+                    if point:reserve((*point,.85))
+                for claim in claims:reserve(claim)
             if on_foot and (len(self.entries)>16 or distance(self.entries[-1])>105):self.walk_focus=(x,z)
         if not airborne:
             plant_limit=min(detail_limit+7200,vertex_count()+7200)
@@ -1633,8 +1659,16 @@ class Neighborhood:
                 from pnw.pike_market import occupies_arcade
                 from pnw.seattle_places import arcade_origin
                 if occupies_arcade(ring,arcade_origin()):continue
-                building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4])
+                building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4],previews(tx,tz))
                 budget-=cost
+        if approaches:
+            from pnw import frontage
+            for e in sorted(approaches,key=lambda item:(item.x,item.z)):
+                if obsolete and obsolete.is_set():return None
+                lanes=roads_at(math.floor(e.x/32),math.floor(e.z/32))
+                claims=[]
+                frontage.furnish(e,ground,face,blocked,lanes,self.parking,claims,coarse=True)
+                for claim in claims:reserve(claim)
         if airborne:
             from pnw.street_furniture import flight_yard
             for tx,tz in cells:flight_yard(tx,tz,ground,face)

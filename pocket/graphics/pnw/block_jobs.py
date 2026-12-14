@@ -12,9 +12,13 @@ class Stop:
     action:str
     point:tuple
     level:int=0
+    station:int|None=None
+    outside:bool=False
+    path:bool=False
 
     def destination(self):
         e=self.site
+        if self.path:return self.action
         if not isinstance(e,Entry):return e.name
         unit=f' · F{self.level+1}' if self.level else ''
         return e.label+unit
@@ -23,13 +27,19 @@ class Stop:
         e=self.site
         if not v.on_city_foot() or v.upper_room:return False
         x,z=v.camera[:2]
-        if math.dist((x,z),self.point)>1.45:return False
+        if self.outside:
+            return not neighbors.inside(v) and not v.shop_counter() and math.dist((x,z),self.point)<40
+        if math.dist((x,z),self.point)>(.65 if self.station is not None else .8 if 'locker' in self.action else 1.45):return False
+        if self.path:return not neighbors.inside(v) and not v.shop_counter()
         if not isinstance(e,Entry):
             return v.neighborhood.room==e and e.contains(x,z)
         home=neighbors.inside(v)
-        if self.action=='Deliver parcel':
+        if self.action in ('Deliver parcel','Deliver clothes'):
             return home and (home.x,home.z)==(e.x,e.z) and not v.neighborhood.downstairs and neighbors.unit(v,e)==self.level
-        if home or v.shop_counter() or e.local(x,z)[1]>=0:return False
+        if self.point==e.post and e.contains(*e.post):
+            return home and (home.x,home.z)==(e.x,e.z) and not v.neighborhood.downstairs and neighbors.unit(v,e)==0 and e.local(x,z)[0]>.45
+        if home or v.shop_counter():return False
+        if e.local(x,z)[1]>=0 and not self.action.startswith('Empty'):return False
         if self.action.startswith('Empty'):
             u=e.local(x,z)[0]-e.local(*e.bins)[0]
             return (u>0)==(self.action=='Empty recycling')
@@ -37,7 +47,8 @@ class Stop:
 
 
 class Round:
-    def __init__(self,name,stops,rate):
+    def __init__(self,name,stops,rate,employer=None):
+        self.employer=employer
         self.name=name
         self.stops=tuple(stops)
         self.pay=rate*len(self.stops)+round(sum(math.dist(a.point,b.point)
@@ -48,17 +59,45 @@ class Round:
         noun='stop' if count==1 else 'stops'
         return f'{self.name} · {count} {noun}   +${self.pay}'
 
+    def vehicle(self,v):
+        # Only a vehicle the player has already parked can carry a manifest.
+        x,z=v.camera[:2]
+        return next((c for c in v.parked_cars if hasattr(c,'parked_at')
+                     and c.kind not in ('bicycle','scooter','motorcycle')
+                     and math.hypot(c.x-x,c.z-z)<3.6 and not getattr(c,'needs_tow',False)
+                     and abs(v.parked_level(c)-v.walk_height(x,z))<1.5),None)
+
+    def ready(self,m,v):
+        stop=self.stops[m.stage]
+        if not stop.ready(v):return False
+        if stop.outside:return self.vehicle(v) is not None
+        if getattr(m,'cargo_car',None):
+            car=m.cargo_car
+            return car in v.parked_cars and math.dist((car.x,car.z),stop.point)<32 and car.parked_at>m.loaded_at
+        return True
+
     def update(self,m,v):
         stop=self.stops[m.stage]
         m.target=(stop.destination(),*stop.point)
         action=stop.action
-        if action=='Deliver parcel':
+        if stop.station is not None:
+            action+=(' · left' if stop.station<0 else ' · right' if stop.station else ' · center')
+        if action in ('Deliver parcel','Deliver clothes'):
             action+=f' F{stop.level+1}'
             home=neighbors.inside(v)
             if home and (home.x,home.z)==(stop.site.x,stop.site.z) and neighbors.unit(v,home)!=stop.level:
                 action=f'Use lift to F{stop.level+1}'
-        prompt='E · ' if stop.ready(v) else ''
+            car=getattr(m,'cargo_car',None)
+            if car and (car not in v.parked_cars or car.parked_at<=m.loaded_at or math.dist((car.x,car.z),stop.point)>=32):
+                action='Park loaded vehicle within 32 m'
+        prompt='E · ' if self.ready(m,v) else ''
         m.title=f'{m.stage+1}/{len(self.stops)} {prompt}{action}'
+
+    def dog(self,m,v,ground):
+        if self.name!='Dog walking' or not m.stage or v.shop_counter() or neighbors.inside(v):return
+        from pnw.market_life import leashed_dog
+        x,z,yaw=v.camera[:3]
+        return leashed_dog((0,x,ground(x,z),z,math.degrees(yaw)),yaw,v.age*6,ground)
 
     def props(self,stage,x,z,ground,room):
         for i,stop in enumerate(self.stops):
@@ -66,25 +105,39 @@ class Round:
             a,b=stop.point
             if math.hypot(a-x,b-z)>55:continue
             angle=math.degrees(math.atan2(e.nx,e.nz))
+            if i==stage and stop.station is not None and room==e and e.kind in ('warehouse','post_office') and self.name!='Robot technician':
+                a,b=e.point(stop.station*(e.width-.67),3.75)
+                yield 73,a,e.floor(ground,a,b)+(1.23 if e.kind=='warehouse' and not stop.station else 1.06),b,angle,0,0
             if i>=stage:
-                if stop.action.startswith('Empty'):
+                if stop.action=='Collect litter':
+                    yield 73,a,ground(a,b)+.03,b,angle,2,0
+                elif stop.action=='Meet dog':
+                    yield 7,a,ground(a,b),b,angle,0,0
+                elif stop.action.startswith('Empty'):
                     yield 73,a,ground(a,b)+1.02,b,angle,1 if stop.action=='Empty trash' else 2,0
                 elif stop.action=='Collect parcel' and room==e:
                     a,b=e.point(-.72,3.76)
                     yield 73,a,e.floor(ground,a,b)+1.05,b,angle,0,0
-                elif stop.action=='Take return':
+                elif stop.action=='Take return' and e.floors==1:
                     a,b=e.point(.79,-.56)
                     yield 73,a,e.main-e.landing,b,angle,0,0
 
     def work(self,m,v):
-        if v.career.mission is not m or not self.stops[m.stage].ready(v):return False
+        if v.career.mission is not m or not self.ready(m,v):return False
         stop=self.stops[m.stage]
+        if stop.outside:
+            m.cargo_car=self.vehicle(v)
+            m.loaded_at=m.cargo_car.parked_at
         if stop.action in ('Water flowers','Prune plants'):
             gardens=v.career.gardens
             gardens[stop.point]=True
             if len(gardens)>32:del gardens[next(iter(gardens))]
         m.stage+=1
         if m.stage==len(self.stops):
+            if self.employer and isinstance(stop.site,Entry):
+                memory=v.street.memory
+                memory.delivered(self.employer,neighbors.staff(v,self.employer))
+                memory.save()
             if isinstance(stop.site,Entry):
                 who=neighbors.settle(v,stop.site,level=stop.level)
                 neighbors.bond(v,who)
@@ -96,10 +149,17 @@ class Round:
         return True
 
 
+def locker_run(room,e):
+    return Round('Locker transfer · '+e.label,[Stop(room,'Collect at left locker',room.locker()),
+                 Stop(e,'Deliver to lobby locker',e.post)],62)
+
+
 def offers(v,origin=None):
     if not v.on_city_foot() or not v.camera:return
     here=v.camera[:2]
     homes=[e for e in getattr(v.neighborhood,'entries',()) if e.post and math.dist(here,e.post)<120]
+    from pnw import work_shifts
+    yield from work_shifts.offers(v,getattr(v.neighborhood,'doors',()),homes)
     if not homes:return
     route=[]
     while homes and len(route)<4:
@@ -107,10 +167,15 @@ def offers(v,origin=None):
         route.append(e)
         homes.remove(e)
         here=e.post
+    yield from work_shifts.sidewalk_jobs(v,route)
     if len(route)>1:
         yield Round('Mail route',[Stop(e,'Deliver letters',e.post) for e in route],32)
+    if route[0].floors>1:
+        store=min((d for d in v.neighborhood.doors if d.locker()),
+                  key=lambda d:math.dist(route[0].post,d.locker()),default=None)
+        if store:yield locker_run(store,route[0])
     depot=min((d for d in v.neighborhood.doors
-               if d.kind in ('post_office','market','retail','travel_center','hardware')),
+               if d.kind in ('post_office','warehouse','market','fuel','retail','travel_center','hardware')),
               key=lambda d:(d.kind!='post_office',math.dist(route[0].post,(d.x,d.z))),default=None)
     if depot:
         e=route[0]
@@ -130,7 +195,13 @@ def offers(v,origin=None):
 
 
 def near_box(v):
-    if not v.on_city_foot() or not v.camera or neighbors.inside(v) or v.shop_counter():return
+    if not v.on_city_foot() or not v.camera or v.upper_room or v.shop_counter():return
+    home=neighbors.inside(v)
+    if home:
+        if (home.floors>1 and home.post and neighbors.unit(v,home)==0
+                and home.local(*v.camera[:2])[0]>.45 and math.dist(v.camera[:2],home.post)<.8):
+            return home
+        return
     x,z=v.camera[:2]
-    return next((e for e in getattr(v.neighborhood,'entries',()) if e.post
+    return next((e for e in getattr(v.neighborhood,'entries',()) if e.post and e.floors==1
                  and math.dist((x,z),e.post)<1.55 and e.local(x,z)[1]<0),None)

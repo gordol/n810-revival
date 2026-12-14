@@ -300,3 +300,50 @@ class HousingTests(unittest.TestCase):
             self.assertAlmostEqual(e.local(*wall.post)[1],-.17)
             self.assertEqual(postal.lot_number(e),postal.lot_number(replace(e,main=1.4)))
             self.assertTrue(mesh)
+
+    def test_generated_yards_and_small_flight_mesh(self):
+        from pnw import frontage,postal
+        from pnw.home_interior import Entry
+        def yard(x,coarse=False,obstructed=False):
+            e=Entry(x,0.,0.,-1.,.5,0.,8.,4.,.5,number='212',sides=(6.,6.))
+            lane=(x-20.,-12.,40.,0.,1600.,3.)
+            blocked=lambda a,b,r:obstructed or abs(a-x)<6.+r and b>-r
+            ground=lambda *_:0.
+            if not coarse:e=postal.furnish(e,ground,lambda *a:None,blocked,[lane])
+            cars={}
+            faces=[]
+            frontage.furnish(e,ground,lambda *a:faces.append(a),blocked,[lane],cars,[],coarse=coarse)
+            for u,v,_,kind in cars.values():
+                self.assertFalse(blocked(u,v,.5))
+                if kind=='drive':self.assertGreater(abs(u-x),7.8)
+            return faces,cars
+        kinds=set()
+        styles=set()
+        roofs=set()
+        for x in range(40):
+            faces,cars=yard(x)
+            self.assertEqual((faces,cars),yard(x))
+            kinds.update(car[-1] for car in cars.values())
+            roofs.add(any(p[1]>3 for vs,_,_ in faces for p in vs))
+            styles.add(faces[0][1])
+            small,_=yard(x,True)
+            self.assertLess(sum(len(vs) for vs,_,_ in small),110)
+            self.assertFalse(yard(x,obstructed=True)[1])
+        self.assertEqual(kinds,{'bike','drive'})
+        self.assertEqual(len(roofs),2)
+        self.assertGreaterEqual(len(styles),3)
+
+    def test_dark_homes_and_lit_windows_across_detail_levels(self):
+        points=[(0,0),(14,0),(14,10),(0,10)]
+        nights=set()
+        for seed in range(32):
+            for detail in (True,False):
+                mats=set()
+                entries=[]
+                house(points,roof_faces(points),lambda *_:0.,lambda vs,c,m:mats.add(m),
+                      7.,seed,{'use':'townhouse'},detail,entries)
+                self.assertEqual(len(entries),1)
+                nights.add(.296 in mats)
+                if detail:lit=.296 in mats
+                else:self.assertEqual(lit,.296 in mats)
+        self.assertEqual(nights,{True,False})

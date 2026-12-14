@@ -90,12 +90,13 @@ class Frontages:
                             tenants[a,b].add((t,name,kind,cuisine,brand))
                             break
         # Only infer a public lobby when the survey has no named tenant.
-        if not tenants and doors is not None and use in ('commercial','office','retail'):
+        if not tenants and doors is not None and use in ('commercial','office','retail','warehouse'):
             from pnw.shop_rooms import Room
             kind,name=('retail','Local goods') if use=='retail' else ('office','Business centre')
+            if use=='warehouse':kind,name='warehouse','Parcel depot'
             for a,b in sorted(walls,key=lambda edge:-math.dist(*edge)):
                 length=math.dist(a,b)
-                if length<6:break
+                if length<(10 if use=='warehouse' else 6):break
                 nx,nz=direction*(b[1]-a[1])/length,direction*(a[0]-b[0])/length
                 x,z=(a[0]+b[0])/2,(a[1]+b[1])/2
                 if not self.accessible(x,z,nx,nz):continue
@@ -147,7 +148,7 @@ CHAIN_COLORS={
 
 
 def fascia(kind,name):
-    tones={'climbing':(.11,.33,.36),'outdoor':(.18,.32,.21),'pet':(.15,.42,.42),'shelter':(.39,.26,.15),'arcade':(.1,.22,.37),'dmv':(.06,.29,.35),'driver':(.11,.27,.41),'dealer':(.55,.11,.08),'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
+    tones={'warehouse':(.12,.31,.34),'climbing':(.11,.33,.36),'outdoor':(.18,.32,.21),'pet':(.15,.42,.42),'shelter':(.39,.26,.15),'arcade':(.1,.22,.37),'dmv':(.06,.29,.35),'driver':(.11,.27,.41),'dealer':(.55,.11,.08),'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
            'fire_station':(.52,.13,.10),'police':(.12,.22,.31),'office':(.24,.30,.34),'museum':(.30,.32,.34),'gallery':(.40,.39,.36),'cinema':(.50,.14,.18),'restaurant':(.48,.24,.14),'bar':(.17,.28,.21),'bakery':(.51,.32,.18),'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
            'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),
