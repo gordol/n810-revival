@@ -89,6 +89,7 @@ class Career:
         self.active=set()
         self.garage={}
         self.bays=Bays()
+        self.gardens={}
         self.waypoint=None
         self.mission=None
         self.warning=''
@@ -251,9 +252,11 @@ class Career:
         car.damage=car.slip=car.spin=0.
         return f'Repaired · ${self.deductible} paid · {self.policy} left'
 
-    def actors(self,x,z,ground):
+    def actors(self,x,z,ground,room=None):
         from pnw.market_life import shopper
-        if self.mission:yield from self.mission.actors(x,z,ground)
+        if self.mission:yield from self.mission.actors(x,z,ground,room)
+        for a,b in self.gardens:
+            if math.hypot(a-x,b-z)<55:yield 73,a,ground(a,b)+.4,b,0,3,0
         p=self.project
         if p and p.stage==3:
             _,u,v=p.client
@@ -278,7 +281,7 @@ class Office:
 
     def route(self):
         v=self.view
-        if self.c.mission and not (self.c.mission.stops or self.c.mission.dinner):return None
+        if self.c.mission and not (self.c.mission.stops or self.c.mission.dinner or self.c.mission.route):return None
         if self.c.target:return self.c.target
         if v.work_order:return v.work_order.name,v.work_order.x,v.work_order.z
         return v.food_order

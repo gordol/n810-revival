@@ -34,14 +34,20 @@ def shift(v,who):
     return 8<=hour(v)<16+int(who[0],16)%3
 
 
-def settle(v,e):
-    who=address(e,unit(v,e))
+def keep_customer(v):
+    memory=v.street.memory
+    request=meal_job(v)
+    if request and request.who in memory.locals:memory.locals.move_to_end(request.who)
+
+
+def settle(v,e,level=None):
+    who=address(e,unit(v,e) if level is None else level)
     memory=v.street.memory
     if who not in memory.locals:
         # Keep the current customer even if the player explores a whole
         # district while out shopping. The address book is bounded.
-        request=meal_job(v)
-        if request and request.who in memory.locals:memory.locals.move_to_end(request.who)
+        keep_customer(v)
+        v.neighborhood.commutes=None
         used={row[0] for row in memory.locals.values()}
         options=sorted((math.dist((e.x,e.z),(d.x,d.z)),d.name,d.x,d.z,business(d))
                        for d in v.neighborhood.doors if d.name and d.kind not in ('worship','school'))
@@ -89,7 +95,7 @@ def actor(v,ground,room=None):
         e=inside(v)
         if not e or not e.wings or v.neighborhood.downstairs:return
         who=settle(v,e)
-        if at_work(v,who):return
+        if not home_now(v,who):return
         x,z=e.point(-1.58,e.depth-.72)
         pose=0,x,e.main+unit(v,e)*STOREY,z,math.degrees(math.atan2(e.nx,e.nz)),12.5,0
         purpose='home'
@@ -157,7 +163,7 @@ class Dinner:
             m.title='Return to '+self.name+floor+' · '+self.dish
         elif ready:
             m.target=(self.name,*e.point(-1.58,e.depth-.72))
-            m.title='Back after shift' if at_work(v,self.who) else 'Living room · E to share'
+            m.title='Back after shift' if not home_now(v,self.who) else 'Living room · E to share'
         else:
             m.target=('Kitchen',*e.point(e.passage,1.85))
             m.title='Kitchen · E · '+self.dish
@@ -194,7 +200,7 @@ def share(v,who,*,counter=None):
                 or not counter.contains(*v.camera[:2]) or staff(v,counter)!=who):
             return 'Find the right counter during their shift'
     elif (not e or v.neighborhood.downstairs or e.room(*v.camera[:2],False)!='Living room'
-            or address(e,unit(v,e))!=who or at_work(v,who)):return 'Meet in the living room'
+            or address(e,unit(v,e))!=who or not home_now(v,who)):return 'Meet in the living room'
     if not h.servings:return 'Prepare a meal first'
     job=meal_job(v)
     if job and (who!=job.who or h.meal!=job.index):return f'{job.name} requested {job.dish}'
@@ -205,3 +211,17 @@ def share(v,who,*,counter=None):
     if job:v.career.mission.finish(v,True)
     else:v.career.save(v)
     return 'Shared '+dish+' with '+resident(who).name
+
+
+def relative(who):
+    """Stable household composition without generating a family tree per tile."""
+    role=('', 'Sibling', 'Partner', 'Cousin')[int(who[-1],16)%4]
+    if role:
+        # Change both the 15-bit appearance key and the first-name index.
+        other=int(who,16)^(1<<80)
+        return role,f'{other:024x}'
+
+
+def home_now(v,who):
+    from pnw.routines import transit
+    return not at_work(v,who) and not any(key==who for key,_ in transit(v))

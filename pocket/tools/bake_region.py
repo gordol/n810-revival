@@ -13,7 +13,7 @@ from geojson_sequence import geojson_features
 from pnw.waterways import channel_width,channels
 from pnw.terrain import layout, pixel
 from bake_parking import Parking
-from bake_housing import AreaMask, ResidentialAreas, classify_workplaces
+from bake_housing import AreaMask, ResidentialAreas, classify_workplaces, postal_tags, attach_numbers
 from bake_walkways import sidewalk_quads,row_trees
 
 def place_type(props):
@@ -82,6 +82,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
     db=sqlite3.connect(target)
     db.execute('CREATE TABLE features (tx INTEGER,tz INTEGER,model TEXT,data BLOB)')
     housing=ResidentialAreas(db)
+    db.execute('CREATE TEMP TABLE postal(i,j,x,z,num,street)')
     workplaces={use:AreaMask() for use in ('retail','industrial','commercial')}
     db.execute('CREATE TEMP TABLE possible_workplaces(id INTEGER,x INTEGER,z INTEGER,area REAL)')
     from curb_inventory import CurbInventory
@@ -109,6 +110,12 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                 if props.get('@type') in ('node','way','relation') and str(props.get('@id','')).isdecimal():
                     source_id=f"{props['@type']}/{props['@id']}"
                 coords=geometry['coordinates'];kind=geometry['type']
+                if kind=='Point' and props.get('addr:housenumber'):
+                    x,z=project(*coords[:2])
+                    address=postal_tags(props)
+                    if 'number' in address:
+                        db.execute('INSERT INTO postal VALUES(?,?,?,?,?,?)',
+                                   (x//320,z//320,x,z,address['number'],address.get('street','')))
                 parking.observe(props,kind,coords,project)
                 name=props.get('name') or (props.get('names') or {}).get('primary','')
                 if kind in ('Polygon','MultiPolygon'):
@@ -224,6 +231,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                         architecture=props.get('building:architecture') or props.get('building:style')
                         if architecture in ('split_level','split-level','split_entry','split_foyer'):
                             tags['split_entry']=True
+                        tags.update(postal_tags(props))
                         if source_id:tags['osm']=source_id
                         if tags:row.append(tags)
                         record=store(x,z,model,row)
@@ -239,6 +247,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
     parking.finish(store)
     housing.finish(db,workplaces)
     classify_workplaces(db,workplaces)
+    attach_numbers(db)
     db.execute('CREATE INDEX tiles ON features(tx,tz)')
     db.commit();db.close()
     return counts

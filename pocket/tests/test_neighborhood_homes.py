@@ -256,3 +256,47 @@ class HousingTests(unittest.TestCase):
                         self.assertIn(17.,heights)
                         self.assertTrue(any(10.<y<17. for y in heights))
                     self.assertFalse(region.sightline(3.14159,4.,1.8,ground))
+
+    def test_postal_address_requires_an_unambiguous_footprint(self):
+        from bake_region import build
+        import io,json,tempfile,zlib
+        def shape(kind,coords,**tags):
+            feature=dict(geometry=dict(type=kind,coordinates=coords),properties=tags)
+            return (json.dumps(feature)+'\n').encode()
+        raw=bytearray()
+        # Fictional houses. Export order must not affect address assignment.
+        for i,nums in enumerate((['41'],['23','25'],['90'],[])):
+            x=5.5555+i*.001
+            a,b=x-.0001,x+.0001
+            raw+=shape('Polygon',[[(a,5.5554),(b,5.5554),(b,5.5556),(a,5.5556),(a,5.5554)]],
+                       building='house',**({'addr:housenumber':'39A'} if i==2 else {}))
+            for j,n in enumerate(nums):
+                raw+=shape('Point',[x+j*.00001,5.5555],**{'addr:housenumber':n,'addr:street':'Example Lane'})
+            raw+=shape('Point',[x+.00013,5.5555],**{'addr:housenumber':'87'})
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'town.sqlite'
+            build([io.BytesIO(raw)],path)
+            with sqlite3.connect(path) as db:
+                rows=[json.loads(zlib.decompress(blob))[5] for blob, in db.execute(
+                    "SELECT data FROM features WHERE model='building' ORDER BY rowid")]
+        self.assertEqual([t.get('number') for t in rows],['41',None,'39A',None])
+        self.assertEqual(rows[0]['street'],'Example Lane')
+
+    def test_mailbox_follows_front_verge_and_falls_back_on_blocked_lots(self):
+        from pnw.home_interior import Entry
+        from pnw import postal
+        from dataclasses import replace
+        for nx,nz in ((0,-1),(1,0),(-1,0),(0,1)):
+            e=Entry(0.,0.,nx,nz,.5,0,8.,4.,.5,number='246')
+            a,b=e.point(-20,-12)
+            mesh=[]
+            def draw(*args):mesh.append(args)
+            lane=(a,b,-nz*40,nx*40,1600,3.)
+            clear=postal.furnish(e,lambda *_:0.,draw,lambda *_:False,[lane])
+            self.assertAlmostEqual(e.local(*clear.post)[1],-8.18)
+            self.assertGreater(abs(e.local(*clear.bins)[0]),2)
+            wall=postal.furnish(e,lambda *_:0.,draw,lambda *_:True,[lane])
+            self.assertFalse(wall.bins or wall.bed)
+            self.assertAlmostEqual(e.local(*wall.post)[1],-.17)
+            self.assertEqual(postal.lot_number(e),postal.lot_number(replace(e,main=1.4)))
+            self.assertTrue(mesh)

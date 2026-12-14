@@ -2,7 +2,7 @@
 from bisect import bisect_right
 import math
 
-from pnw import house_jobs
+from pnw import house_jobs,block_jobs
 from pnw.street_games import interpolate,obstructed
 from pnw.street_jobs import mayhem_mode,callout
 
@@ -55,6 +55,7 @@ def offers(view):
     if e and e.wings and not view.neighborhood.downstairs and view.career.household.order<0:
         request=neighbors.offer(view,e)
         if request:result[request.label()+' · '+request.name]='Neighbor meal'
+    for route in block_jobs.offers(view):result[route.label()]=route
     for name,pay in PAY.items():
         if name in RED and not mayhem_mode():continue
         result[f'{name}   +${pay}']=name
@@ -66,6 +67,15 @@ def offers(view):
 
 
 def start(view,name,client=None):
+    if isinstance(name,block_jobs.Round):
+        if view.career.target or view.sale or view.food_order or view.work_order or view.career.household.order>=0:
+            return 'Finish your current job first'
+        if not view.on_city_foot():return 'Start the round on foot'
+        m=Mission(name.name,view.camera[:2],name.pay)
+        m.route=name
+        name.update(m,view)
+        view.career.mission=m
+        return ''
     if name=='Neighbor meal':
         from pnw import neighbors
         return neighbors.start(view)
@@ -123,6 +133,7 @@ class Mission:
         self.target=None
         self.pay=PAY[name] if pay is None else pay
         self.dinner=None
+        self.route=None
         self.progress=self.lost=self.hold=0.
         self.stage=0
         self.elapsed=0.
@@ -196,6 +207,7 @@ class Mission:
         if self.progress>=goal:self.finish(v,True)
 
     def update(self,v,dt):
+        if self.route:return self.route.update(self,v)
         if self.dinner:return self.dinner.update(self,v)
         if self.house:return self.house.update(self,v,dt)
         if self.stops:
@@ -271,8 +283,9 @@ class Mission:
             if self.name=='Blackout':self.target=(f'Lamp {self.stage+1}/3',*self.lamps[self.stage])
             else:self.target=(f'Relay {self.stage+1}/3',*self.point(self.station()))
 
-    def actors(self,x,z,ground):
+    def actors(self,x,z,ground,room=None):
         from pnw.market_life import shopper
+        if self.route:yield from self.route.props(self.stage,x,z,ground,room)
         if not self.path:return
         if self.name=='Lost operator':people=[(0,self.progress)]
         elif self.name=='Hold the line':people=[*self.incoming,(4,self.partner)]

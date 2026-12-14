@@ -72,9 +72,19 @@ Where a mapped office, commercial or retail footprint has no storefront
 tenant, the game tries to fit a reception area or local shop on a clear
 wall. Inferred names describe the use of the space. Residents are fictional.
 Their identity comes from the front door and floor. The profile keeps up
-to 256 local household records, including workplace assignments and shared
-meals. Only the active interior needs a resident actor. The schedule swaps
-between home and a shop without simulating the commute.
+to 256 local resident records, including workplace assignments and shared
+meals. With cycling time, known residents can walk to work and back along
+a loaded footpath of 6–150 m that passes within 16 m of both entrances.
+Where the path is absent the schedule switches directly between interiors.
+
+The scenery builder keeps `addr:housenumber` and `addr:street` (or
+`addr:place`) from the building. For simple unnumbered footprints up to
+150 m across it also accepts a single unambiguous address from enclosed
+OSM nodes. Old packs still work. Rebuild the pack to include address
+tags. Missing numbers get a stable **Lot** label and a short **L** on
+signs. The first few nearby fitted entrances get street furniture. The
+mailbox uses the front verge when clear and a porch mount on tight sites.
+No personal names come from address records.
 
 Find the object on openstreetmap.org and copy the **type and numeric ID**
 from its URL. A building outline and a business inside it often have separate

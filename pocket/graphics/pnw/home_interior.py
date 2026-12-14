@@ -1,5 +1,5 @@
 """A street landing, two stair runs and stacked rooms on a surveyed lot."""
-from dataclasses import dataclass
+from dataclasses import dataclass,field
 import math
 
 FOYER=1.55
@@ -22,6 +22,15 @@ class Entry:
     rear:tuple=()
     basement:bool=True
     floors:int=1
+    number:str=''
+    street:str=''
+    post:tuple=field(default=(),compare=False)
+    bins:tuple=field(default=(),compare=False)
+    bed:tuple=field(default=(),compare=False)
+
+    @property
+    def label(self):
+        return (self.number+' '+self.street).strip()
 
     @property
     def wings(self):

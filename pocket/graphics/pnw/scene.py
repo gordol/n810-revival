@@ -1468,6 +1468,18 @@ class RainierView:
             self.pause_game()
             self.notebook.game=Switchyard()
             return True
+        if self.on_city_foot() and self.camera:
+            from pnw import block_jobs
+            m=self.career.mission
+            if m and m.route and m.route.work(m,self):
+                self.pixel_dirty=True
+                return True
+            box=block_jobs.near_box(self)
+            if box:
+                from pnw.domestic import LifeMenu
+                self.notebook=LifeMenu(self,mailbox=box)
+                self.pixel_dirty=True
+                return True
         if self.visiting():
             from pnw.domestic import LifeMenu
             self.notebook=LifeMenu(self,visit=self.neighborhood.home)
@@ -4302,7 +4314,7 @@ class RainierView:
             street.reset()
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=crossing_walkers
-            if local_walk:reserved.extend(self.career.actors(x,z,pedestrian_ground))
+            if local_walk:reserved.extend(self.career.actors(x,z,pedestrian_ground,getattr(self.neighborhood,"room",None)))
             craft=self.parked_helicopter
             if not deep and craft and math.hypot(craft.x-x,craft.z-z)<450:
                 reserved.append((20,craft.x,craft.altitude,craft.z,math.degrees(craft.heading),0.,0))
@@ -4354,6 +4366,10 @@ class RainierView:
                 reserved.extend(self.career.household.actors(self,x,z,yaw,ground))
                 host=neighbors.actor(self,ground)
                 if host:reserved.append(host)
+                from pnw import routines
+                family=routines.family_actor(self)
+                if family:reserved.append(family)
+                reserved.extend(routines.walkers(self,pedestrian_ground))
                 if self.visiting() and self.career.household.servings:
                     from pnw.home_interior import STOREY
                     e=self.neighborhood.home
@@ -4971,6 +4987,11 @@ class RainierView:
                 if street.radio:
                     status='Listen' if street.queue or street.speaker is not None else f'Copy · Word {street.radio.index+1} of 3'
                     ink.label(1,6,status,0xFFD15A)
+                elif self.neighborhood and self.neighborhood.entries and not self.notebook and not street.partner:
+                    from pnw.block_jobs import near_box
+                    box=near_box(self)
+                    note='E · Mailbox · '+box.label if box else street.notice
+                    if note:ink.label(1,6,note[:w-18],0xFFD15A)
                 elif street.notice and not street.partner:
                     ink.label(1,6,street.notice[:w-18],0xFFD15A)
             if sound_region and patrol and patrol.patrol and patrol.pursuit in ('following','Traffic stop'):
@@ -5017,6 +5038,7 @@ class RainierView:
                     else:
                         for i in range(4):ink.fill((bx+.7+i*.3,by+bh/2-.6+i*.12,.32,1.2-i*.24),0xD3EDD5FF)
             if self.age<self.hint_until and self.photo_hint:
+                if self.on_city_foot():ink.fill((.5,5,min(w-2,len(self.photo_hint)+1),1.1),0x122024DA)
                 ink.label(1,5,self.photo_hint[:w-2],0xFFF6DA)
             elif self.foot_contacts.status and (self.road or self.on_city_foot()):
                 ink.label(1,5,self.foot_contacts.status[:w-2],0xFFF6DA)
@@ -5075,7 +5097,7 @@ class RainierView:
                 if not self.road and (mission or not room):
                     _,u,v=order
                     if math.hypot(u-camera_x,v-camera_z)<55:
-                        height=1. if mission and mission.house else 2.4
+                        height=1. if mission and (mission.house or mission.route) else 2.4
                         marker=project_subject(*viewport,1.,('door',u,self.walk_height(u,v)-origin.y+height,v,1.))
                         if marker and .04<marker[0]<.96 and .04<marker[1]<.95:
                             bx,by=marker[0]*(w-2),marker[1]*(h-3)

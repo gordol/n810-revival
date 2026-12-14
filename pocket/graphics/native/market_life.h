@@ -1876,6 +1876,30 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    if((int)p[6]==4)passenger_catamaran();else docked_ferry((int)p[6],pose);
    glPopAttrib();
    glUseProgram(0);
+  }else if(kind==73){
+   /* Service rounds. Props belong to the outstanding stop, never the map. */
+   if((int)pose==1){
+    market_body(0,.135f,0,.215f,.201f,.19f,.10f,.12f,.13f);
+    market_body(.02f,.344f,0,.062f,.06f,.066f,.16f,.19f,.21f);
+   }else if((int)pose==2){
+    for(int i=-1;i<=1;i++){
+     market_panel(.02f*i,i*.044f+.046f,0,.183f,.043f,.135f,.63f,.46f,.28f);
+     market_panel(.08f,i*.044f+.046f,0,.018f,.045f,.138f,.84f,.69f,.47f);
+    }
+   }else if((int)pose==3){
+    for(int i=0;i<5;i++){
+     float u=.27f*cosf(2.51f*i),z=.15f*sinf(2.51f*i),h=.17f+.042f*i;
+     market_panel(u,0,z,.009f,h,.009f,.26f,.44f,.12f);
+     for(int j=0;j<5;j++)
+      market_body(u+.043f*cosf(1.257f*j),h,z+.043f*sinf(1.257f*j),.044f,.027f,.044f,.98f,.26f+.1f*i,.32f);
+     market_body(u,h+.02f,z,.03f,.026f,.03f,.94f,.76f,.19f);
+    }
+   }else{
+    market_panel(0,0,0,.225f,.294f,.155f,.67f,.46f,.27f);
+    market_panel(0,0,0,.03f,.298f,.158f,.85f,.66f,.39f);
+    market_panel(.12f,.297f,0,.061f,.004f,.09f,.94f,.91f,.83f);
+    for(int i=0;i<4;i++)market_panel(.12f,.302f,.022f*i,.046f,.002f,.004f,.19f,.20f,.21f);
+   }
   }else if(kind==72){
    /* Cooked dish on the kitchen counter, one setting per serving. */
    int dish=(int)pose;

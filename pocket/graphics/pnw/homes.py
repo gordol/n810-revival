@@ -92,6 +92,9 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
             from pnw.home_interior import STOREY
             plan=replace(plan,floors=min(5,1+int((eave-floor-2.42)/STOREY)))
         if plan:
+            from dataclasses import replace
+            from pnw.postal import lot_number
+            plan=replace(plan,number=tags.get('number') or lot_number(plan),street=tags.get('street',''))
             entries.append(plan)
             # Match the door even when the survey has refined its elevation.
             if visit and (plan.x,plan.z,plan.nx,plan.nz)==(visit.x,visit.z,visit.nx,visit.nz):

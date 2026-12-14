@@ -173,3 +173,133 @@ class NeighborTests(unittest.TestCase):
         self.assertEqual(v.wallet,80+job.pay)
         self.assertEqual(h.servings,1)
         self.assertIsNone(v.career.mission)
+
+    def test_delivery_round_from_mailbox_to_counter_and_correct_floor(self):
+        v,e=self.v,self.e
+        self.assertTrue(e.label.startswith('Lot '))
+        v.camera=(*e.post,0.,0.)
+        v.change_car()
+        self.assertEqual(v.notebook.lines(80)[0],e.label)
+        self.press(v.notebook,'Parcel for')
+        m=v.career.mission
+        start,end=m.route.stops
+        self.assertIn('Finish',field_missions.start(v,m.route))
+        v.camera=(*start.point,0.,0.)
+        self.assertFalse(m.route.work(m,v))  # Counter unloaded.
+        self.assertFalse(list(m.actors(start.site.x,start.site.z,flat)))
+        self.assertEqual(len(list(m.actors(start.site.x,start.site.z,flat,start.site))),1)
+        v.neighborhood.room=start.site
+        self.assertTrue(v.change_car())
+        self.assertEqual(m.stage,1)
+        v.neighborhood.room=None
+        v.camera=(*end.point,0.,0.)
+        v.apartment=(e.x,e.z),(end.level+1)%e.floors
+        self.assertFalse(m.route.work(m,v))
+        v.apartment=(e.x,e.z),end.level
+        self.assertTrue(v.change_car())
+        self.assertFalse(m.route.work(m,v))
+        self.assertEqual(v.wallet,80+m.pay)
+        self.assertEqual(v.street.memory.locals[neighbors.address(e,end.level)][2],1)
+
+    def test_collection_and_garden_work_require_the_right_fixture(self):
+        from pnw import block_jobs
+        v,e=self.v,self.e
+        self.assertTrue(e.bins and e.bed)
+        for weather in (0,5):
+            v.weather=weather
+            routes={r.name:r for r in block_jobs.offers(v)}
+            route=routes['Recycling collection']
+            field_missions.start(v,route)
+            m=v.career.mission
+            self.assertEqual(len(list(m.actors(e.x,e.z,flat))),1)
+            v.camera=(*routes['Trash collection'].stops[0].point,0.,0.)
+            self.assertFalse(route.work(m,v))
+            v.camera=(*route.stops[0].point,0.,0.)
+            self.assertTrue(route.work(m,v))
+            garden=routes['Garden care']
+            self.assertIn('Prune' if weather else 'Water',garden.stops[0].action)
+            field_missions.start(v,garden)
+            m=v.career.mission
+            v.camera=(*e.bed,0.,0.)
+            self.assertTrue(garden.work(m,v))
+            self.assertEqual(len(list(v.career.actors(e.x,e.z,flat))),1)
+
+    def test_letters_and_outbound_shipping(self):
+        from pnw import block_jobs
+        v,e=self.v,self.e
+        other=replace(e,x=120,number='123',street='Example Lane',post=(120,90))
+        self.hood.entries.append(other)
+        for kind in ('Mail route','Ship a return'):
+            route=next(r for r in block_jobs.offers(v,e) if r.name==kind)
+            field_missions.start(v,route)
+            m=v.career.mission
+            v.camera=(*other.post,0.,0.)
+            self.assertFalse(route.work(m,v))
+            v.camera=(*e.post,0.,0.)
+            self.assertTrue(route.work(m,v))
+            self.assertFalse(route.work(m,v))
+            end=route.stops[-1]
+            if kind=='Mail route':self.assertEqual(m.target[0],'123 Example Lane')
+            else:v.neighborhood.room=end.site
+            v.camera=(*end.point,0.,0.)
+            self.assertTrue(route.work(m,v))
+            self.assertIsNone(v.career.mission)
+
+    def test_resident_walks_mapped_bend_in_both_directions(self):
+        from pnw import routines
+        v,e=self.v,self.e
+        v.neighborhood.doors=[Room('Office','office',e.x+40,e.z-12,0,-1,3,(),0)]
+        who=neighbors.settle(v,e)
+        x,z=e.point(0,-2)
+        line=((x,z),(x+20,z),(x+20,z-11),(x+40,z-11))
+        v.neighborhood.foot_routes=((9,line,(0,20,31,51)),)
+        v.time_mode=3
+        for seconds in (17,18):
+            v.age=600-seconds
+            pose,=routines.walkers(v,flat)
+            self.assertEqual(v.street.who(pose[-1]),who)
+            self.assertIsNone(neighbors.actor(v,flat))
+            self.assertAlmostEqual(pose[1],x+20)
+        v.age=600
+        self.assertFalse(list(routines.walkers(v,flat)))
+        self.assertTrue(neighbors.at_work(v,who))
+        v.age=(4+int(who[0],16)%3)*30+10
+        back,=routines.walkers(v,flat)
+        self.assertGreater(back[1],x+20)
+        self.assertFalse(neighbors.home_now(v,who))
+        v.age+=40
+        self.assertTrue(neighbors.home_now(v,who))
+        self.assertIsNone(routines.sidewalk(v.neighborhood.foot_routes,(x,z),(x+90,z)))
+
+    def test_family_recognition_and_game_invite(self):
+        from pnw import routines
+        from pnw.pocket_arcade import Switchyard
+        v,e=self.v,self.e
+        self.place(0,e.end+.55)
+        v.time_mode=2
+        level=next(i for i in range(e.floors) if neighbors.relative(neighbors.address(e,i)))
+        v.apartment=(e.x,e.z),level
+        who=neighbors.settle(v,e)
+        role,other=neighbors.relative(who)
+        self.assertNotEqual(neighbors.actor_key(who),neighbors.actor_key(other))
+        self.assertNotEqual(neighbors.resident(who).name,neighbors.resident(other).name)
+        for t in range(68):
+            v.age=t
+            pose=routines.family_actor(v)
+            self.assertEqual(v.street.who(pose[-1]),other)
+            self.assertAlmostEqual(pose[2],e.main+level*STOREY)
+            self.assertIn(e.room(pose[1],pose[3],False),('Living room','Kitchen'))
+        neighbors.bond(v,who)
+        v.change_car()
+        self.assertIn(role,' '.join(v.notebook.lines(80)))
+        self.assertIn('Game night',' '.join(v.notebook.lines(80)))
+        v.pause_game=lambda:setattr(v,"notebook",SimpleNamespace())
+        self.press(v.notebook,neighbors.resident(who).name+" invites")
+        game=v.notebook.game
+        self.assertIsInstance(game,Switchyard)
+        self.assertEqual(game.host,who)
+        for _ in range(2):
+            game.board=0
+            game.flip(game.cursor)
+            game.button(SimpleNamespace(view=v),0)
+        self.assertEqual(StreetMemory(v.street.memory.path).locals[who][2],2)

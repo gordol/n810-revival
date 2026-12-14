@@ -54,7 +54,7 @@ def furnish(room,face,seed,level=0):
     flat(-HALF,HALF,0,end,ceiling,white)
     flat(-.59,.59,.15,.72,y+.008,teal)
     for u in (-HALF,HALF):
-        side(u,bottom,ceiling,0,end,sage)
+        side(u,bottom if room.basement else 0.,ceiling,0,end,sage)
     for l,r in ((-HALF,-DOOR),(DOOR,HALF)):
         front(l,r,y,ceiling,.035,white)
     front(-DOOR,DOOR,y+2.18,ceiling,.035,white)

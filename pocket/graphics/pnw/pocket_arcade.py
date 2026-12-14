@@ -3,7 +3,9 @@ from random import Random
 
 
 class Switchyard:
-    def __init__(self):
+    def __init__(self,host=None):
+        self.host=host
+        self.won=False
         self.level=0
         self.tiles=[]
         self.next_board()
@@ -36,6 +38,10 @@ class Switchyard:
             if self.board:
                 self.flip(self.cursor)
                 self.turns+=1
+                if not self.board and self.host and not self.won:
+                    from pnw import neighbors
+                    neighbors.bond(menu.view,self.host)
+                    self.won=True
             else:self.next_board()
         elif b in (11,12):self.cursor=(self.cursor+(-n if b==11 else n))%(n*n)
         elif b in (13,14):self.cursor=self.cursor//n*n+(self.cursor+(-1 if b==13 else 1))%n
@@ -53,6 +59,10 @@ class Switchyard:
     def draw(self,ink,w,h):
         ink.fill((0,0,w,h),0x060E19F8)
         ink.label(2,1,'S W I T C H Y A R D',0x71F2D6)
+        if self.host:
+            from pnw.residents import resident
+            text=resident(self.host).name+(' · Friendship +1' if self.won else ' · Game night')
+            ink.label(23,1,text,0xF8CA74)
         ink.label(w-8,1,'Exit',0xFFD177)
         n=self.size
         size=min((h-9)/n,(w-4)/(2*n))

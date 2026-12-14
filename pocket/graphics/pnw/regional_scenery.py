@@ -1474,7 +1474,7 @@ class Neighborhood:
                     yards.append((math.hypot(px-x,pz-z),points,style_seed,site))
                 detailed=not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and (on_foot or vertex_count()<240000)
                 plan=house(points,roof_faces(points),ground,face,height,style_seed,tags,detailed,
-                           self.entries if on_foot else None,visit)
+                           self.entries if on_foot or (not airborne and math.hypot(px-x,pz-z)<120) else None,visit)
                 if plan:
                     self.home=plan
                 continue
@@ -1585,6 +1585,16 @@ class Neighborhood:
                 f=max(0.,min(1.,((px-ax)*dx+(pz-az)*dz)/l2))
                 if math.hypot(px-ax-f*dx,pz-az-f*dz)<radius+w:return True
             return False
+        if self.entries:
+            from pnw import postal
+            distance=lambda e:math.hypot(x-e.x,z-e.z)
+            self.entries.sort(key=distance)
+            for i,e in enumerate(self.entries[:16]):
+                if distance(e)>105:break
+                lanes=nearby_driving_segments(math.floor(e.x/32),math.floor(e.z/32),1,False,path)
+                self.entries[i]=postal.furnish(e,ground,face,blocked,lanes)
+                if self.home is e:self.home=self.entries[i]
+            if on_foot and (len(self.entries)>16 or distance(self.entries[-1])>105):self.walk_focus=(x,z)
         if not airborne:
             plant_limit=min(detail_limit+7200,vertex_count()+7200)
             from pnw.homes import front_yard

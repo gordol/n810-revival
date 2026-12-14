@@ -251,7 +251,11 @@ class Cooking:
 
 
 class LifeMenu(HikeMenu):
-    def __init__(self,view,room=None,*,camp=False,visit=None):
+    def __init__(self,view,room=None,*,camp=False,visit=None,mailbox=None):
+        self.mailbox=mailbox
+        if mailbox:
+            from pnw import block_jobs
+            self.routes=list(block_jobs.offers(view,mailbox))
         self.visit=visit
         if visit:
             self.who=neighbors.settle(view,visit)
@@ -277,7 +281,10 @@ class LifeMenu(HikeMenu):
     def rows(self):
         h=self.house
         job=neighbors.meal_job(self.view)
-        if self.page in AISLES:
+        if self.mailbox:
+            for route in self.routes:yield route.label(),'round',route
+            yield 'Household directory','directory',None
+        elif self.page in AISLES:
             for name,price in AISLES[self.page]:
                 mark='* ' if (job and name in job.items or h.order>=0 and name in RECIPES[h.order][1]) else '  '
                 yield f'{mark}{name:<16} ${price:<4} Pack {h.count(name)}   Cart {h.basket.count(name)}','add',name
@@ -388,11 +395,22 @@ class LifeMenu(HikeMenu):
                 yield 'Kitchen · recipes and pantry','page','Kitchen'
             if h.servings:yield f'Eat {RECIPES[h.meal][0]} · {h.servings} left','eat',None
             if job:yield 'Supper list · '+job.dish,'ingredients',job.index
-            if not neighbors.at_work(v,self.who):
+            relative=neighbors.relative(self.who)
+            if relative and self.location in ('Kitchen','Living room'):
+                role,key=relative
+                name=neighbors.resident(key).name
+                yield f'{role} · Talk to '+name,'talk',key
+                if key in v.street.memory.locals:
+                    yield f'Give flowers to {name}','bouquet',key
+                    if v.street.memory.locals[key][2]:
+                        yield name+' invites you · Game night','game',key
+            if neighbors.home_now(v,self.who):
                 if self.location=='Living room':
                     if h.servings:yield 'Share with '+self.host,'host',None
-                    yield 'Talk to '+self.host,'talk',None
-                    yield f'Give flowers · {h.count("Flowers")} in pack','bouquet',None
+                    yield 'Talk to '+self.host,'talk',self.who
+                    if v.street.memory.locals[self.who][2]:
+                        yield self.host+' invites you · Game night','game',self.who
+                    yield f'Give flowers · {h.count("Flowers")} in pack','bouquet',self.who
             if not v.career.target and h.order<0:
                 dinner=neighbors.offer(v,e)
                 if dinner:yield dinner.label(),'dinner',None
@@ -436,9 +454,11 @@ class LifeMenu(HikeMenu):
 
     def lines(self,width):
         title=self.room.name if self.room else 'Camp kitchen' if self.camp else 'Home'
+        if self.mailbox:title=self.mailbox.label
         if self.visit:
             title=self.location+' · '+self.host
             if self.visit.floors>1:title+=f' · Floor {self.level+1}'
+            title+=' · '+self.visit.label
         return (self.page or title,*(row[0] for row in self.rows()))
 
     def activate_row(self,index):
@@ -451,6 +471,17 @@ class LifeMenu(HikeMenu):
         if self.visit and (neighbors.inside(v)!=self.visit or v.neighborhood.downstairs
                            or self.visit.room(*v.camera[:2],False)!=self.location
                            or neighbors.unit(v,self.visit)!=self.level):return False
+        if self.mailbox:
+            from pnw import block_jobs,field_missions
+            if block_jobs.near_box(v)!=self.mailbox:return False
+            if action=='round':
+                self.note=field_missions.start(v,value)
+                return bool(self.note)
+            if action=='directory':
+                self.note=' · '.join(f'F{i+1} '+neighbors.resident(neighbors.address(self.mailbox,i)).name
+                                     for i in range(self.mailbox.floors))
+                return True
+            return False
         if action=='lift':
             if self.visit.local(*v.camera[:2])[1]>=1.55:return False
             v.apartment=(self.visit.x,self.visit.z),value
@@ -464,7 +495,7 @@ class LifeMenu(HikeMenu):
             if not self.note:return False
         elif action=='ingredients':self.note=', '.join(RECIPES[value][1])
         elif action=='talk':
-            if neighbors.talk(v,self.who):return False
+            if neighbors.talk(v,value):return False
             self.note='Move closer and enable street voices'
         elif action=='about':
             p=neighbors.resident(self.who)
@@ -473,9 +504,9 @@ class LifeMenu(HikeMenu):
             if not h.count('Flowers'):self.note='Find flowers in Outdoor supplies'
             else:
                 h.stock[INDEX['Flowers']]-=1
-                neighbors.bond(v,self.who)
+                neighbors.bond(v,value)
                 v.career.save(v)
-                self.note='Gave flowers to '+self.host
+                self.note='Gave flowers to '+neighbors.resident(value).name
         elif action=='back':
             if not self.page:return False
             if self.page=='DIY':self.page='Install'
@@ -532,7 +563,7 @@ class LifeMenu(HikeMenu):
             from pnw.pocket_arcade import Switchyard
             v.notebook=None
             v.pause_game()
-            v.notebook.game=Switchyard()
+            v.notebook.game=Switchyard(value)
             return True
         elif action=='add':
             if len(h.basket)<12:h.basket.append(value)
@@ -604,9 +635,12 @@ class LifeMenu(HikeMenu):
         if self.visit:
             _,place,points,last=self.view.street.memory.locals[self.who]
             where='At work · ' if neighbors.at_work(self.view,self.who) else 'Works at '
+            if not neighbors.at_work(self.view,self.who) and not neighbors.home_now(self.view,self.who):
+                where='Walking · '
             if place=='Home studio':where,place='Works from home',''
             hint=neighbors.relation(points)+' · '+where+place
             if self.page=='Kitchen':hint='Select a recipe to cook or see missing items'
+        if self.mailbox:hint='Neighborhood jobs · Choose a round'
         if self.camp:hint='Cook on a stove or over a fire'
         if not self.visit and h.order>=0:hint='Serve at home · '+RECIPES[h.order][0]
         if self.page=='Decorate':hint='Get supplies at a hardware or paint store'

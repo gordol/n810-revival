@@ -274,7 +274,15 @@ class StreetLife:
                 self.offer=('Moving day' if previous=='Home inspection' else 'Home inspection' if previous
                             else tuple(house_jobs.PAY)[int(self.person[-1],16)%2])
         if self.person in self.memory.locals:
+            from pnw import neighbors
             from pnw.neighbors import relation
+            home=neighbors.inside(view) if view and getattr(view,'neighborhood',None) else None
+            if home:
+                host=neighbors.address(home,neighbors.unit(view,home))
+                kin=neighbors.relative(host)
+                if kin and self.person in (host,kin[1]):
+                    other=kin[1] if self.person==host else host
+                    self.setting+=f' You share this home with your {kin[0].lower()} {neighbors.resident(other).name}.'
             _,place,points,dish=self.memory.locals[self.person]
             self.setting+=f' Workplace: {place}. Relationship: {relation(points)}.'
             if dish:self.setting+=f' Last meal together: {dish}.'

@@ -184,10 +184,17 @@ class Room:
             face((a,b,c,a,c,d),color,material)
         def wall(l,r,b,t,d,color):
             panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
-        plaster=(.75,.71,.61)
-        floor=(.49,.43,.35)
-        for h,color in ((.025,floor),(3.28,(.80,.79,.71))):
-            panel(((-w,h,0),(w,h,0),(w,h,4.2),(-w,h,4.2)),color)
+        seed=round(self.x)*31+round(self.z)*71
+        plaster=((.75,.71,.61),(.61,.68,.64),(.72,.64,.55),(.64,.68,.71))[seed%4]
+        # Use the home shader's metric texture coordinates, keeping the
+        # floor a single quad even at the widest shopfronts.
+        style=6 if self.kind in ('library','office','gallery','bar','retail') else 4+seed%2
+        corners=((-w,0),(w,0),(w,4.2),(-w,4.2))
+        for i in (0,1,2,0,2,3):
+            u,d=corners[i]
+            x,z=self.point(u,d)
+            face(((x,self.floor(ground,x,z)+.025,z),),(.5+u*.1,.5+d*.1,style/16),.299)
+        panel(tuple((u,3.28,d) for u,d in corners),(.80,.79,.71))
         panel(((-.55,3.18,1.94),(.55,3.18,1.94),(.55,3.18,2.26),(-.55,3.18,2.26)),(1.,.92,.72),.247)
         wall(-w,w,0,3.28,4.2,plaster)
         for s in (-1,1):
@@ -200,7 +207,27 @@ class Room:
         wall(-w,w,2.55,3.28,0,fascia(self.kind,self.brand or self.name))
         from pnw.market_visit import lettering
         lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
-        wall(-w+.15,w-.15,0,1.05,3.48,(.43,.44,.41))
+        oak=(.48,.30,.19)
+        slate=(.13,.24,.28)
+        wood=self.kind in ('cafe','restaurant','bakery','bar','library','retail')
+        wall(-w+.15,w-.15,0,1.05,3.48,oak if wood else slate)
+        if wood:
+            for i in range(int((2*w-.36)/.15)):
+                a=-w+.19+.15*i
+                wall(a,a+.028,.06,1.03,3.47,(.31,.18,.11))
+        wall(-w+.15,w-.15,.89,1.04,3.46,(.79,.64,.37) if wood else (.61,.66,.66))
+        for side in (-1,1):
+            u=side*(w-.7)
+            if not wood:continue
+            wall(u-.015,u+.015,2.66,3.28,2.97,slate)
+            # Scalloped enamel pendant with a luminous diffuser.
+            for j in range(10):
+                def rim(k,y,r):
+                    angle=k*math.tau/10
+                    return u+r*math.sin(angle),y,2.97+r*math.cos(angle)
+                panel((rim(j,2.7,.065),rim(j+1,2.7,.065),rim(j+1,2.46,.25),rim(j,2.46,.25)),slate)
+                panel((rim(j,2.46,.25),rim(j+1,2.46,.25),rim(j+1,2.4,.06),rim(j,2.4,.06)),
+                      (1.,.83,.49),.293)
         panel(((-w+.15,1.05,3.48),(w-.15,1.05,3.48),(w-.15,1.05,4.16),(-w+.15,1.05,4.16)),(.65,.64,.58))
         if self.kind=='office':
             wall(-w,w,1.06,3.24,4.17,(.22,.29,.30))
@@ -319,6 +346,16 @@ class Room:
                 panel(((mid-.42,.72,1.7),(mid+.42,.72,1.7),(mid+.42,.72,2.26),(mid-.42,.72,2.26)),(.57,.43,.29))
                 for offset in (-.34,.34):wall(mid+offset-.03,mid+offset+.03,0,.72,2.03,(.33,.34,.32))
         elif self.kind=='post_office':
+            wall(-w,w,1.06,3.23,4.18,(.13,.23,.36))
+            wall(-w,w,2.41,2.47,4.14,(.74,.23,.16))
+            lettering('PARCELS',-w+.12,2.60,4.12,.32,panel,(.97,.93,.83),board_width=2*w-.24)
+            # Scale, customer display and packing tape.
+            wall(.34,1.23,1.06,1.24,3.54,(.29,.33,.37))
+            wall(.31,1.26,1.24,1.29,3.52,(.70,.72,.71))
+            wall(.54,.91,1.11,1.21,3.53,(.29,.70,.59))
+            for i in range(3):
+                a=-.2+i*.13
+                wall(a,a+.11,1.06,1.18,3.59,(.83,.64,.33))
             for row in range(3):
                 for i in range(int((2*w-.6)/.45)):
                     left=-w+.3+i*.45

@@ -119,6 +119,17 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   stores, press **E** beside the shelves to pick goods. At home, cook
   in **Kitchen**, then **Serve family** to finish the job. Eating restores
   stamina. A meal has two portions.
+* Look for a numbered porch and matching mailbox near a fitted home.
+  **L** on a plaque means a game lot number. Walk up to the mailbox and
+  press **E** for the address, household directory and local jobs. You can
+  also start nearby rounds in **Pause → Missions**. Jobs depend on which
+  homes, businesses, planters and bins are available.
+* Follow the marker and press **E** at each stop. Mail goes to mailboxes.
+  Pick up parcels at a post office or participating shop, then enter the
+  marked home and deliver in the hall on the indicated floor. Returns
+  travel the other way. Stand by the blue bin for recycling or the dark
+  bin for trash. The garden round changes with the weather. Payment
+  comes after the final stop.
 * In a furnished neighborhood house, press **E** on the main floor to
   visit the resident. In a fitted apartment block use **E** in the entry
   hall to choose a floor. Return to floor 1 to leave.
@@ -133,7 +144,10 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
 * Talk in the living room or at the counter with street voices on. Gifts
   of flowers and shared meals build friendship. Locals remember the last
   meal and their workplace across visits. They can work from home when
-  there is no available shop. These visits and jobs work without local AI.
+  there is no available shop. Some households include a partner, cousin
+  or sibling. Visit the living room after making friends for a game night
+  invitation. Clear a Switchyard board together to build friendship.
+  These visits and jobs work without local AI.
 * **Companions** at home offers adoption and care. Mapped shelters have
   cats and dogs. Pet shops have guinea pigs and fish. Bring the right
   food. Each walk with a cat or dog uses one feeding.
