@@ -1602,6 +1602,19 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     if(commercial)distant_commercial(stream,kind,paint,(int)pose,day);
     else distant_car(stream,kind,paint,(int)pose,day);
    }
+   else if(kind==5 && ((int)pose>>14)){
+    int service=(int)pose>>14;
+    street_vehicle(1,service==1?8:2,(int)pose,travel);
+    if(service==1){
+     market_panel(0,.78f,-.95f,1.02f,1.68f,1.67f,.15f,.39f,.26f);
+     market_panel(0,.78f,-2.62f,.83f,1.19f,.04f,.08f,.16f,.15f);
+     market_panel(0,.67f,-2.62f,.99f,.20f,.19f,.87f,.51f,.11f);
+    }
+    for(int i=-1;i<=1;i+=2){
+     market_panel(i*(service==1?1.025f:.94f),1.21f,-.9f,.011f,.14f,1.20f,.97f,.62f,.14f);
+     market_panel(i*.42f,2.08f,.20f,.10f,.11f,.12f,.95f,.53f,.08f);
+    }
+   }
    else if((disabled || paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door,travel);
    else if(kind==19)trail_bike(fork,0.f,travel);
    else if(kind==11 || kind==12)heavy_vehicle(kind,(int)pose,travel);
@@ -1609,6 +1622,12 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    if(disabled){
     if(s->fleet_program){glUseProgram(s->fleet_program);glUniform1f(s->crush_axle,0.f);glUseProgram(0);}
     wreck_smoke(age,front_axle,kind==12||kind==11?1.85f:.94f);
+   }
+   if(kind==17 && ((int)pose>>14)==3){
+    glPushMatrix();glTranslatef(0,.05f,2.70f);glRotatef(13.f,0,1,0);
+    market_panel(0,0,0,1.23f,.56f,.10f,.94f,.48f,.09f);
+    market_panel(0,0,.10f,1.23f,.09f,.03f,.12f,.16f,.17f);
+    glPopMatrix();
    }
    if(kind==14 && ((int)pose&8192)){
     /* Amber taxi lamp with a checker band, legible from the chase camera. */
@@ -2066,6 +2085,49 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    glUseProgram(0);
   }else if(kind==74){
    practice_hoop(pose,p[6],day);
+  }else if(kind==77){
+   int tool=(int)p[6];
+   if(tool<=2){
+    /* Canvas delivery satchel and folded editions. */
+    market_panel(.26f,.73f,0,.105f,.31f,.18f,.13f,.25f,.41f);
+    market_panel(.26f,.93f,0,.112f,.03f,.186f,.90f,.56f,.11f);
+    for(int i=-1;i<=1;i++){
+     market_panel(.26f,1.f,.09f*i,.08f,.10f,.033f,.86f,.85f,.79f);
+     if(tool==1)market_panel(.26f,1.055f,.09f*i,.081f,.021f,.034f,.13f,.21f,.32f);
+    }
+   }else{
+    glPushMatrix();glTranslatef(.27f,.97f,.18f);
+    glRotatef(-34.f-18.f*sinf(pose*3.14159f),1,0,0);
+    market_panel(0,-1.f,0,.021f,1.2f,.021f,.57f,.36f,.15f);
+    float width=tool==3?.26f:.078f;
+    market_panel(0,-1.18f,0,width,.32f,.028f,.20f,.34f,.43f);
+    market_panel(0,-1.19f,0,width,.04f,.05f,.67f,.71f,.74f);
+    glPopMatrix();
+   }
+  }else if(kind==78){
+   market_body(0,0,0,.24f,.11f,.25f,.90f,.89f,.82f);
+   for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2){
+    glPushMatrix();glRotatef(i*(j>0?45.f:135.f),0,1,0);
+    market_panel(0,-.02f,.23f,.035f,.051f,.24f,.15f,.20f,.23f);
+    glTranslatef(0,.01f,.45f);
+    market_body(0,.03f,0,.06f,.06f,.06f,j>0?.22f:.94f,j>0?.76f:.13f,.09f);
+    glRotatef(pose*1560*i*j,0,1,0);
+    market_panel(0,.09f,0,.20f,.014f,.022f,.14f,.18f,.20f);
+    glPopMatrix();
+   }
+   if(p[6]){
+    market_panel(0,-.31f,0,.16f,.23f,.14f,.62f,.41f,.25f);
+    market_panel(0,-.312f,0,.031f,.233f,.141f,.87f,.71f,.47f);
+   }
+  }else if(kind==79){
+   for(int i=-1;i<=1;i+=2){
+    market_panel(i*.74f,0,0,.22f,.07f,1.86f,.12f,.16f,.19f);
+    market_panel(i*.74f,.05f,0,.075f,pose,.93f,.36f,.41f,.43f);
+    market_panel(i*.74f,pose+.05f,0,.24f,.09f,1.92f,.88f,.50f,.09f);
+   }
+   glTranslatef(0,pose+.14f,0);
+   if(s->vehicle_mesh[10])hinged_vehicle(s,10,(unsigned)p[6],0,0,0);
+   else street_vehicle(0,(unsigned)p[6],0,0);
   }else if(kind==76){
    /* Small two-sided open/closed light below the checkout number. */
    market_panel(0,0,0,.48f,.05f,.06f,pose?.13f:.94f,pose?.91f:.13f,.12f);

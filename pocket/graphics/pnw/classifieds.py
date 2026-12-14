@@ -52,6 +52,7 @@ class Classifieds(HikeMenu):
         super().__init__(view)
         from pnw.block_jobs import offers
         self.seller=seller
+        self.front=not (counter or seller)
         self.counter=counter
         self.office=counter and counter.room.kind=='office'
         self.field=None
@@ -61,6 +62,9 @@ class Classifieds(HikeMenu):
         self.boxes=[]
         self.ads=list(counter.shifts.values() if counter else offers(view))
         self.ads.sort(key=lambda job:math.dist(job.stops[0].point,view.camera[:2]))
+        if not counter:
+            from pnw.local_news import briefs
+            self.stories=tuple(briefs(view,self.ads))
 
     def browse(self,field):
         from pnw.placements import fields
@@ -73,6 +77,7 @@ class Classifieds(HikeMenu):
 
     def lines(self,width):
         if self.seller:return ('Local paper','Buy newspaper · $1','Back')
+        if self.front:return ('Neighborhood Post',f'Help wanted · {len(self.ads)} listings','Back')
         start=self.page*self.size
         if self.loaded!=(self.field,self.page):
             self.loaded=self.field,self.page
@@ -97,6 +102,10 @@ class Classifieds(HikeMenu):
             if self.field is not None:
                 self.browse('' if self.field else None)
                 return True
+            if not self.counter and not self.front and not self.seller:
+                self.front=True
+                self.selected_row=None
+                return True
             if self.counter:v.notebook=self.counter
             return bool(self.counter)
         if self.seller:
@@ -108,7 +117,9 @@ class Classifieds(HikeMenu):
             v.career.save(v)
             v.newspaper=True
             self.seller=None
+            self.front=True
             self.note=''
+        elif self.front:self.front=False
         elif rows[index]=='Browse all fields':
             self.browse('')
         elif rows[index]=='Next page':
@@ -126,6 +137,10 @@ class Classifieds(HikeMenu):
 
     def draw(self,ink,width,height):
         rows=self.lines(width)
+        if self.front:
+            from pnw.local_news import draw
+            self.boxes=list(draw(ink,width,height,self.view,self.stories,rows,self.selected_row))
+            return
         w=min(width-2,58)
         left=(width-w)/2
         dark,red=0x172D31,0x913C28

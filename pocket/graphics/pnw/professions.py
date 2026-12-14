@@ -37,7 +37,14 @@ STAFF={
     'cafe':('35-3023.01','35-3023.00'), 'bakery':('51-3011','35-3023'),
     'restaurant':('35-2014','35-303','35-101','35-90'), 'bar':('35-301','35-303'),
     'garage':('49-302',), 'health':('29-','31-'), 'bank':('43-307','13-20'),
-    'library':('25-40','43-412'), 'school':('25-20','25-30'),
+    'library':('25-40','43-412'), 'school':('25-1','25-2','25-3','25-9','11-903'),
+    'factory':('51-','17-2','49-90','11-305'),
+    'farm':('45-20','11-901','19-101','45-101'),
+    'brewery':('51-309','51-911'), 'dealer':('41-203','41-101','49-302'),
+    'climbing':('39-903','27-202'), 'gallery':('27-101','25-40'),
+    'cinema':('39-30','27-40'), 'fuel':('53-603','41-201'),
+    'pet':('39-20','41-203'), 'hardware':('41-20','53-7065'),
+    'market':('41-201','53-7065','51-302','35-202'),
     'garden':('37-30','27-1023'), 'shelter':('39-20','31-9096'),
     'lodging':('43-408','37-2012','11-908'), 'museum':('25-40','39-70'),
     'fire_station':('33-20',), 'police':('33-305',), 'dmv':('43-403','43-405'),
@@ -45,12 +52,32 @@ STAFF={
 RETAIL=('41-201','41-203','53-7065')
 
 
-@lru_cache(maxsize=64)
-def pool(kind):
-    choices=STAFF.get(kind,RETAIL) if kind else ('',)
+# Preserve the survey tag even when a room shares fixtures with another trade.
+SPECIALTIES={
+    'telecom=data_center':('15-124','15-123','49-201'),
+    'telecom=exchange':('49-202','49-9052','15-124'),
+    'telecom=central_office':('49-202','15-124'),
+    'power=plant':('51-801','17-207','49-90'),
+    'office=lawyer':('23-',), 'office=architect':('17-10','17-3011'),
+    'office=it':('15-12',), 'office=accountant':('13-20',),
+    'office=research':('19-',), 'office=construction_company':('47-','11-902'),
+    'office=insurance':('41-302','13-103'), 'office=estate_agent':('41-902',),
+    'office=engineer':('17-2','17-3'), 'office=newspaper':('27-30','27-1024'),
+    'office=logistics':('13-108','43-50','53-30'),
+    'shop=bicycle':('49-3091','41-203'), 'shop=florist':('27-1023',),
+    'amenity=dentist':('29-102','29-1292','31-9091'),
+    'amenity=pharmacy':('29-105','29-2052','31-9095'),
+}
+
+
+@lru_cache(maxsize=128)
+def pool(kind,category=''):
+    if category.partition('=')[2] in ('data_center','data_centre','datacenter','datacentre'):
+        category='telecom=data_center'
+    choices=SPECIALTIES.get(category) or (STAFF.get(kind,RETAIL) if kind else ('',))
     return tuple(job for code,job in catalog().items() if code.startswith(choices))
 
 
-def profession(who,kind=None):
-    choices=pool(kind)
+def profession(who,kind=None,category=''):
+    choices=pool(kind,category)
     return choices[int(who,16)%len(choices)]

@@ -50,7 +50,7 @@ def settle(v,e,level=None):
         v.neighborhood.commutes=None
         used={row[0] for row in memory.locals.values()}
         options=sorted((math.dist((e.x,e.z),(d.x,d.z)),d.name,d.x,d.z,business(d))
-                       for d in v.neighborhood.doors if d.name and d.kind not in ('worship','school'))
+                       for d in v.neighborhood.doors if d.name and d.kind!='worship')
         choices=[(key,name[:48]) for distance,name,_,_,key in options if distance<=500 and key not in used]
         job,place=choices[int(who[-2:],16)%min(4,len(choices))] if choices else ('','Home studio')
         remember(memory.locals,who,(job,place,0,''))
@@ -58,9 +58,10 @@ def settle(v,e,level=None):
     if who not in memory.professions:
         from pnw.professions import profession
         job=memory.locals[who][0]
-        kind=next((d.kind for d in v.neighborhood.doors if business(d)==job),None) if job else None
+        room=next((d for d in v.neighborhood.doors if business(d)==job),None) if job else None
+        kind=room.kind if room else None
         if kind or not job:
-            remember(memory.professions,who,profession(who,kind).code)
+            remember(memory.professions,who,profession(who,kind,getattr(room,'category','')).code)
             memory.dirty=True
     return who
 

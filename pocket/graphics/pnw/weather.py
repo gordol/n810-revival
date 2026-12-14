@@ -27,3 +27,39 @@ def marine_fog(x,z,elevation,age,weather):
         edge=max(0.,1.-distance/radius)
         strength=max(strength,edge*edge*(3.-2.*edge)*(.5+.5*math.cos(phase))**2)
     return strength*max(0.,min(1.,(180-elevation)/130))
+
+
+# The simulation and the local paper read the same seasonal sequence. Keep
+# Auto out of WEATHER, whose indices also address shaders and sound tables.
+FRONT_SECONDS=120
+FRONTS=(
+    (0,3,1,0,3,2,3,0,1),
+    (1,3,2,5,2,3,0,1,4),
+    (3,6,1,4,3,2,3,6,0),
+    (0,3,2,3,1,2,5,2,3),
+)
+
+
+def front(season,age):
+    sequence=FRONTS[season]
+    return sequence[int(age//FRONT_SECONDS)%len(sequence)]
+
+
+def weather_name(view):
+    name=WEATHER[getattr(view,'weather',0)]
+    return 'Auto · '+name if getattr(view,'auto_weather',False) else name
+
+
+def cycle_weather(view,direction):
+    index=len(WEATHER) if getattr(view,'auto_weather',False) else view.weather
+    index=(index+direction)%(len(WEATHER)+1)
+    view.auto_weather=index==len(WEATHER)
+    view.weather=front(view.season,view.age) if view.auto_weather else index
+
+
+def forecast(view):
+    if not view.auto_weather:return 'Steady conditions expected'
+    left=math.ceil(FRONT_SECONDS-view.age%FRONT_SECONDS)
+    next_sky=front(view.season,view.age+FRONT_SECONDS)
+    later=front(view.season,view.age+2*FRONT_SECONDS)
+    return f'{WEATHER[next_sky]} in {left}s, then {WEATHER[later].lower()}'

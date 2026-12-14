@@ -2,7 +2,7 @@
 import math
 
 from pnw import world_edits as edits
-from pnw.weather import WEATHER,SEASONS,TIMES
+from pnw.weather import WEATHER,SEASONS,TIMES,front
 
 VEHICLES=('sports-car','pickup','electric','beetle','atv','dirt-bike','dune-buggy','golf-cart','bicycle','scooter','motorcycle')
 TABS={
@@ -86,11 +86,16 @@ def execute(v,line):
         v.career.save(v)
         return 'Vehicle repaired' if line=='repair' else 'Tank full'
     if cmd in ('time','season','weather'):
+        if line=='weather auto':
+            v.auto_weather=True
+            v.weather=front(v.season,v.age)
+            return 'Weather · Auto'
         attr,names={'time':('time_mode',TIMES),'season':('season',SEASONS),'weather':('weather',WEATHER)}[cmd]
         aliases={'cycle':'12-minute cycle','snow':'snow flurries','rain':'showers','fog':'dense fog'}
         for i,name in enumerate(names):
             if aliases.get(arg,arg)==name.lower():
                 setattr(v,attr,i)
+                if cmd=='weather':v.auto_weather=False
                 return cmd.title()+' · '+name
         return 'Choose '+', '.join(names)
     if line=='home':

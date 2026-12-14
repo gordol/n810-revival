@@ -1483,7 +1483,7 @@ class Neighborhood:
                 # have their own ceiling and fit against the outer wall.
                 doors=[] if not airborne and not authored and height>3.4 else None
                 retail=frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
-                               doors,room,airborne,metadata[0].get("use") if metadata else None,height)
+                               doors,room,airborne,metadata[0].get("workplace",metadata[0].get("use")) if metadata else None,height)
                 self.lamps.extend(frontages.lamps)
                 frontages.lamps.clear()
                 # Only the occupied building pays for shelf stock and staff fixtures.
@@ -1525,7 +1525,7 @@ class Neighborhood:
                 continue
             from pnw.building_exteriors import warehouse
             tags=metadata[0] if metadata else {}
-            depot=doors[0] if doors and doors[0].kind=='warehouse' else None
+            depot=doors[0] if doors and doors[0].kind in ('warehouse','factory') else None
             if tags.get('use') in ('industrial','warehouse') and (not doors or depot):
                 warehouse(points,roof_faces(points) if roof else (),ground,face,height,form_seed,tags,
                           not airborne and math.hypot(px-x,pz-z)<400,depot=depot,opened=bool(depot and self.room==depot))
@@ -1711,9 +1711,12 @@ class Neighborhood:
                 if distance(e)>105:continue
                 lanes=roads_at(math.floor(e.x/32),math.floor(e.z/32))
                 self.entries[i]=postal.furnish(e,ground,face,blocked,lanes)
-                if self.home is e:self.home=self.entries[i]
                 claims=[]
-                frontage.furnish(self.entries[i],ground,face,blocked,lanes,self.parking,claims)
+                approach=frontage.furnish(self.entries[i],ground,face,blocked,lanes,self.parking,claims)
+                if approach:
+                    from dataclasses import replace
+                    self.entries[i]=replace(self.entries[i],approach=approach)
+                if self.home is e:self.home=self.entries[i]
                 for point in (self.entries[i].bins,self.entries[i].post,self.entries[i].bed):
                     if point:reserve((*point,.85))
                 for claim in claims:reserve(claim)

@@ -18,7 +18,9 @@ def style(category):
     if category=='amenity=fuel':return 'fuel'
     if category=='highway=services':return 'travel_center'
     if category in ('shop=farm','amenity=marketplace'):return 'market'
-    if key=='office':return 'office'
+    if key=='healthcare':return 'health'
+    if key=='office' or category in ('telecom=exchange','telecom=central_office','power=plant'):return 'office'
+    if key in ('telecom','industrial','building','building:use') and value in ('data_center','data_centre','datacenter','datacentre'):return 'office'
     if key=='amenity':
         if value in ('school','university','college','kindergarten','prep_school'):return 'school'
         if value in ('library','post_office','fire_station','police'):return value
@@ -71,9 +73,9 @@ class Frontages:
         tenants=self.cells[math.floor(x/64),math.floor(z/64)]
         for i,(u,v,label,*_) in enumerate(tenants):
             if label==name and math.hypot(u-x,v-z)<2:
-                if category.startswith('motor='):tenants[i]=(x,z,name,kind,cuisine,brand,form)
+                if category.startswith('motor=') and tenants[i][3]!=kind:tenants[i]=(x,z,name,kind,cuisine,brand,form,category)
                 return
-        tenants.append((x,z,name,kind,cuisine,brand,form))
+        tenants.append((x,z,name,kind,cuisine,brand,form,category))
 
     def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False,use=None,height=0):
         walls=list(zip(points,points[1:]+points[:1]))
@@ -82,7 +84,7 @@ class Frontages:
         tenants=defaultdict(set)
         for i in range(math.floor(min(xs)/64),math.floor(max(xs)/64)+1):
             for j in range(math.floor(min(zs)/64),math.floor(max(zs)/64)+1):
-                for x,z,name,kind,cuisine,brand,form in self.cells.get((i,j),()):
+                for x,z,name,kind,cuisine,brand,form,category in self.cells.get((i,j),()):
                     if not sum((a[1]>z)!=(b[1]>z) and x<a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1])
                                for a,b in walls)%2:continue
                     choices=[]
@@ -110,7 +112,7 @@ class Frontages:
                             f=t/math.dist(a,b)
                             door=(a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]))
                             if any(math.dist(door,other)<10 for other in accepted):continue
-                            tenants[a,b].add((t,name,kind,cuisine,brand,form,True))
+                            tenants[a,b].add((t,name,kind,cuisine,brand,form,True,category))
                             accepted.append(door)
                             if len(accepted)==3:break
                         continue
@@ -120,13 +122,15 @@ class Frontages:
                         margin=min(4.8,length*.46)
                         center=max(margin,min(t,length-margin))
                         if self.accessible(a[0]+dx*center,a[1]+dz*center,direction*dz,-direction*dx):
-                            tenants[a,b].add((t,name,kind,cuisine,brand,form,False))
+                            tenants[a,b].add((t,name,kind,cuisine,brand,form,False,category))
                             break
         # Only infer a public lobby when the survey has no named tenant.
-        if not tenants and doors is not None and use in ('commercial','office','retail','warehouse'):
+        if not tenants and doors is not None and use in ('commercial','office','retail','warehouse','factory','farm'):
             from pnw.shop_rooms import Room
             kind,name=('retail','Local goods') if use=='retail' else ('office','Business centre')
             if use=='warehouse':kind,name='warehouse','Parcel depot'
+            if use=='factory':kind,name='factory','Factory office'
+            if use=='farm':kind,name='farm','Farm office'
             for a,b in sorted(walls,key=lambda edge:-math.dist(*edge)):
                 length=math.dist(a,b)
                 if length<(10 if use=='warehouse' else 6):break
@@ -135,7 +139,7 @@ class Frontages:
                 if not self.accessible(x,z,nx,nz):continue
                 probe=Room(name,kind,x,z,nx,nz,min(4.8,length*.46),(a,b),length/2)
                 if probe.fits(points):
-                    tenants[a,b].add((length/2,name,kind,'','','',False))
+                    tenants[a,b].add((length/2,name,kind,'','','',False,''))
                     break
         specialized=False
         for (a,b),shops in tenants.items():
@@ -149,7 +153,7 @@ class Frontages:
                 # A wide, otherwise unmarked frontage has two customer bays.
                 pair=[(length*f,*rows[0][1:]) for f in (.26,.74)]
                 if all(self.accessible(a[0]+dx*t,a[1]+dz*t,nx,nz) for t,*_ in pair):rows=pair
-            for index,(t,name,kind,cuisine,brand,form,mapped) in enumerate(rows):
+            for index,(t,name,kind,cuisine,brand,form,mapped,category) in enumerate(rows):
                 span=length/len(rows)
                 width=min(7.2 if kind in ('market','hardware') else 4.8,span*.46)
                 if mapped:
@@ -168,10 +172,11 @@ class Frontages:
                 opened=False
                 if doors is not None and width>=1.65 and kind!='worship' and self.accessible(x,z,nx,nz):
                     from pnw.shop_rooms import Room
-                    room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine,brand)
-                    if form in ('corner','grocery','hospital') and width>=3.65:
+                    room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine,brand,category=category)
+                    if kind=='garage' and category!='shop=car_parts' and width>=4.6:form='bay'
+                    if form in ('corner','grocery','hospital','bay') and width>=3.65:
                         from dataclasses import replace
-                        for depth in ((11.,9.,7.) if form in ('grocery','hospital') else (8.,7.)):
+                        for depth in ((11.,9.,7.) if form in ('grocery','hospital') else (8.,) if form=='bay' else (8.,7.)):
                             if room.fits(points,depth):
                                 # A single level slab above the highest terrain sample.
                                 level=max(ground(*room.point(width*i/4,depth*j/6))
@@ -219,7 +224,7 @@ CHAIN_COLORS={
 
 
 def fascia(kind,name):
-    tones={'warehouse':(.12,.31,.34),'climbing':(.11,.33,.36),'outdoor':(.18,.32,.21),'pet':(.15,.42,.42),'shelter':(.39,.26,.15),'arcade':(.1,.22,.37),'dmv':(.06,.29,.35),'driver':(.11,.27,.41),'dealer':(.55,.11,.08),'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
+    tones={'farm':(.24,.38,.19),'factory':(.39,.28,.17),'warehouse':(.12,.31,.34),'climbing':(.11,.33,.36),'outdoor':(.18,.32,.21),'pet':(.15,.42,.42),'shelter':(.39,.26,.15),'arcade':(.1,.22,.37),'dmv':(.06,.29,.35),'driver':(.11,.27,.41),'dealer':(.55,.11,.08),'fuel':(.19,.35,.44),'travel_center':(.62,.39,.12),'school':(.27,.34,.36),'library':(.20,.35,.37),'post_office':(.13,.23,.43),
            'fire_station':(.52,.13,.10),'police':(.12,.22,.31),'office':(.24,.30,.34),'museum':(.30,.32,.34),'gallery':(.40,.39,.36),'cinema':(.50,.14,.18),'restaurant':(.48,.24,.14),'bar':(.17,.28,.21),'bakery':(.51,.32,.18),'cafe':(.50,.16,.10),'market':(.15,.37,.20),'health':(.08,.40,.39),
            'lodging':(.18,.22,.34),'garage':(.21,.25,.28),'bank':(.24,.31,.38),
            'clothing':(.16,.22,.32),'retail':(.36,.24,.30),'hardware':(.57,.26,.09),'laundry':(.14,.35,.53),
@@ -322,8 +327,8 @@ def shopfront(kind,name,w,panel,detail,airborne=False,brand=''):
             panel(((center-.30,.54,.32),(center-.17,1.11,.32),
                    (center+.21,1.25,.32),(center+.30,.54,.32)),(.26,.48,.19))
     elif kind=='garage':
-        rect(-w+.18,.1,w*.38,2.40,.18,(.51,.54,.53))
-        for i in range(1,9):rect(-w+.18,.27*i,w*.38,.27*i+.04,.20,tone)
+        rect(-w+.18,.1,-.58,2.40,.18,(.51,.54,.53))
+        for i in range(1,9):rect(-w+.18,.27*i,-.58,.27*i+.04,.20,tone)
     elif kind=='health':
         rect(-w+.22,1.24,-w+.95,1.45,.18,(.85,.95,.88))
         rect(-w+.48,.98,-w+.69,1.72,.19,(.85,.95,.88))

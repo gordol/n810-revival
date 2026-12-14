@@ -148,7 +148,7 @@ class RegionalWalkwayTests(unittest.TestCase):
     def test_pause_menu_cycles_seasons_and_weather_in_both_directions(self):
         for road in (object(), None):
             view = SimpleNamespace(road=road, outing='jet', glider=True, vehicle_damage=True,
-                                   weather=0, season=0)
+                                   weather=0, season=0, age=0.)
             menu = PauseMenu(view)
             for label, choices in [('Weather', WEATHER), ('Season', SEASONS)]:
                 menu.selected = next(i for i, row in enumerate(menu.rows()) if row.startswith(label))

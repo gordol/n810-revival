@@ -142,8 +142,21 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   Locker availability is generated. It does not describe real pickup sites.
 * Press **E** at a blue **NEWS** box to buy the local paper for $1. Reopen
   it with **Tools → Local paper** during the session. Mailboxes and lobby
-  lockers have a free copy. Select an ad for a route to the first stop.
+  lockers have a free copy. The front page reports local sightings,
+  outages, projects, harvests and hiring. Choose **Help wanted** and
+  select an ad for a route to the first stop. For changing forecasts,
+  cycle **Pause → Weather** past Snow flurries to Auto or enter
+  `weather auto`. Auto advances every 120 simulation seconds.
+  Choosing a specific weather condition keeps it fixed.
   Inside participating businesses, **Ask about work** lists local shifts.
+* Look for **Drone delivery** at a post office or warehouse with a home
+  12–55 m away. Scan the parcel, launch outside, then aim at the porch
+  marker from 3–6 m above it for one second. Recall to retry the launch.
+* Detailed street views plan local activity in a separate process when
+  the neighborhood, snow or shift changes. Weather and time determine
+  which carriers, groundskeepers and delivery drones can appear. Some
+  local vans stop for six seconds at eligible addresses. Low quality
+  skips this activity. Player jobs remain available at all qualities.
 * At office reception, choose **Ask about work → Browse all fields** to
   select a desk assignment in any of 23 fields. Clock in at the middle,
   press **E** at each indicated computer, then return to the middle to hand
@@ -994,3 +1007,28 @@ code with venue kinds and an ordered set of candidate activities in the
 compiler. Reuse the station bindings in `pnw/service_work.py`. Add fixtures
 and interactions for any new actions before enabling a role. Keep the source
 archive outside the repository. Ordinary builds and gameplay work offline.
+
+### Inspect the map tags
+
+From `pocket/`, with osmium-tool installed, run the following on a local
+OpenStreetMap extract. Attribute counts describe tags on the same object.
+A building can have multiple roles, and a tenant mapped as a separate
+point will have its own tags. Counts include overlaps.
+
+```sh
+python3 tools/osm_inventory.py region.osm.pbf --keys keys.csv --attributes attributes.csv > categories.csv
+```
+
+The key index includes every key. The category report groups common
+feature keys by value, and groups unusual values under `(other)`. The
+attribute file covers all co-occurring keys, including rare ones.
+These are source inventories. They do not indicate renderer support.
+Credit [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+when sharing results (ODbL).
+
+Run `make regional-scenery` to refresh an older default pack explicitly.
+Version 30 keeps more information about structure, workplace, roof and
+floor levels. It flags workplace use inferred from surrounding land use.
+Launching with an existing compatible pack will reuse it. A tagged
+facility can supply a local occupation. Utility lines are scenery, and
+power events use game state independently of real network connections.

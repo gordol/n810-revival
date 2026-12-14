@@ -176,9 +176,9 @@ def prepare(launch=False):
             version = db.execute('PRAGMA user_version').fetchone()[0]
             road_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_tiles'").fetchone()
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
-        # Version 29 adds mapped entrances and lots. Keep the procedural
-        # fallback until the player explicitly requests a scenery rebuild.
-        minimum=28 if launch else 29
+        # Preserve installed packs on launch. Explicit rebuilds retain
+        # workplace subtypes and telecom, health and utility facilities.
+        minimum=28 if launch else 30
         if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= minimum):
             print(f'Using installed regional scenery from {target}')
             return True
@@ -210,6 +210,8 @@ def install(target, region=None, *, road_region=None):
         region = region or cached_region()
         features = folder / 'features.osm.pbf'
         subprocess.run(['osmium', 'tags-filter', region, 'w/waterway=river,stream,canal', 'wr/building', 'n/addr:housenumber', 'n/entrance', 'nwr/shop', 'nwr/amenity',
+                        'nwr/telecom', 'nwr/industrial=data_center,data_centre,datacenter,datacentre',
+                        'nwr/building:use=data_center,data_centre,datacenter,datacentre', 'nwr/power=plant', 'nwr/healthcare',
                         'nwr/tourism', 'nwr/office', 'nwr/craft', 'nwr/leisure', 'wr/landuse=residential,retail,commercial,industrial,flowerbed','wr/animal_keeping','wr/animal','wr/garden:type=flower_garden', 'n/natural=tree', 'w/natural=tree_row',
                         'w/footway=sidewalk', 'w/sidewalk', 'w/sidewalk:left', 'w/sidewalk:right', 'w/sidewalk:both', 'n/highway=traffic_signals,street_lamp', 'nwr/highway=services', 'w/parking=multi-storey',
                         'w/highway=residential,living_street,secondary,tertiary,unclassified','w/parking:left','w/parking:right','w/parking:both','w/parking:lane:left','w/parking:lane:right',
@@ -238,7 +240,7 @@ def install(target, region=None, *, road_region=None):
         from bake_bridge_approaches import bake_approaches
         bake_approaches(database)
         with sqlite3.connect(database) as db:
-            db.execute('PRAGMA user_version=29')
+            db.execute('PRAGMA user_version=30')
         os.replace(database, target)
         print(f'Installed {target} ({dict(counts)})')
 

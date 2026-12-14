@@ -425,6 +425,73 @@ class NeighborTests(unittest.TestCase):
         self.assertEqual(v.wallet,wallet+route.pay)
         self.assertFalse(route.work(m,v))
 
+    def test_utility_job_edition_and_recovery(self):
+        from unittest.mock import patch
+        from pnw import block_power,local_news,work_shifts
+        from pnw.street_memory import Report
+        room=Room('Test depot','warehouse',102,82,0,-1,4,(),0)
+        v=self.v
+        self.hood.room=room
+        self.hood.home=None
+        v.camera=(*room.point(0,1),0.,0.)
+        def offers():
+            return {j.name:j for j in work_shifts.offers(v,[room],[])}
+        with patch.dict('os.environ',POCKET_MAYHEM_MODE='1',POCKET_KID_MODE='1'):
+            self.assertNotIn('AI blackout',offers())
+        with patch.dict('os.environ',POCKET_MAYHEM_MODE='1',POCKET_KID_MODE='0'):
+            self.finish_shift(offers()['AI blackout'])
+        self.assertTrue(block_power.dark(v,102,82))
+        v.street.memory.news['a']=Report('wreck',(103,0,82),v.age)
+        v.street.memory.news['b']=Report('tow',(103,0,82),v.age,False)
+        v.street.memory.news['c']=Report('tow',(103,0,882),v.age)
+        def issue():return str(list(local_news.briefs(v,offers().values())))
+        self.assertIn('collision',issue())
+        self.assertNotIn('Tow truck',issue())
+        self.assertIn('offline',issue())
+        self.finish_shift(offers()['Utility shift'])
+        self.assertFalse(block_power.dark(v,102,82))
+        block_power.trip(v,102,82)
+        self.assertIn('Block without power',issue())
+        self.assertNotIn('offline',issue())
+        v.age+=200
+        self.assertNotIn('collision',issue())
+        self.assertNotIn('offline',issue())
+
+    def test_parcel_hover_requires_pilot_and_pays_once(self):
+        from pnw import parcel_flight
+        room=Room('Test depot','warehouse',129,82,0,-1,4,(),0)
+        v=self.v
+        self.hood.room=room
+        self.hood.home=None
+        v.walk_height=flat
+        v.terrain_height=flat
+        v.camera=(*room.point(0,1),0.,0.)
+        route=parcel_flight.offer(room,[self.e])
+        self.assertEqual(field_missions.start(v,route),'')
+        m=v.career.mission
+        v.camera=(*route.stops[0].point,0.,0.)
+        self.assertTrue(route.work(m,v))
+        v.camera=(*route.stops[1].point,0.,0.)
+        self.assertTrue(route.work(m,v))
+        self.assertTrue(v.scout)
+        v.scout.action(v,'recall')
+        route.update(m,v)
+        self.assertEqual(m.stage,1)
+        self.assertTrue(route.work(m,v))
+        self.assertFalse(route.work(m,v))
+        v.scout.x,v.scout.z=route.stops[2].point
+        v.scout.y=54
+        v.scout.pitch=1.5
+        route.update(m,v)
+        self.assertEqual(v.wallet,80)
+        v.age+=1.5
+        route.update(m,v)
+        self.assertIsNone(v.scout)
+        self.assertEqual(v.wallet,80+route.pay)
+        self.assertEqual(v.street.memory.deliveries(room),1)
+        self.assertIsNone(v.career.mission)
+        self.assertFalse(route.work(m,v))
+
     def test_newspaper_counter_and_local_shift_progression(self):
         from pnw import classifieds,service_work
         v=self.v
@@ -444,6 +511,7 @@ class NeighborTests(unittest.TestCase):
         self.assertTrue(self.press(paper,'Buy newspaper'))
         self.assertEqual(v.wallet,7)
         self.assertTrue(v.newspaper)
+        self.assertTrue(self.press(paper,'Help wanted'))
         self.assertFalse(self.press(paper,'Barista'))
         m=v.career.mission
         self.assertFalse(m.route.work(m,v))
@@ -451,7 +519,7 @@ class NeighborTests(unittest.TestCase):
         self.assertEqual(service_work.standing(v,cafe),(0,None))
         v.notebook=None
         v.change_car()
-        self.assertEqual(v.notebook.lines(80)[0],'Help wanted')
+        self.assertEqual(v.notebook.lines(80)[0],'Neighborhood Post')
         self.assertEqual(v.wallet,7)
         v.camera=(*cafe.point(0,1),0.,0.)
         who=neighbors.settle(v,self.e,0)

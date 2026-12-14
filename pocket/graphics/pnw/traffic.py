@@ -788,6 +788,7 @@ def crossing_speed(segment,body,sn,cs,speed,length,yield_at=math.inf):
 class Traffic:
     def __init__(self,submit=None):
         self.submit=submit
+        self.curb=None
         self.pending=None
         self.signals=()
         self.network={}
@@ -1644,6 +1645,9 @@ class Traffic:
                                         for u,v,_,_,h in signals)
                         if not in_junction:target=0.
                         else:target=min(target,4.)
+                    if (self.curb and kind in (5,17) and not fast and deck in (-1,None) and current_lane==0
+                            and 14<at<ends[-1]-14 and distance<90 and not (pulling_over or siren_near or control.arrived)):
+                        target=min(target,self.curb.approach(key,identity,kind,px,pz,angle,age,speed,signals))
                     prior_speed=speed
                     speed+=max(-8.*dt,min(3.*dt,target-speed))
                     travel=max(0.,min(clearance,dt*speed))

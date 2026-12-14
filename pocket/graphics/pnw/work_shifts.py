@@ -36,26 +36,46 @@ def shifts(room):
 
 
 def worker(room,age,ground,identity):
-    """Walk the service bench, pausing at each machine to work."""
-    if room.kind=='office' and room.width>=2.1:
-        span=.44*room.width
-        positions=(0,-1,1,0) if identity%2 else (0,1,-1,0)
+    """Visit the same stations as a paid shift. Spend the spare time working."""
+    from pnw import service_work
+    if room.width<2.1:return
+    if room.kind in ('office','farm','factory','school'):
+        sides=(0,-1,1,0) if identity%2 else (0,1,-1,0)
+        points=[room.point(i*.44*room.width,2.9) for i in sides]
+    elif room.kind in service_work.PLACES:
+        points=service_work.stations(room,identity)
     else:
         jobs=shifts(room)
         if not jobs:return
         job=jobs[identity%len(jobs)]
-        positions=tuple(side for side,_ in job.steps)
-        span=room.width-.67
+        points=[station(room,side) for side,_ in job.steps]
     clock=age+identity%37
-    slot=int(clock//10)%len(positions)
-    a=positions[slot]
-    b=positions[(slot+1)%len(positions)]
-    dx=(b-a)*span
-    remaining=max(0.,abs(dx)-(10.-clock%10)*1.12)
-    x,z=room.point(a*span+math.copysign(remaining,dx),2.9)
-    heading=math.atan2(-room.nx,-room.nz)
-    if remaining:heading+=math.copysign(math.pi/2,dx)
-    return 0,x,room.floor(ground,x,z),z,math.degrees(heading),remaining*9%12 if remaining else 12.5,identity
+    slot=int(clock//10)%len(points)
+    a,b=points[slot],points[(slot+1)%len(points)]
+    length=math.dist(a,b)
+    remaining=max(0.,length-(10.-clock%10)*1.12)
+    t=remaining/length if length else 0.
+    x,z=a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t
+    heading=math.atan2(b[0]-a[0],b[1]-a[1]) if t else math.atan2(-room.nx,-room.nz)
+    return 0,x,room.floor(ground,x,z),z,math.degrees(heading),remaining*9%12 if t else 12.5,identity
+
+
+class Utility(Round):
+    def work(self,m,v):
+        from pnw.street_jobs import mayhem_mode
+        if self.name=='AI blackout' and not mayhem_mode():return False
+        return super().work(m,v)
+
+    def completed(self,v):
+        from pnw import block_power
+        room=self.employer
+        if self.name=='AI blackout':
+            block_power.trip(v,room.x,room.z,ai=True)
+            return 'Local AI offline for 120s'
+        if block_power.dark(v,room.x,room.z):
+            v.outage=None
+            return 'Block power restored'
+        return 'Service checked'
 
 
 class Training(Round):
@@ -70,13 +90,13 @@ def offers(v,rooms,homes):
     here=v.camera[:2]
     from pnw import service_work
     # Keep the neighborhood list short. A counter asks for its own location.
-    venues=sorted((r for r in rooms if (r.kind in ('school','office') or r.kind in service_work.PLACES) and r.width>=2.1),
+    venues=sorted((r for r in rooms if (r.kind in ('school','office','farm','factory') or r.kind in service_work.PLACES) and r.width>=2.1),
                   key=lambda r:math.dist(here,(r.x,r.z)))
     seen=set()
     for room in venues:
         if room.kind not in seen:
             seen.add(room.kind)
-            if room.kind=='office':
+            if room.kind in ('office','farm','factory'):
                 from pnw.placements import openings
                 yield from openings(v,room)
             elif room.kind=='school':
@@ -85,6 +105,24 @@ def offers(v,rooms,homes):
                     stops=[Stop(room,action,station(room,i),station=i) for i,action in steps]
                     yield Training('Repair class',stops,0,room)
             else:yield from service_work.offers(v,room)
+    from pnw.parcel_flight import offer
+    from pnw.street_jobs import mayhem_mode
+    depots=sorted((d for d in rooms if d.width>=2.1 and d.kind in (*POST,'factory')),
+                  key=lambda d:math.dist(here,(d.x,d.z)))
+    for room in depots:
+        if room.kind in POST:
+            run=offer(room,homes)
+            if run:
+                yield run
+                break
+    for room in depots:
+        if room.kind=='post_office':continue
+        def panels(actions):
+            return [Stop(room,label,station(room,i),station=i) for i,label in actions]
+        yield Utility('Utility shift',panels(((-1,'Read meter'),(1,'Check status'),(0,'Confirm service'))),46,room)
+        if mayhem_mode():
+            yield Utility('AI blackout',panels(((1,'Claim violet'),(-1,'Claim orange'),(0,'Play glitch card'))),63,room)
+        break
     from pnw.shop_floor import customers
     for room in rooms:
         if getattr(room,'form','')=='grocery':

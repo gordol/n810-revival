@@ -74,8 +74,9 @@ class Placement(Round):
 def openings(v,room):
     who=neighbors.staff(v,room)
     code=v.street.memory.professions.get(who)
-    local=catalog()[code] if code else profession(neighbors.business(room),'office')
+    local=catalog()[code] if code else profession(neighbors.business(room),room.kind,room.category)
     yield Placement(v,room,local)
+    if room.kind!='office':return
     jobs=tuple(catalog().values())
     first=int(neighbors.business(room)[:8],16)+int(v.age//90)*3
     for i in range(3):

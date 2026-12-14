@@ -62,7 +62,7 @@ def classify_workplaces(db,masks):
         if feature is None:continue
         row=json.loads(zlib.decompress(feature[0]))
         if len(row)==5:row.append({})
-        row[5]['use']=uses[0]
+        row[5].update(use=uses[0],inferred='landuse')
         db.execute('UPDATE features SET data=? WHERE rowid=?',
                    (zlib.compress(json.dumps(row,separators=(',',':')).encode(),1),rowid))
 

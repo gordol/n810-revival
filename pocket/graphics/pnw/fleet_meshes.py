@@ -39,7 +39,7 @@ def upload_visible(ctx,poses,loaded,jobs,submit,player=None):
         break
     if len(jobs)>=2:return
     for kind in chain((player,),(pose[0] for pose in poses)):
-        spec=MODELS.get(kind)
+        spec=MODELS.get(22 if kind==79 else kind)
         if spec is None:continue
         slot,name=spec
         if slot in loaded or slot in jobs:continue

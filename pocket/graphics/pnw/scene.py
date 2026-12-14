@@ -940,6 +940,7 @@ class RainierView:
         self.landing_sound=False
         from pnw.traffic import Traffic
         self.asset_pool=None
+        self.dispatch=None
         self.person_jobs={}
         self.vehicle_jobs={}
         self.traffic=Traffic(self.submit_asset)
@@ -994,6 +995,7 @@ class RainierView:
         self.bluff_target=None
         self.tent=self.story=False
         self.weather=0
+        self.auto_weather=False
         self.time_mode=0
         self.train_trip=None
         self.golf=None
@@ -2506,6 +2508,9 @@ class RainierView:
         self.career.household.trail=self.career.circle.last=None
         self.path_search=None
         self.path_steps=[]
+        if self.dispatch:
+            self.dispatch.close()
+            self.dispatch=None
         if self.asset_pool:
             self.asset_pool.shutdown(wait=False,cancel_futures=True)
             self.asset_pool=None
@@ -3093,6 +3098,8 @@ class RainierView:
                     if walker:stops.append((walker[1],walker[3],stop[2],None,stop[4]))
             signals.extend(stops)
         signals.extend(meters)
+        if self.dispatch and self.traffic.curb:
+            self.traffic.curb.begin(self.dispatch.work,age)
         cars=self.traffic.update(x,z,age,radius,self.road,lane_height,stationary,pedestrian,signals,self.walk_height(x,z) if self.road else None,
                                  (12.,17.5,2.,(12.+age/30.)%24.)[self.time_mode],self.traffic_bridges,walls,scenery_path=path)
         return cars,lane_height,poses,vehicle_decks,wheel_owners,crossing_walkers
@@ -3622,6 +3629,9 @@ class RainierView:
                 self.gait.advance(camera[0]-self.camera[0],camera[1]-self.camera[1],camera[2],elapsed,camera[3])
             if not self.notebook:self.career.tick(elapsed)
             self.camera=camera;self.age=age;self.pixel_dirty=True
+            if self.auto_weather:
+                from pnw.weather import front
+                self.weather=front(self.season,age)
             if self.hoops and not self.notebook:self.hoops.update(self,max(0.,elapsed))
             if not self.notebook and not arriving:self.career.circle.update(self,elapsed)
             if not self.notebook and self.career.mission and elapsed>0:
@@ -4343,6 +4353,16 @@ class RainierView:
             headlights(self.road.actor_kind,x,ground(x,z),z,angle,grade,
                        .48*self.road.steer/(1.+abs(self.road.speed)*.075),self.road.beam_setting)
         vehicle_decks={}
+        # Only the detailed street view requests optional civic activity.
+        civic=(sound_region and self.neighborhood and not deep and (self.road or self.on_city_foot())
+               and self.quality.high and self.quality.render_step(self.lighting_quality)<2)
+        if civic and self.dispatch is None:
+            from pnw.civic_life import Dispatch,CurbService
+            self.dispatch=Dispatch()
+            self.traffic.curb=CurbService()
+        elif not civic and self.dispatch:
+            self.dispatch.close()
+            self.dispatch=self.traffic.curb=None
         disabled_wrecks=set()
         crossing_walkers=[]
         actor_limit=96
@@ -4405,6 +4425,11 @@ class RainierView:
                     if turn==2:lamps+=16
                     if (self.age+index*.17)% .78<.39:lamps+=12 if turn==2 else 4 if turn<0 else 8 if turn>0 else 0
                     kind=vehicle_type(index)
+                    curb=self.traffic.curb
+                    if curb and index in curb.fleet and distance<75:
+                        lamps|=curb.fleet[index]<<14
+                        if index in curb.handoff and abs(speed)<.6:
+                            poses.extend(curb.actors(index,px,pz,angle,pedestrian_ground))
                     if (car_lights and distance<145 and len(headlamps)<32 and
                         self.traffic_bridges.shares_light(viewer_deck,deck,x,z,px,pz)):
                         sn,cs=math.sin(angle),math.cos(angle)
@@ -4421,6 +4446,8 @@ class RainierView:
         rail_gain=air_gain=air_pitch=0.
         local_walk=sound_region and self.on_city_foot() and not (deep or self.travel_job)
         street=self.street
+        from pnw import block_power
+        street.offline=getattr(self,'ai_outage',False) and block_power.dark(self,x,z)
         company=(self.career.circle.guest is not None and not (self.party or choosing or self.radio_ride)
                  and (local_walk or not self.regional))
         if local_walk or company:
@@ -4446,6 +4473,9 @@ class RainierView:
                 from pnw import timetables
                 reserved.extend(timetables.actors(x,z,pedestrian_ground))
                 if altitude<120:
+                    if civic:
+                        from pnw.civic_life import outdoors
+                        reserved.extend(outdoors(self,x,z,pedestrian_ground))
                     from pnw.neighborhood_visits import actors as visitors
                     if self.golf and math.dist((x,z),self.golf.origin)<145:
                         bx,bz,lift=self.golf.position(self.age)
@@ -4515,14 +4545,18 @@ class RainierView:
             if self.neighborhood and self.neighborhood.room:
                 room=self.neighborhood.room
                 worker=neighbors.actor(self,pedestrian_ground,room) if local_walk else None
-                if room.form=='hospital':
+                bay=room.service_bay
+                if bay:
+                    from pnw.repair_bay import actors as service_bay
+                    reserved.extend(service_bay(room,self.age,pedestrian_ground,worker or room.walker(self.age,pedestrian_ground),7<=neighbors.hour(self)<19))
+                elif room.form=='hospital':
                     from pnw.emergency_room import actors
                     reserved.extend(actors(self,room,pedestrian_ground,worker))
                 elif room.sales_floor:
                     from pnw.shop_floor import employees
                     reserved.extend(employees(room,neighbors.hour(self),pedestrian_ground,worker))
                 else:reserved.append(worker or room.walker(self.age,pedestrian_ground))
-                if local_walk and room.form!='hospital':
+                if local_walk and not bay and room.form!='hospital':
                     from pnw.shop_floor import visits
                     clock=self.age-street.delays.get(room,0.)
                     shoppers=visits(self,room,clock,pedestrian_ground) if room.sales_floor else (room.customer(clock,pedestrian_ground),)
@@ -5287,7 +5321,7 @@ class RainierView:
                 if not self.road and (mission or not room):
                     _,u,v=order
                     if math.hypot(u-camera_x,v-camera_z)<55:
-                        height=1. if mission and (mission.house or mission.route) else 2.4
+                        height=1. if mission and not scouting and (mission.house or mission.route) else 2.4
                         marker=project_subject(*viewport,1.,('door',u,self.walk_height(u,v)-origin.y+height,v,1.))
                         if marker and .04<marker[0]<.96 and .04<marker[1]<.95:
                             bx,by=marker[0]*(w-2),marker[1]*(h-3)

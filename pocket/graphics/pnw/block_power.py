@@ -2,7 +2,8 @@
 import math
 
 
-def trip(view,x,z):
+def trip(view,x,z,*,ai=False):
+    view.ai_outage=ai
     view.outage=(x,z,view.age+120.)
 
 

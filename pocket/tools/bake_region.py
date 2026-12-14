@@ -16,14 +16,31 @@ from bake_parking import Parking
 from bake_housing import AreaMask, ResidentialAreas, classify_workplaces, postal_tags, attach_numbers
 from bake_walkways import sidewalk_quads,row_trees
 
-def place_type(props):
+# A facility can occupy an ordinary industrial building. Keep the surveyed
+# structure, workplace and customer-facing tenant as distinct attributes.
+def facility_type(props):
+    for key in ('telecom','industrial','building:use','building'):
+        value=props.get(key)
+        if value in ('data_center','data_centre','datacenter','datacentre'):
+            return key+'='+value
+    if props.get('telecom') in ('exchange','central_office'):return 'telecom='+props['telecom']
+    if props.get('power')=='plant':return 'power=plant'
+    return ''
+
+
+def place_type(props,facility=None):
     if props.get('amenity')=='fuel':return 'amenity=fuel'
     if props.get('highway')=='services':return 'highway=services'
     if props.get('sport')=='climbing' and props.get('leisure') in ('fitness_centre','sports_centre'):
         return 'sport=climbing'
-    for key in ('shop','amenity','tourism','office','craft','leisure','public_transport'):
+    if facility is None:facility=facility_type(props)
+    for key in ('shop','amenity','tourism'):
+        if props.get(key):return key+'='+str(props[key])
+    if facility:return facility
+    for key in ('office','craft','leisure','public_transport'):
         if props.get(key):
             return key+'='+str(props[key])
+    if props.get('healthcare'):return 'healthcare='+props['healthcare']
     primary=(props.get('categories') or {}).get('primary','')
     return 'category='+primary if primary else ''
 
@@ -171,9 +188,14 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                     if props.get('natural')=='tree_row':
                         for x,z in row_trees(points):
                             store(x,z,'tree',[x,z,'',props.get('leaf_type',''),props.get('leaf_cycle','')])
-                category=place_type(props)
+                facility=facility_type(props)
+                category=place_type(props,facility)
                 if category or layer=='place':
                     label=name or props.get('brand') or ''
+                    if not label and category.startswith('healthcare='):
+                        label=category.partition('=')[2].replace('_',' ').title()
+                    if not label and facility and category==facility:
+                        label=facility.partition('=')[2].replace('_',' ').title()
                     if not label and props.get('shop') not in (None,'yes','vacant'):
                         label=props['shop'].replace('_',' ').title()
                     if not label and category in ('amenity=fuel','highway=services'):
@@ -221,7 +243,9 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                         use=props.get('building:use') or props.get('building') or props.get('class') or ''
                         tags={key:props[source] for key,source in (('wall_color','building:colour'),
                               ('roof_color','roof:colour'),('roof','roof:shape'),('wall_material','building:material'),
-                              ('roof_material','roof:material'),('year','start_date')) if props.get(source)}
+                              ('roof_material','roof:material'),('year','start_date'),
+                              ('levels','building:levels'),('roof_levels','roof:levels'),
+                              ('roof_direction','roof:direction')) if props.get(source)}
                         try:
                             clearance=float(props.get('min_height') or float(props.get('building:min_level',0))*3.15)
                             if not clearance and int(props.get('layer',0))>0:clearance=5.
@@ -232,8 +256,15 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                         elif props.get('shop'):
                             tags['use']='retail'
                         if surveyed and tags.get('use')=='retail':tags['survey_height']=True
-                        if use in ('warehouse','industrial','manufacture','hangar'):
+                        if facility:tags['facility']=facility
+                        if use in ('warehouse','industrial','manufacture','factory','hangar'):
+                            if use=='warehouse':tags['workplace']='warehouse'
+                            if use in ('manufacture','factory'):tags['workplace']='factory'
                             tags['use']='industrial'
+                        structure=props.get('building')
+                        if structure and structure!='yes' and (structure!=tags.get('use') or props.get('building:use')):
+                            tags['structure']=structure
+                        if use in ('barn','farm_auxiliary'):tags['workplace']='farm'
                         if use in ('house','detached','bungalow','semidetached_house','terrace','cabin'):
                             tags.update(home=use,year=props.get('start_date',''))
                         basement=props.get('basement')

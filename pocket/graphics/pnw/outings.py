@@ -2,7 +2,7 @@
 from array import array
 from dataclasses import dataclass
 from functools import lru_cache
-from pnw.weather import SEASONS,WEATHER,TIMES
+from pnw.weather import SEASONS,TIMES,weather_name,cycle_weather
 from pnw.units import mph, feet, road_distance
 import math
 from collections import deque
@@ -1326,7 +1326,7 @@ class PauseMenu:
         quality=getattr(self.view,'lighting_quality','Auto')
         if context:quality=context.preferences.get('lighting-quality',quality)
         sky=('Sandbox','Time of day: '+TIMES[getattr(self.view,'time_mode',0)],
-             'Scene lighting: '+quality,'Weather: '+WEATHER[getattr(self.view,'weather',0)],
+             'Scene lighting: '+quality,'Weather: '+weather_name(self.view),
              'Season: '+SEASONS[getattr(self.view,'season',0)])
         if getattr(self.view,'scanner',None) and (self.view.road or self.view.on_city_foot()):
             sky=('Scanner','Jobs',*(('Missions','Career','Pocket') if self.office else ()),*sky)
@@ -1593,7 +1593,7 @@ class PauseMenu:
         elif label.startswith('Time of day:'):
             self.view.time_mode=(getattr(self.view,'time_mode',0)+direction)%len(TIMES)
         elif label.startswith('Weather:'):
-            self.view.weather=(self.view.weather+direction)%len(WEATHER)
+            cycle_weather(self.view,direction)
         elif label.startswith('Season:'):
             self.view.season=(self.view.season+direction)%len(SEASONS)
         elif label=='Next page':self.guide_page=(self.guide_page+1)%3

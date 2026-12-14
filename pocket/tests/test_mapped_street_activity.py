@@ -129,6 +129,39 @@ class StreetActivityTests(unittest.TestCase):
             self.assertEqual(trips[0][1],((12,10),(30,10),(32,15)))
             self.assertEqual(trips[0][3][:4],(12.,10.,12,'food'))
 
+    def test_facility_and_structure_are_independent(self):
+        feature={'geometry':{'type':'Polygon','coordinates':[square(-122,47,.0005,.0003)]},
+                 'properties':{'building':'industrial','building:use':'warehouse','office':'it',
+                               'telecom':'data_center','building:levels':'2'}}
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'map.sqlite'
+            build([BytesIO(json.dumps(feature).encode())],path)
+            with sqlite3.connect(path) as db:
+                rows={k:json.loads(zlib.decompress(blob)) for k,blob in db.execute('SELECT model,data FROM features')}
+        self.assertEqual(rows['place'][3],'telecom=data_center')
+        info=rows['building'][5]
+        self.assertEqual(info['facility'],rows['place'][3])
+        self.assertEqual(info['structure'],'industrial')
+        self.assertEqual(info['workplace'],'warehouse')
+        self.assertEqual(info['levels'],'2')
+        self.assertNotIn('inferred',info)
+
+    def test_inventory_counts_overlaps_without_exporting_labels(self):
+        from io import StringIO
+        from osm_inventory import inventory,write,write_keys,write_attributes
+        counts,attrs,keys=inventory(['n1 v1 Tbuilding=industrial,telecom=data_center,name=Test x0 y0',
+                                     'w1 v1 Tbuilding=industrial,roof:shape=flat Nn1'])
+        self.assertEqual(keys['building'],2)
+        self.assertEqual(counts['telecom','data_center'],1)
+        self.assertEqual(attrs['building','industrial']['roof:shape'],1)
+        out=StringIO()
+        write_keys(out,keys)
+        write_attributes(out,counts,attrs)
+        self.assertIn("building,industrial,2,roof:shape,1",out.getvalue())
+        write(out,counts,attrs)
+        self.assertNotIn('Test',out.getvalue())
+        self.assertIn('roof:shape,1,no',out.getvalue())
+
     def test_baker_preserves_industrial_use_and_surveyed_colors(self):
         feature={'geometry':{'type':'Polygon','coordinates':[square(-122,47,.0005,.0003)]},
                  'properties':{'building':'yes','building:use':'warehouse','building:colour':'#804010','roof:colour':'white'}}
@@ -138,6 +171,7 @@ class StreetActivityTests(unittest.TestCase):
             with sqlite3.connect(path) as db:
                 row=json.loads(zlib.decompress(db.execute("SELECT data FROM features WHERE model='building'").fetchone()[0]))
         tags=row[5];self.assertEqual(tags['use'],'industrial')
+        self.assertEqual(tags['workplace'],'warehouse')
         faces=[]
         building_shell('building',7,0,0,square(0,0,14,7)[:-1],lambda x,z:0,
                        lambda pts,tone,mat:faces.append((tone,mat)),tags)

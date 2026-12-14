@@ -36,10 +36,10 @@ def furnish(e,ground,face,blocked,lanes,parking,reserved,*,coarse=False):
         a,b=lamp(.78,-.37,1.97),lamp(1.14,-.37,1.97)
         quad(a,b,lamp(1.14,0,1.97),lamp(.78,0,1.97),(.73,.67,.55),.293)
         quad(a,b,lamp(1.14,-.37,1.63),lamp(.78,-.37,1.63),(.73,.67,.55),.293)
+    walk=[]
     if end>start+.45:
         count=math.ceil((end-start)/(3. if coarse else (.98,.48,.63)[style]))
         step=(end-start)/count
-        walk=[]
         for i in range(count):
             a=-start-i*step
             b=a-step
@@ -112,6 +112,8 @@ def furnish(e,ground,face,blocked,lanes,parking,reserved,*,coarse=False):
             x,z=e.point(u,-1.32)
             parking['surface',round(x*10),round(z*10)]=(x,z,math.atan2(-e.nz,e.nx),'bike')
             reserve(u,-1.32,-1.32,1.05)
+    if len(walk)>=2:return walk[0][:2],walk[-1][:2]
+    return ()
 
 
 def shelter(e,u,base,face,closed,coarse):

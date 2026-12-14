@@ -47,6 +47,19 @@ def offers(v,room):
         yield ServiceShift(room,base_code,'Shift lead',base_steps,number,2)
 
 
+def fixture(room,place,side,steps):
+    i={'left':-1,'right':1,'till':0,'display':side,'other':-side,
+       'ledger':0 if 'wrap' in steps else 1,'table':side}[place]
+    point=room.point(i*(room.width-1.27),1.83) if place=='table' else room.point(i*(room.width-.67),2.90)
+    return i,point
+
+
+def stations(room,identity):
+    roles=[steps for _,_,places,steps in ROLES if room.kind in places]
+    steps=roles[identity%len(roles)]
+    return [fixture(room,ACTIONS[key][0],1 if identity%2 else -1,steps)[1] for key in steps]
+
+
 class ServiceShift(Round):
     def __init__(self,room,code,name,steps,number,rank):
         from pnw.shop_counter import menu_for
@@ -56,12 +69,9 @@ class ServiceShift(Round):
         if menu:item=menu[number%len(menu)][0]
         elif room.kind=='clothing':item=('tee','sweater','shirt')[number%3]
         else:item='order'
-        fixtures={'left':-1,'right':1,'till':0,'display':side,'other':-side,
-                  'ledger':0 if 'wrap' in steps else 1,'table':side}
         stops=[]
         def add(place,action):
-            i=fixtures[place]
-            point=room.point(i*(room.width-1.27),1.83) if place=='table' else room.point(i*(room.width-.67),2.90)
+            i,point=fixture(room,place,side,steps)
             stops.append(Stop(room,action,point,station=i))
         if rank==2:add('till','Open till')
         self.delivery=self.clear=None

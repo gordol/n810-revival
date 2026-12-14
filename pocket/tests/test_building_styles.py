@@ -205,7 +205,7 @@ class BuildingStyleTests(unittest.TestCase):
             build([stream],db)
             with sqlite3.connect(db) as con:
                 tags=[json.loads(zlib.decompress(b))[5] for b, in con.execute("select data from features where model='building'")]
-        self.assertIn({'use':'industrial'},tags)
+        self.assertIn({'use':'industrial','inferred':'landuse'},tags)
         self.assertIn({'use':'school','year':'1908','roof_material':'metal','roof':'hipped','wall_material':'stone'},tags)
 
     def test_shop_poi_by_shared_wall_gets_an_exposed_door(self):

@@ -86,6 +86,7 @@ class StreetLife:
     def __init__(self):
         self.bank=None
         self.loading=None
+        self.offline=False
         self.narrator=None
         self.target=self.partner=None
         self.companion=None
@@ -308,7 +309,7 @@ class StreetLife:
             else:labels.append(self.job_label())
         if self.narrator and not self.persona:
             labels.extend(('Your name?','Project?','Workday?'))
-        if self.narrator and self.dialogue.binary:
+        if self.narrator and not self.offline and self.dialogue.binary:
             if self.persona:
                 labels.insert(0,'Next trip?')
                 if self.companion and self.companion[2]:labels.insert(0,'Remember?')
@@ -410,7 +411,7 @@ class StreetLife:
             answer=self.choose(label)
             if answer:
                 topic,reply=answer
-                if (self.narrator and topic in ('project','workday','weather','plans','story','more','neighborhood','change','together','next_trip')
+                if (self.narrator and not self.offline and topic in ('project','workday','weather','plans','story','more','neighborhood','change','together','next_trip')
                         and not getattr(reply,'report',None)):
                     purpose=self.partner[1]
                     if topic=='next_trip' and view:
@@ -458,7 +459,7 @@ class StreetLife:
         line=next((t for t in topics if t not in self.recent),None)
         if line:
             answer=line+'_reply'
-            if self.narrator and self.dialogue.binary:
+            if self.narrator and not self.offline and self.dialogue.binary:
                 other=self.who(friend)
                 job=self.dialogue.ask(other,line,weather,self.night,self.activity.get(friend,('walk',))[0],
                                       self.memory.people.get(other),'',code=self.memory.professions.get(other))

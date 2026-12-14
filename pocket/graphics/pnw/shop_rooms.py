@@ -23,6 +23,7 @@ class Room:
     form: str = ''
     depth: float = 4.2
     level: float|None = field(default=None,compare=False)
+    category: str = field(default="",compare=False)
 
     @property
     def sales_floor(self):
@@ -67,7 +68,14 @@ class Room:
         if .56<=abs(u)<=2.52 and 1.03<=d<=2.78:
             return (0 if u<0 else 2)+int(abs(u)>1.52)
 
+    @property
+    def service_bay(self):
+        return self.form=='bay'
+
     def aisle_clearance(self,x,z):
+        if self.service_bay:
+            from pnw.repair_bay import clearance
+            return clearance(self,*self.local(x,z))
         if self.sales_floor:
             from pnw.shop_floor import clearance
             return clearance(self,x,z)
@@ -225,6 +233,10 @@ class Room:
             else:face((a,b,c,a,c,d),color,material)
         def wall(l,r,b,t,d,color):
             panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
+        if self.service_bay:
+            from pnw.repair_bay import render
+            render(self,panel)
+            return
         seed=round(self.x)*31+round(self.z)*71
         plaster=((.75,.71,.61),(.61,.68,.64),(.72,.64,.55),(.64,.68,.71))[seed%4]
         # Use the home shader's metric texture coordinates, keeping the
@@ -292,12 +304,12 @@ class Room:
             box(0,3.68,1.05,.38,.27,.09,slate)
             box(0,3.71,1.14,.31,.08,.21,slate)
             wall(-.13,.13,1.17,1.33,3.66,(.52,.77,.68))
-        if self.kind=='office':
+        if self.kind in ('office','farm','factory'):
             wall(-w,w,1.06,3.24,4.17,(.22,.29,.30))
             for i in range(int(w*4)):
                 a=-w+i*.5
                 wall(a,a+.04,1.06,3.24,4.15,(.52,.34,.22))
-            lettering('RECEPTION',-w+.24,2.42,4.09,.36,panel,(.98,.86,.62),board_width=2*w-.48)
+            lettering({'farm':'HARVEST','factory':'PRODUCTION'}.get(self.kind,'RECEPTION'),-w+.24,2.42,4.09,.36,panel,(.98,.86,.62),board_width=2*w-.48)
             for s in (-1,1):
                 x=s*w*.44
                 wall(x-.11,x+.11,1.06,1.38,3.8,(.39,.43,.41))
@@ -565,7 +577,7 @@ class Room:
     def walker(self,age,ground,outside=False):
         from pnw.market_life import stroll
         index=int(outside)
-        if not outside and self.kind in ('warehouse','post_office','laundry','cleaners'):
+        if not outside:
             from pnw.work_shifts import worker
             from pnw.market_life import shopper
             pose=worker(self,age,ground,shopper(self.name,index))
