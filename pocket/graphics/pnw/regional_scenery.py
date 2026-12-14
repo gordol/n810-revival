@@ -1256,7 +1256,29 @@ class Neighborhood:
             tile=planting.get((math.floor(px/512),math.floor(pz/512)))
             return mapped_tree_shape(row,habitats.at(tile,px,pz)[0] if tile else 0)
         from pnw.storefronts import Frontages
-        frontages=Frontages(lambda u,v:inside_building(path,revision,u,v))
+        frontages=Frontages(lambda u,v:inside_building(path,revision,u,v),path)
+        lots=[]
+        if not airborne:
+            # Draw whole mapped lots under the individual stall markings. Keep
+            # the work bounded in city centres and prefer the closest surfaces.
+            for tx,tz in nearby:
+                for model,blob in self.db.execute("SELECT model,data FROM features WHERE tx=? AND tz=? AND model IN ('entrance','parking_lot')",(tx,tz)):
+                    data=json.loads(zlib.decompress(blob))
+                    if model=='entrance':
+                        frontages.entrances.append((data[0]/10,data[1]/10))
+                        continue
+                    xs,zs=zip(*data[0])
+                    distance=math.hypot(max(0,min(xs)/10-x,x-max(xs)/10),max(0,min(zs)/10-z,z-max(zs)/10))
+                    if distance<260:lots.append((distance,data))
+            cap=min(detail_limit,vertex_count()+7200)
+            for _,rings in sorted(lots,key=lambda item:item[0]):
+                if vertex_count()>=cap:break
+                for strip in carriageways.lot_strips(rings):
+                    if vertex_count()>=cap:break
+                    for polygon in pavement_faces(strip,field,patches):
+                        verts=[(u,ground(u,v)+.021,v) for u,v in polygon]
+                        for j in range(1,len(verts)-1):
+                            face((verts[0],verts[j],verts[j+1]),(.24,.25,.25),.249)
         storefront_vertices=0
         frontage_cells=set()
         roadside_sites=set()
@@ -1431,15 +1453,16 @@ class Neighborhood:
             if occupies_arcade(points,arcade_origin()):continue
             authored=authored_building(height,ring,cx,cz)
             doors=None
+            retail=False
             if metadata and metadata[0].get('use')=='roof' and roof:
                 from pnw.roadside_places import canopy
                 station=min((site for site in roadside_sites if site[3]=='amenity=fuel'
                              and math.hypot(site[0]-px,site[1]-pz)<18),
                             key=lambda site:math.hypot(site[0]-px,site[1]-pz),default=None)
-                canopy(points,roof_faces(points),ground,face,height,station)
+                pumps,delivery=canopy(points,roof_faces(points),ground,face,height,station,self.lamps)
                 if station:
                     from pnw.shop_rooms import Room
-                    self.counters.append(Room(station[2],'fuel',px,pz,0,1,2,(),0,brand=station[4]))
+                    self.counters.append(Room(station[2],'fuel',px,pz,0,1,2,(),0,brand=station[4],pumps=pumps,delivery=delivery))
                     roadside_sites.discard(station)
                 continue
             tags=overhead_tags(row,path,revision)
@@ -1459,14 +1482,28 @@ class Neighborhood:
                 # A courtyard suppresses the solid roof cap. Street rooms
                 # have their own ceiling and fit against the outer wall.
                 doors=[] if not airborne and not authored and height>3.4 else None
-                frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
-                               doors,room,airborne,metadata[0].get("use") if metadata else None)
-                if doors and vertex_count()<=246000:
+                retail=frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
+                               doors,room,airborne,metadata[0].get("use") if metadata else None,height)
+                self.lamps.extend(frontages.lamps)
+                frontages.lamps.clear()
+                # Only the occupied building pays for shelf stock and staff fixtures.
+                allowance=46000 if room and room in (doors or ()) and room.sales_floor else 0
+                if doors and vertex_count()<=246000+allowance:
                     self.doors.extend(doors)
+                    for door in doors:
+                        if door.kind=='bank':
+                            from pnw.block_power import cabinet
+                            from pnw.street_jobs import mayhem_mode
+                            if mayhem_mode():cabinet(door,ground,face)
                     if room in doors:
                         self.room=next(d for d in doors if d==room)
                         self.lamps.append(room.lamp(ground))
-                if vertex_count()>246000:del mesh[start:]
+                        if room.level is not None:
+                            for side in (-.55,.55):
+                                for d in (2.5,room.depth-2.):
+                                    u,v=room.point(side*room.width,d)
+                                    self.lamps.append((u,room.floor(ground,u,v)+3.12,v,-3.12))
+                if vertex_count()>246000+allowance:del mesh[start:]
                 storefront_vertices+=(len(mesh)-start)//7
                 if authored:continue
             tags=metadata[0] if metadata else {}
@@ -1491,6 +1528,9 @@ class Neighborhood:
                 warehouse(points,roof_faces(points) if roof else (),ground,face,height,form_seed,tags,
                           not airborne and math.hypot(px-x,pz-z)<400,depot=depot,opened=bool(depot and self.room==depot))
                 continue
+            # Older packs use a two-storey default for every unknown roof.
+            if retail and tags.get('use')=='retail' and height==7.5 and not tags.get('survey_height') and max(r-l,t-b)<35:
+                height=4.45
             top=ground(px,pz)+height
             if kind=='garage':
                 # Open ground floor with support columns around the perimeter.
@@ -1529,6 +1569,10 @@ class Neighborhood:
                 building_styles.skyline(points,top,height,form_seed,face)
             grade=building_styles.facade_grade(points,ground)
             courses=building_styles.COURSES.get(style,())
+            # Low retail sheds have display glass at street level. Keep upper
+            # floor windows on mixed-use, historic and taller buildings.
+            shed=retail and style in ('plain','retail') and tags.get('use')=='retail' and height<=8 and not form
+            if shed: courses=((.08,.28,(.23,.25,.24)),(.46,.59,(.51,.49,.44)))
             if height>28 and not courses:
                 courses=((.18,.82,(.18,.24,.26)),(1.05,1.45,(.59,.62,.60)))
             if airborne or math.hypot(px-x,pz-z)>220 or vertex_count()+24*len(points)>detail_limit:
@@ -1542,6 +1586,8 @@ class Neighborhood:
                             vs=[(u,ground(u,v)+.122,v) for u,v in polygon]
                             for i in range(1,len(vs)-1):face((vs[0],vs[i],vs[i+1]),(.67,.65,.60),.260)
                 material=building_styles.wall_material(tags,style,height,a,b,style_seed)
+                if shed and tags.get('wall_material') not in ('glass','metal','wood','timber'):
+                    material=building_styles.CLADDING.get(tags.get('wall_material'),building_styles.PANELS)
                 if self.room and doors and self.room in doors and self.room.edge==(a,b):
                     length=math.dist(a,b)
                     t=self.room.along
@@ -1605,6 +1651,55 @@ class Neighborhood:
                 f=max(0.,min(1.,((px-ax)*dx+(pz-az)*dz)/l2))
                 if math.hypot(px-ax-f*dx,pz-az-f*dz)<radius+w:return True
             return False
+        from pnw.roadside_places import venue
+        occupied_sites=[]
+        # Keep a small reserve for the nearest interactive forecourts even
+        # when a dense block has exhausted the ordinary facade budget.
+        venue_limit=detail_limit if airborne else min(246000,max(detail_limit,vertex_count())+5400)
+        for px,pz,name,category,brand in sorted(roadside_sites,key=lambda site:(math.hypot(site[0]-x,site[1]-z),site)):
+            if any(math.hypot(px-u,pz-v)<10.4 for u,v in occupied_sites):continue
+            if vertex_count()+3200>venue_limit:break
+            radius=5.2
+            if blocked(px,pz,radius):continue
+            square=carriageways.rectangle(px-radius,pz,2*radius,0.,radius)
+            if any(carriageways.overlaps(square,poly) for poly in carriageways.footprints(square,path)):continue
+            pumps,delivery=venue(px,pz,name,category,brand,ground,face,self.lamps) or ((),None)
+            from pnw.shop_rooms import Room
+            from pnw.storefronts import style
+            self.counters.append(Room(name,style(category),px,pz,0,1,2,(),0,brand=brand,pumps=pumps,delivery=delivery))
+            occupied_sites.append((px,pz))
+        if not airborne:
+            from pnw.retail import apron
+            def mapped_lot(p):
+                u,v=p[0]*10,p[1]*10
+                for _,rings in lots:
+                    if sum((b>v)!=(d>v) and u<a+(c-a)*(v-b)/(d-b)
+                           for ring in rings for (a,b),(c,d) in zip(ring,ring[1:]))%2:return True
+                return False
+            plans=[(*row,None) for row in frontages.aprons]
+            for station in self.counters:
+                if not station.delivery:continue
+                nx,nz=station.delivery[0]-station.x,station.delivery[1]-station.z
+                span=math.hypot(nx,nz)
+                if span<.1:continue
+                for side in (1,-1):
+                    plans.append(((station.x,station.z),(side*nx/span,side*nz/span),15,15,station))
+            cap=vertex_count()+7200
+            signs={}
+            for center,normal,width,reach,fuel in sorted(plans,key=lambda row:math.dist(row[0],(x,z))):
+                if vertex_count()+1000>cap or math.dist(center,(x,z))>200:break
+                if not fuel and mapped_lot((center[0]+normal[0]*6,center[1]+normal[1]*6)):continue
+                # A canopy roof is in the footprint index but has no walls.
+                def occupied(u,v):
+                    if fuel and any(l<=u<=r and b<=v<=t and l<=center[0]<=r and b<=center[1]<=t
+                                    for l,r,b,t,_ in nearby_outlines(path,revision,math.floor(u/64),math.floor(v/64))):
+                        return False
+                    return frontages.occupied(u,v)
+                corner=apron(center,normal,width,reach,ground,face,path,occupied,wet,self.parking,fuel=fuel)
+                if fuel and corner and (fuel not in signs or corner<signs[fuel]):signs[fuel]=corner
+            from pnw.roadside_places import price_board
+            for site,(_,position,normal) in signs.items():
+                price_board(position,normal,site.brand or site.name,ground,face)
         if self.entries:
             from pnw import postal,frontage
             distance=lambda e:math.hypot(x-e.x,z-e.z)
@@ -1673,23 +1768,6 @@ class Neighborhood:
             from pnw.street_furniture import flight_yard
             for tx,tz in cells:flight_yard(tx,tz,ground,face)
         from pnw.park_wildlife import habitat_sites
-        from pnw.roadside_places import venue
-        occupied_sites=[]
-        # Keep a small reserve for the nearest interactive forecourts even
-        # when a dense block has exhausted the ordinary facade budget.
-        venue_limit=detail_limit if airborne else min(246000,max(detail_limit,vertex_count())+5400)
-        for px,pz,name,category,brand in sorted(roadside_sites,key=lambda site:(math.hypot(site[0]-x,site[1]-z),site)):
-            if any(math.hypot(px-u,pz-v)<10.4 for u,v in occupied_sites):continue
-            if vertex_count()+1800>venue_limit:break
-            radius=5.2
-            if blocked(px,pz,radius):continue
-            square=carriageways.rectangle(px-radius,pz,2*radius,0.,radius)
-            if any(carriageways.overlaps(square,poly) for poly in carriageways.footprints(square,path)):continue
-            venue(px,pz,name,category,brand,ground,face)
-            from pnw.shop_rooms import Room
-            from pnw.storefronts import style
-            self.counters.append(Room(name,style(category),px,pz,0,1,2,(),0,brand=brand))
-            occupied_sites.append((px,pz))
         from pnw.roadside_places import farm_detail
         for px,pz,kind in farm_sites:
             if vertex_count()+1700>detail_limit:break

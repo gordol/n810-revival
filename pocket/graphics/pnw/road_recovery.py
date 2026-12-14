@@ -1,4 +1,5 @@
 """Clear obstructions on the mapped road where the vehicle stopped."""
+from dataclasses import dataclass
 import math
 
 from pnw.seattle_places import service_frontage
@@ -22,6 +23,62 @@ def stage_test_car(truck, bridges, now):
     return car
 
 
+def waiting_behind(car,length,y,traffic):
+    return any(0<(car.x-b.x)*math.sin(b.heading)+(car.z-b.z)*math.cos(b.heading)<length+14
+               and abs((car.x-b.x)*math.cos(b.heading)-(car.z-b.z)*math.sin(b.heading))<2.
+               and abs(b.elevation-y)<2. and math.hypot(b.vx,b.vz)<.6 for b in traffic)
+
+
+@dataclass
+class ParkingWatch:
+    start: float
+    last: float
+    confirmed: bool=False
+
+    @property
+    def deadline(self):
+        return self.start+(45. if self.confirmed else 90.)
+
+
+def blocking_lane(car,body,traffic,now,height):
+    """Require sustained obstruction. A parked car's age alone proves nothing."""
+    from pnw.traffic import vehicle_type
+    watch=getattr(car,'parking_watch',None)
+    if watch and 0<=now-watch.last<1.:return False
+    # Reuse the previous traffic step's collision footprint. In particular,
+    # proximity to a road centreline doesn't make a curbside space a lane.
+    pose=body.x,body.z,body.heading,body.radius,body.length
+    directions={direction for direction,_,_,_,_,sx,sz,h,deck in traffic.parked_projections.get(pose,())
+                if abs(height(sx,sz,h,deck)-body.elevation)<2.}
+    drivers=(other for key,other in traffic.bodies.items() if key[0] in directions)
+    if not directions or not waiting_behind(car,body.length,body.elevation,drivers):
+        car.parking_watch=None
+        return False
+    # Don't count time away from the simulated neighborhood or before
+    # the last pickup. A passing police car can confirm a driver's report.
+    if not watch or now-watch.last>3. or now<watch.last or watch.start<car.parked_at:
+        watch=car.parking_watch=ParkingWatch(now,now)
+    watch.last=now
+    if not watch.confirmed:
+        watch.confirmed=any(direction in directions and abs(b.elevation-body.elevation)<2.
+                            and math.hypot(b.x-body.x,b.z-body.z)<22. and vehicle_type(direction+n)==9
+                            for (direction,lane,n),b in traffic.bodies.items())
+    return now>=watch.deadline
+
+
+def parking_label(car,now):
+    if getattr(car,'tow_job',None) or getattr(car,'needs_tow',False):return 'Tow dispatched'
+    if getattr(car,'recovery',None):return 'Moving to curb'
+    if getattr(car,'recovered',False):return 'Moved to shoulder'
+    if car.disabled:return 'Disabled · tow requested'
+    watch=getattr(car,'parking_watch',None)
+    if watch and 0<=now-watch.last<=3.:
+        left=math.ceil(watch.deadline-now)
+        report='Police notice' if watch.confirmed else 'Blocking traffic'
+        return f'{report} · move within {max(0,left)}s'
+    return 'Parked' if getattr(car,'garage_slot',None) is not None else 'Parked · no tow pending'
+
+
 def clear_lane(car,length,now,dt,ground,traffic,walls,*,elevation=None):
     bridges=getattr(car,'bridge_roads',None)
     if getattr(car,'garage_slot',None) is not None:return None
@@ -31,9 +88,7 @@ def clear_lane(car,length,now,dt,ground,traffic,walls,*,elevation=None):
         sn,cs=math.sin(car.heading),math.cos(car.heading)
         # Require a stopped driver facing this obstruction on the same level.
         y=ground(car.x,car.z) if elevation is None else elevation
-        if not any(0<(car.x-b.x)*math.sin(b.heading)+(car.z-b.z)*math.cos(b.heading)<length+14
-                   and abs((car.x-b.x)*math.cos(b.heading)-(car.z-b.z)*math.sin(b.heading))<2.
-                   and abs(b.elevation-y)<2. and math.hypot(b.vx,b.vz)<.6 for b in traffic):return None
+        if not waiting_behind(car,length,y,traffic):return None
         if bridges and bridges.deck is not None:
             car.needs_tow=True
             return None
@@ -56,7 +111,7 @@ def clear_lane(car,length,now,dt,ground,traffic,walls,*,elevation=None):
     dx,dz=goal[0]-car.x,goal[1]-car.z
     remaining=math.hypot(dx,dz)
     if remaining<.15:
-        car.recovery=None
+        car.recovery=car.parking_watch=None
         car.parked_at=now
         return None
     fraction=min(1.,dt*2.2/remaining)

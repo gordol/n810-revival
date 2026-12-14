@@ -55,6 +55,25 @@ def offers(v,rooms,homes):
     from pnw.block_jobs import Round,Stop
     from pnw import neighbors
     here=v.camera[:2]
+    from pnw.shop_floor import customers
+    for room in rooms:
+        if getattr(room,'form','')=='grocery':
+            cars=customers(v,room)
+            if not cars:continue
+            _,slot,car=cars[-1]
+            u,d=room.local(car.x,car.z)
+            stops=[Stop(room,'Pick apples',room.point(-.85,4.55)),
+                   Stop(room,'Pick milk',room.point(.85,4.55)),
+                   Stop(room,'Bag order',room.point(0,.94)),
+                   Stop(room,'Curbside pickup',room.point(u,d+2.7),path=True,slot=slot)]
+            yield Round('Grocery pickup',stops,12,employer=room)
+        if room.kind=='warehouse':
+            site=min((e for e in getattr(v.neighborhood,'counters',()) if getattr(e,'delivery',None)),
+                     key=lambda e:math.dist(e.delivery,(room.x,room.z)),default=None)
+            if site:
+                yield Round('Fuel delivery',[Stop(room,'Collect manifest',room.point(0,2.9)),
+                      Stop(room,'Load delivery truck',room.point(0,-1),outside=True),
+                      Stop(site,'Deliver fuel',site.delivery)],75,employer=room)
     for job in SHIFTS:
         room=min((d for d in rooms if d.kind in job.places and d.width>=2.1),
                  key=lambda d:(math.dist(here,(d.x,d.z)),d.x,d.z),default=None)

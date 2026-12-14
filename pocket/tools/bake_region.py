@@ -116,10 +116,21 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                     if 'number' in address:
                         db.execute('INSERT INTO postal VALUES(?,?,?,?,?,?)',
                                    (x//320,z//320,x,z,address['number'],address.get('street','')))
+                if (kind=='Point' and props.get('entrance') in ('main','yes','shop')
+                        and props.get('access','yes') in ('yes','customers','permissive') and str(props.get('level',0))=='0'):
+                    x,z=project(*coords[:2])
+                    store(x,z,'entrance',[x,z])
                 parking.observe(props,kind,coords,project)
                 name=props.get('name') or (props.get('names') or {}).get('primary','')
                 if kind in ('Polygon','MultiPolygon'):
                     for polygon in coords if kind=='MultiPolygon' else [coords]:
+                        if (props.get('amenity')=='parking' and props.get('parking','surface')=='surface'
+                                and not props.get('building') and str(props.get('level',0))==str(props.get('layer',0))=='0'
+                                and props.get('surface','asphalt') in ('asphalt','concrete','paved','paving_stones')
+                                and polygon and 4<=len(polygon[0]) and sum(map(len,polygon))<=256):
+                            rings=[[project(*pt[:2]) for pt in ring] for ring in polygon]
+                            xs,zs=zip(*rings[0])
+                            store((min(xs)+max(xs))//2,(min(zs)+max(zs))//2,'parking_lot',rings)
                         cover=props.get('landuse')
                         species=props.get('animal_keeping') or props.get('animal','')
                         farm={'chicken':'chickens','chickens':'chickens','cattle':'cattle','sheep':'sheep'}.get(species)
@@ -195,7 +206,8 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                 elif kind in ('MultiPolygon','Polygon') and (layer=='building' or 'building' in props or props.get('subtype')=='building' or 'num_floors' in props or props.get('parking')=='multi-storey'):
                     try:height=float(props.get('height') or float(props.get('building:levels') or props.get('num_floors') or 0)*3.15)
                     except (TypeError,ValueError):height=0
-                    if not 1<height<500:height=4.8 if props.get('building')=='roof' else 7.5
+                    surveyed=1<height<500
+                    if not surveyed:height=4.8 if props.get('building')=='roof' else 7.5
                     for polygon in coords if kind=='MultiPolygon' else [coords]:
                         ring=[project(*p[:2]) for p in polygon[0][:-1]]
                         if len(ring)<3:continue
@@ -219,6 +231,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                             tags['use']=use
                         elif props.get('shop'):
                             tags['use']='retail'
+                        if surveyed and tags.get('use')=='retail':tags['survey_height']=True
                         if use in ('warehouse','industrial','manufacture','hangar'):
                             tags['use']='industrial'
                         if use in ('house','detached','bungalow','semidetached_house','terrace','cabin'):

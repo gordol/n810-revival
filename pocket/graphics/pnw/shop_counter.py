@@ -202,8 +202,12 @@ class CounterMenu(HikeMenu):
             v.career.save(v)
         elif self.job and label==self.job.label:
             from pnw.street_jobs import LightBoard
-            self.board=LightBoard(self.job)
-            return True
+            from pnw.block_power import dark
+            if self.job.blackout and not dark(v,self.job.x,self.job.z):
+                message='Blackout required · find the gold panel outside'
+            else:
+                self.board=LightBoard(self.job)
+                return True
         elif label in self.items:
             meal,price=self.items[label]
             if v.wallet<price:message='Insufficient funds'

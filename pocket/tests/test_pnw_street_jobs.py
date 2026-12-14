@@ -111,6 +111,19 @@ class Contracts(unittest.TestCase):
         car.advance_patrol(12.)
         self.assertEqual(car.pursuit,'Clear')
 
+    def test_local_outage_expires_and_only_unlocks_nearby_job(self):
+        from pnw import block_power
+        v=self.view
+        job=jobs.callout(Room('Town bank','bank',402,0,1,0,2,(),2))
+        block_power.trip(v,0.,0.)
+        self.assertIn('blackout',job.finish(v))
+        block_power.trip(v,402.,0.)
+        self.assertTrue(block_power.dark(v,402.,0.))
+        job.finish(v)
+        self.assertIn(job,v.completed_work)
+        v.age=120.
+        self.assertFalse(block_power.dark(v,402.,0.))
+
     def test_counter_challenge(self):
         v=self.view
         v.road=None

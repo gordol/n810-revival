@@ -15,6 +15,7 @@ class Stop:
     station:int|None=None
     outside:bool=False
     path:bool=False
+    slot:tuple|None=None
 
     def destination(self):
         e=self.site
@@ -30,6 +31,9 @@ class Stop:
         if self.outside:
             return not neighbors.inside(v) and not v.shop_counter() and math.dist((x,z),self.point)<40
         if math.dist((x,z),self.point)>(.65 if self.station is not None else .8 if 'locker' in self.action else 1.45):return False
+        if self.slot and not any(getattr(c,'garage_slot',None)==self.slot and
+                math.hypot(c.x-x,c.z-z)<4.3 for c in v.parked_cars):return False
+        if getattr(e,'delivery',None)==self.point:return e in v.neighborhood.counters
         if self.path:return not neighbors.inside(v) and not v.shop_counter()
         if not isinstance(e,Entry):
             return v.neighborhood.room==e and e.contains(x,z)
@@ -63,6 +67,7 @@ class Round:
         # Only a vehicle the player has already parked can carry a manifest.
         x,z=v.camera[:2]
         return next((c for c in v.parked_cars if hasattr(c,'parked_at')
+                     and (self.name!='Fuel delivery' or c.actor_kind in (11,12,17))
                      and c.kind not in ('bicycle','scooter','motorcycle')
                      and math.hypot(c.x-x,c.z-z)<3.6 and not getattr(c,'needs_tow',False)
                      and abs(v.parked_level(c)-v.walk_height(x,z))<1.5),None)

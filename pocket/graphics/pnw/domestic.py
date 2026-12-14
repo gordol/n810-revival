@@ -20,6 +20,7 @@ AISLES={
     **decor.AISLES,
 }
 GROCERY=tuple(AISLES)[:4]
+CAPACITY={'Cart':12,'Basket':6,'Hands':2}
 GOODS=dict(item for name,items in AISLES.items() if name not in decor.AISLES for item in items)
 GOODS.update(decor.STOCK)
 INDEX={name:i for i,name in enumerate(GOODS)}
@@ -46,6 +47,7 @@ class Household:
     def __init__(self,record=None):
         self.stock=bytearray(len(GOODS))
         self.basket=[]
+        self.carrier='Cart'
         self.store=self.trail=None
         self.walking=False
         self.meal=self.order=self.pet=-1
@@ -71,6 +73,7 @@ class Household:
         if key!=self.store:
             self.basket.clear()
             self.store=key
+            self.carrier='Cart'
 
     def count(self,name):
         return self.stock[INDEX[name]]
@@ -80,7 +83,7 @@ class Household:
 
     def checkout(self,view):
         amount=self.total()
-        if not amount:return 'Cart is empty'
+        if not amount:return 'Nothing to pay for'
         if view.wallet<amount:return 'Insufficient funds · remove an item'
         if any(self.count(p)+self.basket.count(p)>99 for p in self.basket):return 'Storage full'
         for name in self.basket:self.stock[INDEX[name]]+=1
@@ -158,9 +161,12 @@ class Household:
         if self.store:
             self.visit(room if room and room.contains(x,z) and not view.upper_room else None)
             if self.store and room.kind in ('market','fuel','travel_center'):
-                a,b=room.constrain(x+.92*math.sin(yaw),z+.92*math.cos(yaw))
+                reach=.92 if self.carrier=='Cart' else .34
+                side=.31 if self.carrier=='Basket' else 0.
+                a,b=room.constrain(x+reach*math.sin(yaw)+side*math.cos(yaw),z+reach*math.cos(yaw)-side*math.sin(yaw))
                 a,b=room.aisle_clearance(a,b)
-                yield 70,a,ground(a,b)+.025,b,math.degrees(yaw),0.,len(self.basket)
+                if self.carrier!='Hands' or self.basket:
+                    yield 70,a,room.floor(ground,a,b)+.025,b,math.degrees(yaw),float(tuple(CAPACITY).index(self.carrier)),len(self.basket)
         if view.edit_tile and (self.servings or self.served or self.pet>=0):
             home=world_edits.closest(view.edit_tile.lots,x,z,('lot',),24)
             if home and home.stage==6:
@@ -287,7 +293,7 @@ class LifeMenu(HikeMenu):
         elif self.page in AISLES:
             for name,price in AISLES[self.page]:
                 mark='* ' if (job and name in job.items or h.order>=0 and name in RECIPES[h.order][1]) else '  '
-                yield f'{mark}{name:<16} ${price:<4} Pack {h.count(name)}   Cart {h.basket.count(name)}','add',name
+                yield f'{mark}{name:<16} ${price:<4} Pack {h.count(name)}   {h.carrier} {h.basket.count(name)}','add',name
         elif self.page=='Cart':
             for name in dict.fromkeys(h.basket):
                 yield f'Remove one   {name}  x{h.basket.count(name)}','remove',name
@@ -382,8 +388,10 @@ class LifeMenu(HikeMenu):
             elif kind=='garden':yield 'Home & garden','page','Home & garden'
             else:yield 'Pet supplies','page','Pet supplies'
             if kind not in ('shelter','pet'):yield 'Outdoor supplies','page','Outdoor supplies'
-            yield f'Cart {len(h.basket)}/12 · Review & pay ${h.total()}','page','Cart'
-            if kind in ('market','fuel','travel_center'):yield 'Push cart · E to shop again','push',None
+            yield f'{h.carrier} {len(h.basket)}/{CAPACITY[h.carrier]} · Review & pay ${h.total()}','page','Cart'
+            if kind in ('market','fuel','travel_center'):
+                for carrier,label in (('Cart','Push cart'),('Basket','Take basket'),('Hands','Carry by hand')):
+                    yield f'{label} · {CAPACITY[carrier]} items','push',carrier
         elif self.visit:
             v,e=self.view,self.visit
             if e.floors>1 and e.local(*v.camera[:2])[1]<1.55:
@@ -532,7 +540,11 @@ class LifeMenu(HikeMenu):
             self.page='Surfaces'
         elif action=='page':self.page=value
         elif action=='push':
-            v.photo_hint='Walk up to a shelf · E to pick · pay at Counter'
+            if len(h.basket)>CAPACITY[value]:
+                self.note=f'Remove {len(h.basket)-CAPACITY[value]} items first'
+                return True
+            h.carrier=value
+            v.photo_hint=value+' · E at shelf to pick items · pay at Counter'
             v.hint_until=v.age+5
             return False
         elif action=='radio':
@@ -563,10 +575,13 @@ class LifeMenu(HikeMenu):
             self.note=invite(v,self.visit,value)
             return bool(self.note)
         elif action=='add':
-            if len(h.basket)<12:h.basket.append(value)
-            else:self.note='Cart full · check out first'
+            if len(h.basket)<CAPACITY[h.carrier]:h.basket.append(value)
+            else:self.note=h.carrier+' full · review or switch carrier'
         elif action=='remove':h.basket.remove(value)
         elif action=='pay':
+            if self.room and self.room.sales_floor and self.room.register(v) in (None,'Lane closed'):
+                self.note='Take items to an open checkout by the entrance'
+                return
             self.note=h.checkout(v)
             if not h.basket:self.page=''
         elif action=='fire':self.note=world_edits.build(v,'campfire')
@@ -651,7 +666,7 @@ class LifeMenu(HikeMenu):
             hint=f'{decor.ROOM_NAMES[self.area]} · {surface} · {label}'
         if self.page=='Finishes' and self.view.career.open_mode:hint='Open mode · changes are free'
         if self.page=='Furnish':hint='Buy at a home store · face the placement spot'
-        if self.page in AISLES:hint=f'Add to cart   {len(h.basket)}/12   ${h.total()}    * Supper list'
+        if self.page in AISLES:hint=f'{h.carrier}   {len(h.basket)}/{CAPACITY[h.carrier]}   ${h.total()}    * Supper list'
         ink.label(2,top+2.1,(self.note or hint)[:w-2],0xFFD181)
         self.boxes=[]
         for i,label in enumerate(rows[1:],1):

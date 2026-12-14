@@ -2027,6 +2027,9 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    glUseProgram(0);
   }else if(kind==74){
    practice_hoop(pose,p[6],day);
+  }else if(kind==76){
+   /* Small two-sided open/closed light below the checkout number. */
+   market_panel(0,0,0,.48f,.05f,.06f,pose?.13f:.94f,pose?.91f:.13f,.12f);
   }else if(kind==75){
    practice_ball(s,p,eye_x,eye_y,eye_z,day,sun_angle,weather);
   }else if(kind==73){
@@ -2071,6 +2074,20 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
      for(int k=-1;k<=1;k++)market_body(u+.062f*k,.102f,0,.027f,.024f,.041f,.89f,.27f,.17f);
     }
    }
+  }else if(kind==70 && pose>=1.f){
+   /* Smaller carry modes use the same unpaid load as the cart. */
+   if(pose<2.f){
+    market_panel(0,.59f,0,.145f,.025f,.206f,.10f,.27f,.24f);
+    for(int i=-1;i<=1;i+=2){
+     market_panel(i*.14f,.59f,0,.012f,.16f,.21f,.09f,.42f,.32f);
+     market_panel(0,.59f,i*.20f,.14f,.16f,.012f,.09f,.42f,.32f);
+     market_panel(i*.14f,.74f,0,.01f,.135f,.012f,.12f,.16f,.19f);
+    }
+    market_panel(0,.86f,0,.15f,.016f,.015f,.12f,.16f,.19f);
+    for(int j=0;j<6 && j<(int)p[6];j++)
+     market_panel((j%2-.5f)*.127f,.62f,(j/2-1)*.12f,.055f,.16f+.023f*(j%3),.054f,.88f,.36f+.17f*(j%3),.19f);
+   }else for(int i=0;i<2 && i<(int)p[6];i++)
+    market_panel(i?-.25f:.25f,.82f,0,.058f,.16f,.062f,.79f,.57f,.26f);
   }else if(kind==70){
    /* Narrow grocery cart with an open basket and a visible growing load. */
    for(int i=-1;i<=1;i+=2){

@@ -17,6 +17,65 @@ from pnw.storefronts import Frontages
 
 
 class BusinessTests(unittest.TestCase):
+    def test_supermarket_side_door_and_inferred_pair(self):
+        footprint=[(0,0),(60,0),(60,25),(0,25)]
+        shops=Frontages()
+        shops.add(30,1,'Market','shop=supermarket')
+        def doors():
+            rooms=[]
+            shops.draw(footprint,lambda *_:0.,lambda *_:None,True,rooms,use='retail')
+            return rooms
+        left,right=doors()
+        self.assertLess(left.x,right.x)
+        self.assertTrue(left.sales_floor and right.sales_floor)
+        self.assertEqual(left.depth,11.)
+        self.assertEqual(len(shops.lamps),6)
+        shops.entrances.extend([(0.,10.),(0.,10.2),(61.,12.)])
+        side,=doors()
+        self.assertEqual(side.x,0.)
+        self.assertIn(side.z,(10.,10.2))
+
+    def test_lot_preserves_islands_and_service_roads(self):
+        from pnw import carriageways,retail
+        rings=[[(0,0),(100,0),(100,100),(0,100),(0,0)],
+               [(20,20),(20,60),(60,60),(60,20),(20,20)]]
+        area=sum(abs(sum(x*v-z*u for (x,z),(u,v) in zip(p,p[1:]+p[:1])))/2
+                 for p in carriageways.lot_strips(rings))
+        self.assertAlmostEqual(area,84.)
+        service=carriageways.rectangle(-40,6,80,0,2.4)
+        street=carriageways.rectangle(-40,32,80,0,4.)
+        faces=[]
+        parked={}
+        with patch.object(carriageways,'footprints',return_value=[street,service]):
+            retail.apron((0,0),(0,1),24,48,lambda *_:0.,lambda vs,*_:faces.extend(vs),
+                         None,lambda *_:False,set(),parked)
+        self.assertEqual(max(z for x,y,z in faces),28.)
+        self.assertTrue(parked)
+        self.assertTrue(all(8.4<z<28 for x,z,*_ in parked.values()))
+        self.assertFalse(any(3.6<z<8.4 for x,y,z in faces))
+
+    def test_rotated_canopy_ignores_extra_collinear_nodes_and_lights_both_rows(self):
+        from pnw.roadside_places import canopy,layout
+        pts=[(.8*x-.6*z,.6*x+.8*z) for x,z in ((0,0),(16,0),(22,0),(22,12),(9,12),(0,12))]
+        dx,dz,posts,islands,pad=layout(pts)
+        self.assertEqual((len(posts),len(islands)),(4,8))
+        self.assertTrue(all(min(math.dist(c,p) for p in posts)<1. for c in (pts[0],pts[2],pts[3],pts[5])))
+        self.assertAlmostEqual(min(math.dist(p,q) for p in islands for q in islands if p!=q),5.5)
+        self.assertEqual(len(layout(pts[::-1])[3]),8)
+        lights=[]
+        faces=[]
+        station=(0,0,'Shell','amenity=fuel','Shell')
+        pumps,_=canopy(pts,[pts[:3]],lambda *_:2.,lambda vs,c,m:faces.extend(vs) if m==.247 else None,4.8,station,lights)
+        self.assertEqual(len(pumps),len(lights))
+        self.assertTrue(all(h<0 for *_,h in lights))
+        # Each face starts on the viewer’s left, with the two sides mirrored in world space.
+        from pnw.roadside_places import display
+        bars=[]
+        display(0,0,1,0,lambda *_:0.,lambda vs,*_:bars.append(vs))(0,0,.3,1.)
+        self.assertLess(bars[0][0][0],0.)
+        self.assertEqual(bars[0][0][0],-bars[len(bars)//2][0][0])
+
+
     def test_area_keeps_both_building_and_named_destination(self):
         ring=[[-122,47],[-121.999,47],[-121.999,47.001],[-122,47.001],[-122,47]]
         feature={'geometry':{'type':'Polygon','coordinates':[ring]},

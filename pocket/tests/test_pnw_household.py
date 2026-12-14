@@ -346,6 +346,96 @@ class HomeTests(unittest.TestCase):
         self.assertFalse(list(self.h.actors(v,0,0,0,flat)))
         self.assertEqual(self.h.total(),0)
 
+    def test_dispenser_failure_is_local_and_repairable(self):
+        from pnw import fuel
+        v=self.view
+        v.road=NS(x=3,z=0,bridge_roads=None,fuel_use=True,fuel=.5,speed=0,actor_kind=1)
+        v.neighborhood.counters=[NS(kind='fuel',pumps=((1.,0.),(17.,0.)),x=9,z=0)]
+        with patch.object(v.career,'save'):
+            edits.impact(v,(1.2,0))
+            v.career.edits=edits.decode(edits.encode(v.career.edits))
+            self.assertFalse(fuel.at_pump(v))
+            self.assertIn('out of service',fuel.gauge(v))
+            v.road.x=19
+            self.assertTrue(fuel.at_pump(v))
+            self.assertIn('paid $30',fuel.refuel(v))
+            self.assertEqual(v.road.fuel,1.)
+            v.road=None
+            self.assertIn('repaired',edits.build(v,'rebuild'))
+            self.assertFalse(any(e.kind=='pump' for e in v.career.edits))
+
+    def test_grocery_checkout_shift_and_capacity(self):
+        from dataclasses import replace
+        from pnw.shop_floor import registers,employees,clearance
+        v=self.view
+        v.neighborhood.room=r=replace(self.room,width=7.,depth=11.,form='grocery',level=5.)
+        self.assertEqual(sum(p[0]==0 for p in employees(r,12,flat,None)),2)
+        self.assertEqual(sum(p[0]==0 for p in employees(r,2,flat,None)),1)
+        v.time_mode=2
+        first,second,kiosk,_=registers(r,2)
+        v.camera=(*r.point(second[0],.76),0,0)
+        self.assertEqual(r.register(v),'Lane closed')
+        self.assertTrue(v.change_car())
+        self.assertIn('closed',v.photo_hint)
+        v.camera=(*r.point(.8,4.6),0,0)
+        self.assertTrue(v.change_car())
+        self.assertEqual(v.notebook.page,'Dairy & eggs')
+        self.press('Milk')
+        self.h.basket.extend(('Apple','Tomato'))
+        v.notebook=life.LifeMenu(v,r)
+        self.press('Carry by hand')
+        self.assertEqual(self.h.carrier,'Cart')
+        self.press('Take basket')
+        self.assertEqual(self.h.carrier,'Basket')
+        v.camera=(*r.point(kiosk[0],.78),0,0)
+        self.assertEqual(r.register(v),'Self checkout')
+        self.assertTrue(v.change_car())
+        self.press('Pay $')
+        self.assertEqual((self.h.count('Milk'),self.h.basket),(1,[]))
+        self.assertNotEqual(clearance(r,*r.point(first[0],1.5)),r.point(first[0],1.5))
+
+    def test_admission_follows_transport_to_matching_ward(self):
+        from dataclasses import replace
+        from pnw import emergency_room as er
+        v=self.view
+        room=replace(self.room,kind='health',form='hospital',depth=9.,level=5.)
+        v.neighborhood.room=room
+        contacts=v.foot_contacts
+        key=0,341
+        case=NS(destination=room.name,advance=lambda *_:None,service=lambda *_:([],None,True),
+                x=0,z=0,status='',fatal=False)
+        contacts.incidents[key]=case
+        sim=NS(separate_walker=lambda x,z,y:(x,z))
+        contacts.update([],10,(0,0),flat,[],sim,None)
+        v.age=11.
+        self.assertFalse(contacts.incidents)
+        self.assertEqual(er.patients(v,room),[key])
+        self.assertFalse(er.patients(v,replace(room,name='Elsewhere')))
+        v.camera=(*room.point(-1.5,6.5),0.,0.)
+        self.assertTrue(v.change_car())
+        self.assertIn(key,contacts.visited)
+        v.camera=(*room.point(0,8),0.,0.)
+        self.assertIn('staff only',er.action(v,room))
+        contacts.update([],915,(0,0),flat,[],sim,None)
+        self.assertFalse(contacts.admissions or contacts.visited)
+
+    def test_grocery_pickup_requires_the_customer_car(self):
+        from dataclasses import replace
+        from pnw.work_shifts import offers
+        v=self.view
+        v.neighborhood.room=r=replace(self.room,width=7.,depth=11.,form='grocery',level=5.)
+        self.assertFalse(list(offers(v,[r],[])))
+        slot=('surface',1230,-90)
+        car=NS(x=123,z=-9,garage_slot=slot)
+        v.parked_cars.append(car)
+        v.neighborhood.parking={slot:(123,-9,0,'lot')}
+        route,=offers(v,[r],[])
+        for stop in route.stops:
+            v.camera=(*stop.point,0.,0.)
+            self.assertTrue(stop.ready(v))
+        v.parked_cars.remove(car)
+        self.assertFalse(route.stops[-1].ready(v))
+
     def test_gallery_stairs_and_lift(self):
         from dataclasses import replace
         v=self.view

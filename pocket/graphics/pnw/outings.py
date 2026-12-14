@@ -1309,11 +1309,11 @@ class PauseMenu:
             if road.has_car_camera:
                 pilot=(('Disengage autopilot' if road.autopilot else 'Engage autopilot'),) if road.shop_route and not road.assist else ()
                 rate=(f'Simulation speed · {road.simulation_rate:g}×',) if pilot else ()
-                from pnw.fuel import EXCLUDED,at_pump
+                from pnw.fuel import EXCLUDED,PRICE,at_pump
                 from pnw.street_jobs import mayhem_mode
                 style=('Driving style · '+('Aggressive' if road.aggressive else 'Normal'),) if mayhem_mode() else ()
                 fuel=() if road.actor_kind in EXCLUDED else ('Fuel use · '+('On' if road.fuel_use else 'Off'),)
-                if fuel and road.fuel_use and at_pump(self.view):fuel+=('Refuel · $4/gal',)
+                if fuel and road.fuel_use and at_pump(self.view):fuel+=(f'Refuel · ${PRICE}/gal',)
                 return (*rate,*pilot,'Autopilot speed · '+('Vehicle max' if road.autopilot_max else 'Route speed'),
                         *style,*fuel,'Beam spread: '+BEAM_PATTERNS[road.beam_setting],'Resume','Back')
             return ('Resume','Back')

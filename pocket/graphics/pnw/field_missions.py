@@ -279,7 +279,11 @@ class Mission:
             if self.name=='Blackout':self.down.add(target)
             self.stage+=1
             self.hold=0.
-            if self.stage==3:return self.finish(v,True)
+            if self.stage==3:
+                if self.name=='Blackout':
+                    from pnw.block_power import trip
+                    trip(v,*target)
+                return self.finish(v,True)
             if self.name=='Blackout':self.target=(f'Lamp {self.stage+1}/3',*self.lamps[self.stage])
             else:self.target=(f'Relay {self.stage+1}/3',*self.point(self.station()))
 

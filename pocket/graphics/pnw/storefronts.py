@@ -47,7 +47,11 @@ def style(category):
 
 
 class Frontages:
-    def __init__(self,occupied=None):
+    def __init__(self,occupied=None,path=None):
+        self.path=path
+        self.entrances=[]
+        self.aprons=[]
+        self.lamps=[]
         self.cells=defaultdict(list)
         self.occupied=occupied
 
@@ -57,21 +61,27 @@ class Frontages:
     def add(self,x,z,name,category,cuisine='',brand=''):
         kind=style(category)
         if not kind:return
+        # Service and shelving behavior stays shared. Keep the survey subtype
+        # separately so a corner shop doesn't acquire a supermarket entrance.
+        subtype=category.partition('=')[2]
+        form={'supermarket':'grocery','grocery_store':'grocery','grocery':'grocery',
+              'convenience':'corner','garden_centre':'garden','florist':'flowers',
+              'fuel':'corner','services':'corner','hospital':'hospital'}.get(subtype,'')
         tenants=self.cells[math.floor(x/64),math.floor(z/64)]
         for i,(u,v,label,*_) in enumerate(tenants):
             if label==name and math.hypot(u-x,v-z)<2:
-                if category.startswith('motor='):tenants[i]=(x,z,name,kind,cuisine,brand)
+                if category.startswith('motor='):tenants[i]=(x,z,name,kind,cuisine,brand,form)
                 return
-        tenants.append((x,z,name,kind,cuisine,brand))
+        tenants.append((x,z,name,kind,cuisine,brand,form))
 
-    def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False,use=None):
+    def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False,use=None,height=0):
         walls=list(zip(points,points[1:]+points[:1]))
         xs,zs=zip(*points)
         direction=1 if sum(a*d-c*b for (a,b),(c,d) in walls)>0 else -1
         tenants=defaultdict(set)
         for i in range(math.floor(min(xs)/64),math.floor(max(xs)/64)+1):
             for j in range(math.floor(min(zs)/64),math.floor(max(zs)/64)+1):
-                for x,z,name,kind,cuisine,brand in self.cells.get((i,j),()):
+                for x,z,name,kind,cuisine,brand,form in self.cells.get((i,j),()):
                     if not sum((a[1]>z)!=(b[1]>z) and x<a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1])
                                for a,b in walls)%2:continue
                     choices=[]
@@ -81,13 +91,35 @@ class Frontages:
                         dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
                         t=max(0.,min(length,(x-a[0])*dx+(z-a[1])*dz))
                         choices.append((math.hypot(x-a[0]-t*dx,z-a[1]-t*dz),a,b,t))
+                    # Survey nodes can also lie on a side wall.
+                    mapped=[]
+                    if form=='grocery' and use=='retail':
+                        for u,v in self.entrances:
+                            for _,a,b,_ in choices:
+                                length=math.dist(a,b)
+                                dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+                                t=(u-a[0])*dx+(v-a[1])*dz
+                                if 2<=t<=length-2 and abs((u-a[0])*dz-(v-a[1])*dx)<.35:
+                                    if self.accessible(u,v,direction*dz,-direction*dx):
+                                        mapped.append((a,b,t))
+                                    break
+                    if mapped:
+                        accepted=[]
+                        for a,b,t in sorted(mapped):
+                            f=t/math.dist(a,b)
+                            door=(a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]))
+                            if any(math.dist(door,other)<10 for other in accepted):continue
+                            tenants[a,b].add((t,name,kind,cuisine,brand,form,True))
+                            accepted.append(door)
+                            if len(accepted)==3:break
+                        continue
                     for _,a,b,t in sorted(choices):
                         length=math.dist(a,b)
                         dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
                         margin=min(4.8,length*.46)
                         center=max(margin,min(t,length-margin))
                         if self.accessible(a[0]+dx*center,a[1]+dz*center,direction*dz,-direction*dx):
-                            tenants[a,b].add((t,name,kind,cuisine,brand))
+                            tenants[a,b].add((t,name,kind,cuisine,brand,form,False))
                             break
         # Only infer a public lobby when the survey has no named tenant.
         if not tenants and doors is not None and use in ('commercial','office','retail','warehouse'):
@@ -102,19 +134,27 @@ class Frontages:
                 if not self.accessible(x,z,nx,nz):continue
                 probe=Room(name,kind,x,z,nx,nz,min(4.8,length*.46),(a,b),length/2)
                 if probe.fits(points):
-                    tenants[a,b].add((length/2,name,kind,'',''))
+                    tenants[a,b].add((length/2,name,kind,'','','',False))
                     break
+        specialized=False
         for (a,b),shops in tenants.items():
             length=math.dist(a,b)
             dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
             # Screen-right as seen from the street.
             ux,uz=direction*dx,direction*dz
             nx,nz=direction*dz,-direction*dx
-            for index,(t,name,kind,cuisine,brand) in enumerate(sorted(shops)):
-                span=length/len(shops)
+            rows=sorted(shops)
+            if len(rows)==1 and length>=34 and rows[0][5]=='grocery' and not rows[0][6]:
+                # A wide, otherwise unmarked frontage has two customer bays.
+                pair=[(length*f,*rows[0][1:]) for f in (.26,.74)]
+                if all(self.accessible(a[0]+dx*t,a[1]+dz*t,nx,nz) for t,*_ in pair):rows=pair
+            for index,(t,name,kind,cuisine,brand,form,mapped) in enumerate(rows):
+                span=length/len(rows)
                 width=min(7.2 if kind in ('market','hardware') else 4.8,span*.46)
+                if mapped:
+                    width=min(width,t-.1,length-t-.1,*(abs(t-other[0])*.48 for other in rows if other[0]!=t))
+                else:t=max(span*index+width,min(t,span*(index+1)-width))
                 if width<1.35:continue
-                t=max(span*index+width,min(t,span*(index+1)-width))
                 x,z=a[0]+dx*t,a[1]+dz*t
                 door_level=ground(x,z)
                 def panel(vertices,color,material=0.):
@@ -123,15 +163,45 @@ class Frontages:
                         u,v=x+ux*offset,z+uz*offset
                         pts.append((u+nx*depth,door_level+h,v+nz*depth))
                     face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),color,material)
+                special=form and form!='hospital' and width>=2.1
+                opened=False
                 if doors is not None and width>=1.65 and kind!='worship' and self.accessible(x,z,nx,nz):
                     from pnw.shop_rooms import Room
                     room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine,brand)
+                    if form in ('corner','grocery','hospital') and width>=3.65:
+                        from dataclasses import replace
+                        for depth in ((11.,9.,7.) if form in ('grocery','hospital') else (8.,7.)):
+                            if room.fits(points,depth):
+                                # A single level slab above the highest terrain sample.
+                                level=max(ground(*room.point(width*i/4,depth*j/6))
+                                          for i in range(-4,5) for j in range(7))+.12
+                                room=replace(room,form=form,depth=depth,level=level)
+                                break
                     if room.fits(points):
                         doors.append(room)
                         if room==active:
-                            room.render(ground,face)
-                            continue
+                            room.render(ground,face,sign=not special)
+                            if not special:continue
+                            opened=True
+                if special:
+                    from pnw.retail import storefront,approach
+                    specialized=True
+                    storefront(form,name,brand,width,panel,detail and not airborne,opened,
+                               height if use=='retail' and height<=8 else 0)
+                    depth=1.7 if form=='grocery' else .74
+                    for i in (-1,0,1):
+                        u=i*width*.64
+                        self.lamps.append((x-nz*u+nx*depth,door_level+2.42,z+nx*u+nz*depth,-2.52))
+                    if not airborne and self.path and use in ('retail',None,'commercial','yes'):
+                        half=min(length/2,42.) if form=='grocery' else min(t,length-t,12.)
+                        center=((a[0]+b[0])/2,(a[1]+b[1])/2) if form=='grocery' else (x,z)
+                        plan=(center,(nx,nz),half,60 if form=='grocery' else 18)
+                        if plan not in self.aprons:self.aprons.append(plan)
+                    if detail and not airborne and self.path:
+                        approach(x,z,nx,nz,width,ground,face,self.path)
+                    continue
                 shopfront(kind,name,width,panel,detail,airborne,brand)
+        return specialized
 
 
 # Authored fascia and canopy paint. Sign lettering comes from the mapped name.

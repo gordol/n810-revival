@@ -1021,6 +1021,7 @@ class RainierView:
         self.pixel_jobs=self.pixel_frames=0
         self.pool=self.job=self.world=self.camera=None
         self.age=0.
+        self.outage=None
         self.world_time_offset=0.
         self.trip_traffic=None
         self.trip_backlog=None
@@ -1074,6 +1075,7 @@ class RainierView:
         if self.glider and self.outing=='helicopter':labels=('Exit',*labels[1:])
         if self.road:labels=('Exit','Stop' if self.road.cruise or self.road.autopilot else 'Go','Explore','Pause','View (0)')
         if self.on_city_foot():
+            from pnw import block_power
             label='Action'
             climb=self.climb_target()
             rental=self.near_rental()
@@ -1088,7 +1090,13 @@ class RainierView:
             elif self.camp_site(3.6):label='Camp'
             elif self.near_helicopter():label='Board helicopter'
             elif climb:label=climb[2]
-            elif self.shop_counter():label=self.shelf_department() or 'Counter'
+            elif block_power.nearby(self):label='Power relay'
+            elif self.shop_counter():
+                shop=self.shop_counter()
+                if shop.form=='hospital':
+                    from pnw.emergency_room import action
+                    label=action(self,shop)
+                else:label=self.shelf_department() or shop.register(self) or 'Counter'
             elif rental:label='Rent bike' if rental.kind=='bicycle' else 'Rent scooter'
             elif self.street.target:label='Talk'
             if self.street.partner:label='Leave'
@@ -1483,6 +1491,18 @@ class RainierView:
             if m and m.route and m.route.work(m,self):
                 self.pixel_dirty=True
                 return True
+            from pnw import block_power
+            relay=block_power.nearby(self)
+            if relay:
+                if block_power.dark(self,relay.x,relay.z):
+                    self.outage=None
+                    self.photo_hint='Power restored'
+                else:
+                    block_power.trip(self,relay.x,relay.z)
+                    self.photo_hint='Local blackout · 120 s'
+                self.hint_until=self.age+4
+                self.pixel_dirty=True
+                return True
             box=block_jobs.near_box(self)
             if box:
                 from pnw.domestic import LifeMenu
@@ -1518,10 +1538,21 @@ class RainierView:
         if not self.road and self.on_city_foot() and self.shop_counter():
             from pnw.shop_counter import CounterMenu
             department=self.shelf_department()
-            if department:
+            shop=self.shop_counter()
+            if shop.form=='hospital':
+                from pnw.emergency_room import action
+                self.photo_hint=action(self,shop,True)
+                self.hint_until=self.age+4
+                self.pixel_dirty=True
+                return True
+            lane=shop.register(self)
+            if lane=='Lane closed':
+                self.photo_hint='Lane closed · use another checkout'
+                self.hint_until=self.age+3
+            elif department or (lane and self.career.household.basket):
                 from pnw.domestic import LifeMenu
                 self.notebook=LifeMenu(self,self.shop_counter())
-                self.notebook.page=department
+                self.notebook.page=department or 'Cart'
             else:self.notebook=CounterMenu(self,self.shop_counter())
             self.pixel_dirty=True
             return True
@@ -1560,6 +1591,7 @@ class RainierView:
                 road.recovered=False
                 road.tow_retry=0.
                 road.needs_tow=False
+                road.parking_watch=None
                 road.parked_at=self.age
                 self.parked_cars.append(road)
                 self.patrol_owner=road if road.patrol else None
@@ -2476,6 +2508,7 @@ class RainierView:
         self.hoops=None
         self.porch_motion={}
         self.age=0.
+        self.outage=None
         self.trip_traffic=None
         self.trip_backlog=None
         self.wet_walk_time=0.
@@ -2915,7 +2948,7 @@ class RainierView:
         from pnw.vehicle_impact import Body
         # Traffic and pavement must use the same loaded survey snapshot.
         stationary=list(self.foot_contacts.people.values())
-        from pnw.road_recovery import clear_lane,recover_parked
+        from pnw.road_recovery import blocking_lane,clear_lane,recover_parked
         walls=[w for w in self.wall_layers if w]
         elapsed=traffic_step(age,self.traffic.last,self.road)
         pedestrian=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=self.walk_height(x,z)) if self.on_city_foot() else None
@@ -2939,7 +2972,11 @@ class RainierView:
                                (self.winch.load or self.winch.carrying)):continue
             if not hasattr(parked,'parked_at') or getattr(parked,'recovered',False):continue
             job=getattr(parked,'recovery',None)
-            if parked.damage>.15 or getattr(parked,'needs_tow',False) or getattr(parked,'tow_job',None) or job and age-job[0]>20.:
+            dispatch=parked.disabled or getattr(parked,'needs_tow',False) or getattr(parked,'tow_job',None)
+            if not dispatch and not job:
+                if not blocking_lane(parked,body,self.traffic,age,lane_height):continue
+                dispatch=parked.damage>.15
+            if dispatch or job and age-job[0]>20.:
                 truck=recover_parked(parked,body,self.traffic,age,elapsed,lane_height,
                                      terrain,walls,stationary,observer)
                 if truck and (not deep or truck.deck==viewer_deck):
@@ -4398,11 +4435,20 @@ class RainierView:
             if self.neighborhood and self.neighborhood.room:
                 room=self.neighborhood.room
                 worker=neighbors.actor(self,pedestrian_ground,room) if local_walk else None
-                reserved.append(worker or room.walker(self.age,pedestrian_ground))
-                if local_walk:
-                    customer=room.customer(self.age-street.delays.get(room,0.),pedestrian_ground)
-                    street.activity[customer[6]]=('shop',0,room)
-                    reserved.append(customer)
+                if room.form=='hospital':
+                    from pnw.emergency_room import actors
+                    reserved.extend(actors(self,room,pedestrian_ground,worker))
+                elif room.sales_floor:
+                    from pnw.shop_floor import employees
+                    reserved.extend(employees(room,neighbors.hour(self),pedestrian_ground,worker))
+                else:reserved.append(worker or room.walker(self.age,pedestrian_ground))
+                if local_walk and room.form!='hospital':
+                    from pnw.shop_floor import visits
+                    clock=self.age-street.delays.get(room,0.)
+                    shoppers=visits(self,room,clock,pedestrian_ground) if room.sales_floor else (room.customer(clock,pedestrian_ground),)
+                    for customer in shoppers:
+                        street.activity[customer[6]]=('shop',0,room)
+                        reserved.append(customer)
             parked_here=(car for car in self.parked_cars if not deep or getattr(car.bridge_roads,'deck',None)==viewer_deck)
             for car in sorted(parked_here,key=lambda car:math.hypot(car.x-x,car.z-z))[:PARKED_CAR_LIMIT]:
                 if math.hypot(car.x-x,car.z-z)<350:
@@ -4456,6 +4502,10 @@ class RainierView:
             walker=Body(x,z,yaw,0,0,0,75,.32,.32,elevation=ground(x,z)) if self.on_city_foot() else None
             layers=[w for w in self.wall_layers if w]
             self.foot_contacts.update(poses,self.age,(x,z),pedestrian_ground,layers,self.traffic,walker,wheel_owners)
+            ward=self.neighborhood.room if self.neighborhood else None
+            if ward and ward.form=='hospital':
+                from pnw.emergency_room import visitors
+                poses.extend(visitors(self,ward,pedestrian_ground))
             for slot,joints in enumerate(self.foot_contacts.ragdolls):
                 upload_rig=ctx.lib.pocket_scene_casualty
                 upload_rig.argtypes=[C.c_void_p,C.c_uint,C.POINTER(C.c_float)]
@@ -4875,6 +4925,13 @@ class RainierView:
         fog.argtypes=[C.c_void_p,C.c_float]
         fog.restype=None
         fog(ctx.handle,marine_fog(camera_x,camera_z,eye+origin.y,self.age,self.weather) if sound_region else 0.)
+        from pnw import block_power
+        ox,oz,radius=block_power.zone(self)
+        outage=getattr(ctx.lib,'pocket_scene_outage',None)
+        if outage:
+            outage.argtypes=[C.c_void_p,C.c_float,C.c_float,C.c_float]
+            outage.restype=None
+            outage(ctx.handle,ox-camera_x,oz-camera_z,radius if sound_region else 0.)
         street_lamps=[]
         if sound_region and self.edit_tile and not deep:
             from pnw.world_edits import HEARTH,FIRE_RING,inside,closest
@@ -4894,6 +4951,9 @@ class RainierView:
                 street_lamps.extend((u-origin.x,y-origin.y,v-origin.z,.5))
         elif sound_region and self.neighborhood and not deep and daylight<.64:
             dark=self.career.mission.down if self.career.mission else ()
+            if radius:
+                dark=set(dark)
+                dark.update((u,v) for u,_,v,_ in self.neighborhood.lamps if math.hypot(u-ox,v-oz)<radius)
             from pnw.postal import exterior_lights
             for _,u,y,v,height in exterior_lights(self,x,z,8-len(street_lamps)//4,dark):
                 street_lamps.extend((u-origin.x,y-origin.y,v-origin.z,height))
@@ -5071,6 +5131,16 @@ class RainierView:
                 label=NAMES.get(self.focus_key.split('#')[0],self.focus_key)[:w-4]
                 ink.fill((1,5,len(label)+1,1.2),0x1E352CDB)
                 ink.label(1.5,5,label,0xFFF6DA)
+            elif self.on_city_foot() and not (street.partner or self.lens or self.binoculars):
+                from pnw.road_recovery import parking_label
+                nearby_car=min(((math.hypot(car.x-x,car.z-z),car) for car in self.parked_cars
+                                if abs(car.x-x)<5 and abs(car.z-z)<5 and car.has_car_camera
+                                and abs(self.parked_level(car)-self.walk_height(x,z))<1.5),
+                               key=lambda item:item[0],default=None)
+                if nearby_car and nearby_car[0]<5:
+                    label=parking_label(nearby_car[1],self.age)
+                    ink.fill((.5,5,min(w-2,len(label)+1),1.1),0x122024DA)
+                    ink.label(1,5,label[:w-2],0xFFF6DA)
             if scanning and not (street.partner or self.lens or self.binoculars):
                 radio.draw(ink,w-2,10.6 if self.food_order or self.sale or self.work_order or self.career.target else 7.5)
             if self.sale and (self.road or self.on_city_foot()) and not self.food_order:

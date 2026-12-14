@@ -788,6 +788,54 @@ class TunnelTests(unittest.TestCase):
         clear_lane(van,3.,27.,.1,lambda *_:0.,(driver,),(),elevation=6.)
         self.assertTrue(van.needs_tow)
 
+    def test_parking_requires_a_sustained_same_road_queue(self):
+        from pnw.traffic import Traffic,vehicle_type
+        from pnw.road_recovery import blocking_lane,parking_label
+        traffic=Traffic()
+        car=StreetRide('car')
+        car.x,car.z,car.heading,car.damage,car.parked_at=3.,20.,0.,.4,0.
+        parked=Body(3.,20.,0.,0.,0.,0.,1500.,2.,1.)
+        route=make_route([(0.,0.),(0.,120.)],lane_count=1)
+        direction=10000010
+        def height(*_):return 0.
+        def project(t):
+            with patch('pnw.traffic.traffic_tile',return_value=[(direction,route)]),patch('pnw.traffic.road_cells',return_value={}):
+                traffic.update(0.,0.,t,100,lane_height=height,parked=[parked])
+        def check(t):return blocking_lane(car,parked,traffic,t,height)
+        driver=Body(3.,12.,0.,0.,0.,0.,1500.,2.,1.)
+        civilian=next(n for n in range(50) if vehicle_type(direction+n)!=9)
+        queue={(direction,0,civilian):driver}
+        project(0.)
+        traffic.bodies=queue
+        self.assertFalse(check(3600.))
+        self.assertIn('no tow',parking_label(car,3600.))
+        car.x=parked.x=driver.x=0.
+        project(1.)
+        traffic.bodies=queue
+        driver.elevation=6.
+        self.assertFalse(check(3601.))
+        self.assertIsNone(car.parking_watch)
+        driver.elevation=0.
+        self.assertFalse(check(3602.))
+        self.assertIn('90s',parking_label(car,3602.))
+        self.assertFalse(check(3800.)) # streamed out
+        self.assertIn('90s',parking_label(car,3800.))
+        driver.vz=2.
+        self.assertFalse(check(3801.))
+        self.assertIsNone(car.parking_watch)
+        driver.vz=0.
+        for t in range(90):self.assertFalse(check(3900.+t))
+        self.assertTrue(check(3990.))
+        # An actual passing patrol confirms the report even after it leaves.
+        cop=next(n for n in range(3000) if vehicle_type(direction+n)==9)
+        cruiser=Body(3.,15.,0.,0.,6.,0.,1800.,2.,1.)
+        traffic.bodies[direction,1,cop]=cruiser
+        self.assertFalse(check(4000.))
+        self.assertIn('Police notice',parking_label(car,4000.))
+        del traffic.bodies[direction,1,cop]
+        for t in range(1,45):self.assertFalse(check(4000.+t))
+        self.assertTrue(check(4045.))
+
     def test_damaged_parked_car_remains_available_off_the_lane(self):
         route=make_route([(0,0),(0,100)],lane_count=1,decks={})
         traffic=SimpleNamespace(by_cell={(0,0):[50]},network={50:route},bodies={},wrecks={})

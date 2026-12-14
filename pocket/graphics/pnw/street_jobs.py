@@ -128,14 +128,21 @@ class Callout:
         return 12000 if self.vault else 2000
 
     @property
+    def blackout(self):
+        return self.vault and (round(self.x*10)+round(self.z*10))%3==0
+
+    @property
     def label(self):
-        return f'{self.title}   +${self.pay}'
+        return f'{self.title}   +${self.pay}'+(' · Blackout' if self.blackout else '')
 
     def available(self,view):
         return (not self.vault or mayhem_mode()) and self not in view.completed_work
 
     def finish(self,view):
         if not self.available(view):return 'Job closed'
+        from pnw.block_power import dark
+        if self.blackout and not dark(view,self.x,self.z):return 'Needs blackout · use the exterior relay'
+        if not self.vault and dark(view,self.x,self.z):view.outage=None
         view.completed_work.add(self)
         if view.work_order==self:view.work_order=None
         view.wallet+=self.pay

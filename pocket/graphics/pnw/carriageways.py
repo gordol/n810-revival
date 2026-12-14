@@ -148,3 +148,20 @@ def frontage_pavement(a,b,path):
                 chosen=gap,curb
         if chosen:
             yield from sidewalk(ends+chosen[1][::-1],path)
+
+
+def lot_strips(rings):
+    """Trapezoids between consecutive survey rows. Even/odd cuts leave islands empty."""
+    edges=[(a,b) for ring in rings for a,b in zip(ring,ring[1:]) if a[1]!=b[1]]
+    levels=sorted({p[1] for edge in edges for p in edge})
+    for low,high in zip(levels,levels[1:]):
+        crossings=[]
+        for (x,z),(u,v) in edges:
+            if min(z,v)>low or max(z,v)<high:continue
+            slope=(u-x)/(v-z)
+            left=x+(low-z)*slope
+            right=x+(high-z)*slope
+            crossings.append((left+right,left/10,right/10))
+        crossings.sort()
+        for (_,a,b),(_,c,d) in zip(crossings[::2],crossings[1::2]):
+            yield [(a,low/10),(c,low/10),(d,high/10),(b,high/10)]

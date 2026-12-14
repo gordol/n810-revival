@@ -35,6 +35,8 @@ class FootContacts:
         self.people={}
         self.phases={}
         self.incidents={}
+        self.admissions={}
+        self.visited=set()
         self.status = ''
         self.dodges={}
         self.age=None
@@ -93,6 +95,8 @@ class FootContacts:
     def update(self,poses,age,observer,height,layers,traffic,player,wheel_owners=None):
         if self.age is not None and age<self.age:
             self.incidents.clear()
+            self.admissions.clear()
+            self.visited.clear()
             self.next_warning=0.
             self.reaction=None
         self.dodges={key:dodge for key,dodge in self.dodges.items() if age<=dodge[0]<=age+1.41}
@@ -114,9 +118,13 @@ class FootContacts:
                     if contact(probe,body):
                         self.hit(body,speed,math.atan2(vehicle.vx,vehicle.vz))
                         break
+        for key,(_,until) in tuple(self.admissions.items()):
+            if age>=until:
+                del self.admissions[key]
+                self.visited.discard(key)
         # Remove the authored walking pose while its owner is down or in care.
         seen={(p[0],p[6]) for p in poses if p[0] in (0,1)}
-        poses[:]=[p for p in poses if (p[0],p[6]) not in self.incidents]
+        poses[:]=[p for p in poses if (p[0],p[6]) not in self.incidents and (p[0],p[6]) not in self.admissions]
         nearby={}
         phases={}
         self.age=age
@@ -166,6 +174,10 @@ class FootContacts:
             distance = math.dist((incident.x,incident.z), observer)
             if incident.status and distance < nearest_report:
                 self.status, nearest_report = incident.status, distance
+            if loaded and not responders and not incident.fatal and incident.destination:
+                self.admissions[key]=incident.destination,age+900.
+                del self.incidents[key]
+                continue
             if loaded and not responders and key not in seen:
                 del self.incidents[key]
                 continue

@@ -18,12 +18,31 @@ class Room:
     brand: str = ''
     lounge: float|None = field(default=None,compare=False)
 
+    pumps: tuple = ()
+    delivery: tuple|None = None
+    form: str = ''
+    depth: float = 4.2
+    level: float|None = field(default=None,compare=False)
+
+    @property
+    def sales_floor(self):
+        return self.form in ('corner','grocery') and self.depth>=7
+
+    def local(self,x,z):
+        dx,dz=x-self.x,z-self.z
+        return -self.nz*dx+self.nx*dz,-self.nx*dx-self.nz*dz
+
+    def register(self,view):
+        from pnw.shop_floor import register_at
+        from pnw.neighbors import hour
+        if self.sales_floor and view.camera:return register_at(self,*view.camera[:2],hour(view))
+
     def constrain(self,x,z):
         # Leave standing clearance at the window, walls and bench.
         dx,dz=x-self.x,z-self.z
         u=-self.nz*dx+self.nx*dz
         v=-self.nx*dx-self.nz*dz
-        return self.point(max(.38-self.width,min(self.width-.38,u)),max(.48,min(3.1,v)))
+        return self.point(max(.38-self.width,min(self.width-.38,u)),max(.48,min(self.depth-1.1,v)))
 
     def locker(self):
         if self.kind not in ('market','fuel','travel_center') or self.width<2.1:return
@@ -37,6 +56,9 @@ class Room:
     def shelf(self,x,z):
         # Walk up to the inner or outer face of either numbered gondola.
         if not self.has_aisles() or self.kind=='pet':return
+        if self.sales_floor:
+            from pnw.shop_floor import department
+            return department(self,x,z)
         locker=self.locker()
         if locker and math.dist((x,z),locker)<.56:return
         dx,dz=x-self.x,z-self.z
@@ -46,6 +68,9 @@ class Room:
             return (0 if u<0 else 2)+int(abs(u)>1.52)
 
     def aisle_clearance(self,x,z):
+        if self.sales_floor:
+            from pnw.shop_floor import clearance
+            return clearance(self,x,z)
         if not self.has_aisles():return x,z
         dx,dz=x-self.x,z-self.z
         u=-self.nz*dx+self.nx*dz
@@ -151,7 +176,7 @@ class Room:
     def contains(self,x,z):
         dx,dz=x-self.x,z-self.z
         return (abs(-self.nz*dx+self.nx*dz)<=self.width and
-                -.25<=-self.nx*dx-self.nz*dz<=4.35)
+                -.25<=-self.nx*dx-self.nz*dz<=self.depth+.15)
 
     def fits(self,outline,depth=4.2):
         # Reject a room crossed by any other wall, including concave notches.
@@ -175,13 +200,16 @@ class Room:
     def floor(self,ground,x,z):
         depth=-(x-self.x)*self.nx-(z-self.z)*self.nz
         mix=min(1.,max(0.,depth))
+        if self.level is not None:
+            # Ramp over the entrance mat. The fixture floor stays level.
+            return ground(x,z)*(1-mix)+self.level*mix
         return ground(x,z)*(1-mix)+ground(self.x,self.z)*mix
 
     def lamp(self,ground):
         x,z=self.point(0.,2.1)
         return x,self.floor(ground,x,z)+3.18,z,3.18
 
-    def render(self,ground,face):
+    def render(self,ground,face,*,sign=True):
         w=self.width
         def panel(corners,color,material=0.):
             pts=[]
@@ -197,21 +225,24 @@ class Room:
         # Use the home shader's metric texture coordinates, keeping the
         # floor a single quad even at the widest shopfronts.
         style=6 if self.kind in ('library','office','gallery','bar','retail') else 4+seed%2
-        corners=((-w,0),(w,0),(w,4.2),(-w,4.2))
-        for i in (0,1,2,0,2,3):
-            u,d=corners[i]
-            x,z=self.point(u,d)
-            face(((x,self.floor(ground,x,z)+.025,z),),(.5+u*.1,.5+d*.1,style/16),.299)
+        if self.level is not None:style=12
+        for lo,hi in (((0,1.),(1.,self.depth)) if self.level is not None else ((0,self.depth),)):
+            strip=((-w,lo),(w,lo),(w,hi),(-w,hi))
+            for i in (0,1,2,0,2,3):
+                u,d=strip[i]
+                x,z=self.point(u,d)
+                face(((x,self.floor(ground,x,z)+.025,z),),(.5+u*.1,.5+d*.1,style/16),.299)
+        corners=((-w,0),(w,0),(w,self.depth),(-w,self.depth))
         panel(tuple((u,3.28,d) for u,d in corners),(.80,.79,.71))
         panel(((-.55,3.18,1.94),(.55,3.18,1.94),(.55,3.18,2.26),(-.55,3.18,2.26)),(1.,.92,.72),.247)
-        wall(-w,w,0,3.28,4.2,plaster)
+        wall(-w,w,0,3.28,self.depth,plaster)
         if self.locker():
             from pnw.postal import lockers
             def bank(corners,tone):
                 panel([(.20-w-d,h,1.80+u) for u,h,d in corners],tone)
             lockers(bank,5)
         for s in (-1,1):
-            panel(((s*w,0,0),(s*w,0,4.2),(s*w,3.28,4.2),(s*w,3.28,0)),plaster)
+            panel(((s*w,0,0),(s*w,0,self.depth),(s*w,3.28,self.depth),(s*w,3.28,0)),plaster)
             l,r=sorted((s*.80,s*w))
             wall(l,r,-.15,.86,0,(.46,.45,.41))
             wall(l,l+.055,.86,2.55,0,(.26,.29,.27))
@@ -219,7 +250,15 @@ class Room:
         from pnw.storefronts import fascia
         wall(-w,w,2.55,3.28,0,fascia(self.kind,self.brand or self.name))
         from pnw.market_visit import lettering
-        lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
+        if sign:lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
+        if self.form=='hospital':
+            from pnw.emergency_room import render
+            render(self,panel)
+            return
+        if self.sales_floor:
+            from pnw.shop_floor import render
+            render(self,panel)
+            return
         oak=(.48,.30,.19)
         slate=(.13,.24,.28)
         wood=self.kind in ('cafe','restaurant','bakery','bar','library','retail')
@@ -508,6 +547,7 @@ class Room:
         # the counter and leave along the same protected strip of pavement.
         reach=min(2.8,self.width-.4)
         length=reach+4.
+        if self.sales_floor:length+=1.55
         service=14+identity%13
         clock=(age+identity%71)%(2*length+service+8)
         leaving=clock>=length+service

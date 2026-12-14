@@ -1,6 +1,11 @@
 #include <limits.h>
 /* Static world-space terrain and vegetation. Use the SDL OpenGL canvas
  * directly, preserving the renderer state used by subsequent UI drawing. */
+void pocket_scene_outage(void *ptr,float x,float z,float radius){
+ struct gpu_scene *s=ptr;
+ if(!s)return;
+ s->outage[0]=x;s->outage[1]=z;s->outage[2]=radius;
+}
 void pocket_scene_street_lamps(void *ptr,const float *sources,unsigned count){
  struct gpu_scene *s=ptr;
  if(!s)return;
@@ -86,7 +91,7 @@ static GLuint rainier_program(void){
   "vec3 sunlight=mix(vec3(1.,.57,.29),vec3(1.,.91,.72),smoothstep(.38,.94,daylight));"
   "col+=sunlight*sunUp*(.19*pow(alignment,16.)+.78*smoothstep(.99990,.99998,alignment));"
   "col=mix(col,mix(vec3(.13,.16,.22),vec3(.87,.88,.86),daylight),cloud);return mix(col,horizon()*(.77+.14*n),.85*overcast*overcast);}"
-  "uniform int streetLampCount;uniform vec4 streetLamps[8];uniform vec4 beacon;"
+  "uniform vec3 outage;uniform int streetLampCount;uniform vec4 streetLamps[8];uniform vec4 beacon;"
   // An elongated reflection on a rough water film. Resolve cross-track
   // error separately so a grazing view stretches the glint toward the eye.
   "float streak(vec3 d,vec3 ray){float t=dot(d,ray);if(t<=0.)return 0.;"
@@ -232,6 +237,8 @@ static GLuint rainier_program(void){
   "c=mix(c,petal,inkEdge(r-radius,aa));"
   "return mix(c,vec3(.97,.69,.3),inkEdge(r-.014,aa));}"
   "vec3 finishPrint(vec2 p,float id){"
+  "if(id==12.){vec2 q=p*1.67;vec2 e=abs(fract(q)-.5);float seam=smoothstep(.483,.50,max(e.x,e.y));"
+  "return vec3(.71,.70,.65)*(.90+.09*noise(q*12.)+.06*noise(q*47.)-.24*seam);}"
   "if(id>8.5){vec2 q=p*(id<9.5?vec2(.85):id<10.5?vec2(1.42,2.84):vec2(1.55,1.04));"
   "vec2 px=fwidth(q);float aa=clamp(max(px.x,px.y)*.65,.001,.055);"
   "if(id<9.5)return birdPaper(q,aa);if(id<10.5)return fanPaper(q,aa);return hollyPaper(q,aa);}"
@@ -743,7 +750,8 @@ static GLuint rainier_program(void){
   "float fall=1.-smoothstep(0.,1.,length(vec2((tint.r-.82)*.52,tint.g)));"
   "lit=path*(.35+daylight*.55+vec3(1.,.68,.38)*fall*(1.-smoothstep(.08,.65,daylight)));}"
   "if(regional==2 && animal==0 && abs(tint.a-.293)<.0001)lit=mix(vec3(1.,.65,.28),lit,smoothstep(.05,.8,daylight));"
-  "if(regional==2 && abs(tint.a-.247)<.0001)lit=tint.rgb;lit+=marketSpec+emission;"
+  "bool darkBlock=outage.z>0. && distance(relativePos.xz,outage.xy)<outage.z;"
+  "if(!darkBlock){if(regional==2 && abs(tint.a-.247)<.0001)lit=tint.rgb;lit+=marketSpec+emission;}"
   "if(beacon.w!=0. && distanceToEye<100.){vec3 d=beacon.xyz-relativePos;"
   "float falloff=1.-smoothstep(.5,9.,length(d*vec3(1.,1.75,1.)));"
   "vec3 flash=beacon.w>0.?vec3(1.,.035,.018):vec3(.035,.19,1.);"
@@ -2416,6 +2424,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   beacon[3]=(car[5]<.5f?1.f:-1.f)*(1.f-.65f*daylight)*fminf(1.f,(90.f-range)/20.f);
  }
  glUniform4fv(glGetUniformLocation(s->rainier_program,"beacon"),1,beacon);
+ glUniform3fv(glGetUniformLocation(s->rainier_program,"outage"),1,s->outage);
  glUniform1i(glGetUniformLocation(s->rainier_program,"streetLampCount"),s->street_lamp_count);
  if(s->street_lamp_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"streetLamps[0]"),s->street_lamp_count,&s->street_lamps[0][0]);
  glUniform1i(glGetUniformLocation(s->rainier_program,"headlampCount"),s->headlamp_count);

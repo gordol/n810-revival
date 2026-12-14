@@ -7,7 +7,7 @@ import struct
 import time
 
 # Append only. Coordinates are signed decimetres in the regional projection.
-KINDS=('lot','bench','planter','fence','fir','lamp','arcade','repair','sofa','table','shelf','bed','carport','garage','path','hedge','camp')
+KINDS=('lot','bench','planter','fence','fir','lamp','arcade','repair','sofa','table','shelf','bed','carport','garage','path','hedge','camp','pump')
 RECORD=struct.Struct('<BBiih8s')
 EXTENDED=struct.Struct('<BBiih11s')
 LIMIT=256
@@ -192,7 +192,8 @@ def build(view,command):
         o=closest(items,x,z,PRICES,5)
         return commit(o,None,0,'Removed '+o.kind) if o else 'No decoration within 5 m'
     if command=='rebuild':
-        o=closest(items,x,z,('repair',),14)
+        o=closest(items,x,z,('repair','pump'),14)
+        if o and o.kind=='pump':return commit(o,None,180,'Fuel dispenser repaired')
         if not o:return 'No damaged frontage within 14 m'
         if not o.stage:return commit(o,replace(o,stage=1),300,'Scaffold up · rebuild again to finish')
         return commit(o,None,450,'Repaired · original facade restored')
@@ -264,10 +265,30 @@ def source_key(ring):
 
 
 def impact(view,position):
-    """Associate hard street impacts with a surveyed facade. Skip roadside objects."""
+    """Identify the struck dispenser before looking for a nearby building wall."""
     hood=view.neighborhood
     if not hood or not position or len(view.career.edits)>=LIMIT:return
     x,z=position
+    from pnw import block_power
+    from pnw.street_jobs import mayhem_mode
+    if mayhem_mode() and (any(e.kind=='bank' and math.dist(position,block_power.relay(e))<.64
+                              for e in getattr(hood,'doors',())) or
+                          any(min(math.hypot(x-u,z-v),math.hypot(x-u+1.15,z-v))<.35
+                              for u,_,v,h in getattr(hood,'lamps',()) if abs(h)>5.5)):
+        block_power.trip(view,x,z)
+        view.photo_hint='Local blackout · 120 s'
+        view.hint_until=view.age+4
+        return
+    for site in getattr(hood,'counters',()):
+        for a,b in getattr(site,'pumps',()):
+            if math.hypot(x-a,z-b)>1.08:continue
+            if closest(view.career.edits,a,b,('pump',),.25):return
+            view.career.edits.append(Edit('pump',a,b,0.))
+            view.career.edition+=1
+            view.photo_hint='Dispenser out of service · rebuild on foot'
+            view.hint_until=view.age+4
+            view.career.save(view)
+            return
     if closest(view.career.edits,x,z,('repair',),5):return
     mark=frontage(hood,x,z,view.road.x,view.road.z)
     if mark and not closest(view.career.edits,mark.x,mark.z,('repair',),5):
@@ -371,7 +392,10 @@ def draw(o,ground,face,opened=True,meal=None):
         from pnw.kitchen import campsite
         campsite(o,lambda u,v:ground(*o.point(u,v))-base,box,turn,point,quad,meal)
         return
-    if o.kind=='repair':
+    if o.kind=='pump':
+        for h in (.74,1.42):
+            box(0,0,h,1.39,1.01,.12,(1.,.39,.04),.247)
+    elif o.kind=='repair':
         box(0,-.135,.08,2.65,.06,2.25,(.12,.11,.10))
         for i in range(6):box(0,-.21,.19+i*.35,2.42,.08,.25,wood)
         if o.stage:

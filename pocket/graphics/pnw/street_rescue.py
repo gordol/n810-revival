@@ -37,6 +37,7 @@ class Casualty:
         self.floor_samples={}
         self.steps=0
         self.response=None
+        self.destination=None
         # Gameplay severity in metres per second. A coroner responds after assessment.
         self.fatal = speed >= 22.
         self.status = 'Medical response requested'
@@ -89,7 +90,9 @@ class Casualty:
         if self.response is None:
             from pnw.coastal_sites import nearest
             from pnw.street_map import road_route
-            station=nearest('hospital',*point)[2:4]
+            hospital=nearest('hospital',*point)
+            self.destination=hospital[1]
+            station=hospital[2:4]
             route=road_route(station,point) if math.dist(station,point)<4200 else ()
             if len(route)<2 or math.dist(route[-1],point)>45:
                 route=road_approach(station,point)
@@ -126,7 +129,7 @@ class Casualty:
                 actors.append(self.vehicle(medical_at, True, False, age, ground))
         service = 'Coroner' if coroner else ('Air ambulance' if air else 'Ambulance')
         if returning:
-            self.status = service+' transporting'
+            self.status = service+' transporting'+(' to '+self.destination if self.destination and not coroner else '')
         elif elapsed >= duration:
             self.status = service+' on scene'
         else:
