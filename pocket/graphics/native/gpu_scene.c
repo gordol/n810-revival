@@ -72,6 +72,7 @@ struct gpu_scene {
  float room_frame[8],room_blocks[12][4];unsigned room_count;
  float outage[3],street_lamps[8][4];unsigned street_lamp_count;
  GLuint ball_program;int ball_fallback;
+ GLuint cart_buffer;unsigned cart_solid,cart_count,cart_seed;
  float market_lamps[12];int market_glow;GLuint market_materials,product_tags,sound_water,fleet_program;GLint fleet_finish,turn_lamps,crush_axle,wheel_turn,trailer_grade,part_pass,part_bounds;
  unsigned short sea_columns[16]; /* Occupied 8 km cells in each regional mask row. */
  GLuint ground_maps[2];
@@ -654,6 +655,7 @@ void pocket_scene_rainier_release(void *ptr){
  glDeleteTextures(2,s->ground_maps);memset(s->ground_maps,0,sizeof(s->ground_maps));
  glDeleteBuffers(1,&s->quad_tree);s->quad_tree=0;
  glDeleteTextures(2,s->quad_textures);memset(s->quad_textures,0,sizeof(s->quad_textures));
+ glDeleteBuffers(1,&s->cart_buffer);s->cart_buffer=s->cart_solid=s->cart_count=0;
  glDeleteTextures(1,&s->product_tags);s->product_tags=0;
  glDeleteTextures(1,&s->market_materials);s->market_materials=0;
  if(s->traffic_program)glDeleteProgram(s->traffic_program);

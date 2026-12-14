@@ -1338,6 +1338,45 @@ static void practice_ball(struct gpu_scene *s,const float *p,float ex,float ey,f
  glPopAttrib();glUseProgram(0);
 }
 
+/* First-person carry pose. Use the same wardrobe and complexion choices
+   as the walking model. Each product rests on an upturned palm. */
+static void market_carry_hand(unsigned seed,float side){
+ const float *coat=market_dyes[market_choice(seed,2,20)];
+ float c=market_choice(seed,7,16)/15.f,a=fminf(1.f,2*c),b=fmaxf(0,2*c-1);
+ float r=.98f-.26f*a-.40f*b,g=.81f-.33f*a-.29f*b,blue=.71f-.37f*a-.20f*b;
+ glPushMatrix();glTranslatef(side*.185f,.855f,0);
+ glColor3f(.60f*coat[0],.60f*coat[1],.60f*coat[2]);
+ bike_tube(0,-.21f,-.45f,-.029f,-.092f,.052f);
+ glColor3f(.42f*coat[0],.42f*coat[1],.42f*coat[2]);
+ bike_tube(0,-.041f,-.115f,-.028f,-.089f,.055f);
+ market_body(0,-.012f,-.048f,.052f,.034f,.076f,r*.86f,g*.86f,blue*.86f);
+ for(int i=0;i<4;i++){
+  float x=side*(i-1.5f)*.025f;
+  market_body(x,.006f,.038f,.014f,.019f,.062f-.004f*abs(i-1),r,g,blue);
+ }
+ glRotatef(side*28.f,0,0,1);
+ market_body(-side*.046f,.048f,-.056f,.021f,.061f,.024f,r,g,blue);
+ glPopMatrix();
+}
+
+static void market_cart_load(const struct gpu_scene *s){
+ if(!s->cart_count)return;
+ glPushAttrib(GL_ENABLE_BIT|GL_TEXTURE_BIT|GL_CURRENT_BIT);
+ glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+ glActiveTexture(GL_TEXTURE0);glClientActiveTexture(GL_TEXTURE0);
+ glBindBuffer(GL_ARRAY_BUFFER,s->cart_buffer);
+ glDisable(GL_CULL_FACE);glDisable(GL_TEXTURE_2D);
+ glEnableClientState(GL_VERTEX_ARRAY);glEnableClientState(GL_COLOR_ARRAY);
+ glVertexPointer(3,GL_FLOAT,32,0);glColorPointer(3,GL_FLOAT,32,(void *)12);
+ glDrawArrays(GL_QUADS,0,s->cart_solid);
+ if(s->product_tags && s->cart_count>s->cart_solid){
+  glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,s->product_tags);
+  glEnableClientState(GL_TEXTURE_COORD_ARRAY);glTexCoordPointer(2,GL_FLOAT,32,(void *)24);
+  glDrawArrays(GL_QUADS,s->cart_solid,s->cart_count-s->cart_solid);
+ }
+ glPopClientAttrib();glPopAttrib();
+}
+
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  struct traffic_batch batch;batch.count=0;
@@ -2084,30 +2123,37 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
      market_panel(i*.14f,.74f,0,.01f,.135f,.012f,.12f,.16f,.19f);
     }
     market_panel(0,.86f,0,.15f,.016f,.015f,.12f,.16f,.19f);
-    for(int j=0;j<6 && j<(int)p[6];j++)
-     market_panel((j%2-.5f)*.127f,.62f,(j/2-1)*.12f,.055f,.16f+.023f*(j%3),.054f,.88f,.36f+.17f*(j%3),.19f);
-   }else for(int i=0;i<2 && i<(int)p[6];i++)
-    market_panel(i?-.25f:.25f,.82f,0,.058f,.16f,.062f,.79f,.57f,.26f);
+   }else for(int j=0;j<2 && j<(int)p[6];j++)market_carry_hand(s->cart_seed,j?1.f:-1.f);
+   if(p[6]>0.f)market_cart_load(s);
   }else if(kind==70){
-   /* Narrow grocery cart with an open basket and a visible growing load. */
+   /* Leave the load visible over a low wire gate. Cant the handle
+      toward the shopper so it clears the view into the basket. */
    for(int i=-1;i<=1;i+=2){
     float u=.225f*i;
     for(int j=-1;j<=1;j+=2){
      market_body(u,.065f,j*.27f,.039f,.069f,.069f,.10f,.13f,.15f);
-     market_panel(u,.12f,j*.27f,.017f,.34f,.017f,.59f,.62f,.65f);
+     market_panel(u,.12f,j*.27f,.012f,.46f,.012f,.49f,.54f,.56f);
     }
-    market_panel(u,.45f,-.32f,.019f,.59f,.02f,.61f,.65f,.67f);
-    for(int j=0;j<5;j++){
-     float h=.46f+j*.096f;
-     market_panel(u,h,0,.012f,.013f,.33f,.69f,.72f,.75f);
-     market_panel(0,h,i*.33f,.226f,.012f,.012f,.69f,.72f,.75f);
+    market_panel(u,.16f,0,.013f,.026f,.28f,.39f,.44f,.46f);
+    glColor3f(.54f,.60f,.62f);
+    bike_tube(u,.56f,-.32f,.935f,-.515f,.012f);
+    market_panel(u,.55f,0,.011f,.021f,.34f,.37f,.43f,.45f);
+    market_panel(u,.828f,0,.009f,.016f,.34f,.61f,.67f,.71f);
+    market_panel(0,.828f,.33f*i,.226f,.016f,.009f,.61f,.67f,.71f);
+    for(int j=0;j<4;j++){
+     float h=.59f+j*.063f;
+     market_panel(u,h,0,.003f,.006f,.33f,.54f,.59f,.63f);
+     market_panel(0,h,i*.33f,.226f,.006f,.003f,.54f,.59f,.63f);
+     market_panel((j+.5f)*i*.055f,.57f,.33f,.003f,.26f,.003f,.51f,.54f,.56f);
     }
-    for(int j=-3;j<=3;j++)market_panel(u,.45f,.1f*j,.01f,.40f,.011f,.62f,.65f,.67f);
+    for(int j=-5;j<=5;j++)market_panel(u,.57f,.065f*j,.003f,.26f,.003f,.51f,.54f,.56f);
    }
-   market_panel(0,1.04f,-.32f,.29f,.035f,.034f,.08f,.39f,.33f);
-   market_panel(0,.44f,0,.23f,.03f,.33f,.37f,.40f,.43f);
-   for(int j=0;j<12 && j<(int)p[6];j++)
-    market_panel((j%3-1)*.14f,.46f+j/6*.19f,(j/3%2-.5f)*.28f,.06f,.18f,.113f,.26f+.27f*(j%3),.56f,.19f+.16f*(j%4));
+   glPushMatrix();glTranslatef(0,.935f,-.515f);glRotatef(90.f,0,0,1);
+   glColor3f(.06f,.33f,.28f);bike_tube(0,-.25f,0,.25f,0,.021f);
+   for(int i=-1;i<=1;i+=2)market_body(0,.25f*i,0,.022f,.016f,.022f,.05f,.21f,.19f);
+   glPopMatrix();
+   market_panel(0,.55f,0,.23f,.02f,.33f,.28f,.32f,.35f);
+   if(p[6]>0.f)market_cart_load(s);
   }else if(kind==71){
    if((int)p[6]==3){
     market_panel(0,0,0,.38f,.64f,.20f,.29f,.17f,.10f);

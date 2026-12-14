@@ -115,7 +115,10 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
 * At a grocery or fuel counter, choose **Shop with cart**. Try **Supper
   job** for a shopping list. Add starred ingredients and use **Cart →
   Pay** before leaving. **Push cart** returns to the floor. In larger
-  stores, press **E** beside the shelves to pick goods. At home, cook
+  stores, aim at an item and press **G** or **Y** on a controller, or tap
+  **Take**. **E** or controller **A** still opens the department. Tap the
+  subtotal to remove goods. Pay at an open lane or self checkout near the
+  entrance. Indoor shopping uses first person. At home, cook
   in **Kitchen**, then **Serve family** to finish the job. Eating restores
   stamina. A meal has two portions.
 * Nearby homes can have concrete walks, pavers or flagstones, driveways,

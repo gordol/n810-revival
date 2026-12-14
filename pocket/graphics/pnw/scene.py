@@ -1228,6 +1228,27 @@ class RainierView:
         self.cruise=False
         self.pixel_dirty=True
 
+    def shopping_room(self):
+        room=getattr(self.neighborhood,'room',None)
+        if (room and room.sales_floor and self.camera and self.on_city_foot()
+                and not (self.notebook or self.album or self.lens or self.binoculars or self.upper_room
+                         or self.street.partner or self.radio_ride or self.scout)
+                and room.contains(*self.camera[:2])):
+            return room
+
+    def take_product(self):
+        from pnw.shop_goods import focus
+        room=self.shopping_room()
+        product=room and focus(room,self.camera)
+        if not product:return False
+        name,price=product
+        h=self.career.household
+        h.visit(room)
+        self.photo_hint=h.take(name) or f'{name} +${price} · Pay by the entrance'
+        self.hint_until=self.age+2.
+        self.pixel_dirty=True
+        return True
+
     def shelf_department(self):
         room=self.neighborhood.room if self.neighborhood else None
         if room and self.camera:
@@ -1997,6 +2018,11 @@ class RainierView:
             if action.startswith('speak'):
                 self.street.selected=int(action[-1])
                 self.street.button(0,self)
+            elif action=='take-item':self.take_product()
+            elif action=='review-cart':
+                from pnw.domestic import LifeMenu
+                self.notebook=LifeMenu(self,self.shopping_room())
+                self.notebook.page='Cart'
             elif action=='city-tools':self.city_tools_open=not self.city_tools_open
             elif action.startswith('board:'):
                 _,key,end=action.split(':')
@@ -2348,7 +2374,7 @@ class RainierView:
                 if bay:self.start_outing(bay,self.camera)
                 return
             if button==3 and self.on_city_foot() and not self.lens:
-                self.change_car()
+                if not self.take_product():self.change_car()
                 return
             if button==0 and self.on_city_foot() and not self.lens:
                 if (self.hoops or self.upper_room or self.riding or self.visiting() or self.home_site() or self.camp_site(3.6) or self.near_cabinet() or self.near_helicopter()
@@ -2650,6 +2676,17 @@ class RainierView:
                 buttons=[b for b in buttons if b[0] not in ('book','binoculars','ground-view','jump')]
             if all_controls or self.city_tools_open:buttons.append(('pause','Pause',(width-13,5,13,2)))
             buttons.append(('city-tools','Close tools' if self.city_tools_open else 'Tools',(width-13,0,13,2)))
+            room=self.shopping_room()
+            if room and not (self.city_tools_open or all_controls):
+                from pnw.shop_goods import focus
+                from pnw.domestic import CAPACITY
+                product=focus(room,self.camera)
+                h=self.career.household
+                if product:
+                    buttons.append(('take-item',f'G · Take {product[0]} ${product[1]}',(width-26,2,26,3)))
+                if h.basket and h.store==(room.x,room.z,room.kind):
+                    label=f'{h.carrier} {len(h.basket)}/{CAPACITY[h.carrier]} · ${h.total()}'
+                    buttons.append(('review-cart',label,(width-20,5,20,3)))
         if self.winch_truck():
             current=self.winch
             label='Attach hook' if current and current.carrying else ('Stop winch' if current.reeling else 'Reel in') if current and current.load else 'Take hook'
@@ -4045,6 +4082,7 @@ class RainierView:
                 runways.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_float),C.c_int]
                 ctx.check(runways(ctx.handle,frames,sizes,len(strips)))
                 self.uploaded_vehicle_slots=set()
+                self.uploaded_cart=None
                 self.uploaded_quad=False
                 from pnw.inland_water import contours as hydrography
                 water_mask=hydrography()
@@ -4427,7 +4465,18 @@ class RainierView:
                 self.aircraft_ranges=ranges
             if local_walk:
                 from pnw import neighbors
-                reserved.extend(self.career.household.actors(self,x,z,yaw,ground))
+                household=self.career.household
+                reserved.extend(household.actors(self,x,z,yaw,ground))
+                if household.store and household.basket:
+                    from pnw.field_trips import IDENTITIES
+                    load=(household.carrier,tuple(household.basket),IDENTITIES[self.career.circle.look])
+                    if load!=getattr(self,'uploaded_cart',None):
+                        from pnw.shop_goods import carried_mesh
+                        mesh,solid=carried_mesh(*load[:2])
+                        upload=ctx.lib.pocket_scene_cart_load
+                        upload.argtypes=[C.c_void_p,C.c_char_p,C.c_uint,C.c_uint,C.c_uint]
+                        ctx.check(upload(ctx.handle,mesh,len(mesh),solid,load[2]))
+                        self.uploaded_cart=load
                 from pnw import routines
                 if self.hoops:reserved.extend(self.hoops.actors(self))
                 if self.hoops and self.hoops.host:

@@ -373,6 +373,7 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
         def ground_key(self,key):
             scene=self.pixel_scene
             if not scene or getattr(scene,'notebook',None) or getattr(scene,'album',None):return False
+            if key=='g' and getattr(scene,'take_product',lambda:False)():return True
             gear=getattr(scene,'winter_gear',None)
             if gear and gear.kind!='Snowshoes' and key in ('space',' '):
                 scene.toggle_snow_brake()
@@ -462,6 +463,9 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
                     elif key=='0' and scene.glider:scene.toggle_ground_view()
                 if kind!='release':return True
             if getattr(scene,'scout',None):return scene.scout.key(scene,key,kind!='release')
+            if key=='g' and getattr(scene,'shopping_room',lambda:None)():
+                if kind=='press':self.ground_key(key)
+                return True
             gear=getattr(scene,'winter_gear',None)
             if gear and gear.kind!='Snowshoes' and key in ('space',' '):
                 if kind=='press':scene.toggle_snow_brake()

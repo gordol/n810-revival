@@ -140,3 +140,43 @@ def focus(room,camera):
         group=(0 if mid<0 else 2)+int(side*mid>0)
         name=item(group,max(0,min(3,int((h-.08)/.355))),int(at>(a+b)/2))
         return name,products()[name][1]
+
+
+@lru_cache(maxsize=1)
+def carried_mesh(carrier,names):
+    """Pack the shelf models in carrier space, with one separate pass for prints."""
+    from array import array
+    from pnw.shop_floor import fixtures,stock
+    # Slots fit inside the rims. Fill from the far side toward the handle.
+    columns,spacing,depth,base,scale={
+        'Cart':(3,.14,.154,.57,.49),
+        'Basket':(2,.124,.12,.615,.42),
+        'Hands':(2,.37,0.,.88,.73),
+    }[carrier]
+    rows={'Cart':4,'Basket':3,'Hands':1}[carrier]
+    solids,prints=array('f'),array('f')
+
+    def panel(corners,color,material=0.):
+        if material==.350:
+            l,t,r,b=color
+            for (u,h,d),(s,v) in zip(corners,((l,b),(r,b),(r,t),(l,t))):
+                prints.extend((x+scale*d,base+scale*h,z-scale*u,1.,1.,1.,s/512,v/512))
+        else:
+            # The moving carrier uses the actor pass. Bake a soft overhead
+            # key and rim into its vertex colors so curved stock stays legible.
+            a,b,_,_=corners
+            du,dd=b[0]-a[0],b[2]-a[2]
+            top=all(pt[1]==a[1] for pt in corners)
+            light=1. if top else .74+.17*abs(dd)/max(.001,math.hypot(du,dd))
+            for u,h,d in corners:
+                shade=light*min(1.,.69+2.5*h)
+                solids.extend((x+scale*d,base+scale*h,z-scale*u,
+                               color[0]*shade,color[1]*shade,color[2]*shade,0.,0.))
+
+    box,_=fixtures(panel)
+    for i,name in enumerate(names):
+        x=(i%columns-(columns-1)/2)*spacing
+        z=((rows-1)/2-i//columns)*depth
+        if name in products():stock(panel,box,name,0.,0.,0.,1)
+        else:box(0.,0.,0.,.2,.23,.26,(.68,.49,.27))
+    return (solids+prints).tobytes(),len(solids)//8

@@ -408,6 +408,52 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(look(0.,9.3,0.,.41),('Cream cheese',3))
         self.assertIsNone(look(0.,1.7,math.pi,0.))
 
+    def test_pickup_review_and_payment_at_self_checkout(self):
+        from dataclasses import replace
+        from pnw.shop_floor import registers
+        v,h=self.view,self.h
+        v.neighborhood.room=r=replace(self.room,width=7.,depth=11.,form='grocery',level=5.)
+        self.assertFalse(v.take_product())
+        v.camera=(*r.point(.72,5.2),math.pi/2,0.)
+        h.visit(r)
+        h.carrier='Hands'
+        self.assertTrue(v.take_product())
+        self.assertIsNone(v.notebook)
+        def tap(action):
+            x,y,w,b=next(box for key,_,box in v.walk_tools(78,24) if key==action)
+            v.scene_tap(x+w/2,y+b/2,78,24)
+        tap('take-item')
+        v.take_product()
+        self.assertIn('full',v.photo_hint)
+        self.assertEqual((h.basket,h.count('Milk'),v.wallet),(['Milk','Milk'],0,2500))
+        tap('review-cart')
+        self.assertFalse(v.take_product())
+        self.press('Remove one')
+        self.press('Pay')
+        self.assertEqual((h.total(),v.wallet),(3,2500))
+        v.notebook=None
+        kiosk=list(registers(r,12))[2][0]
+        v.camera=(*r.point(kiosk,.78),0.,0.)
+        self.assertTrue(v.change_car())
+        self.press('Pay')
+        self.assertEqual((h.basket,h.count('Milk'),v.wallet),([],1,2497))
+
+    def test_carried_stock_fits_each_carrier_and_upload_budget(self):
+        from pnw.shop_goods import carried_mesh,products
+        for carrier,capacity in life.CAPACITY.items():
+            for name in products():
+                mesh,solid=carried_mesh(carrier,(name,)*capacity)
+                vertices=memoryview(mesh).cast('f')
+                self.assertLessEqual(len(vertices)//8,4096)
+                self.assertEqual(len(vertices)%32,0)
+                self.assertGreater(solid,0)
+                self.assertLessEqual(solid*8,len(vertices))
+                if name=='Milk':self.assertLess(solid*8,len(vertices))
+                if carrier!='Hands':
+                    w,d=(.22,.32) if carrier=='Cart' else (.128,.188)
+                    self.assertLessEqual(max(map(abs,vertices[::8])),w)
+                    self.assertLessEqual(max(map(abs,vertices[2::8])),d)
+
     def test_grocery_checkout_shift_and_capacity(self):
         from dataclasses import replace
         from pnw.shop_floor import registers,employees,clearance

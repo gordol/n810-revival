@@ -78,6 +78,12 @@ class Household:
     def count(self,name):
         return self.stock[INDEX[name]]
 
+    def take(self,name):
+        if len(self.basket)>=CAPACITY[self.carrier]:
+            return self.carrier+' full · review or switch carrier'
+        self.basket.append(name)
+        return ''
+
     def total(self):
         return sum(GOODS[name] for name in self.basket)
 
@@ -574,9 +580,7 @@ class LifeMenu(HikeMenu):
             from pnw.hoops import invite
             self.note=invite(v,self.visit,value)
             return bool(self.note)
-        elif action=='add':
-            if len(h.basket)<CAPACITY[h.carrier]:h.basket.append(value)
-            else:self.note=h.carrier+' full · review or switch carrier'
+        elif action=='add':self.note=h.take(value)
         elif action=='remove':h.basket.remove(value)
         elif action=='pay':
             if self.room and self.room.sales_floor and self.room.register(v) in (None,'Lane closed'):

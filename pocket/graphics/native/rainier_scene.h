@@ -1654,6 +1654,24 @@ static int upload_surface(GLuint *texture,const unsigned char *pixels,unsigned b
  if(w!=512){glDeleteTextures(1,texture);*texture=0;return -1;}
  return 0;
 }
+/* Local coordinates move with the carrier. Only a change of contents
+   needs an upload, independent of the much larger store mesh. */
+int pocket_scene_cart_load(void *ptr,const float *vertices,unsigned bytes,unsigned solid,unsigned identity){
+ struct gpu_scene *s=ptr;
+ unsigned count=bytes/(8*sizeof(float));
+ if(!s || bytes%(32*sizeof(float)) || count>4096 || solid>count || solid%4 || (count && !vertices))return -1;
+ if(count){
+  glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+  if(!s->cart_buffer)glGenBuffers(1,&s->cart_buffer);
+  glBindBuffer(GL_ARRAY_BUFFER,s->cart_buffer);
+  glBufferData(GL_ARRAY_BUFFER,bytes,vertices,GL_DYNAMIC_DRAW);
+  GLint size=0;glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&size);
+  glPopClientAttrib();
+  if(size!=(GLint)bytes)return -1;
+ }
+ s->cart_solid=solid;s->cart_count=count;s->cart_seed=identity&32767u;
+ return 0;
+}
 int pocket_scene_product_tags(void *ptr,const unsigned char *pixels,unsigned bytes){
  struct gpu_scene *s=ptr;
  return s?upload_surface(&s->product_tags,pixels,bytes):-1;
