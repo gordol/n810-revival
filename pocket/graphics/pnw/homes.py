@@ -81,11 +81,16 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
     top=form.top
     winding=1 if sum(p[0]*q[1]-p[1]*q[0] for p,q in edges)>0 else -1
     opened=None
-    if detail and entries is not None and not multi and eave-floor>=2.42:
+    apartments=tags.get('use')=='apartments'
+    if detail and entries is not None and (not multi or apartments) and eave-floor>=2.42:
         from pnw.home_interior import fit
         lower=below and (split or bool(basement) or any(floor-ground(*p)>1.3 for p in points))
         plan=fit(points,a,b,a[0]+dx*entry,a[1]+dz*entry,winding*dz,-winding*dx,
-                 floor,landing,ground,lower)
+                 floor,landing,ground,lower and not apartments)
+        if plan and apartments:
+            from dataclasses import replace
+            from pnw.home_interior import STOREY
+            plan=replace(plan,floors=min(5,1+int((eave-floor-2.42)/STOREY)))
         if plan:
             entries.append(plan)
             # Match the door even when the survey has refined its elevation.
@@ -300,5 +305,13 @@ def front_yard(points,seed,ground,face,blocked,site):
             t=offset+side*n*1.1
             x,z=a[0]+t*dx+2.7*dz*winding,a[1]+t*dz-2.7*dx*winding
             if not blocked(x,z,1.2):
+                # Clusters of low evergreen foliage and a contrasting flower
+                # border. Test the whole bed against the same road exclusion.
                 flowers=n and seed%3
                 draw_ground_plant(x,ground(x,z),z,site,30 if flowers else 20,seed*4+side*4,face)
+                if not n and seed%4:
+                    for j in (-1,1):
+                        u,v=x+.68*j*dz*winding,z-.68*j*dx*winding
+                        h=ground(u,v)
+                        if abs(h-ground(x,z))<.36 and not blocked(u,v,.58):
+                            draw_ground_plant(u,h,v,site,30 if j==1 else 20,seed+13*j,face)

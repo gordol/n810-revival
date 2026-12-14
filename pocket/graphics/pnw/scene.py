@@ -1078,6 +1078,9 @@ class RainierView:
             if self.upper_room:label='Lift down'
             elif self.riding:label='Hop off'
             elif self.near_cabinet():label='Play Switchyard'
+            elif self.visiting():
+                e=self.neighborhood.home
+                label='Lift' if e.floors>1 and e.local(*self.camera[:2])[1]<1.55 else e.room(*self.camera[:2],False)
             elif self.home_site():label='Home'
             elif self.camp_site(3.6):label='Camp'
             elif self.near_helicopter():label='Board helicopter'
@@ -1408,6 +1411,11 @@ class RainierView:
             tow=self.traffic.tows.pop(key)
             wreck.dropped_by_driver=tow.driver is not None
 
+    def visiting(self):
+        from pnw.neighbors import inside
+        e=inside(self)
+        if e and e.wings and not self.neighborhood.downstairs:return e
+
     def home_site(self):
         if self.edit_tile and self.camera and self.on_city_foot():
             from pnw.world_edits import inside
@@ -1459,6 +1467,11 @@ class RainierView:
             from pnw.pocket_arcade import Switchyard
             self.pause_game()
             self.notebook.game=Switchyard()
+            return True
+        if self.visiting():
+            from pnw.domestic import LifeMenu
+            self.notebook=LifeMenu(self,visit=self.neighborhood.home)
+            self.pixel_dirty=True
             return True
         tent=self.camp_site(3.6)
         if tent or self.home_site():
@@ -2270,7 +2283,7 @@ class RainierView:
                 self.change_car()
                 return
             if button==0 and self.on_city_foot() and not self.lens:
-                if (self.upper_room or self.riding or self.home_site() or self.camp_site(3.6) or self.near_cabinet() or self.near_helicopter()
+                if (self.upper_room or self.riding or self.visiting() or self.home_site() or self.camp_site(3.6) or self.near_cabinet() or self.near_helicopter()
                         or self.near_rental() or self.shop_counter() or self.climb_target()):self.change_car()
                 else:self.jump()
                 return
@@ -3671,10 +3684,16 @@ class RainierView:
             room=self.neighborhood.room if self.neighborhood else None
             if room and room.contains(*goal):return room.aisle_clearance(*goal)
             if not (home and home.contains(*goal)):return goal
+            self.apartment=(None,0)
             self.neighborhood.downstairs=bool(home.rear and home.local(*start)[1]>home.depth)
         # The street index sees both floors at the same XZ. Inside the
         # threshold the stair plan owns collision and the current storey.
         x,z,self.neighborhood.downstairs=home.move(start,goal,self.neighborhood.downstairs)
+        if home.floors>1:
+            from pnw.neighbors import unit
+            if unit(self,home):
+                u,d=home.local(x,z)
+                if d<.28:return home.point(u,.28)
         return x,z
 
     def walk_height(self,x,z):
@@ -3691,7 +3710,12 @@ class RainierView:
             hood=getattr(self,'neighborhood',None)
             if getattr(hood,'home',None):
                 y=hood.home.height(x,z,hood.downstairs)
-                if y is not None:return y+.025
+                if y is not None:
+                    if hood.home.floors>1 and hood.home.contains(x,z):
+                        from pnw.neighbors import unit
+                        from pnw.home_interior import STOREY
+                        y+=unit(self,hood.home)*STOREY
+                    return y+.025
             if self.walk_bridges and self.walk_bridges.deck is not None:
                 bed=self.terrain_height(x,z)
                 return self.walk_bridges.sample(x,z,bed)
@@ -4292,7 +4316,7 @@ class RainierView:
                 from pnw import timetables
                 reserved.extend(timetables.actors(x,z,pedestrian_ground))
                 if altitude<120:
-                    from pnw.neighborhood_visits import actors as neighbors
+                    from pnw.neighborhood_visits import actors as visitors
                     if self.golf and math.dist((x,z),self.golf.origin)<145:
                         bx,bz,lift=self.golf.position(self.age)
                         gx,gz=self.golf.flag
@@ -4302,7 +4326,7 @@ class RainierView:
                     reserved.extend(foot_trips(x,z,self.age,pedestrian_ground,routes=self.neighborhood.foot_routes,
                                                sailing=sailing,activity=street.activity if local_walk else None,
                                                delays=street.delays,origins=street.origins if local_walk else None))
-                    reserved.extend(neighbors(x,z,self.age,self.season,pedestrian_ground,self.outing=='gameday'))
+                    reserved.extend(visitors(x,z,self.age,self.season,pedestrian_ground,self.outing=='gameday'))
                 reserved.extend(coastal_sites.actors(x,z,self.age,terrain,self.wall_layers))
                 from pnw.airport_traffic import aircraft_near
                 flights=aircraft_near(x,z,self.age,terrain,self.airport_traffic,eye+origin.y)
@@ -4326,10 +4350,21 @@ class RainierView:
                         air_pitch=(83. if jet else 49.)*343./(343.+max(-130.,min(130.,radial)))
                 self.aircraft_ranges=ranges
             if local_walk:
+                from pnw import neighbors
                 reserved.extend(self.career.household.actors(self,x,z,yaw,ground))
+                host=neighbors.actor(self,ground)
+                if host:reserved.append(host)
+                if self.visiting() and self.career.household.servings:
+                    from pnw.home_interior import STOREY
+                    e=self.neighborhood.home
+                    a,b=e.point(-.39,e.depth-.30)
+                    served=self.career.household
+                    reserved.append((72,a,e.main+neighbors.unit(self,e)*STOREY+.80,b,
+                                     math.degrees(math.atan2(-e.nx,-e.nz)),served.meal,served.servings))
             if self.neighborhood and self.neighborhood.room:
                 room=self.neighborhood.room
-                reserved.append(room.walker(self.age,pedestrian_ground))
+                worker=neighbors.actor(self,pedestrian_ground,room) if local_walk else None
+                reserved.append(worker or room.walker(self.age,pedestrian_ground))
                 if local_walk:
                     customer=room.customer(self.age-street.delays.get(room,0.),pedestrian_ground)
                     street.activity[customer[6]]=('shop',0,room)
@@ -4408,7 +4443,8 @@ class RainierView:
                 street.update(ctx,poses,self.camera,ground(x,z)-origin.y,(),None,self.weather,
                               daylight<.25,self.sound and not (paused or book),not (self.lens or self.binoculars))
         if local_walk:
-            can_talk=not (self.lens or self.binoculars or self.roof_level is not None or self.shop_counter())
+            can_talk=not (self.lens or self.binoculars or self.roof_level is not None or
+                          (self.shop_counter() and not street.partner))
             foot=int(self.gait.phase/6) if self.gait.weight>.12 and not self.jump_height() else None
             events=[]
             if self.age>=street.memory.next_observation:
@@ -4769,6 +4805,8 @@ class RainierView:
                 if pose[0]==0 and pose[5]<14 and (self.weather in (2,5) or street.gestures):
                     key=int(pose[6])
                     indoors=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(pose[1],pose[3])
+                    dwelling=getattr(self.neighborhood,'home',None)
+                    if dwelling and dwelling.contains(pose[1],pose[3]):indoors=True
                     outfit=key if indoors else rainwear(key,pose[1],pose[3],self.weather)
                     pose=(*pose[:6],outfit|street.gestures.get(key,0))
                 packed.extend((*pose,*slopes))
@@ -4814,7 +4852,13 @@ class RainierView:
             if inside_shop and home and home.key&HEARTH:
                 hx,hz=home.point(2.57,2.29)
                 street_lamps.extend((hx-origin.x,terrain(home.x,home.z)+1.18-origin.y,hz-origin.z,0.))
-        if sound_region and self.neighborhood and not deep and daylight<.64:
+        dwelling=getattr(self.neighborhood,'home',None)
+        if dwelling and self.on_city_foot() and dwelling.contains(x,z):
+            from pnw.neighbors import unit
+            level=-1 if self.neighborhood.downstairs else unit(self,dwelling)
+            for u,y,v in dwelling.lights(level):
+                street_lamps.extend((u-origin.x,y-origin.y,v-origin.z,.5))
+        elif sound_region and self.neighborhood and not deep and daylight<.64:
             dark=self.career.mission.down if self.career.mission else ()
             nearby=((math.hypot(u-x,v-z),u,y,v,height) for u,y,v,height in self.neighborhood.lamps
                     if abs(u-x)<100. and abs(v-z)<100. and (u,v) not in dark)

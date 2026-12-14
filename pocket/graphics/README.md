@@ -119,6 +119,21 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   stores, press **E** beside the shelves to pick goods. At home, cook
   in **Kitchen**, then **Serve family** to finish the job. Eating restores
   stamina. A meal has two portions.
+* In a furnished neighborhood house, press **E** on the main floor to
+  visit the resident. In a fitted apartment block use **E** in the entry
+  hall to choose a floor. Return to floor 1 to leave.
+* Check **Supper** or **Lunch run** there or in **Pause → Missions**.
+  Weather, time and past visits influence the recipe. Buy the starred
+  ingredients at a market or fuel shop. If the map has no grocery nearby,
+  explore until one loads. In the kitchen, press **E → Kitchen** and
+  select the recipe. One portion goes to the resident and you can eat
+  the other. Follow the marker to **Give lunch** at their workplace,
+  or **Share** in the living room when they are home. A shift change
+  redirects the handoff. Current assignments end when you quit.
+* Talk in the living room or at the counter with street voices on. Gifts
+  of flowers and shared meals build friendship. Locals remember the last
+  meal and their workplace across visits. They can work from home when
+  there is no available shop. These visits and jobs work without local AI.
 * **Companions** at home offers adoption and care. Mapped shelters have
   cats and dogs. Pet shops have guinea pigs and fish. Bring the right
   food. Each walk with a cat or dog uses one feeding.

@@ -49,7 +49,12 @@ def formation(view):
 
 
 def offers(view):
+    from pnw import neighbors
     result={}
+    e=neighbors.inside(view)
+    if e and e.wings and not view.neighborhood.downstairs and view.career.household.order<0:
+        request=neighbors.offer(view,e)
+        if request:result[request.label()+' · '+request.name]='Neighbor meal'
     for name,pay in PAY.items():
         if name in RED and not mayhem_mode():continue
         result[f'{name}   +${pay}']=name
@@ -61,6 +66,9 @@ def offers(view):
 
 
 def start(view,name,client=None):
+    if name=='Neighbor meal':
+        from pnw import neighbors
+        return neighbors.start(view)
     if name not in PAY or (name in RED and not mayhem_mode()):return 'Mission unavailable'
     if view.career.target or view.sale or view.food_order or view.work_order:return 'Finish your current job first'
     if name in house_jobs.PAY:
@@ -109,11 +117,12 @@ def start(view,name,client=None):
 
 
 class Mission:
-    def __init__(self,name,origin):
+    def __init__(self,name,origin,pay=None):
         self.name=name
         self.origin=origin
         self.target=None
-        self.pay=PAY[name]
+        self.pay=PAY[name] if pay is None else pay
+        self.dinner=None
         self.progress=self.lost=self.hold=0.
         self.stage=0
         self.elapsed=0.
@@ -187,6 +196,7 @@ class Mission:
         if self.progress>=goal:self.finish(v,True)
 
     def update(self,v,dt):
+        if self.dinner:return self.dinner.update(self,v)
         if self.house:return self.house.update(self,v,dt)
         if self.stops:
             car=v.road

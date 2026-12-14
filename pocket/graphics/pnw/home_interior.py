@@ -21,6 +21,7 @@ class Entry:
     drop:float
     rear:tuple=()
     basement:bool=True
+    floors:int=1
 
     @property
     def wings(self):
@@ -60,6 +61,20 @@ class Entry:
         u,d=self.local(x,z)
         return (0<=d<=self.depth and abs(u)<=self.width and
                 (abs(u)<=HALF or d>=self.end or (self.wings and d>=.1)))
+
+    def lights(self,level):
+        # Only the occupied storey owns light slots. Never illuminate a room
+        # with the pool from a street lamp or a ceiling on the next floor.
+        y=self.main+level*STOREY
+        x,z=self.point(0.,(self.end+self.depth)*.5)
+        yield x,y+2.05,z
+        x,z=self.point(0.,.82)
+        landing=self.main-self.landing if self.basement else y
+        yield x,landing+1.98,z
+        if self.wings:
+            for sign in (-1,1):
+                x,z=self.point(sign*(HALF+self.width)*.5,2.)
+                yield x,y+1.93,z
 
     def opening(self):
         # The terrain passage shader extends each end by 10 cm. Keep that
@@ -140,13 +155,19 @@ class Entry:
                     if d>limit:a=math.copysign(self.width-1.25,a)
                     else:b=limit
                 if not (down and self.rear and abs(a)<=DOOR-.25):
-                    b=min(b,self.depth-(.76 if down and not self.rear else .35))
+                    clearance=.76 if down and not self.rear else .35
+                    if not down and self.wings:
+                        if d>self.depth-.97 and abs(a)<1.05:a=math.copysign(1.05,u)
+                        if abs(a)<1.05:clearance=.97
+                    b=min(b,self.depth-clearance)
             u,d=a,b
         return (*self.point(u,d),down and (d>=FOYER or abs(u)>HALF))
 
     def render(self,face,seed):
         from pnw.home_rooms import furnish
-        furnish(self,face,seed)
+        from dataclasses import replace
+        for level in range(self.floors):
+            furnish(replace(self,main=self.main+level*STOREY),face,seed+level*271,level)
 
 
 def fit(points,a,b,x,z,nx,nz,floor,landing,ground,basement=True):

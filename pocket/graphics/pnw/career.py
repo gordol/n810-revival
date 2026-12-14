@@ -278,7 +278,7 @@ class Office:
 
     def route(self):
         v=self.view
-        if self.c.mission and not self.c.mission.stops:return None
+        if self.c.mission and not (self.c.mission.stops or self.c.mission.dinner):return None
         if self.c.target:return self.c.target
         if v.work_order:return v.work_order.name,v.work_order.x,v.work_order.z
         return v.food_order
@@ -366,6 +366,8 @@ class Office:
         elif page=='Missions':
             if c.mission:lines.extend((c.mission.name,c.mission.title))
             elif self.busy():lines.append('Finish your current job first')
+            elif index<len(self.missions) and list(self.missions.values())[index]=='Neighbor meal':
+                lines.extend(('Collect the starred groceries','Cook in the kitchen · follow the handoff'))
             elif index<len(self.missions) and list(self.missions.values())[index] in ('Moving day','Home inspection'):
                 lines.append('Start on foot by a split-entry house')
                 if list(self.missions.values())[index]=='Moving day':

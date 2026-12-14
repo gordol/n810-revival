@@ -5,7 +5,7 @@ from pnw.field_trips import NEIGHBORS,FLOWERS,MEAL,SUPPER,ROWAN
 from pnw.river_camp import CAMP
 from pnw.river_walk import channel
 from pnw.river_overlay import hit
-from pnw import world_edits,decor
+from pnw import world_edits,decor,neighbors
 
 # Product, recipe and companion indices are save IDs. Append, never reorder.
 AISLES={
@@ -251,7 +251,13 @@ class Cooking:
 
 
 class LifeMenu(HikeMenu):
-    def __init__(self,view,room=None,*,camp=False):
+    def __init__(self,view,room=None,*,camp=False,visit=None):
+        self.visit=visit
+        if visit:
+            self.who=neighbors.settle(view,visit)
+            self.host=neighbors.resident(self.who).name
+            self.location=visit.room(*view.camera[:2],False)
+            self.level=neighbors.unit(view,visit)
         self.camp=camp
         super().__init__(view)
         self.house=view.career.household
@@ -270,9 +276,10 @@ class LifeMenu(HikeMenu):
 
     def rows(self):
         h=self.house
+        job=neighbors.meal_job(self.view)
         if self.page in AISLES:
             for name,price in AISLES[self.page]:
-                mark='* ' if h.order>=0 and name in RECIPES[h.order][1] else '  '
+                mark='* ' if (job and name in job.items or h.order>=0 and name in RECIPES[h.order][1]) else '  '
                 yield f'{mark}{name:<16} ${price:<4} Pack {h.count(name)}   Cart {h.basket.count(name)}','add',name
         elif self.page=='Cart':
             for name in dict.fromkeys(h.basket):
@@ -355,7 +362,9 @@ class LifeMenu(HikeMenu):
             if kind in ('market','fuel','travel_center'):
                 for i,aisle in enumerate(GROCERY):
                     yield f'0{1+i//2}  {aisle}','page',aisle
-                if h.order<0:
+                if job:
+                    yield 'Supper list · '+job.dish,'ingredients',job.index
+                elif h.order<0:
                     i=(abs(round(self.room.x)+round(self.room.z))+h.jobs)%len(RECIPES)
                     yield 'Supper job · '+RECIPES[i][0],'order',i
                 else:
@@ -368,6 +377,26 @@ class LifeMenu(HikeMenu):
             if kind not in ('shelter','pet'):yield 'Outdoor supplies','page','Outdoor supplies'
             yield f'Cart {len(h.basket)}/12 · Review & pay ${h.total()}','page','Cart'
             if kind in ('market','fuel','travel_center'):yield 'Push cart · E to shop again','push',None
+        elif self.visit:
+            v,e=self.view,self.visit
+            if e.floors>1 and e.local(*v.camera[:2])[1]<1.55:
+                for i in range(e.floors):
+                    if i!=self.level:
+                        name=neighbors.resident(neighbors.address(e,i)).name
+                        yield f'Lift · {i+1}   {name}'+(' · Street' if i==0 else ''),'lift',i
+            if self.location=='Kitchen' and not h.servings:
+                yield 'Kitchen · recipes and pantry','page','Kitchen'
+            if h.servings:yield f'Eat {RECIPES[h.meal][0]} · {h.servings} left','eat',None
+            if job:yield 'Supper list · '+job.dish,'ingredients',job.index
+            if not neighbors.at_work(v,self.who):
+                if self.location=='Living room':
+                    if h.servings:yield 'Share with '+self.host,'host',None
+                    yield 'Talk to '+self.host,'talk',None
+                    yield f'Give flowers · {h.count("Flowers")} in pack','bouquet',None
+            if not v.career.target and h.order<0:
+                dinner=neighbors.offer(v,e)
+                if dinner:yield dinner.label(),'dinner',None
+            yield 'About '+self.host,'about',None
         else:
             circle=self.view.career.circle
             if circle.cooking:
@@ -406,7 +435,11 @@ class LifeMenu(HikeMenu):
         yield 'Back','back',None
 
     def lines(self,width):
-        return (self.page or (self.room.name if self.room else 'Camp kitchen' if self.camp else 'Home'),*(row[0] for row in self.rows()))
+        title=self.room.name if self.room else 'Camp kitchen' if self.camp else 'Home'
+        if self.visit:
+            title=self.location+' · '+self.host
+            if self.visit.floors>1:title+=f' · Floor {self.level+1}'
+        return (self.page or title,*(row[0] for row in self.rows()))
 
     def activate_row(self,index):
         rows=list(self.rows())
@@ -415,7 +448,35 @@ class LifeMenu(HikeMenu):
         h=self.house
         v=self.view
         self.note=''
-        if action=='back':
+        if self.visit and (neighbors.inside(v)!=self.visit or v.neighborhood.downstairs
+                           or self.visit.room(*v.camera[:2],False)!=self.location
+                           or neighbors.unit(v,self.visit)!=self.level):return False
+        if action=='lift':
+            if self.visit.local(*v.camera[:2])[1]>=1.55:return False
+            v.apartment=(self.visit.x,self.visit.z),value
+            v.photo_hint=f'Floor {value+1} · E for lift'
+            v.hint_until=v.age+3
+            v.pixel_dirty=True
+            return False
+        if action=='host':self.note=neighbors.share(v,self.who)
+        elif action=='dinner':
+            self.note=neighbors.start(v)
+            if not self.note:return False
+        elif action=='ingredients':self.note=', '.join(RECIPES[value][1])
+        elif action=='talk':
+            if neighbors.talk(v,self.who):return False
+            self.note='Move closer and enable street voices'
+        elif action=='about':
+            p=neighbors.resident(self.who)
+            self.note=p.work+' · '+p.project
+        elif action=='bouquet':
+            if not h.count('Flowers'):self.note='Find flowers in Outdoor supplies'
+            else:
+                h.stock[INDEX['Flowers']]-=1
+                neighbors.bond(v,self.who)
+                v.career.save(v)
+                self.note='Gave flowers to '+self.host
+        elif action=='back':
             if not self.page:return False
             if self.page=='DIY':self.page='Install'
             elif self.page in ('Install','Sample'):
@@ -487,8 +548,12 @@ class LifeMenu(HikeMenu):
             return False
         elif action=='stop':v.career.circle.cooking=None
         elif action in ('cook','helper'):
-            site=cook_site(v,self.camp)
-            self.note=kitchen_check(v,site,value)
+            if self.visit:
+                if self.visit.room(*v.camera[:2],False)!='Kitchen':return False
+                self.note=h.missing(value)
+            else:
+                site=cook_site(v,self.camp)
+                self.note=kitchen_check(v,site,value)
             if self.note:return True
             if action=='helper':
                 circle=v.career.circle
@@ -536,8 +601,14 @@ class LifeMenu(HikeMenu):
         ink.label(2,top+.6,rows[0][:w-len(cash)-4],0xFFF3D4)
         ink.label(w-len(cash),top+.6,cash,0xABEDBC)
         hint='Choose a department' if self.room else f'Family meals {h.served} · Supper jobs {h.jobs}'
+        if self.visit:
+            _,place,points,last=self.view.street.memory.locals[self.who]
+            where='At work · ' if neighbors.at_work(self.view,self.who) else 'Works at '
+            if place=='Home studio':where,place='Works from home',''
+            hint=neighbors.relation(points)+' · '+where+place
+            if self.page=='Kitchen':hint='Select a recipe to cook or see missing items'
         if self.camp:hint='Cook on a stove or over a fire'
-        if h.order>=0:hint='Serve at home · '+RECIPES[h.order][0]
+        if not self.visit and h.order>=0:hint='Serve at home · '+RECIPES[h.order][0]
         if self.page=='Decorate':hint='Get supplies at a hardware or paint store'
         if self.page in decor.SURFACES or self.page=='Surfaces':hint=decor.ROOM_NAMES[self.area]+' · one kit per surface'
         if self.page=='Wall paint':hint='Paint the room · keep your accent wallpaper'

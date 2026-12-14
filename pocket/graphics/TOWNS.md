@@ -63,8 +63,18 @@ paint, headboard wallpaper and bedding.
 
 Only the active house loads its rooms. Compact basement homes keep a
 smaller two-room plan. Footprints too small or irregular to fit either
-layout stay exterior-only, as do apartment blocks. Player-built lots use
-their own layout and decoration system.
+layout stay exterior-only. Apartment buildings that fit the residential
+generator can have up to five furnished floors with a hall lift. Each
+floor models one household. The floor count uses the available headroom.
+Player-built lots use their own layout and decoration system.
+
+Where a mapped office, commercial or retail footprint has no storefront
+tenant, the game tries to fit a reception area or local shop on a clear
+wall. Inferred names describe the use of the space. Residents are fictional.
+Their identity comes from the front door and floor. The profile keeps up
+to 256 local household records, including workplace assignments and shared
+meals. Only the active interior needs a resident actor. The schedule swaps
+between home and a shop without simulating the commute.
 
 Find the object on openstreetmap.org and copy the **type and numeric ID**
 from its URL. A building outline and a business inside it often have separate

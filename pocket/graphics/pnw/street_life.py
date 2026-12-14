@@ -214,6 +214,7 @@ class StreetLife:
 
     def who(self,key):
         way=self.activity.get(key,('',0,None))[2]
+        if isinstance(way,str) and way in self.memory.locals:return way
         return identity(key,way,self.origins.get(key,(0.,0.)))
 
     def neighbors(self,crowd):
@@ -272,6 +273,11 @@ class StreetLife:
                 previous=self.memory.favors.get(self.person)
                 self.offer=('Moving day' if previous=='Home inspection' else 'Home inspection' if previous
                             else tuple(house_jobs.PAY)[int(self.person[-1],16)%2])
+        if self.person in self.memory.locals:
+            from pnw.neighbors import relation
+            _,place,points,dish=self.memory.locals[self.person]
+            self.setting+=f' Workplace: {place}. Relationship: {relation(points)}.'
+            if dish:self.setting+=f' Last meal together: {dish}.'
         if self.person in self.memory.favors:
             self.setting+=f' The player helped with {self.memory.favors[self.person]}.'
         self.prior=self.memory.people.get(self.person)

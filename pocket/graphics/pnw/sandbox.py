@@ -19,6 +19,7 @@ HELP='Type a command or select a preset · arrows browse · Enter runs · Esc cl
 def outside(view):
     return (view.camera and not view.riding and view.on_city_foot() and view.neighborhood and not view.scout
             and not (view.neighborhood.room and view.neighborhood.room.contains(*view.camera[:2]))
+            and not (getattr(view.neighborhood,'home',None) and view.neighborhood.home.contains(*view.camera[:2]))
             and not view.door_transition and not view.needle_deck
             and view.roof_level is None and not view.climb_trip
             and getattr(view.walk_bridges,'deck',None) in (None,-1))

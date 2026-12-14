@@ -54,6 +54,7 @@ class StreetMemory:
     """Acquaintances survive visits. Short-lived news stays in simulation time."""
     def __init__(self,path=None):
         self.path=path
+        self.locals=OrderedDict()
         self.people=OrderedDict()
         self.shops=OrderedDict()
         self.dirty=False
@@ -64,6 +65,15 @@ class StreetMemory:
             try:
                 rows=json.loads(path.read_bytes())
                 if isinstance(rows,dict) and isinstance(rows.get('people'),dict) and isinstance(rows.get('shops'),dict):
+                    locals_=rows.get('locals')
+                    if isinstance(locals_,dict):
+                        for key,row in locals_.items():
+                            if (len(key)==24 and isinstance(row,list) and len(row)==4
+                                    and isinstance(row[0],str) and len(row[0]) in (0,24)
+                                    and isinstance(row[1],str) and len(row[1])<=48
+                                    and type(row[2]) is int and 0<=row[2]<=255
+                                    and isinstance(row[3],str) and len(row[3])<=48):
+                                remember(self.locals,key,tuple(row))
                     favors=rows.get('favors')
                     if isinstance(favors,dict):
                         for key,job in favors.items():
@@ -92,7 +102,7 @@ class StreetMemory:
         try:
             with tempfile.TemporaryDirectory(dir=self.path.parent) as tmp:
                 path=Path(tmp)/'people.json'
-                path.write_text(json.dumps(dict(people=self.people,shops=self.shops,finds=self.finds,favors=self.favors)))
+                path.write_text(json.dumps(dict(locals=self.locals,people=self.people,shops=self.shops,finds=self.finds,favors=self.favors)))
                 path.replace(self.path)
             self.dirty=False
         except OSError:
@@ -152,6 +162,9 @@ class StreetMemory:
         self.dirty=True
 
     def greet(self,who,way=None):
+        if who in self.locals and self.locals[who][3] and self.people.get(who,(0,))[0]%3==0:
+            dish=self.locals[who][3]
+            return Reply('back',f'I’m still thinking about that {dish.lower()} we shared.')
         if who in self.favors and self.people.get(who,(0,))[0]%2==0:
             return Reply('back', "Every box is unpacked now. Thanks again!" if self.favors[who]=='Moving day'
                          else "Thanks for checking the house. That was a relief!")

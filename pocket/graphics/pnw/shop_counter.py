@@ -34,6 +34,8 @@ class CounterMenu(HikeMenu):
         super().__init__(view)
         self.boxes=[]
         self.room=room
+        from pnw.neighbors import staff
+        self.worker=staff(view,room)
         self.board=None
         self.job=None
         if getattr(room,'edge',None) and hasattr(view,'completed_work'):
@@ -61,6 +63,13 @@ class CounterMenu(HikeMenu):
         v=self.view
         if self.board:return self.board.rows()
         rows=[f'{self.room.name} · ${v.wallet}',*self.items]
+        if self.worker:
+            from pnw.residents import resident
+            from pnw.neighbors import meal_job
+            request=meal_job(v)
+            if request and request.who==self.worker and v.career.household.meal==request.index:
+                rows.insert(1,'Give lunch to '+request.name)
+            rows.append('Talk to '+resident(self.worker).name)
         if getattr(self.room,'lounge',None) is not None:
             rows.append('Lift to sky lounge')
             if self.room.gallery():rows.append('Lift to gallery · stairs to lounge')
@@ -127,6 +136,19 @@ class CounterMenu(HikeMenu):
         rows=self.lines(80)
         if not 0<index<len(rows):return True
         label=rows[index];v=self.view
+        if self.worker and not self.board and label.startswith('Give lunch to '):
+            from pnw.neighbors import share
+            note=share(v,self.worker,counter=self.room)
+            if v.career.mission:
+                v.photo_hint=note
+                v.hint_until=v.age+3
+            return False
+        if self.worker and not self.board and label.startswith('Talk to '):
+            from pnw.neighbors import talk
+            if not talk(v,self.worker):
+                v.photo_hint='Move closer and enable street voices'
+                v.hint_until=v.age+4
+            return False
         if not self.board and label==SHOPS.get(self.room.kind):
             v.notebook=LifeMenu(v,self.room)
             return True

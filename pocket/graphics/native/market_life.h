@@ -1291,8 +1291,22 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     if(identity&(1u<<22))glance[6]=.057f*sinf(age*9.f)+.031f*sinf(age*5.f);
     motion=glance;
    }
+   /* The actor shader samples GL_LIGHT0. Match the warm room light
+    * on nearby people without brightening walkers out on the street. */
+   int indoor=0;
+   for(unsigned lamp=0;lamp<s->street_lamp_count;lamp++){
+    const float *q=s->street_lamps[lamp];
+    if(q[3]!=.5f)continue;
+    float dx=q[0]-p[1],dz=q[2]-p[3],dy=q[1]-p[2];
+    if(dy>1.f && dy<2.5f && dx*dx+dz*dz<12.f){indoor=1;break;}
+   }
+   if(indoor){
+    glPushAttrib(GL_LIGHTING_BIT);
+    glLightfv(GL_LIGHT0,GL_AMBIENT,(GLfloat[]){.78f,.68f,.58f,1.f});
+   }
    market_person_draw(&s->people[kind==0 && (seed&1)],kind,pose,kind==1?coats[3+seed]:coat,
                       kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,motion,rig,shell);
+   if(indoor)glPopAttrib();
    if(i+1<count && (int)actors[9*(i+1)]==7){
     float yaw=p[4]*.017453293f,gx=width*anchors[0][0],gz=size*anchors[0][2];
     float dx=gx*cosf(yaw)+gz*sinf(yaw),dz=gz*cosf(yaw)-gx*sinf(yaw);

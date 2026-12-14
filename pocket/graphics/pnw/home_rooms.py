@@ -5,7 +5,7 @@ from pnw import decor
 from pnw.home_interior import HALF,FOYER,STOREY,DOOR
 
 
-def furnish(room,face,seed):
+def furnish(room,face,seed,level=0):
     def point(u,y,d):
         x,z=room.point(u,d)
         return x,room.main+y,z
@@ -58,6 +58,17 @@ def furnish(room,face,seed):
     for l,r in ((-HALF,-DOOR),(DOOR,HALF)):
         front(l,r,y,ceiling,.035,white)
     front(-DOOR,DOOR,y+2.18,ceiling,.035,white)
+    if room.floors>1:
+        # Sliding lift doors on the left wall of the shared landing.
+        for i in range(2):
+            d=.16+.6*i
+            side(-HALF+.03,.01,2.13,d,d+.59,(.36,.41,.42))
+            side(-HALF+.04,.1,2.04,d+.04,d+.55,(.55,.58,.56))
+        side(-HALF+.05,2.13,2.32,.16,1.35,ink)
+        for i in range(room.floors):
+            d=.24+i*.21
+            side(-HALF+.06,2.17,2.27,d,d+.12,brass if i==level else steel_blue)
+        if level:front(-DOOR,DOOR,0,2.18,.035,sage)
     if not room.basement:
         # Use the space reserved for a descending stair as a compact bath.
         finish(((-HALF,0,FOYER),(0,0,FOYER),(0,0,end),(-HALF,0,end)),4,'floor')
@@ -135,7 +146,14 @@ def furnish(room,face,seed):
                 flat(a,b,2.07+.09*j,2.11+.09*j,.59,brass)
             box(b+.04,b+.49,.16,.57,0,.52,oak)
             box(b+.23,b+.3,.30,.38,.52,.36,brass)
-            box(b+.11,b+.42,.2,.48,.78,.25,(1.,.82,.54))
+            # Flared linen shade with a warm emissive lip.
+            def shade(i,y,r):
+                a=i*math.pi/6
+                return b+.265+r*math.cos(a),y,.35+r*math.sin(a)
+            for i in range(12):
+                panel(shade(i,.78,.19),shade(i+1,.78,.19),shade(i+1,1.07,.11),
+                      shade(i,1.07,.11),(1.,.81,.52),.293)
+            flat(a-.025,b+.025,.18,2.46,.008,(.21,.16,.12))
             finish(((left,.12,.13),(right,.12,.13),(right,cap,.13),(left,cap,.13)),paper,'wall')
         elif sign>0 and not floor:
             # Galley kitchen. The far counter has a sink and tap, the
@@ -159,6 +177,11 @@ def furnish(room,face,seed):
                 box(w-.39,w-.36,d+.08,d+.11,1.57,.21,brass)
                 box(w-.65,w-.62,d,d+.59,.09,.73,ink if j==1 else sage)
                 box(w-.68,w-.65,d+.14,d+.46,.71,.04,brass)
+            # Lit rail under the upper cabinets and a cutting board.
+            flat(w-.34,w-.09,1.41,3.18,1.48,(1.,.86,.62),.293)
+            box(w-.56,w-.16,2.41,2.95,.92,.035,oak)
+            for j in range(3):
+                box(w-.31,w-.15,2.04+.12*j,2.14+.12*j,.92,.19+.03*j,(teal,white,rust)[j])
             flat(w-.61,w-.08,1.39,1.96,.93,ink)
             for u in (w-.52,w-.26):
                 for d in (1.45,1.71):flat(u,u+.14,d,d+.14,.94,steel)
@@ -246,6 +269,16 @@ def furnish(room,face,seed):
                 d=depth-.07-offset*.1
                 panel((-.88,floor+.94,d),(-.3+offset*9,floor+1.71-offset*3,d),
                       (.88,floor+1.07,d),(.88,floor+.94,d),color)
+        if not floor and room.wings:
+            # A writing desk and stool set against the rear wall.
+            flat(-.88,.88,depth-.77,depth-.02,.022,(.22,.16,.11))
+            box(-.78,.78,depth-.55,depth-.04,.73,.065,oak)
+            for u in (-.71,.64):
+                for d in (depth-.52,depth-.16):box(u,u+.07,d,d+.07,0,.73,walnut)
+            box(-.35,.35,depth-.70,depth-.35,.40,.075,quilt)
+            for u in (-.30,.25):box(u,u+.05,depth-.64,depth-.38,0,.4,walnut)
+            for i,tint in enumerate((teal,white,rust)):
+                box(.30,.62,depth-.44,depth-.14,.796+.05*i,.048,tint)
         # Bookcase and upholstered reading bench on opposite sides.
         rows=2 if floor==bottom else 4
         box(w-.99,w-.1,depth-.44,depth-.06,floor,.42*rows+.12,walnut)

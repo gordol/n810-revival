@@ -19,7 +19,7 @@ from pnw.terrain import location
 from pnw import front_street,building_styles
 from pnw.roof_form import mapped_roof,roof_cap
 from pnw.homes import ROOF_MATERIAL
-from pnw.home_interior import Entry, STOREY
+from pnw.home_interior import Entry
 
 ASSETS=Path(__file__).resolve().parents[1]/'assets/seattle'
 
@@ -1454,7 +1454,7 @@ class Neighborhood:
                 # have their own ceiling and fit against the outer wall.
                 doors=[] if not airborne and not authored and height>3.4 else None
                 frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
-                               doors,room,airborne)
+                               doors,room,airborne,metadata[0].get("use") if metadata else None)
                 if doors and vertex_count()<=246000:
                     self.doors.extend(doors)
                     if room in doors:
@@ -1477,9 +1477,6 @@ class Neighborhood:
                            self.entries if on_foot else None,visit)
                 if plan:
                     self.home=plan
-                    u,v=plan.point(0.,plan.end+.75)
-                    self.lamps.append((u,plan.main+2.16,v,2.16))
-                    if plan.basement:self.lamps.append((u,plan.main-STOREY+2.16,v,2.16))
                 continue
             from pnw.building_exteriors import warehouse
             tags=metadata[0] if metadata else {}

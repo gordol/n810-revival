@@ -98,6 +98,10 @@ static GLuint rainier_program(void){
   /* Height zero reserves a warm omnidirectional light for the indoor hearth. */
   "if(height==0.){float r2=dot(d,d);float pulse=.88+.08*sin(waterTime*7.)+.12*noise(vec2(waterTime*10.,3.));"
   "fire=surfaceColor*vec3(1.,.42,.12)*pulse*(1.-smoothstep(3.,20.,r2))*2.2/(1.+.95*r2);continue;}"
+  /* Half a metre denotes a steady indoor fixture. Roll off softly at
+     floor and ceiling instead of clipping the street cone across walls. */
+  "if(height==.5){float r2=dot(d,d);float fall=(1.-smoothstep(8.,25.,r2))/(1.+.48*r2);"
+  "fire+=surfaceColor*vec3(1.,.79,.57)*fall*1.38*(1.-.47*daylight);continue;}"
   "if(d.y<0. || d.y>height+1.2)continue;float pool=1.-smoothstep(.12,1.,length(d.xz)/max(1.,d.y*1.8));"
   "vec3 hue=lamp.w>0.?vec3(1.,.63,.30):vec3(.88,.92,1.);"
   "light+=pool*pool*hue;if(wet>0.)shine+=hue*streak(d,mirror);}"

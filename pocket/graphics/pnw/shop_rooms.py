@@ -202,7 +202,20 @@ class Room:
         lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
         wall(-w+.15,w-.15,0,1.05,3.48,(.43,.44,.41))
         panel(((-w+.15,1.05,3.48),(w-.15,1.05,3.48),(w-.15,1.05,4.16),(-w+.15,1.05,4.16)),(.65,.64,.58))
-        if self.kind=='climbing':
+        if self.kind=='office':
+            wall(-w,w,1.06,3.24,4.17,(.22,.29,.30))
+            for i in range(int(w*4)):
+                a=-w+i*.5
+                wall(a,a+.04,1.06,3.24,4.15,(.52,.34,.22))
+            lettering('RECEPTION',-w+.24,2.42,4.09,.36,panel,(.98,.86,.62),board_width=2*w-.48)
+            for s in (-1,1):
+                x=s*w*.44
+                wall(x-.11,x+.11,1.06,1.38,3.8,(.39,.43,.41))
+                wall(x-.54,x+.54,1.21,1.87,3.75,(.10,.14,.15))
+                wall(x-.49,x+.49,1.26,1.82,3.73,(.26,.42,.49))
+                for i in range(4):
+                    wall(x-.38,x+.32-.12*i,1.66-.08*i,1.69-.08*i,3.72,(.82,.87,.80))
+        elif self.kind=='climbing':
             from pnw.bouldering import COLS,holds
             wall(-w,w,1.06,3.23,4.15,(.18,.26,.28))
             for j,row in enumerate(holds(round(self.x+self.z))):

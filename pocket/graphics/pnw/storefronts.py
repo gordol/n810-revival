@@ -64,7 +64,7 @@ class Frontages:
                 return
         tenants.append((x,z,name,kind,cuisine,brand))
 
-    def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False):
+    def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False,use=None):
         walls=list(zip(points,points[1:]+points[:1]))
         xs,zs=zip(*points)
         direction=1 if sum(a*d-c*b for (a,b),(c,d) in walls)>0 else -1
@@ -89,6 +89,20 @@ class Frontages:
                         if self.accessible(a[0]+dx*center,a[1]+dz*center,direction*dz,-direction*dx):
                             tenants[a,b].add((t,name,kind,cuisine,brand))
                             break
+        # Only infer a public lobby when the survey has no named tenant.
+        if not tenants and doors is not None and use in ('commercial','office','retail'):
+            from pnw.shop_rooms import Room
+            kind,name=('retail','Local goods') if use=='retail' else ('office','Business centre')
+            for a,b in sorted(walls,key=lambda edge:-math.dist(*edge)):
+                length=math.dist(a,b)
+                if length<6:break
+                nx,nz=direction*(b[1]-a[1])/length,direction*(a[0]-b[0])/length
+                x,z=(a[0]+b[0])/2,(a[1]+b[1])/2
+                if not self.accessible(x,z,nx,nz):continue
+                probe=Room(name,kind,x,z,nx,nz,min(4.8,length*.46),(a,b),length/2)
+                if probe.fits(points):
+                    tenants[a,b].add((length/2,name,kind,'',''))
+                    break
         for (a,b),shops in tenants.items():
             length=math.dist(a,b)
             dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
