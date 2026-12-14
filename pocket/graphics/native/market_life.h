@@ -1189,48 +1189,144 @@ static void walker_hair(struct gpu_scene *s,unsigned seed,float pose,const float
  }
 }
 
-/* A clip-on board and a soft practice ball. Local origin is the rim centre. */
-static void practice_hoop(float flex){
- market_panel(0,-.105f,.34f,.59f,.68f,.035f,.06f,.19f,.24f);
- market_panel(0,-.067f,.30f,.55f,.60f,.01f,.89f,.88f,.78f);
- for(int side=-1;side<=1;side+=2){
-  market_panel(.235f*side,.02f,.28f,.015f,.33f,.012f,.88f,.24f,.09f);
-  market_panel(0,.17f+side*.15f,.28f,.23f,.03f,.012f,.88f,.24f,.09f);
- }
- market_panel(0,-.04f,.24f,.09f,.06f,.055f,.88f,.24f,.09f);
- glBegin(GL_QUADS);
- for(int i=0;i<24;i++){
-  float a=i*.2617994f,b=a+.2617994f;
-  float x=.21f*cosf(a),z=.21f*sinf(a),u=.21f*cosf(b),v=.21f*sinf(b);
-  glColor3f(1.f,.28f,.04f);
-  glVertex3f(x,.016f,z);glVertex3f(u,.016f,v);
-  glVertex3f(u,-.016f,v);glVertex3f(x,-.016f,z);
-  glColor3f(.96f,.92f,.83f);
-  if(i%2)continue;
+/* Local origin is the rim centre. Only the portable board needs a stand. */
+static void practice_hoop(float flex,float height,float day){
+ float light=height>0.f?.32f+.68f*day:1.f;
+ glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_CURRENT_BIT);
+ glDisable(GL_CULL_FACE);
+ if(height>0.f){
+  glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
+  glBegin(GL_TRIANGLE_FAN);
+  glColor4f(.04f,.05f,.07f,.74f);glVertex3f(0,-height+.02f,.81f);
+  glColor4f(.04f,.05f,.07f,0.f);
+  for(int i=0;i<=24;i++)glVertex3f(.74f*cosf(i*.2617994f),-height+.02f,.81f+.83f*sinf(i*.2617994f));
+  glEnd();glDepthMask(GL_TRUE);glDisable(GL_BLEND);
+  market_panel(0,-height-.045f,.81f,.40f,.205f,.48f,.105f*light,.145f*light,.17f*light);
+  market_panel(0,-height+.16f,.81f,.32f,.055f,.40f,.19f*light,.23f*light,.26f*light);
+  glColor3f(.19f*light,.24f*light,.27f*light);bike_tube(0,-height+.13f,.56f,.36f,.56f,.063f);
+  glColor3f(.08f*light,.15f*light,.18f*light);bike_tube(0,-height+.19f,.56f,-.93f,.56f,.083f);
   for(int side=-1;side<=1;side+=2){
-   float t=a+.53f*side,r=.12f+.04f*flex,h=-.29f-.07f*flex;
-   float l=r*cosf(t),d=r*sinf(t);
-   glVertex3f(x,0,z);glVertex3f(.8f*x+.2f*u,0,.8f*z+.2f*v);
-   glVertex3f(l-.01f*sinf(t),h,d+.01f*cosf(t));glVertex3f(l,h,d);
+   glColor3f(.28f*light,.32f*light,.34f*light);
+   bike_tube(.045f*side,-height+.21f,1.19f,-height+.88f,.56f,.022f);
+   bike_tube(.034f*side,-.18f,.56f,.28f,.36f,.027f);
+   bike_tube(.034f*side,.33f,.56f,.33f,.36f,.027f);
   }
  }
- glEnd();
+ market_panel(0,-.105f,.34f,.59f,.68f,.035f,.06f*light,.19f*light,.24f*light);
+ market_panel(0,-.067f,.30f,.55f,.60f,.01f,.89f*light,.88f*light,.78f*light);
+ for(int side=-1;side<=1;side+=2){
+  market_panel(.235f*side,.02f,.28f,.015f,.33f,.012f,.88f*light,.24f*light,.09f*light);
+  market_panel(0,.17f+side*.15f,.28f,.23f,.03f,.012f,.88f*light,.24f*light,.09f*light);
+ }
+ market_panel(0,-.04f,.24f,.09f,.06f,.055f,.88f*light,.24f*light,.09f*light);
+ /* Round steel rim and linked diamonds. The net stretches on a make. */
+ for(int j=0;j<8;j++){
+  float b=j*.7853982f,c=b+.7853982f;
+  float r=.21f+.016f*cosf(b),t=.21f+.016f*cosf(c);
+  glBegin(GL_QUAD_STRIP);
+  for(int i=0;i<=36;i++){
+   float a=i*.17453293f,x=cosf(a),z=sinf(a);
+   float shade=.72f+.19f*sinf(b)+.09f*cosf(b)*x;
+   glColor3f(shade*light,.24f*shade*light,.045f*light);
+   glVertex3f(r*x,.016f*sinf(b),r*z);glVertex3f(t*x,.016f*sinf(c),t*z);
+  }
+  glEnd();
+ }
+ glBegin(GL_QUADS);
+ for(int j=0;j<5;j++)for(int i=0;i<12;i++){
+  float a=(2*i+(j%2))*.2617994f;
+  float h=.074f+.015f*flex,r=.21f-j*(.018f-.008f*flex),t=r-.018f+.008f*flex;
+  for(int side=-1;side<=1;side+=2){
+   float b=a+.2617994f*side;
+   glColor3f((.80f+.13f*cosf(a))*light,(.78f+.12f*cosf(a))*light,(.71f+.12f*cosf(a))*light);
+   glVertex3f(r*cosf(a)-.004f,-j*h,r*sinf(a));glVertex3f(r*cosf(a)+.004f,-j*h,r*sinf(a));
+   glVertex3f(t*cosf(b)+.004f,-(j+1)*h,t*sinf(b));glVertex3f(t*cosf(b)-.004f,-(j+1)*h,t*sinf(b));
+  }
+ }
+ glEnd();glPopAttrib();
 }
 
-static void practice_ball(float spin){
- glRotatef(spin,1,0,0);
- glBegin(GL_QUADS);
- for(int i=0;i<12;i++)for(int j=0;j<24;j++){
-  float light=.74f+.24f*sinf((i+.5f)*.2617994f);
-  if(j%6==0 || i==5)glColor3f(.18f,.09f,.05f);
-  else glColor3f(light,.36f*light,.045f);
-  for(int k=0;k<4;k++){
-   float a=(i+(k>=2))*.2617994f,b=(j+(k==1 || k==2))*.2617994f;
-   float r=.084f*sinf(a);
-   glVertex3f(r*cosf(b),.084f*cosf(a),r*sinf(b));
-  }
+/* Rotate the leather coordinates alone. Normals and lights stay in world
+ * space, including when the player turns with the ball in hand. */
+static GLuint practice_ball_program(void){
+ const char *vs="#version 120\n"
+  "varying vec3 local;void main(){local=gl_Vertex.xyz;gl_Position=ftransform();}";
+ const char *fs="#version 120\n"
+  "varying vec3 local;uniform vec4 rotation,sun,lamp;uniform vec3 eye;uniform float day;"
+  "void main(){vec3 p=normalize(local),n=p;"
+  "n.xz=mat2(rotation.x,-rotation.y,rotation.y,rotation.x)*n.xz;"
+  "p.yz=mat2(rotation.z,-rotation.w,rotation.w,rotation.z)*p.yz;"
+  "p.xz=mat2(.81915,.57358,-.57358,.81915)*p.xz;"
+  // Two great circles and two curved channels around the end panels.
+  "float edge=min(min(abs(p.x),abs(p.y)),abs(abs(p.z)-.40-.32*p.y*p.y));"
+  "float aa=clamp(length(fwidth(p))*.33,.002,.09);"
+  "float groove=1.-smoothstep(.021-aa,.021+aa,edge);"
+  "vec3 cell=fract(floor(p*83.)*.1031);cell+=dot(cell,cell.yzx+33.33);"
+  "float grain=(fract((cell.x+cell.y)*cell.z)-.5)*(1.-smoothstep(.005,.024,aa));"
+  "vec3 hide=mix(vec3(.73,.272,.083)*(1.+.145*grain),vec3(.105,.065,.046),groove);"
+  "hide*=.85+.15*smoothstep(.018,.054,edge);"
+  "vec3 v=normalize(eye-local);"
+  "vec3 sky=mix(vec3(.29,.24,.21),vec3(.66,.72,.82),.5+.5*n.y)*(.43+.57*day);"
+  "vec3 color=hide*sky;"
+  "for(int i=0;i<2;i++){vec4 src=i==0?sun:lamp;"
+  "if(src.w>0.){vec3 l=normalize(src.xyz),h=normalize(l+v);"
+  "float diffuse=max(0.,dot(n,l)),shine=pow(max(0.,dot(n,h)),22.);"
+  "vec3 tint=i==0?vec3(1.,.95,.86):vec3(1.,.77,.53);"
+  "color+=tint*src.w*(hide*diffuse+.16*shine*(1.+grain)*(1.-.75*groove));}}"
+  "gl_FragColor=vec4(color,1.);}";
+ GLuint vert=wildlife_shader(GL_VERTEX_SHADER,vs);
+ if(!vert)return 0;
+ GLuint frag=wildlife_shader(GL_FRAGMENT_SHADER,fs);
+ if(!frag){glDeleteShader(vert);return 0;}
+ GLuint program=glCreateProgram();glAttachShader(program,vert);glAttachShader(program,frag);
+ glLinkProgram(program);glDeleteShader(vert);glDeleteShader(frag);
+ GLint ok;glGetProgramiv(program,GL_LINK_STATUS,&ok);
+ if(!ok){glDeleteProgram(program);return 0;}
+ return program;
+}
+
+static void practice_ball(struct gpu_scene *s,const float *p,float ex,float ey,float ez,float day,float sun_angle,int weather){
+ if(!s->ball_program && !s->ball_fallback){
+  s->ball_program=practice_ball_program();
+  s->ball_fallback=!s->ball_program;
  }
- glEnd();
+ GLuint program=s->ball_program;
+ if(program){
+  float yaw=p[4]*.017453293f,spin=p[5]*.017453293f+.38f;
+  float lamp[4]={0};
+  for(unsigned i=0;i<s->street_lamp_count;i++){
+   const float *q=s->street_lamps[i];
+   float x=q[0]-p[1],y=q[1]-p[2],z=q[2]-p[3],r2=x*x+z*z;
+   float range=fabsf(q[3]);
+   if(range>.5f && (y<0 || r2>3.24f*y*y))continue;
+   float intensity=(1.f-day)/(1.f+(range>.5f?.015f:.35f)*(r2+y*y));
+   if(intensity>lamp[3] && r2+y*y>.001f){
+    lamp[0]=x;lamp[1]=y;lamp[2]=z;lamp[3]=intensity;
+   }
+  }
+  glUseProgram(program);
+  glUniform4f(glGetUniformLocation(program,"rotation"),cosf(yaw),sinf(yaw),cosf(spin),sinf(spin));
+  glUniform3f(glGetUniformLocation(program,"eye"),ex-p[1],ey-p[2],ez-p[3]);
+  glUniform1f(glGetUniformLocation(program,"day"),day);
+  glUniform4f(glGetUniformLocation(program,"sun"),-cosf(sun_angle),.13f+.83f*day,-sinf(sun_angle),day*(weather?.30f:.65f));
+  glUniform4fv(glGetUniformLocation(program,"lamp"),1,lamp);
+ }
+ glPushAttrib(GL_ENABLE_BIT|GL_CURRENT_BIT|GL_LIGHTING_BIT);
+ glDisable(GL_CULL_FACE);glShadeModel(GL_SMOOTH);
+ for(int i=0;i<20;i++){
+  float a=i*.15707963f,b=(i+1)*.15707963f;
+  float r=p[6]*sinf(a),h=p[6]*cosf(a),r2=p[6]*sinf(b),h2=p[6]*cosf(b);
+  glBegin(GL_QUAD_STRIP);
+  for(int j=0;j<=40;j++){
+   float t=j*.15707963f,x=cosf(t),z=sinf(t);
+   if(!program)glColor3f(.49f+1.9f*h,.19f+.85f*h,.07f);
+   glVertex3f(r*x,h,r*z);
+   if(!program)glColor3f(.49f+1.9f*h2,.19f+.85f*h2,.07f);
+   glVertex3f(r2*x,h2,r2*z);
+  }
+  glEnd();
+ }
+ glPopAttrib();glUseProgram(0);
 }
 
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,const struct river_frustum *view){
@@ -1921,9 +2017,9 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    glPopAttrib();
    glUseProgram(0);
   }else if(kind==74){
-   practice_hoop(pose);
+   practice_hoop(pose,p[6],day);
   }else if(kind==75){
-   practice_ball(pose);
+   practice_ball(s,p,eye_x,eye_y,eye_z,day,sun_angle,weather);
   }else if(kind==73){
    /* Service rounds. Props belong to the outstanding stop, never the map. */
    if((int)pose==1){

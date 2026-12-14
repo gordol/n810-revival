@@ -145,9 +145,10 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   meal and their workplace across visits. They can work from home when
   there is no available shop. Some households include a partner, cousin
   or sibling. After making friends, visit the living room and
-  choose **Shoot hoops**. Take three shots each to build friendship.
-  The resident takes their turn with the same ball. Walk out of the room
-  to stop early.
+  choose **Shoot hoops outside** to join your friend in the yard.
+  The game needs level space clear of the road. Face the hoop and press
+  **E** or **Shoot**. Take three shots each to build friendship. Walk
+  away or turn away and press **E** to finish early.
   These visits and jobs work without local AI.
 * **Companions** at home offers adoption and care. Mapped shelters have
   cats and dogs. Pet shops have guinea pigs and fish. Bring the right

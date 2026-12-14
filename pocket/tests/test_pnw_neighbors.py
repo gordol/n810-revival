@@ -292,22 +292,32 @@ class NeighborTests(unittest.TestCase):
         neighbors.bond(v,who)
         v.change_car()
         self.assertIn(role,' '.join(v.notebook.lines(80)))
-        self.assertIn('Shoot hoops',' '.join(v.notebook.lines(80)))
+        self.assertIn('Shoot hoops outside',' '.join(v.notebook.lines(80)))
+        v.terrain_height=flat
         v.notebook.selected_row=next(i for i,row in enumerate(v.notebook.lines(80))
                                      if row.startswith(neighbors.resident(who).name+' invites'))
         v.controller_button(0)
         self.assertIsNone(v.notebook)
         g=v.hoops
         self.assertEqual(g.host,who)
-        self.assertEqual(g.floor,e.main+level*STOREY)
+        v.camera,v.trip_pose=v.trip_pose,None
+        self.assertIsNone(v.visiting())
+        self.assertEqual(g.floor,50.)
+        self.assertEqual(neighbors.unit(v,e),0)
+        host=g.partner_pose(v)
+        self.assertEqual(v.street.who(host[6]),who)
+        self.assertFalse(e.contains(host[1],host[3]))
+        self.assertAlmostEqual(host[2],flat(host[1],host[3]))
         for shot in range(3):
-            self.place(.38*shot,e.end+.32)
-            x,z=v.camera[:2]
+            x,z=g.point(.38*shot,-3.)
             v.camera=x,z,math.atan2(g.x-x,g.z-z),0.
             v.change_car()
             self.assertIsNotNone(g.ball)
             board,ball=g.actors(v)
             self.assertEqual((board[0],ball[0]),(74,75))
+            self.assertFalse(e.contains(board[1],board[3]))
+            self.assertAlmostEqual(board[2]-board[6],50.)
+            self.assertAlmostEqual(ball[6],g.radius)
             g.update(v,.32)
             self.assertGreater(g.ball[1],1.8)
             g.update(v,1.45)
@@ -321,17 +331,21 @@ class NeighborTests(unittest.TestCase):
         self.assertIsNone(v.hoops)
         self.assertEqual(StreetMemory(v.street.memory.path).locals[who][2],2)
 
-    def test_leave_early_or_change_floor_ends_play_without_reward(self):
-        from pnw.hoops import Hoops
+    def test_no_space_and_leaving_the_yard(self):
+        from pnw.hoops import invite
+        from unittest.mock import patch
         v,e=self.v,self.e
         self.place(.3,e.end+.44)
         v.time_mode=2
         who=neighbors.settle(v,e)
-        for place,floor in ((.9,0),(e.end+.4,1)):
-            v.hoops=Hoops(v,e,who)
-            self.place(.3,place)
-            v.apartment=(e.x,e.z),floor
+        v.terrain_height=flat
+        with patch('pnw.seattle_places.nearby_driving_segments',return_value=[(0,0,1,0,1,500)]):
+            self.assertIn('No level space',invite(v,e,who))
+            self.assertIsNone(v.hoops)
+            self.assertIsNone(v.trip_pose)
+        for end in (-15.,e.end+.4):
+            self.assertIsNone(invite(v,e,who))
+            self.place(0,end)
             v.hoops.update(v,.2)
             self.assertIsNone(v.hoops)
-            self.place(.3,e.end+.44)
         self.assertEqual(v.street.memory.locals[who][2],0)

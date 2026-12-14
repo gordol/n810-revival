@@ -70,6 +70,7 @@ struct gpu_scene {
  float winch_line[6];int winch_visible;
  float marine_fog;float headlamps[4][8];int headlamp_count;
  float street_lamps[8][4];unsigned street_lamp_count;
+ GLuint ball_program;int ball_fallback;
  float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish,turn_lamps,crush_axle,wheel_turn,trailer_grade,part_pass,part_bounds;
  unsigned short sea_columns[16]; /* Occupied 8 km cells in each regional mask row. */
  GLuint ground_maps[2];
@@ -646,6 +647,7 @@ void pocket_scene_rainier_release(void *ptr){
  free(s->roadbed_blocks);s->roadbed_blocks=NULL;
  glDeleteBuffers(111,s->flight_mesh);memset(s->flight_mesh,0,sizeof s->flight_mesh);
  memset(s->flight_count,0,sizeof s->flight_count);memset(s->flight_areas,0,sizeof s->flight_areas);
+ glDeleteProgram(s->ball_program);s->ball_program=0;s->ball_fallback=0;
  glDeleteProgram(s->fleet_program);s->fleet_program=0;
  glDeleteTextures(1,&s->sound_water);s->sound_water=0;
  glDeleteTextures(2,s->ground_maps);memset(s->ground_maps,0,sizeof(s->ground_maps));

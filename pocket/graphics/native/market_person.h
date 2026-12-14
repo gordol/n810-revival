@@ -121,10 +121,13 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "if(gl_MultiTexCoord0.z>1.5&&gl_MultiTexCoord0.z<2.5){float leg=1.-smoothstep(.49,.78,body.y);"
   "if(pantCut==2||pantCut==4)pos+=n*(.010*leg*smoothstep(.10,.19,body.y));}"
   "if(gl_MultiTexCoord0.z>.5&&gl_MultiTexCoord0.z<1.5){"
-  "if(outfit==3||outfit==6||outfit==12)pos+=n*.013;"
-  "if(outfit==8||outfit==9)pos+=n*(outfit==8?.012:.018);"
-  "if(outfit==10)pos+=n*(.021+.008*cos(body.y*78.));"
-  "if(outfit==4)pos+=n*.024*(1.-smoothstep(.15,.22,abs(body.x)));}"
+  // Maya's hem is tucked inside the trousers. Fade extra cloth thickness
+  // above the waistband in rest coordinates so it stays tucked in every pose.
+  "vec3 cloth=skinTile==5.?n*smoothstep(.98,1.065,body.y):n;"
+  "if(outfit==3||outfit==6||outfit==12)pos+=cloth*.013;"
+  "if(outfit==8||outfit==9)pos+=cloth*(outfit==8?.012:.018);"
+  "if(outfit==10)pos+=cloth*(.021+.008*cos(body.y*78.));"
+  "if(outfit==4)pos+=cloth*.024*(1.-smoothstep(.15,.22,abs(body.x)));}"
   "float tile=floor(gl_MultiTexCoord0.x*4.)+4.*floor(gl_MultiTexCoord0.y*4.);"
   "if(((outfit>=8 && outfit<=10)||outfit==12) && tile==skinTile && body.y>.82 && body.y<1.40 && abs(body.x)>.105)pos+=n*.009;"
   "light=.89+.62*max(0.,dot(normalize(gl_NormalMatrix*n),normalize(gl_LightSource[0].position.xyz)))+.14*n.y;"

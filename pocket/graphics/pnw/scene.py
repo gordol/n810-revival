@@ -4373,11 +4373,11 @@ class RainierView:
                 reserved.extend(self.career.household.actors(self,x,z,yaw,ground))
                 from pnw import routines
                 if self.hoops:reserved.extend(self.hoops.actors(self))
-                for person in (neighbors.actor(self,ground),routines.family_actor(self)):
-                    if person:
-                        if self.hoops and self.hoops.host and person[6]==neighbors.actor_key(self.hoops.host):
-                            person=self.hoops.partner_pose(person)
-                        reserved.append(person)
+                if self.hoops and self.hoops.host:
+                    reserved.append(self.hoops.partner_pose(self))
+                else:
+                    for person in (neighbors.actor(self,ground),routines.family_actor(self)):
+                        if person:reserved.append(person)
                 reserved.extend(routines.walkers(self,pedestrian_ground))
                 if self.visiting() and self.career.household.servings:
                     from pnw.home_interior import STOREY

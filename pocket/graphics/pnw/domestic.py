@@ -403,13 +403,13 @@ class LifeMenu(HikeMenu):
                 if key in v.street.memory.locals:
                     yield f'Give flowers to {name}','bouquet',key
                     if self.location=='Living room' and v.street.memory.locals[key][2]:
-                        yield name+' invites you · Shoot hoops','hoops',key
+                        yield name+' invites you · Shoot hoops outside','hoops',key
             if neighbors.home_now(v,self.who):
                 if self.location=='Living room':
                     if h.servings:yield 'Share with '+self.host,'host',None
                     yield 'Talk to '+self.host,'talk',self.who
                     if v.street.memory.locals[self.who][2]:
-                        yield self.host+' invites you · Shoot hoops','hoops',self.who
+                        yield self.host+' invites you · Shoot hoops outside','hoops',self.who
                     yield f'Give flowers · {h.count("Flowers")} in pack','bouquet',self.who
             if not v.career.target and h.order<0:
                 dinner=neighbors.offer(v,e)
@@ -559,9 +559,9 @@ class LifeMenu(HikeMenu):
             v.notebook.game=Climb(v)
             return True
         elif action=='hoops':
-            from pnw.hoops import Hoops
-            v.hoops=Hoops(v,self.visit,value)
-            return False
+            from pnw.hoops import invite
+            self.note=invite(v,self.visit,value)
+            return bool(self.note)
         elif action=='add':
             if len(h.basket)<12:h.basket.append(value)
             else:self.note='Cart full · check out first'
