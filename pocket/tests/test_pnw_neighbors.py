@@ -175,6 +175,40 @@ class NeighborTests(unittest.TestCase):
         self.assertEqual(h.servings,1)
         self.assertIsNone(v.career.mission)
 
+    def test_yard_lighting_varies_by_lot_and_keeps_street_slots(self):
+        from pnw import postal
+        def fitted(e):
+            return postal.furnish(e,flat,lambda *a:None,lambda *a:False,())
+        entries=[fitted(replace(self.e,x=x)) for x in range(30)]
+        self.assertEqual(entries[2].fixtures,fitted(entries[2]).fixtures)
+        for kind in (postal.UPLIGHT,postal.MOTION,postal.PATH):
+            n=sum(any(f[3]==kind for f in e.fixtures) for e in entries)
+            self.assertTrue(0<n<len(entries))
+        hood=self.hood
+        hood.entries=entries
+        hood.lamps=[(x,57,self.e.z,7) for x in (15,16,17)]
+        lights=postal.exterior_lights(self.v,15,self.e.z,6,{(15,self.e.z)})
+        self.assertEqual(len(lights),6)
+        self.assertEqual([row[1] for row in lights if row[4]==7],[16,17])
+
+    def test_motion_light_holds_fades_and_waits_for_new_movement(self):
+        from pnw import postal
+        e,v=self.e,self.v
+        self.hood.entries=[replace(e,fixtures=((e.x,52,e.z,postal.MOTION),))]
+        def at(t,depth):
+            v.age=t
+            return [r[-1] for r in postal.exterior_lights(v,*e.point(0,depth),8,())]
+        self.assertEqual(at(0,2),[])
+        self.assertEqual(at(1,-9),[])
+        self.assertEqual(at(2,-6),[postal.MOTION])
+        self.assertEqual(at(7,-9),[postal.MOTION])
+        self.assertTrue(.51<at(15,-9)[0]<postal.MOTION)
+        self.assertEqual(at(17,-9),[])
+        self.assertEqual(at(18,-4),[postal.MOTION])
+        self.assertEqual(at(33,-4),[])
+        self.assertEqual(at(34,-4),[])
+        self.assertEqual(at(35,-3),[postal.MOTION])
+
     def test_delivery_round_from_mailbox_to_counter_and_correct_floor(self):
         v,e=self.v,self.e
         self.assertTrue(e.label.startswith('Lot '))

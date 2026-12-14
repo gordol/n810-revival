@@ -1298,8 +1298,11 @@ static void practice_ball(struct gpu_scene *s,const float *p,float ex,float ey,f
    const float *q=s->street_lamps[i];
    float x=q[0]-p[1],y=q[1]-p[2],z=q[2]-p[3],r2=x*x+z*z;
    float range=fabsf(q[3]);
+   if(q[3]<0.f && range<.5f)continue; /* Siding uplight. */
    if(range>.5f && (y<0 || r2>3.24f*y*y))continue;
    float intensity=(1.f-day)/(1.f+(range>.5f?.015f:.35f)*(r2+y*y));
+   if(range>.5f && range<.8f)intensity*=(range-.51f)/.24f;
+   if(range==.125f)intensity*=.18f;
    if(intensity>lamp[3] && r2+y*y>.001f){
     lamp[0]=x;lamp[1]=y;lamp[2]=z;lamp[3]=intensity;
    }

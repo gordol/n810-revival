@@ -3,9 +3,13 @@ from dataclasses import replace
 import math
 
 
+def lot_seed(e):
+    return round(e.x*10)*73856093 ^ round(e.z*10)*19349663
+
+
 def lot_number(e):
     # Never pass an invented street number off as an OSM address.
-    seed=round(e.x*10)*73856093 ^ round(e.z*10)*19349663
+    seed=lot_seed(e)
     return f'Lot {seed%9000+1000}'
 
 
@@ -36,20 +40,56 @@ def plaque(panel,text,u,y,d,width):
             rectangle(x+l*s,x+r*s,y+(b-3)*s,y+(t-3)*s,d-.009,CREAM)
 
 
+# The light buffer uses signed heights for street lamps (at least .8 m),
+# 0 for flame and .5 for interior fixtures. See streetLight in rainier_scene.h.
+PORCH,PATH,UPLIGHT,MOTION=.25,.125,-.25,.75
+
+
+def exterior_lights(view,x,z,slots,dark):
+    """Share eight light slots with street lamps. Keep motion timers local to this view."""
+    hood=view.neighborhood
+    street=sorted((math.hypot(u-x,v-z),u,y,v,h) for u,y,v,h in hood.lamps
+                  if abs(u-x)<100 and abs(v-z)<100 and (u,v) not in dark)
+    homes=[]
+    active={}
+    for e in hood.entries[:16]:
+        if abs(e.x-x)>24 or abs(e.z-z)>24:continue
+        for u,y,v,h in e.fixtures:
+            distance=math.hypot(u-x,v-z)
+            if distance>20:continue
+            if h==MOTION:
+                key=u,v
+                last=view.porch_motion.get(key)
+                in_view=distance<8 and (x-u)*e.nx+(z-v)*e.nz>.42*distance
+                if in_view:
+                    if not last or math.hypot(x-last[0],z-last[1])>.18:last=x,z,view.age
+                if not last:continue
+                # Keep the last sample while stationary so a timeout cannot
+                # trigger a new arrival on the following frame.
+                if in_view or view.age-last[2]<14:active[key]=last
+                if view.age-last[2]>=14:continue
+                h=.51+.24*min(1.,(14.-view.age+last[2])/2.)
+            homes.append((distance,u,y,v,h))
+    view.porch_motion=active
+    # Retain at least two street lights on a busy block.
+    reserve=min(2,len(street),slots)
+    return street[:reserve]+sorted(homes+street[reserve:])[:slots-reserve]
+
+
 def furnish(e,ground,face,blocked,segments):
     """Prefer a clear verge in front of the stoop. Use a wall box on tight lots."""
-    def panel(corners,tone):
+    def panel(corners,tone,material=0.):
         def world(u,y,d):
             x,z=e.point(u,d)
             return x,y,z
         a,b,c,d=(world(*p) for p in corners)
-        face((a,b,c,a,c,d),tone,0.)
-    def box(u,d,y,w,r,h,tone):
+        face((a,b,c,a,c,d),tone,material)
+    def box(u,d,y,w,r,h,tone,material=0.):
         base=[(u+a*w,y,d+b*r) for a,b in ((-1,-1),(1,-1),(1,1),(-1,1))]
         top=[(x,y+h,z) for x,_,z in base]
-        panel(top,tone)
+        panel(top,tone,material)
         for k in range(4):
-            panel((base[k-1],base[k],top[k],top[k-1]),tone)
+            panel((base[k-1],base[k],top[k],top[k-1]),tone,material)
     threshold=e.main-e.landing
     plaque(panel,e.number,0.,threshold+2.47,-1.12,.90)
     def spot(u,r):
@@ -110,4 +150,40 @@ def furnish(e,ground,face,blocked,segments):
         box(u,d,y+.31,.43,.30,.07,(.73,.44,.28))
         box(u,d,y+.38,.39,.26,.02,(.16,.10,.07))
         draw_ground_plant(x,y+.4,z,GENERIC,30,round(x+z),face)
-    return replace(e,post=post,bins=bins,bed=bed)
+    # Keep residential fixtures separate from municipal repair targets.
+    fixtures=[]
+    seed=lot_seed(e)
+    def fixture(u,d,y,kind):
+        px,pz=e.point(u,d)
+        fixtures.append((px,y,pz,kind))
+    metal=(.14,.16,.17)
+    glass=(.83,.76,.62)
+    box(.96,-.09,threshold+1.66,.105,.09,.34,metal)
+    box(.96,-.21,threshold+1.70,.085,.06,.21,glass,.293)
+    box(.96,-.21,threshold+1.91,.115,.09,.055,metal)
+    fixture(.96,-.25,threshold+1.8,PORCH)
+    if seed%3==0:
+        box(-.86,-1.14,threshold+2.2,.19,.07,.13,metal)
+        box(-.86,-1.20,threshold+2.19,.15,.04,.09,glass)
+        fixture(-.86,-1.23,threshold+2.22,MOTION)
+    if seed%5>=3:
+        for u in (-1.65,1.65):
+            d=-2.14
+            x,z=e.point(u,d)
+            if blocked(x,z,.23) or abs(ground(x,z)-threshold+e.drop)>.55:continue
+            y=ground(x,z)
+            box(u,d,y-.06,.023,.023,.4,metal)
+            box(u,d,y+.34,.056,.056,.085,glass,.293)
+            box(u,d,y+.425,.08,.08,.026,metal)
+            fixture(u,d,y+.38,PATH)
+    if seed%7>=5:
+        # Ground-mounted solar uplight close to the siding, away from stairs.
+        u,d=-min(2.8,e.width-.30),-.48
+        x,z=e.point(u,d)
+        if e.wings and not blocked(x,z,.16):
+            y=ground(x,z)
+            box(u,d,y-.04,.052,.052,.18,metal)
+            box(u,d,y+.14,.104,.094,.098,metal)
+            box(u,d,y+.238,.086,.076,.014,glass,.293)
+            fixture(u,d,y+.26,UPLIGHT)
+    return replace(e,post=post,bins=bins,bed=bed,fixtures=tuple(fixtures))

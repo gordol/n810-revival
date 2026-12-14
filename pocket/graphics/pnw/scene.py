@@ -931,6 +931,7 @@ class RainierView:
         self.gathering=False
         self.fishing=Fishing()
         self.hoops=None
+        self.porch_motion={}
         self.trail=BerryTrail()
         self.cruise=False
         self.cruise_heading=None
@@ -2470,6 +2471,7 @@ class RainierView:
         self.frame_camera=self.destination=self.shutter=None
         self.fishing=Fishing()
         self.hoops=None
+        self.porch_motion={}
         self.age=0.
         self.trip_traffic=None
         self.trip_backlog=None
@@ -4885,9 +4887,8 @@ class RainierView:
                 street_lamps.extend((u-origin.x,y-origin.y,v-origin.z,.5))
         elif sound_region and self.neighborhood and not deep and daylight<.64:
             dark=self.career.mission.down if self.career.mission else ()
-            nearby=((math.hypot(u-x,v-z),u,y,v,height) for u,y,v,height in self.neighborhood.lamps
-                    if abs(u-x)<100. and abs(v-z)<100. and (u,v) not in dark)
-            for _,u,y,v,height in sorted(nearby)[:8-len(street_lamps)//4]:
+            from pnw.postal import exterior_lights
+            for _,u,y,v,height in exterior_lights(self,x,z,8-len(street_lamps)//4,dark):
                 street_lamps.extend((u-origin.x,y-origin.y,v-origin.z,height))
         lights=ctx.lib.pocket_scene_street_lamps
         lights.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.c_uint]
