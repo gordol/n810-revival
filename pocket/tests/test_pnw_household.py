@@ -364,6 +364,50 @@ class HomeTests(unittest.TestCase):
             self.assertIn('repaired',edits.build(v,'rebuild'))
             self.assertFalse(any(e.kind=='pump' for e in v.career.edits))
 
+    def test_all_grocery_tags_match_camera_selection_on_both_faces(self):
+        from dataclasses import replace
+        from pnw.shop_goods import artwork,focus,products,tag
+        from pnw.shop_floor import rows,light_footprints
+        v=self.view
+        self.assertEqual(len(artwork()),512*512*4)
+        seen=set()
+        for angle in (0.,1.35,math.pi):
+            r=replace(self.room,nx=math.sin(angle),nz=math.cos(angle),width=7.,depth=11.,form='grocery',level=5.)
+            v.neighborhood.room=r
+            self.assertLessEqual(len(list(light_footprints(r))),8)
+            for mid,start,end in rows(r):
+                for side in (-1,1):
+                    for section in (0,1):
+                        for level in range(4):
+                            d=start+(end-start)*(.25+section*.5)
+                            pitch=math.atan2(1.275-(.23+level*.355),.53)
+                            v.camera=(*r.point(mid+side*.90,d),angle+side*math.pi/2,pitch)
+                            name,price=focus(r,v.camera)
+                            self.assertEqual(life.GOODS[name],price)
+                            seen.add(name)
+                            self.assertTrue(v.change_car())
+                            menu=v.notebook
+                            self.assertEqual(life.AISLES[menu.page][menu.selected_row-1],(name,price))
+                            v.notebook=None
+                    tags=[]
+                    tag(lambda *args:tags.append(args),name,mid,d,1.,side)
+                    (left,right,*_),uv,mat=tags[0]
+                    self.assertGreater((right[2]-left[2])*side,0.)
+                    self.assertLess(uv[0],uv[2])
+        self.assertEqual(seen,set(products()))
+
+    def test_coolers_endcaps_and_perimeter_have_matching_goods(self):
+        from dataclasses import replace
+        from pnw.shop_goods import focus
+        r=replace(self.room,width=7.,depth=11.,form='grocery',level=5.)
+        def look(u,d,yaw,pitch):
+            return focus(r,(*r.point(u,d),yaw,pitch))
+        self.assertEqual(look(-1.62,2.7,0,.15),('Tomato',1))
+        self.assertEqual(look(5.4,4.58,math.pi/2,.39),('Lemon',1))
+        self.assertEqual(look(-5.4,5.51,-math.pi/2,.39),('Apple',1))
+        self.assertEqual(look(0.,9.3,0.,.41),('Cream cheese',3))
+        self.assertIsNone(look(0.,1.7,math.pi,0.))
+
     def test_grocery_checkout_shift_and_capacity(self):
         from dataclasses import replace
         from pnw.shop_floor import registers,employees,clearance

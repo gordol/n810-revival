@@ -69,9 +69,10 @@ struct gpu_scene {
  int motion_actor;float fork_angle,bank_angle,door_angle,pedal_phase;
  float winch_line[6];int winch_visible;
  float marine_fog;float headlamps[4][8];int headlamp_count;
+ float room_frame[8],room_blocks[12][4];unsigned room_count;
  float outage[3],street_lamps[8][4];unsigned street_lamp_count;
  GLuint ball_program;int ball_fallback;
- float market_lamps[12];int market_glow;GLuint market_materials,sound_water,fleet_program;GLint fleet_finish,turn_lamps,crush_axle,wheel_turn,trailer_grade,part_pass,part_bounds;
+ float market_lamps[12];int market_glow;GLuint market_materials,product_tags,sound_water,fleet_program;GLint fleet_finish,turn_lamps,crush_axle,wheel_turn,trailer_grade,part_pass,part_bounds;
  unsigned short sea_columns[16]; /* Occupied 8 km cells in each regional mask row. */
  GLuint ground_maps[2];
  GLuint quad_tree,quad_textures[2];unsigned quad_wood,quad_cards;
@@ -653,6 +654,7 @@ void pocket_scene_rainier_release(void *ptr){
  glDeleteTextures(2,s->ground_maps);memset(s->ground_maps,0,sizeof(s->ground_maps));
  glDeleteBuffers(1,&s->quad_tree);s->quad_tree=0;
  glDeleteTextures(2,s->quad_textures);memset(s->quad_textures,0,sizeof(s->quad_textures));
+ glDeleteTextures(1,&s->product_tags);s->product_tags=0;
  glDeleteTextures(1,&s->market_materials);s->market_materials=0;
  if(s->traffic_program)glDeleteProgram(s->traffic_program);
  glDeleteBuffers(2,s->traffic_buffers);memset(s->traffic_buffers,0,sizeof s->traffic_buffers);

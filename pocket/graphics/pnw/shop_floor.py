@@ -54,6 +54,17 @@ def rows(room):
         if grocery and room.width>=6.2:yield side*4.46,start+.55,room.depth-1.68
 
 
+def light_footprints(room):
+    """Floor-contact rectangles in door space, centre and half extents."""
+    if room.form=='hospital':
+        yield -2.36,2.02,1.19,.32
+        yield 2.23,2.35,1.25,.3
+        for u in (-2.66,2.66):yield u,room.depth-2.,.5,1.09
+    else:
+        for u,a,b in rows(room):yield u,(a+b-.3)/2,.36,(b-a+.3)/2
+        for u,kiosk in lanes(room):yield u,1.52,.41 if kiosk else .77,.34
+
+
 def department(room,x,z):
     u,d=room.local(x,z)
     for center,a,b in rows(room):
@@ -67,6 +78,8 @@ def clearance(room,x,z):
         if a-.28<d<b+.28 and abs(u-center)<.66:
             if min(d-a+.28,b+.28-d)<.66-abs(u-center):d=a-.28 if d<(a+b)/2 else b+.28
             else:u=center+math.copysign(.66,u-center)
+    if room.width>=4.6 and 2.9<d<6.23 and abs(u)>room.width-1.21:
+        u=math.copysign(room.width-1.21,u)
     for center,kiosk in lanes(room):
         radius=.73 if kiosk else 1.08
         if .88<d<2.13 and abs(u-center)<radius:
@@ -81,7 +94,7 @@ def fixtures(panel):
         top=[(a,b+height,c) for a,c in ring]
         for i,(a,c) in enumerate(ring):
             x,z=ring[i-1]
-            panel(((x,b,z),(a,b,c),top[i],top[i-1]),color,material)
+            panel(((x,b,z),(a,b,c),top[i],top[i-1]),color,.349 if color==OAK else material)
         panel(top,color,material)
     def label(text,u,d,h,w,size,tone=WHITE):
         lettering(text,u-w/2,h,d,size,lambda quad,c:panel(quad,c,.247),tone,board_width=w)
@@ -101,16 +114,79 @@ def merchandise(panel,box,u,d,y,kind,color):
               'tin':((0,.077),(.16,.077),(.161,0)),
               'bottle':((0,.068),(.17,.068),(.23,.031),(.29,.031),(.29,0))}
     profile=profiles[kind]
+    # Per-vertex height in a narrow material range wraps a printed label
+    # around the existing silhouette without another set of mesh faces.
+    base={'tin':.341,'bottle':.341,'fruit':.344,'loaf':.347}[kind]
     for i in range(6):
         def edge(j,p):
             h,r=p
             return u+r*math.cos(j*math.pi/3),y+h,d+r*math.sin(j*math.pi/3)*(1.55 if kind=='loaf' else 1)
         for n,(a,b) in enumerate(zip(profile,profile[1:])):
             tint=STEEL if kind=='tin' and n else CREAM if kind=='bottle' and n==2 else color
-            panel((edge(i,a),edge(i+1,a),edge(i+1,b),edge(i,b)),tint)
+            low,high=(base+.001*pt[0]/profile[-1][0] for pt in (a,b))
+            panel((edge(i,a),edge(i+1,a),edge(i+1,b),edge(i,b)),tint,(low,low,high,low,high,high))
+
+
+PRODUCE={'Potato':(.69,.43,.20),'Onion':(.85,.61,.28),'Lemon':(.99,.82,.06),
+         'Apple':APPLE,'Tomato':(.94,.14,.05),'Greens':GREEN}
+TRAYS={'Salmon':(.99,.44,.30),'Clams':(.74,.69,.55),'Ham':(.90,.52,.53),
+       'Franks':(.71,.29,.14),'Chicken':(.99,.76,.59),'Bacon':(.78,.26,.21)}
+PACKS={'Butter':AMBER,'Cheddar':(.93,.44,.04),'Cream cheese':CREAM,'Rice':GREEN,
+       'Coffee':(.34,.18,.10),'Peanut butter':AMBER,'Pasta':BLUE,'Cereal':APPLE,'Flour':CREAM}
+
+
+def stock(panel,box,name,x,d,h,side):
+    from pnw.shop_goods import tag
+    def mark(offset,y,width):
+        tag(panel,name,x+side*(offset+.003),d,h+y,side,package=True,width=width,mark=True)
+    def print_front(offset,y,width=.2):
+        tag(panel,name,x+side*(offset+.003),d,h+y,side,package=True,width=width)
+    if name in PRODUCE:
+        merchandise(panel,box,x,d,h,'fruit',PRODUCE[name])
+        if name in ('Apple','Tomato'):
+            box(x,d,h+.166,.017,.019,.041,(.33,.22,.08))
+            box(x,d+.02,h+.18,.033,.046,.014,GREEN)
+    elif name=='Berries':
+        box(x,d,h,.19,.23,.09,BLUE)
+        for i in (-1,0,1):
+            for j in (-1,0,1):box(x+i*.058,d+j*.065,h+.09,.052,.059,.035,(.18,.13,.32))
+        print_front(.095,.028)
+    elif name in TRAYS:
+        # Tilted display trays with a clear rim and separate cuts.
+        box(x,d,h,.12,.275,.22,CREAM)
+        for j in (-1,0,1):
+            box(x+side*.062,d+j*.08,h+.025,.012,.072,.168,TRAYS[name])
+        print_front(.069,.11)
+    elif name in ('Milk','Cream'):
+        merchandise(panel,box,x,d,h,'carton',BLUE if name=='Milk' else CREAM)
+        box(x,d,h+.038,.173,.212,.028,APPLE if name=='Milk' else BLUE)
+        print_front(.085,.16)
+        mark(.085,.065,.089)
+    elif name=='Eggs':
+        box(x,d,h,.21,.26,.065,(.58,.66,.65))
+        for j in range(4):
+            box(x,d+(j-1.5)*.061,h+.064,.19,.059,.025,CREAM)
+        box(x,d,h+.088,.22,.27,.037,(.63,.74,.74))
+        print_front(.105,.015)
+    elif name in ('Bread','Bun'):
+        merchandise(panel,box,x,d,h,'loaf',(.81,.49,.21))
+        box(x,d,h+.045,.20,.116,.078,CREAM)
+        print_front(.10,.062,.115)
+    elif name in ('Peanut butter','Coffee'):
+        merchandise(panel,box,x,d,h,'tin',PACKS[name])
+        box(x,d,h+.163,.14,.14,.032,APPLE if name=='Peanut butter' else INK)
+        print_front(.077,.068,.13)
+    else:
+        height=.13 if name in ('Butter','Cheddar','Cream cheese') else .295
+        box(x,d,h,.17,.24,height,PACKS[name])
+        box(x,d,h+.021,.172,.242,.024,STEEL if name=='Cereal' else AMBER)
+        print_front(.085,height*.64 if height>.2 else .064)
+        if height>.2:mark(.085,.061,.117)
 
 
 def render(room,panel):
+    from pnw.shop_goods import DISPLAY,ENDS,artwork,cooler_item,item,tag
+    artwork()  # Build in the scenery worker before the first GPU upload.
     box,label=fixtures(panel)
     w,depth=room.width,room.depth
     grocery=room.form=='grocery'
@@ -148,48 +224,54 @@ def render(room,panel):
         for k in range(4):
             h=.33+.43*k
             box(u,depth-.56,h,span-.12,.35,.045,STEEL)
+            name=cooler_item(j,k)
+            tag(panel,name,u,depth-.744,h-.055)
             for n in range(5):
                 x=u+(n-2)*.295
-                box(x,depth-.54,h+.05,.24,.19,.28,(BLUE,CREAM,GREEN,APPLE)[(j+k+n//3)%4])
-                box(x,depth-.645,h+.17,.235,.024,.08,CREAM)
+                if name in ('Milk','Cream'):
+                    merchandise(panel,box,x,depth-.59,h+.05,'carton',BLUE if name=='Milk' else CREAM)
+                    tag(panel,name,x,depth-.699,h+.18,package=True,width=.167)
+                    tag(panel,name,x,depth-.699,h+.084,package=True,width=.086,mark=True)
+                else:
+                    box(x,depth-.58,h+.05,.235,.20,.145,PACKS.get(name,STEEL))
+                    tag(panel,name,x,depth-.684,h+.10,package=True,width=.211)
         box(u+span*.38,depth-.73,.95,.047,.06,.52,STEEL)
     box(0,depth-.38,2.35,2*w,.35,.79,accent)
     label('DAIRY' if grocery else 'COLD',0,depth-.57,2.59,3.2,.32)
     for u,a,b in rows(room):
         length=b-a
+        box(u,(a+b)/2,.025,.63,length,.12,INK)
         box(u,(a+b)/2,.08,.085,length,1.44,INK)
         for d in (a,b):box(u,d,.05,.72,.06,1.49,OAK)
         box(u,a,1.52,.75,.08,.4,accent)
         number=(1 if u<0 else 2)+(2 if abs(u)>3 else 0)
         label(f'{number:02}',u,a-.048,1.60,.62,.23)
-        # Merchandise on the end caps faces the entry.
-        for k in range(3):
+        # End displays repeat a specific item from the corresponding aisle.
+        for k,name in enumerate(ENDS[int(u>0)]):
             y=.27+k*.38
             box(u,a-.17,y,.71,.29,.043,STEEL)
             for j in (-1,0,1):
-                product=('fruit' if grocery else 'tin') if u<0 else 'bottle'
-                merchandise(panel,box,u+j*.215,a-.16,y+.05,product,(APPLE,AMBER,GREEN,BLUE)[(k+number)%4])
+                x=u+j*.215
+                merchandise(panel,box,x,a-.16,y+.05,'fruit' if u<0 else 'carton',
+                            (AMBER,APPLE,APPLE)[k] if u<0 else (CREAM,BLUE,BLUE)[k])
+                if u>0:tag(panel,name,x,a-.268,y+.18,package=True,width=.165)
+            tag(panel,name,u,a-.325,y-.055)
         for level in range(5):
             h=.14+level*.355
             box(u,(a+b)/2,h,.72,length,.042,STEEL)
             if level==4:break
             for side in (-1,1):
-                inner=side*u<0
-                kind=('fruit','tin','fruit','tin') if u<0 else ('bottle','carton','tin','bottle')
-                if not inner:kind=('loaf','tin','loaf','carton') if u>0 else ('tin','bottle','tin','bottle')
-                for j in range(min(7,int(length/.31))):
-                    d=a+.22+.31*j
-                    color=(APPLE,AMBER,GREEN,APPLE)[(level+j//3)%4] if kind[level]=='fruit' else (
-                        (.81,.49,.21) if kind[level]=='loaf' else (BLUE,CREAM,APPLE,AMBER,GREEN)[(j//2+level)%5])
-                    merchandise(panel,box,u+side*.21,d,h+.045,kind[level],color)
-                if length>2.5:
-                    x=u+side*.19
-                    for j in range(int((length-2.4)/.34)):
-                        d=a+2.4+j*.34
-                        box(x,d,h+.04,.24,.3,.26,(BLUE,CREAM,GREEN,APPLE)[(j//3+level)%4])
-                        box(x+.13*side,d,h+.14,.025,.26,.06,CREAM)
-                for j in range(math.ceil(length)):
-                    box(u+side*.366,a+j+.12,h-.009,.015,.16,.055,CREAM)
+                group=(0 if u<0 else 2)+int(side*u>0)
+                for section in (0,1):
+                    name=item(group,level,section)
+                    center=a+length*(.25+.5*section)
+                    tag(panel,name,u+side*.37,center,h-.058,side)
+                    # Fit each facing to the available run, leaving a gap
+                    # between products and keeping the printed fronts visible.
+                    count=max(1,min(8,int(length/.56)))
+                    for j in range(count):
+                        d=center+(j-(count-1)*.5)*min(.33,length/(2*count))
+                        stock(panel,box,name,u+side*.205,d,h+.044,side)
     # Perimeter fixtures leave a continuous path to the coolers.
     if w>=4.6:
         for sign in (-1,1):
@@ -200,6 +282,7 @@ def render(room,panel):
                 box(u,d,.03,.84,.91,.87,OAK)
                 box(u,d,.9,.94,.93,.08,STEEL)
                 if grocery:
+                    tag(panel,DISPLAY[n],u-sign*.43,d,.73,-sign)
                     for k in range(3):
                         for j in range(3):
                             merchandise(panel,box,u+.23*(k-1),d+.24*(j-1),.98,'fruit',(GREEN,AMBER,APPLE)[n])

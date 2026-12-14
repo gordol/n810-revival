@@ -217,7 +217,12 @@ class Room:
                 x,z=self.point(side,depth)
                 pts.append((x,self.floor(ground,x,z)+h,z))
             a,b,c,d=pts
-            face((a,b,c,a,c,d),color,material)
+            if material==.350:
+                # Reuse the vertex color channels for atlas UV coordinates.
+                l,t,r,bottom=color
+                for point,u,v in ((a,l,bottom),(b,r,bottom),(c,r,t),(a,l,bottom),(c,r,t),(d,l,t)):
+                    face((point,),(u/512,v/512,0.),material)
+            else:face((a,b,c,a,c,d),color,material)
         def wall(l,r,b,t,d,color):
             panel(((l,b,d),(r,b,d),(r,t,d),(l,t,d)),color)
         seed=round(self.x)*31+round(self.z)*71

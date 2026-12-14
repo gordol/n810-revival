@@ -1,6 +1,14 @@
 #include <limits.h>
 /* Static world-space terrain and vegetation. Use the SDL OpenGL canvas
  * directly, preserving the renderer state used by subsequent UI drawing. */
+void pocket_scene_room_lights(void *ptr,const float *frame,const float *blocks,unsigned count){
+ struct gpu_scene *s=ptr;
+ if(!s)return;
+ if(frame)memcpy(s->room_frame,frame,sizeof(s->room_frame));
+ else s->room_frame[3]=0;
+ s->room_count=blocks?(count>12?12:count):0;
+ if(s->room_count)memcpy(s->room_blocks,blocks,s->room_count*sizeof(s->room_blocks[0]));
+}
 void pocket_scene_outage(void *ptr,float x,float z,float radius){
  struct gpu_scene *s=ptr;
  if(!s)return;
@@ -91,6 +99,57 @@ static GLuint rainier_program(void){
   "vec3 sunlight=mix(vec3(1.,.57,.29),vec3(1.,.91,.72),smoothstep(.38,.94,daylight));"
   "col+=sunlight*sunUp*(.19*pow(alignment,16.)+.78*smoothstep(.99990,.99998,alignment));"
   "col=mix(col,mix(vec3(.13,.16,.22),vec3(.87,.88,.86),daylight),cloud);return mix(col,horizon()*(.77+.14*n),.85*overcast*overcast);}"
+  /* The occupied shop has its own ceiling, daylight from the entrance,
+     and up to twelve fixture and pedestrian footprints in door-local metres. */
+  "uniform vec4 roomFrame,roomAxis,roomBlocks[12];uniform int roomCount;"
+  "vec3 roomLight(vec3 albedo,vec3 n,vec3 p,bool dark){"
+  "float w=roomFrame.w,endWall=roomAxis.z;vec2 axis=roomAxis.xy,side=vec2(-axis.y,axis.x);"
+  "vec3 N=vec3(dot(side,n.xz),n.y,-dot(axis,n.xz));"
+  "if(tint.a>.3409 && tint.a<.3421){float h=(tint.a-.341)*1000.;"
+  "float band=smoothstep(.14,.17,h)*(1.-smoothstep(.44,.48,h));"
+  "albedo=mix(albedo,vec3(.94,.90,.76),.77*band);"
+  "if(h<.045 || h>.95)albedo=vec3(.69,.70,.69);"
+  "if(h>.23 && h<.27)albedo*=.42;}"
+  "if(tint.a>.3439 && tint.a<.3451){float h=(tint.a-.344)*1000.;"
+  "albedo*=.56+.7*smoothstep(.08,.86,h);"
+  "if(h>.965)albedo=vec3(.29,.24,.07);}"
+  "if(richLight!=0 && abs(tint.a-.349)<.0001){"
+  "float grain=noise(vec2((p.x+p.z)*2.,p.y*68.));albedo*=.80+.37*grain;}"
+  "float windowLight=daylight/(1.+.16*p.z*p.z);"
+  "vec3 fill=vec3(.39,.425,.47)+vec3(.33,.36,.39)*windowLight*(.6+.7*max(0.,-N.z));"
+  "if(dark)return albedo*(fill-.31);"
+  "bool ward=roomAxis.w<0.;float stepX=abs(roomAxis.w);"
+  "float row=clamp(floor(p.x/stepX+.5),ward?-1.:-2.,ward?1.:2.);"
+  "float dz=ward?(p.z<(.85+endWall*.31)?1.7:endWall*.62):clamp(p.z,.45,endWall-.45);"
+  "vec3 d=vec3(stepX*row,3.17,dz)-p;"
+  "vec3 hue=ward?vec3(.89,.96,1.):vec3(1.,.95,.84);"
+  "float r2=dot(d,d);float diffuse=max(0.,dot(N,d))*inversesqrt(.25+r2);"
+  "vec3 light=hue*(.14+diffuse*1.06)/(1.+.118*r2);"
+  "float edge=min(w-abs(p.x),endWall-p.z);"
+  "float ao=.74+.26*smoothstep(0.,.85,min(edge,min(p.y,3.28-p.y))+.42*abs(N.y));"
+  "float gleam=0.;"
+  "if(!ward){"
+  // Cooler header, light under the shelf lip and the darker shelf recesses.
+  "float rear=1.-smoothstep(.64,1.65,endWall-p.z);"
+  "light+=vec3(.23,.31,.36)*rear*(1.-smoothstep(1.9,2.5,p.y));"
+  "if(p.y<1.57 && p.z>3.48 && p.z<endWall-1.65){"
+  "float recess=fract((p.y-.14)/.355);ao*=1.-.31*smoothstep(.58,1.,recess)*(1.-abs(N.y));}}"
+  "if(p.y<.11 && N.y>.75){"
+  "float gap=edge;for(int i=0;i<12;i++){if(i>=roomCount)break;"
+  "vec4 box=roomBlocks[i];gap=min(gap,length(max(abs(p.xz-box.xy)-box.zw,vec2(0.))));}"
+  "ao*=.50+.50*smoothstep(0.,.62,gap);"
+  "if(richLight!=0){"
+  // Intersect the reflected eye ray with the actual suspended strips.
+  "vec2 ray=relativePos.xz/max(-relativePos.y,.05);"
+  "vec2 hit=p.xz+vec2(dot(ray,side),-dot(ray,axis))*(3.17-p.y);"
+  "float off=abs(hit.x-stepX*clamp(floor(hit.x/stepX+.5),ward?-1.:-2.,ward?1.:2.));"
+  "float blur=.15+.08*length(ray);"
+  "float ends=ward?min(abs(hit.y-1.7),abs(hit.y-endWall*.62))-1.25:max(.45-hit.y,hit.y-endWall+.45);"
+  "gleam=.26*(1.-smoothstep(-blur,blur,ends))/(1.+off*off/(blur*blur));}}"
+  "else if(richLight!=0 && p.y<2.3){vec2 xz=side*d.x-axis*d.z;"
+  "vec3 H=normalize(vec3(xz.x,d.y,xz.y)*inversesqrt(r2+.01)-relativePos/max(.01,distanceToEye));"
+  "gleam=.145*pow(max(dot(H,n),0.),22.)/(1.+.13*r2);}"
+  "return (albedo*(fill+light)+hue*gleam)*ao;}"
   "uniform vec3 outage;uniform int streetLampCount;uniform vec4 streetLamps[8];uniform vec4 beacon;"
   // An elongated reflection on a rough water film. Resolve cross-track
   // error separately so a grazing view stretches the glint toward the eye.
@@ -716,7 +775,8 @@ static GLuint rainier_program(void){
   "col=mix(col,mix(turf,clay*(.90+.18*tile.a),smoothstep(.36,.64,mask.r))*(1.-mask.g*.34),lawn);}}"
   "col*=mix(vec3(1.),vec3(.52,.63,.72),castShade);"
   "float haze=1.-exp(-surfaceDistance*hazeDensity);vec3 lit=col*mix(vec3(.24,.32,.47),vec3(1.),daylight);"
-  "{vec3 n=cross(dFdx(relativePos),dFdy(relativePos));n*=inversesqrt(max(dot(n,n),1.e-14));"
+  "vec3 faceN=cross(dFdx(relativePos),dFdy(relativePos));faceN*=inversesqrt(max(dot(faceN,faceN),1.e-14));"
+  "{vec3 n=faceN;"
   "float diffuse=max(0.,dot(n,sunWorld));float clear=1.-.82*overcast;"
   "vec3 fill=mix(vec3(.57,.65,.77),vec3(.81,.85,.89),overcast);"
   "vec3 key=mix(vec3(1.0,.60,.34),vec3(.99,.92,.80),smoothstep(.38,.92,daylight));"
@@ -751,12 +811,20 @@ static GLuint rainier_program(void){
   "lit=path*(.35+daylight*.55+vec3(1.,.68,.38)*fall*(1.-smoothstep(.08,.65,daylight)));}"
   "if(regional==2 && animal==0 && abs(tint.a-.293)<.0001)lit=mix(vec3(1.,.65,.28),lit,smoothstep(.05,.8,daylight));"
   "bool darkBlock=outage.z>0. && distance(relativePos.xz,outage.xy)<outage.z;"
+  "bool inRoom=false;"
+  "if(regional==2 && animal==0 && roomFrame.w>0.){vec3 diff=pos-roomFrame.xyz;"
+  "vec3 p=vec3(dot(diff.xz,vec2(-roomAxis.y,roomAxis.x)),diff.y,-dot(diff.xz,roomAxis.xy));"
+  "inRoom=abs(p.x)<=roomFrame.w+.012 && p.z>=.005 && p.z<=roomAxis.z+.012 && p.y>-.1 && p.y<3.31;"
+  "if(inRoom){bool tag=abs(tint.a-.350)<.0001;"
+  "if(tag)col=texture2D(flightPhoto,tint.rg).rgb;"
+  "lit=roomLight(col,faceN,p,darkBlock);"
+  "if(tag && !darkBlock)lit=mix(lit,col,.48);}}"
   "if(!darkBlock){if(regional==2 && abs(tint.a-.247)<.0001)lit=tint.rgb;lit+=marketSpec+emission;}"
   "if(beacon.w!=0. && distanceToEye<100.){vec3 d=beacon.xyz-relativePos;"
   "float falloff=1.-smoothstep(.5,9.,length(d*vec3(1.,1.75,1.)));"
   "vec3 flash=beacon.w>0.?vec3(1.,.035,.018):vec3(.035,.19,1.);"
   "lit+=flash*abs(beacon.w)*(col*falloff+.82*wet*streak(d,roadMirror));}"
-  "if(streetLampCount>0 && distanceToEye<140.)lit+=streetLight(col,roadMirror,wet);"
+  "if(!inRoom && streetLampCount>0 && distanceToEye<140.)lit+=streetLight(col,roadMirror,wet);"
   "if(headlampCount>0 && distanceToEye<220.)lit+=roadLight(col,roadMirror,wet);"
   "if(marketNear!=0)lit+=lampGlow(normalize(pos-waterEye),distanceToEye);gl_FragColor=vec4(mix(mix(lit,reflected,reflection),horizon(),haze),alpha);}";
  GLuint vert=wildlife_shader(GL_VERTEX_SHADER,vs);if(!vert)return 0;
@@ -1586,6 +1654,10 @@ static int upload_surface(GLuint *texture,const unsigned char *pixels,unsigned b
  if(w!=512){glDeleteTextures(1,texture);*texture=0;return -1;}
  return 0;
 }
+int pocket_scene_product_tags(void *ptr,const unsigned char *pixels,unsigned bytes){
+ struct gpu_scene *s=ptr;
+ return s?upload_surface(&s->product_tags,pixels,bytes):-1;
+}
 int pocket_scene_market_materials(void *ptr,const unsigned char *pixels,unsigned bytes){
  struct gpu_scene *s=ptr;
  return s?upload_surface(&s->market_materials,pixels,bytes):-1;
@@ -2402,6 +2474,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    }
    glPopClientAttrib();
   }else glBindTexture(GL_TEXTURE_2D,s->empty_photo);
+  /* Indoor labels are in the static mesh. The separate aerial pass
+     rebinds unit 1 per tile, so no extra mobile sampler is required. */
+  if(s->product_tags && s->room_frame[3]>0){
+   glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,s->product_tags);
+  }
  }
  glActiveTexture(GL_TEXTURE0);
  GLint sky_pass=glGetUniformLocation(s->rainier_program,"skyPass");
@@ -2424,6 +2501,12 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   beacon[3]=(car[5]<.5f?1.f:-1.f)*(1.f-.65f*daylight)*fminf(1.f,(90.f-range)/20.f);
  }
  glUniform4fv(glGetUniformLocation(s->rainier_program,"beacon"),1,beacon);
+ glUniform4fv(glGetUniformLocation(s->rainier_program,"roomFrame"),1,s->room_frame);
+ if(s->room_frame[3]>0){
+  glUniform4fv(glGetUniformLocation(s->rainier_program,"roomAxis"),1,s->room_frame+4);
+  glUniform1i(glGetUniformLocation(s->rainier_program,"roomCount"),s->room_count);
+  if(s->room_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"roomBlocks[0]"),s->room_count,&s->room_blocks[0][0]);
+ }
  glUniform3fv(glGetUniformLocation(s->rainier_program,"outage"),1,s->outage);
  glUniform1i(glGetUniformLocation(s->rainier_program,"streetLampCount"),s->street_lamp_count);
  if(s->street_lamp_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"streetLamps[0]"),s->street_lamp_count,&s->street_lamps[0][0]);

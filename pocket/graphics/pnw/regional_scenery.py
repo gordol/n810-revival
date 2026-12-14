@@ -1487,7 +1487,7 @@ class Neighborhood:
                 self.lamps.extend(frontages.lamps)
                 frontages.lamps.clear()
                 # Only the occupied building pays for shelf stock and staff fixtures.
-                allowance=46000 if room and room in (doors or ()) and room.sales_floor else 0
+                allowance=110000 if room and room in (doors or ()) and room.sales_floor else 0
                 if doors and vertex_count()<=246000+allowance:
                     self.doors.extend(doors)
                     for door in doors:

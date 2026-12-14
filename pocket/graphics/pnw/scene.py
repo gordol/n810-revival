@@ -1096,7 +1096,12 @@ class RainierView:
                 if shop.form=='hospital':
                     from pnw.emergency_room import action
                     label=action(self,shop)
-                else:label=self.shelf_department() or shop.register(self) or 'Counter'
+                else:
+                    label=self.shelf_department() or shop.register(self) or 'Counter'
+                    if shop.sales_floor:
+                        from pnw.shop_goods import focus
+                        product=focus(shop,self.camera)
+                        if product:label=f'{product[0]} ${product[1]}'
             elif rental:label='Rent bike' if rental.kind=='bicycle' else 'Rent scooter'
             elif self.street.target:label='Talk'
             if self.street.partner:label='Leave'
@@ -1228,6 +1233,11 @@ class RainierView:
         if room and self.camera:
             from pnw.domestic import GROCERY
             from pnw.decor import HARDWARE
+            if room.sales_floor:
+                from pnw.shop_goods import focus
+                from pnw.domestic import AISLES
+                product=focus(room,self.camera)
+                if product:return next(group for group in GROCERY if product in AISLES[group])
             index=room.shelf(*self.camera[:2])
             if index is not None:return (HARDWARE if room.kind=='hardware' else GROCERY)[index]
 
@@ -1553,6 +1563,11 @@ class RainierView:
                 from pnw.domestic import LifeMenu
                 self.notebook=LifeMenu(self,self.shop_counter())
                 self.notebook.page=department or 'Cart'
+                if shop.sales_floor and department:
+                    from pnw.shop_goods import focus
+                    from pnw.domestic import AISLES
+                    product=focus(shop,self.camera)
+                    if product in AISLES[department]:self.notebook.selected_row=AISLES[department].index(product)+1
             else:self.notebook=CounterMenu(self,self.shop_counter())
             self.pixel_dirty=True
             return True
@@ -4932,6 +4947,28 @@ class RainierView:
             outage.argtypes=[C.c_void_p,C.c_float,C.c_float,C.c_float]
             outage.restype=None
             outage(ctx.handle,ox-camera_x,oz-camera_z,radius if sound_region else 0.)
+        rooms=getattr(ctx.lib,'pocket_scene_room_lights',None)
+        if rooms:
+            rooms.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_float),C.c_uint]
+            rooms.restype=None
+            room=getattr(self.neighborhood,'room',None) if sound_region else None
+            if room and room.level is not None and (room.sales_floor or room.form=='hospital'):
+                from pnw.shop_floor import light_footprints
+                if room.sales_floor:
+                    from pnw.shop_goods import artwork
+                    tags=ctx.lib.pocket_scene_product_tags
+                    tags.argtypes=[C.c_void_p,C.c_char_p,C.c_uint]
+                    art=artwork()
+                    ctx.check(tags(ctx.handle,art,len(art)))
+                data_frame=(C.c_float*8)(room.x-origin.x,room.level-origin.y,room.z-origin.z,room.width,
+                                         room.nx,room.nz,room.depth,-2.5 if room.form=='hospital' else .39*room.width)
+                blocks=[a for bounds in light_footprints(room) for a in bounds]
+                for kind,px,py,pz,_,_,_ in poses:
+                    if len(blocks)>=12*4:break
+                    if kind==0 and abs(py-room.level)<.4 and room.contains(px,pz):
+                        blocks.extend((*room.local(px,pz),.14,.08))
+                rooms(ctx.handle,data_frame,(C.c_float*len(blocks))(*blocks),len(blocks)//4)
+            else:rooms(ctx.handle,None,None,0)
         street_lamps=[]
         if sound_region and self.edit_tile and not deep:
             from pnw.world_edits import HEARTH,FIRE_RING,inside,closest
