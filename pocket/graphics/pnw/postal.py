@@ -57,6 +57,7 @@ def exterior_lights(view,x,z,slots,dark):
         for u,y,v,h in e.fixtures:
             distance=math.hypot(u-x,v-z)
             if distance>20:continue
+            if h not in (PATH,UPLIGHT) and (u,v) in dark:continue
             if h==MOTION:
                 key=u,v
                 last=view.porch_motion.get(key)
@@ -221,7 +222,7 @@ def furnish(e,ground,face,blocked,segments):
             if blocked(x,z,.23) or abs(ground(x,z)-threshold+e.drop)>.55:continue
             y=ground(x,z)
             box(u,d,y-.06,.023,.023,.4,metal)
-            box(u,d,y+.34,.056,.056,.085,glass,.293)
+            box(u,d,y+.34,.056,.056,.085,glass,.2935)
             box(u,d,y+.425,.08,.08,.026,metal)
             fixture(u,d,y+.38,PATH)
     if seed%7>=5:
@@ -232,6 +233,6 @@ def furnish(e,ground,face,blocked,segments):
             y=ground(x,z)
             box(u,d,y-.04,.052,.052,.18,metal)
             box(u,d,y+.14,.104,.094,.098,metal)
-            box(u,d,y+.238,.086,.076,.014,glass,.293)
+            box(u,d,y+.238,.086,.076,.014,glass,.2935)
             fixture(u,d,y+.26,UPLIGHT)
     return replace(e,post=post,bins=bins,bed=bed,fixtures=tuple(fixtures))

@@ -178,7 +178,7 @@ def prepare(launch=False):
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
         # Preserve installed packs on launch. Explicit rebuilds retain
         # workplace subtypes and telecom, health and utility facilities.
-        minimum=28 if launch else 30
+        minimum=28 if launch else 31
         if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= minimum):
             print(f'Using installed regional scenery from {target}')
             return True
@@ -240,7 +240,7 @@ def install(target, region=None, *, road_region=None):
         from bake_bridge_approaches import bake_approaches
         bake_approaches(database)
         with sqlite3.connect(database) as db:
-            db.execute('PRAGMA user_version=30')
+            db.execute('PRAGMA user_version=31')
         os.replace(database, target)
         print(f'Installed {target} ({dict(counts)})')
 

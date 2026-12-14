@@ -1,6 +1,6 @@
 """Seeded residential exteriors on surveyed footprints."""
 import math
-from pnw import building_styles
+from pnw import building_styles,building_profile
 from pnw.building_styles import SHAKES,BRICK,ASHLAR,RENDER,PANELS
 from pnw.roof_form import RoofForm
 
@@ -58,7 +58,9 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
     multi=tags.get('use') in ('apartments','residential','terrace','townhouse')
     if not shape and multi:shape='hipped' if height<10 else 'flat'
     if not shape and style==2 and seed%5==0:shape='skillion'
-    form=RoofForm(points,shape,base+height,height,(.56,.29,.43)[style])
+    levels=building_profile.floors(tags)
+    form=RoofForm(points,shape,base+height,height,(.56,.29,.43)[style],
+                  minimum_eave=min(height,levels*2.85) if levels else 0.,tags=tags)
     eave=form.eave
     bays=max(1,min(8,int(length/3)))
     entry=length*(bays//2+.5)/bays
@@ -82,6 +84,9 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
     winding=1 if sum(p[0]*q[1]-p[1]*q[0] for p,q in edges)>0 else -1
     opened=plan=None
     apartments=tags.get('use')=='apartments'
+    from pnw.home_interior import STOREY
+    stories=min(5,levels or 5) if multi else 1 if split else min(3,levels or 2)
+    if apartments:stories=min(stories,max(1,1+int((eave-floor-2.42)/STOREY)))
     if entries is not None and eave-floor>=2.42:
         from pnw.home_interior import fit
         lower=below and (split or bool(basement) or any(floor-ground(*p)>1.3 for p in points))
@@ -89,8 +94,7 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
                  floor,landing,ground,lower and not apartments)
         if plan and apartments:
             from dataclasses import replace
-            from pnw.home_interior import STOREY
-            plan=replace(plan,floors=min(5,1+int((eave-floor-2.42)/STOREY)))
+            plan=replace(plan,floors=stories)
         if plan:
             from dataclasses import replace
             from pnw.postal import lot_number
@@ -179,8 +183,8 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
             for i in (range(count) if multi and count<=5 else sorted({0,count-1})):
                 c=span*(i+.5)/count
                 if multi:
-                    for story in range(1,5):
-                        sill=3.35+3*(story-1)
+                    for story in range(1,stories):
+                        sill=.71+story*STOREY if apartments else 3.35+3*(story-1)
                         if floor+sill+1.1>eave:break
                         pane=LIT_PANE if awake and (seed+i*7+story)%5<2 else DARK_PANE
                         panel(c-.62,c+.62,sill+.11,sill+1.16,.11,(.26,.37,.41),pane)
@@ -206,7 +210,6 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
         if p==a and split and bays%2==0:bays-=1
         def grade(x,z,radius):
             return max(ground(x+t*ux,z+t*uz) for t in (-radius,0.,radius))-floor
-        stories=5 if multi else 1 if split else 2
         for i in range(bays):
             center=span*(i+.5)/bays
             x,z=p[0]+center*ux,p[1]+center*uz
@@ -226,7 +229,7 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
                 elif terrain<-.50 and basement not in ('no','0','none'):
                     panel(center-.26,center+.26,-.33,-.17,.04,(.25,.27,.25))
             for story in range(1,stories):
-                sill=3.35+3*(story-1)
+                sill=.71+story*STOREY if apartments else 3.35+3*(story-1)
                 # Fit under both corners of a sloping roof, including low half-stories.
                 lintel=min(top((x+t*ux,z+t*uz)) for t in (-.72,.72))-floor-.24
                 head=min(sill+1.27,lintel)

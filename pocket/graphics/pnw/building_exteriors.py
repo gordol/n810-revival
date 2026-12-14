@@ -1,5 +1,5 @@
 """Exterior finishes for mapped buildings. Coordinates are world metres."""
-from pnw import building_styles
+from pnw import building_styles,building_profile
 import math
 from pnw.roof_form import mapped_roof,roof_cap
 from pnw.homes import ROOF_MATERIAL
@@ -21,6 +21,7 @@ def warehouse(ring,triangles,ground,face,height,seed,tags,detail,*,depot=None,op
     if not material:finish=(.283,.283,building_styles.PANELS,building_styles.BRICK)[(seed//17)%4]
     else:finish=building_styles.CLADDING.get(material,finish)
     grade=building_styles.facade_grade(ring,ground) if material=='glass' else None
+    levels=building_profile.floors(tags)
     for a,b in edges:
         ax,az=a;bx,bz=b
         ay=ground(ax,az);by=ground(bx,bz)
@@ -38,7 +39,7 @@ def warehouse(ring,triangles,ground,face,height,seed,tags,detail,*,depot=None,op
             continue
         if grade is not None:
             glass=building_styles.wall_material(tags,'plain',height,a,b)
-            building_styles.wall_face(lo,end,hi,far,color,glass,(),face,grade)
+            building_styles.wall_face(lo,end,hi,far,color,glass,(),face,grade,levels)
         else:face((lo,end,far,lo,far,hi),color,finish)
         span=math.dist(a,b)
         if not detail or (a,b)!=dock or span<10 or height<4:continue

@@ -30,6 +30,9 @@ class NeighborTests(unittest.TestCase):
         path=Path(tmp.name)/'block.sqlite'
         with sqlite3.connect(path) as db:
             db.execute('create table features(tx,tz,model,data)')
+            wires=[['pole',118,82,9],['wire',80,82,9,118,82,9],
+                   ['wire',118,82,9,235,82,9],['wire',90,64,9,135,64,9]]
+            db.execute("insert into features values(0,0,'utilities',?)",(zlib.compress(json.dumps(wires).encode()),))
             for cx,use in ((100,'apartments'),(160,'office'),(220,'retail')):
                 row=[13.,[[-75,-50],[75,-50],[75,50],[-75,50]],cx*10,1000,True,dict(use=use,roof='flat')]
                 db.execute("insert into features values(0,0,'building',?)",
@@ -424,6 +427,100 @@ class NeighborTests(unittest.TestCase):
         self.assertIsNone(v.career.mission)
         self.assertEqual(v.wallet,wallet+route.pay)
         self.assertFalse(route.work(m,v))
+
+    def test_storm_dispatch_matches_grid_and_repairs_once(self):
+        from pnw import block_power,local_news,utility_calls
+        from unittest.mock import patch
+        h,v=self.hood,self.v
+        h.home=h.room=None
+        v.camera=(118.,83.,0.,0.)
+        v.age=1
+        v.weather=5
+        utility_calls.storm(v)
+        self.assertFalse(block_power.zone(v)[2])
+        v.age=10
+        utility_calls.storm(v)
+        self.assertTrue(block_power.dark(v,100,100))
+        self.assertTrue(block_power.dark(v,160,100))
+        self.assertTrue(block_power.dark(v,220,100))  # > 65 m, same line
+        self.assertFalse(block_power.dark(v,118,64))  # independent nearby line
+        self.assertEqual(next(block_power.actors(v,118,83,flat))[0],80)
+        def dispatch():
+            return next(job for label,job in field_missions.offers(v).items() if label.startswith('Restore power'))
+        call=dispatch()
+        from pnw.career import Office
+        menu=Office(v)
+        menu.missions={call.label():call}
+        self.assertIn('3 buildings affected',menu.footer('Missions',0))
+        self.assertIn('Storm',str(list(local_news.briefs(v,[call]))))
+        self.assertEqual(field_missions.start(v,call),'')
+        m=v.career.mission
+        pay=v.wallet
+        for stop in call.stops:
+            self.assertEqual(m.target[1:],stop.point)
+            v.camera=(*stop.point,0.,0.)
+            self.assertTrue(v.change_car())
+        self.assertIsNone(v.career.mission)
+        self.assertEqual(v.wallet,pay+call.pay)
+        self.assertIn('Dispatch closed',menu.footer('Missions',0))
+        self.assertFalse(call.work(m,v))
+        self.assertIn('Power restored',str(list(local_news.briefs(v,[]))))
+        utility_calls.storm(v)
+        self.assertFalse(block_power.dark(v,100,100))
+        with patch.dict('os.environ',POCKET_MAYHEM_MODE='1',POCKET_KID_MODE='1'):
+            self.assertFalse(block_power.damage(v,(118,82)))
+        with patch.dict('os.environ',POCKET_MAYHEM_MODE='1',POCKET_KID_MODE='0'):
+            self.assertTrue(block_power.damage(v,(118,82)))
+        self.assertTrue(block_power.dark(v,220,100))
+        self.assertEqual(field_missions.start(v,call),'Dispatch closed')
+        second=dispatch()
+        self.assertEqual(field_missions.start(v,second),'')
+        v.age+=121
+        self.assertTrue(block_power.dark(v,118,82))
+        v.age+=180
+        v.career.mission.update(v,.1)
+        self.assertIsNone(v.career.mission)
+        self.assertEqual(v.wallet,pay+call.pay)
+        self.assertFalse(block_power.dark(v,118,82))
+
+    def test_mayhem_mission_uses_same_dispatch_and_skips_solar(self):
+        from unittest.mock import patch
+        from pnw import utility_calls
+        h,v=self.hood,self.v
+        v.camera=(118.,83.,0.,0.)
+        v.time_mode=2
+        h.home=h.room=None
+        v.walk_height=flat
+        h.utility_sites.extend([(136,82),(148,82)])
+        h.lamps=[(119,0,83,8)]
+        h.solar_lamps={(119,83)}
+        with patch.dict('os.environ',POCKET_MAYHEM_MODE='1',POCKET_KID_MODE='1'):
+            self.assertEqual(field_missions.start(v,'Blackout'),'Mission unavailable')
+        with patch.dict('os.environ',POCKET_MAYHEM_MODE='1',POCKET_KID_MODE='0'):
+            self.assertEqual(field_missions.start(v,'Blackout'),'')
+            m=v.career.mission
+            self.assertEqual(set(m.lamps),set(h.utility_sites))
+            for point in m.lamps:
+                v.camera=(*point,0.,0.)
+                m.update(v,2.1)
+        self.assertIsNone(v.career.mission)
+        self.assertEqual(v.outage_cause,'damage')
+        self.assertTrue(utility_calls.offer(v).available(v))
+
+    def test_crossing_wires_and_independent_lighting(self):
+        from pnw import service_grid,postal
+        from types import SimpleNamespace
+        hood=SimpleNamespace(wires=[((0,0),(90,0)),((90,0),(120,0)),((60,-24),(60,24))],
+                             lamps=[(117,0,0,7),(60,0,10,7),(30,0,0,7)],solar_lamps={(30,0)})
+        c=service_grid.Circuit(hood,(0,0))
+        self.assertTrue(c.dark(117,0))
+        self.assertFalse(c.dark(60,10))
+        self.assertFalse(c.dark(30,0))
+        e=self.e
+        f=[(e.x+i,52,e.z,k) for i,k in enumerate((postal.PORCH,postal.MOTION,postal.PATH,postal.UPLIGHT))]
+        self.hood.entries=[replace(e,fixtures=f)]
+        lights=postal.exterior_lights(self.v,e.x,e.z,8,{(x,z) for x,_,z,_ in f})
+        self.assertEqual([r[-1] for r in lights],[postal.PATH,postal.UPLIGHT])
 
     def test_utility_job_edition_and_recovery(self):
         from unittest.mock import patch

@@ -5,6 +5,18 @@ import math
 from pnw.market_visit import lettering
 
 
+# Structure-only hints for unmapped tenants. A surveyed business wins.
+LOBBIES={
+    'commercial':('office','Business centre',''),'office':('office','Business centre',''),
+    'retail':('retail','Local goods',''),'supermarket':('market','Supermarket','grocery'),
+    'warehouse':('warehouse','Parcel depot',''),'factory':('factory','Factory office',''),
+    'farm':('farm','Farm office',''),'school':('school','School',''),
+    'college':('school','College',''),'university':('school','University',''),
+    'hospital':('health','Hospital','hospital'),'hotel':('lodging','Hotel',''),
+    'library':('library','Library',''),
+}
+
+
 def style(category):
     key,_,value=category.partition('=')
     if category=='leisure=amusement_arcade':return 'arcade'
@@ -125,12 +137,9 @@ class Frontages:
                             tenants[a,b].add((t,name,kind,cuisine,brand,form,False,category))
                             break
         # Only infer a public lobby when the survey has no named tenant.
-        if not tenants and doors is not None and use in ('commercial','office','retail','warehouse','factory','farm'):
+        if not tenants and doors is not None and use in LOBBIES:
             from pnw.shop_rooms import Room
-            kind,name=('retail','Local goods') if use=='retail' else ('office','Business centre')
-            if use=='warehouse':kind,name='warehouse','Parcel depot'
-            if use=='factory':kind,name='factory','Factory office'
-            if use=='farm':kind,name='farm','Farm office'
+            kind,name,form=LOBBIES[use]
             for a,b in sorted(walls,key=lambda edge:-math.dist(*edge)):
                 length=math.dist(a,b)
                 if length<(10 if use=='warehouse' else 6):break
@@ -139,7 +148,7 @@ class Frontages:
                 if not self.accessible(x,z,nx,nz):continue
                 probe=Room(name,kind,x,z,nx,nz,min(4.8,length*.46),(a,b),length/2)
                 if probe.fits(points):
-                    tenants[a,b].add((length/2,name,kind,'','','',False,''))
+                    tenants[a,b].add((length/2,name,kind,'','',form,False,''))
                     break
         specialized=False
         for (a,b),shops in tenants.items():

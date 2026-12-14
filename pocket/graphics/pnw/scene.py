@@ -1024,7 +1024,8 @@ class RainierView:
         self.pixel_jobs=self.pixel_frames=0
         self.pool=self.job=self.world=self.camera=None
         self.age=0.
-        self.outage=None
+        self.outage=self.storm_start=self.fallen_line=self.circuit=self.restored=None
+        self.ai_outage=False
         self.world_time_offset=0.
         self.trip_traffic=None
         self.trip_backlog=None
@@ -1531,7 +1532,7 @@ class RainierView:
             relay=block_power.nearby(self)
             if relay:
                 if block_power.dark(self,relay.x,relay.z):
-                    self.outage=None
+                    block_power.restore(self)
                     self.photo_hint='Power restored'
                 else:
                     block_power.trip(self,relay.x,relay.z)
@@ -2568,7 +2569,8 @@ class RainierView:
         self.hoops=None
         self.porch_motion={}
         self.age=0.
-        self.outage=None
+        self.outage=self.storm_start=self.fallen_line=self.circuit=self.restored=None
+        self.ai_outage=False
         self.trip_traffic=None
         self.trip_backlog=None
         self.wet_walk_time=0.
@@ -3632,6 +3634,9 @@ class RainierView:
             if self.auto_weather:
                 from pnw.weather import front
                 self.weather=front(self.season,age)
+            if self.regional and not self.notebook:
+                from pnw.utility_calls import storm
+                storm(self)
             if self.hoops and not self.notebook:self.hoops.update(self,max(0.,elapsed))
             if not self.notebook and not arriving:self.career.circle.update(self,elapsed)
             if not self.notebook and self.career.mission and elapsed>0:
@@ -4459,6 +4464,7 @@ class RainierView:
             street.reset()
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=crossing_walkers
+            if not deep:reserved.extend(block_power.actors(self,x,z,pedestrian_ground))
             if local_walk:reserved.extend(self.career.actors(x,z,pedestrian_ground,getattr(self.neighborhood,"room",None)))
             craft=self.parked_helicopter
             if not deep and craft and math.hypot(craft.x-x,craft.z-z)<450:
@@ -5040,12 +5046,19 @@ class RainierView:
         fog.restype=None
         fog(ctx.handle,marine_fog(camera_x,camera_z,eye+origin.y,self.age,self.weather) if sound_region else 0.)
         from pnw import block_power
-        ox,oz,radius=block_power.zone(self)
+        ox,oz,active=block_power.zone(self)
         outage=getattr(ctx.lib,'pocket_scene_outage',None)
         if outage:
             outage.argtypes=[C.c_void_p,C.c_float,C.c_float,C.c_float]
             outage.restype=None
-            outage(ctx.handle,ox-camera_x,oz-camera_z,radius if sound_region else 0.)
+            upload=getattr(ctx.lib,'pocket_scene_circuit',None)
+            enabled=active and sound_region and upload is not None
+            if enabled and getattr(ctx,'circuit',None) is not self.circuit:
+                upload.argtypes=[C.c_void_p,C.c_char_p,C.c_size_t]
+                upload.restype=None
+                upload(ctx.handle,self.circuit.mask,len(self.circuit.mask))
+                ctx.circuit=self.circuit
+            outage(ctx.handle,ox-camera_x,oz-camera_z,float(enabled))
         rooms=getattr(ctx.lib,'pocket_scene_room_lights',None)
         if rooms:
             rooms.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_float),C.c_uint]
@@ -5080,16 +5093,20 @@ class RainierView:
                 hx,hz=home.point(2.57,2.29)
                 street_lamps.extend((hx-origin.x,terrain(home.x,home.z)+1.18-origin.y,hz-origin.z,0.))
         dwelling=getattr(self.neighborhood,'home',None)
-        if dwelling and self.on_city_foot() and dwelling.contains(x,z):
+        if dwelling and self.on_city_foot() and dwelling.contains(x,z) and not block_power.dark(self,x,z):
             from pnw.neighbors import unit
             level=-1 if self.neighborhood.downstairs else unit(self,dwelling)
             for u,y,v in dwelling.lights(level):
                 street_lamps.extend((u-origin.x,y-origin.y,v-origin.z,.5))
         elif sound_region and self.neighborhood and not deep and daylight<.64:
             dark=self.career.mission.down if self.career.mission else ()
-            if radius:
+            if active:
                 dark=set(dark)
-                dark.update((u,v) for u,_,v,_ in self.neighborhood.lamps if math.hypot(u-ox,v-oz)<radius)
+                dark.update((u,v) for u,_,v,_ in self.neighborhood.lamps
+                            if (u,v) not in self.neighborhood.solar_lamps and self.circuit.dark(u,v))
+                for entry in self.neighborhood.entries[:16]:
+                    if self.circuit.dark(entry.x,entry.z):
+                        dark.update((u,v) for u,_,v,_ in entry.fixtures)
             from pnw.postal import exterior_lights
             for _,u,y,v,height in exterior_lights(self,x,z,8-len(street_lamps)//4,dark):
                 street_lamps.extend((u-origin.x,y-origin.y,v-origin.z,height))

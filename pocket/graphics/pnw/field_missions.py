@@ -71,6 +71,7 @@ def start(view,name,client=None):
         if view.career.target or view.sale or view.food_order or view.work_order or view.career.household.order>=0:
             return 'Finish your current job first'
         if not view.on_city_foot():return 'Start the round on foot'
+        if not name.available(view):return 'Dispatch closed'
         m=Mission(name.name,view.camera[:2],name.pay)
         m.route=name
         name.update(m,view)
@@ -110,12 +111,18 @@ def start(view,name,client=None):
         mission.follow(view,0.)
     elif name=='Blackout':
         if view.time_mode!=2:return 'Choose Night under Time of day'
-        lamps=sorted(set((u,v) for u,_,v,_ in getattr(view.neighborhood,'lamps',())),
-                     key=lambda p:math.dist(p,view.camera[:2]))
-        if len(lamps)<3:return 'Find a street with three lamps'
+        hood=view.neighborhood
+        sites=set(getattr(hood,'utility_sites',()))
+        for u,_,v,h in getattr(hood,'lamps',()):
+            if (u,v) in getattr(hood,'solar_lamps',()):continue
+            # Lamp coordinates are the bulb, sites are the base of the post.
+            if abs(h)>5.5 and (round(u-1.15,1),v) in sites:continue
+            sites.add((u,v))
+        lamps=sorted(sites,key=lambda p:math.dist(p,view.camera[:2]))
+        if len(lamps)<3:return 'Find three street lights or poles'
         mission=Mission(name,view.camera[:2])
         mission.lamps=lamps[:3]
-        mission.target=('Lamp 1/3',*lamps[0])
+        mission.target=('Grid prop 1/3',*lamps[0])
     else:
         path=path_near(view)
         if not path:return 'Move closer to a longer footpath'
@@ -146,7 +153,7 @@ class Mission:
         self.path=None
         self.house=None
         self.title={'Lost operator':'Meet the operator','Hold the line':'Reach the command post',
-                     'Relay recovery':'Face the relay','Blackout':'Face each lamp'}.get(name,'Join the convoy')
+                     'Relay recovery':'Face the relay','Blackout':'Face each marked prop'}.get(name,'Join the convoy')
 
     def point(self,at):
         _,line,ends,base=self.path
@@ -276,15 +283,17 @@ class Mission:
             self.hold=self.hold+dt if aimed else 0.
             self.title=f'{prompt} · {self.hold:.1f}/2 s'
             if self.hold<2:return
-            if self.name=='Blackout':self.down.add(target)
+            if self.name=='Blackout':
+                self.down.add(target)
+                self.down.add((target[0]+1.15,target[1]))
             self.stage+=1
             self.hold=0.
             if self.stage==3:
                 if self.name=='Blackout':
                     from pnw.block_power import trip
-                    trip(v,*target)
+                    trip(v,*target,cause='damage')
                 return self.finish(v,True)
-            if self.name=='Blackout':self.target=(f'Lamp {self.stage+1}/3',*self.lamps[self.stage])
+            if self.name=='Blackout':self.target=(f'Grid prop {self.stage+1}/3',*self.lamps[self.stage])
             else:self.target=(f'Relay {self.stage+1}/3',*self.point(self.station()))
 
     def actors(self,x,z,ground,room=None):

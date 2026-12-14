@@ -2,18 +2,37 @@
 import math
 
 
+PITCHED={'gabled','gambrel','hipped','half-hipped','pyramidal','shed','skillion','round','saltbox'}
+COMPASS='N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW'.split()
+
+
+def axes(points,tags):
+    a,b=max(zip(points,points[1:]+points[:1]),key=lambda e:math.dist(*e))
+    length=max(.001,math.dist(a,b))
+    dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+    # roof:direction points downhill clockwise from north. World +z is north.
+    raw=str(tags.get('roof_direction','')).strip().upper()
+    try:bearing=COMPASS.index(raw)*22.5 if raw in COMPASS else float(raw) if raw else None
+    except ValueError:bearing=None
+    if bearing is not None and math.isfinite(bearing):
+        angle=math.radians(bearing%360)
+        dx,dz=math.cos(angle),-math.sin(angle)
+    elif tags.get('roof_orientation')=='across':dx,dz=-dz,dx
+    def across(p):return (p[0]-a[0])*dz-(p[1]-a[1])*dx
+    def along(p):return (p[0]-a[0])*dx+(p[1]-a[1])*dz
+    values=list(map(across,points))
+    half=max(.001,(max(values)-min(values))/2)
+    return (along,across),min(values),half
+
+
 class RoofForm:
-    def __init__(self,points,shape,peak,height,pitch,minimum_eave=0.):
-        edges=list(zip(points,points[1:]+points[:1]))
-        a,b=max(edges,key=lambda e:math.dist(*e))
-        length=max(.001,math.dist(a,b))
-        dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
-        def across(p):return (p[0]-a[0])*dz-(p[1]-a[1])*dx
-        values=list(map(across,points))
-        half=max(.001,(max(values)-min(values))/2)
-        mid=min(values)+half
+    def __init__(self,points,shape,peak,height,pitch,minimum_eave=0.,tags=None):
+        tags=tags or {}
+        (along,across),low,half=axes(points,tags)
+        mid=low+half
         rise=0 if shape=='flat' else min(half*pitch,height*.4,max(0.,height-minimum_eave))
-        def along(p):return (p[0]-a[0])*dx+(p[1]-a[1])*dz
+        if shape!='flat' and 'roof_height' in tags:
+            rise=min(max(0.,tags['roof_height']),height-.1)
         ends=list(map(along,points))
         start,end=min(ends),max(ends)
         planes=[lambda p:(across(p)-mid)/half+1,lambda p:1-(across(p)-mid)/half]
@@ -23,9 +42,21 @@ class RoofForm:
             planes=[lambda p:(across(p)-mid)/half*1.5+1.5,lambda p:1.5-(across(p)-mid)/half*1.5,
                     lambda p:(across(p)-mid)/half*.5+1,lambda p:1-(across(p)-mid)/half*.5]
         elif shape in ('skillion','shed'):planes=[lambda p:(across(p)-mid+half)/(2*half)]
-        elif shape in ('hipped','pyramidal'):
+        elif shape=='saltbox':
+            planes=[lambda p:(across(p)-low)/(.7*half),lambda p:(low+2*half-across(p))/(1.3*half)]
+        elif shape=='round':
+            # Four chords across a barrel vault, clipped like the other roof planes.
+            def chord(i):
+                a,b=i*.5,(i+1)*.5
+                h=math.sqrt(1-a*a)
+                slope=(math.sqrt(1-b*b)-h)*2
+                return lambda p:h+slope*((across(p)-mid)/half-a)
+            planes=[chord(i) for i in range(-2,2)]
+        elif shape in ('hipped','pyramidal','half-hipped'):
             run=(end-start)/2 if shape=='pyramidal' else min(half,(end-start)/2)
-            planes.extend((lambda p:(along(p)-start)/run,lambda p:(end-along(p))/run))
+            run=max(.001,run)
+            lift=.5 if shape=='half-hipped' else 0.
+            planes.extend((lambda p:lift+(along(p)-start)/run,lambda p:lift+(end-along(p))/run))
         self.planes=planes
         self.rise=rise
         self.eave=peak-rise
@@ -64,8 +95,8 @@ class RoofForm:
 
 def mapped_roof(points,tags,peak,height,solid):
     shape=tags.get('roof')
-    if solid and shape in ('gabled','gambrel','hipped','pyramidal','shed','skillion'):
-        return RoofForm(points,shape,peak,height,.45,minimum_eave=min(3.45,height*.85))
+    if solid and shape in PITCHED:
+        return RoofForm(points,shape,peak,height,.45,minimum_eave=min(3.45,height*.85),tags=tags)
 
 
 def roof_cap(form,points,triangles,face,wall,roof,material):

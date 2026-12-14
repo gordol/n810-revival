@@ -192,6 +192,48 @@ class BuildingStyleTests(unittest.TestCase):
                 self.assertAlmostEqual(layer.roof_height(8,4),8.,places=3)
                 if shape!='flat':self.assertLess(layer.roof_height(8,1),8.)
 
+    def test_surveyed_height_includes_roof_but_levels_exclude_it(self):
+        from pnw.building_profile import dimensions,metres
+        ring=[(0,0),(160,0),(160,80),(0,80)]
+        tags=dict(roof='gabled',wall_material='cement_block',roof_material='steel')
+        self.assertEqual(dimensions({'building:levels':'2','roof:angle':'45'},ring,tags,'house'),(10.3,True))
+        self.assertEqual((tags['roof_height'],tags['wall_material'],tags['roof_material']),(4.,'concrete','metal'))
+        tags=dict(roof='hipped')
+        self.assertEqual(dimensions({'height':'12 m','building:levels':'3','roof:height':'3'},ring,tags,'office'),(12,True))
+        self.assertEqual(tags['roof_height'],3)
+        self.assertAlmostEqual(metres("30' 6\""),9.2964)
+        self.assertIsNone(metres('nan'))
+        self.assertEqual(dimensions({'height':'bad','num_floors':'1'},ring,{},'warehouse'),(6.,True))
+
+    def test_mapped_bearings_drive_render_and_roof_collision(self):
+        ring=[(0,0),(16,0),(16,8),(0,8)]
+        def roof(**tags):
+            mesh=array('f')
+            building_shell('building',8,80,40,ring,lambda *_:0,mesh_writer(mesh),dict(tags,roof_height=2.))
+            return StreetObstacles(mesh,len(mesh)//7).roof_height
+        for bearing in ('E','90'):
+            h=roof(roof='skillion',roof_direction=bearing)
+            self.assertGreater(h(1,4)-h(15,4),1.5)
+        h=roof(roof='gabled',roof_orientation='across')
+        self.assertAlmostEqual(h(8,1),8.)
+        for shape in ('round','saltbox','half-hipped'):
+            h=roof(roof=shape)
+            self.assertGreater(h(8,4),h(8,1))
+
+    def test_unmarked_building_fits_lobby_without_overriding_a_real_tenant(self):
+        from pnw.storefronts import Frontages
+        for use,kind,form in [('supermarket','market','grocery'),('hospital','health','hospital'),
+                              ('college','school',''),('library','library','')]:
+            rooms=[]
+            front=Frontages()
+            front.draw([(0,0),(21,0),(21,16),(0,16)],lambda *_:0,lambda *_:None,False,rooms,use=use,height=5)
+            self.assertEqual(rooms[0].kind,kind)
+            if form:self.assertEqual(rooms[0].form,form)
+        front.add(10,1,'Books','shop=books')
+        rooms=[]
+        front.draw([(0,0),(21,0),(21,16),(0,16)],lambda *_:0,lambda *_:None,False,rooms,use='college',height=5)
+        self.assertEqual([r.name for r in rooms],['Books'])
+
     def test_landuse_fills_only_unknown_buildings_and_keeps_map_tags(self):
         def rectangle(x,z,size,tags):
             ring=[[x,z],[x+size,z],[x+size,z+size],[x,z+size],[x,z]]

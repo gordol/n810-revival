@@ -9,10 +9,26 @@ void pocket_scene_room_lights(void *ptr,const float *frame,const float *blocks,u
  s->room_count=blocks?(count>12?12:count):0;
  if(s->room_count)memcpy(s->room_blocks,blocks,s->room_count*sizeof(s->room_blocks[0]));
 }
-void pocket_scene_outage(void *ptr,float x,float z,float radius){
+/* One byte per 2 m cell, shared with service_grid.Circuit. Upload once per fault. */
+void pocket_scene_circuit(void *ptr,const unsigned char *cells,size_t bytes){
+ struct gpu_scene *s=ptr;
+ if(!s || !cells || bytes!=256*256)return;
+ glPushAttrib(GL_TEXTURE_BIT);glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+ glActiveTexture(GL_TEXTURE8);
+ if(!s->circuit)glGenTextures(1,&s->circuit);
+ glBindTexture(GL_TEXTURE_2D,s->circuit);
+ glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+ glPixelStorei(GL_UNPACK_ROW_LENGTH,0);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+ glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
+ glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE8,256,256,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,cells);
+ glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+ glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+ glPopClientAttrib();glPopAttrib();
+}
+void pocket_scene_outage(void *ptr,float x,float z,float active){
  struct gpu_scene *s=ptr;
  if(!s)return;
- s->outage[0]=x;s->outage[1]=z;s->outage[2]=radius;
+ s->outage[0]=x;s->outage[1]=z;s->outage[2]=active;
 }
 void pocket_scene_street_lamps(void *ptr,const float *sources,unsigned count){
  struct gpu_scene *s=ptr;
@@ -150,7 +166,7 @@ static GLuint rainier_program(void){
   "vec3 H=normalize(vec3(xz.x,d.y,xz.y)*inversesqrt(r2+.01)-relativePos/max(.01,distanceToEye));"
   "gleam=.145*pow(max(dot(H,n),0.),22.)/(1.+.13*r2);}"
   "return (albedo*(fill+light)+hue*gleam)*ao;}"
-  "uniform vec3 outage;uniform int streetLampCount;uniform vec4 streetLamps[8];uniform vec4 beacon;"
+  "uniform vec3 outage;uniform sampler2D circuit;uniform int streetLampCount;uniform vec4 streetLamps[8];uniform vec4 beacon;"
   // An elongated reflection on a rough water film. Resolve cross-track
   // error separately so a grazing view stretches the glint toward the eye.
   "float streak(vec3 d,vec3 ray){float t=dot(d,ray);if(t<=0.)return 0.;"
@@ -803,14 +819,16 @@ static GLuint rainier_program(void){
   "float stall=exp(-2.*length(max(vec2(bay-1.65,abs(local.z-5.25)-.75),0.)));"
   "if(local.x> -2. && local.x<6.)stall=0.;lit*=1.-.38*stall-.24*base;}"
   "if(abs(tint.a-.256)<.0001||abs(tint.a-.244)<.0001||abs(tint.a-.259)<.0001)lit+=vec3(.67,.49,.30)*spec;}}"
+  "vec2 cell=(relativePos.xz-outage.xy)/512.+.5;"
+  "bool darkBlock=outage.z>0. && all(greaterThanEqual(cell,vec2(0.))) && all(lessThan(cell,vec2(1.))) && texture2D(circuit,cell).r>.5;"
   /* The near flight tiles bake a porch pool into the walk. No per-house
    * uniforms or extra lights in the fragment loop. */
   "if(regional==2 && animal==0 && abs(tint.a-.332)<.0001){"
   "vec3 path=tint.b<.25?vec3(.59,.57,.53):tint.b<.75?vec3(.51,.40,.31):vec3(.44,.45,.41);"
-  "float fall=1.-smoothstep(0.,1.,length(vec2((tint.r-.82)*.52,tint.g)));"
+  "float fall=darkBlock?0.:1.-smoothstep(0.,1.,length(vec2((tint.r-.82)*.52,tint.g)));"
   "lit=path*(.35+daylight*.55+vec3(1.,.68,.38)*fall*(1.-smoothstep(.08,.65,daylight)));}"
-  "if(regional==2 && animal==0 && abs(tint.a-.293)<.0001)lit=mix(vec3(1.,.65,.28),lit,smoothstep(.05,.8,daylight));"
-  "bool darkBlock=outage.z>0. && distance(relativePos.xz,outage.xy)<outage.z;"
+  "if(regional==2 && animal==0 && ((!darkBlock && abs(tint.a-.293)<.0001) || abs(tint.a-.2935)<.0001))lit=mix(vec3(1.,.65,.28),lit,smoothstep(.05,.8,daylight));"
+  "if(regional==2 && abs(tint.a-.2475)<.0001)lit=tint.rgb;"
   "bool inRoom=false;"
   "if(regional==2 && animal==0 && roomFrame.w>0.){vec3 diff=pos-roomFrame.xyz;"
   "vec3 p=vec3(dot(diff.xz,vec2(-roomAxis.y,roomAxis.x)),diff.y,-dot(diff.xz,roomAxis.xy));"
@@ -2525,6 +2543,9 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glUniform1i(glGetUniformLocation(s->rainier_program,"roomCount"),s->room_count);
   if(s->room_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"roomBlocks[0]"),s->room_count,&s->room_blocks[0][0]);
  }
+ glActiveTexture(GL_TEXTURE8);glBindTexture(GL_TEXTURE_2D,s->circuit?s->circuit:s->empty_map);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"circuit"),8);
+ glActiveTexture(GL_TEXTURE0);
  glUniform3fv(glGetUniformLocation(s->rainier_program,"outage"),1,s->outage);
  glUniform1i(glGetUniformLocation(s->rainier_program,"streetLampCount"),s->street_lamp_count);
  if(s->street_lamp_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"streetLamps[0]"),s->street_lamp_count,&s->street_lamps[0][0]);

@@ -364,8 +364,8 @@ POCKET_MAYHEM_MODE=1 make explore
 ```
 
 * **Missions** adds a crew convoy with a patrol alert halfway through, plus
-  Blackout. At night, aim at three mapped lamps on foot for two seconds each
-  to interrupt their local lighting during the mission.
+  Blackout. Follow the three night markers on foot. Completing the challenge
+  opens the same local outage as a storm where service is mapped.
 * Look in **Jobs** or **Missions** near a bank with a walk-in lobby. Its vault challenge pays
   $12,000 once per location. Use the counter to play the six-move light puzzle.
 * Take a car and open **Jobs** near mapped parking to find a chop shop buyer.
@@ -1027,8 +1027,30 @@ Credit [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 when sharing results (ODbL).
 
 Run `make regional-scenery` to refresh an older default pack explicitly.
-Version 30 keeps more information about structure, workplace, roof and
-floor levels. It flags workplace use inferred from surrounding land use.
-Launching with an existing compatible pack will reuse it. A tagged
-facility can supply a local occupation. Utility lines are scenery, and
-power events use game state independently of real network connections.
+Version 31 preserves additional roof measurements, orientation and solar
+street lighting. Launch still accepts older compatible packs. Building height
+includes the roof. Floor count excludes the roof. Without surveyed heights,
+floor spacing varies with use, and the footprint sets the roof span. The
+same profile drives shells, collision geometry, glazing and fitted apartment
+floors. An explicit tenant takes priority over a building-type lobby.
+
+### Restore power
+
+On the regional map, choose **Pause → Time of day → Night** and **Weather →
+Downpour** near overhead wires and accessible buildings. After eight seconds
+the game looks for a local outage with two usable front approaches. The first
+eligible location gets one incident per downpour. On foot, open **Pause →
+Missions → Restore power**. Use **Action** or **E** to meet the crew, check
+on neighbors and return to confirm service. The newspaper reports active
+outages and recent repairs. Ordinary play includes weather calls. Only
+Mayhem permits deliberate damage, and kid mode overrides it.
+
+The game keeps one local incident. Crews clear an unanswered fault after
+two simulation minutes. Taking the job extends the deadline to five minutes
+from the fault. A replacement incident closes the old ticket without pay.
+The snapshot follows mapped wire endpoints across tile boundaries and
+estimates service from the nearest span within 45 m. Connected spans within
+roughly 180 m along the line form a playable section. This approximates
+local service and makes no claims about a utility's actual customers or
+switching. An isolated fault can still affect its own building. Tagged solar
+streetlights and generated solar garden lights stay independent.

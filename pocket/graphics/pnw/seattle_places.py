@@ -2429,7 +2429,7 @@ def mapped_skyline_finishes(db,tx,tz):
         _,ring,cx,cz,solid,*metadata=row if len(row)>=5 else [*row,True]
         if not (metadata or kind=='house'):continue
         key=frozenset((cx+u,cz+v) for u,v in ring)
-        finishes[key]=(kind,metadata[0] if metadata else {},solid)
+        finishes[key]=(kind,metadata[0] if metadata else {},solid,row[0])
     return finishes
 
 
@@ -2510,7 +2510,8 @@ def buildings(height,quad,set_anchor=None):
             rise=levels*3.15 if levels else value
             if style:
                 from pnw.regional_scenery import building_shell
-                kind,tags,solid=style
+                kind,tags,solid,surveyed=style
+                if tags.get("survey_height"):rise=surveyed
                 building_shell(kind,rise,round(cx*10),round(cz*10),points,height,triangles,{'osm':'way/'+way,**tags},solid)
                 continue
             base=height(cx,cz)
@@ -2529,7 +2530,7 @@ def buildings(height,quad,set_anchor=None):
                 light=.82+.13*(ex-x)/norm+.09*(ez-z)/norm
                 wall=((x,height(x,z)-1,z),(ex,height(ex,ez)-1,ez),(ex,top,ez),(x,top,z))
                 mat=building_styles.wall_material(tags,style,rise,(x,z),(ex,ez),seed)
-                quad(wall,tuple(light*c for c in tone),building_styles.window_levels(mat,grade,top,wall))
+                quad(wall,tuple(light*c for c in tone),building_styles.window_levels(mat,grade,top,wall,levels or 0))
             roof_tone=building_styles.commercial_roof(tags,seed)
             for a,b,c in zip(roof[::3],roof[1::3],roof[2::3]):
                 quad([(points[k][0],top,points[k][1]) for k in (a,b,c,c)],roof_tone)

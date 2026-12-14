@@ -17,7 +17,8 @@ import time
 import zlib
 from pnw.terrain import location
 from pnw import front_street,building_styles
-from pnw.roof_form import mapped_roof,roof_cap
+from pnw.roof_form import mapped_roof,roof_cap,PITCHED
+from pnw.building_profile import floors
 from pnw.homes import ROOF_MATERIAL
 from pnw.home_interior import Entry
 
@@ -180,9 +181,9 @@ def shell_cost(kind,row):
     tags=row[5] if len(row)>5 else {}
     if tags.get('use')=='roof':return 120+12*n
     if (len(row)<5 or row[4]) and (kind=='house' or tags.get('home')):
-        return n*(51 if tags.get('roof') in ('hipped','pyramidal') else 27)
-    if len(row)>4 and row[4] and tags.get('roof') in ('gabled','hipped','pyramidal','skillion','shed'):
-        return n*(51 if tags['roof'] in ('hipped','pyramidal') else 27)
+        return n*(51 if tags.get('roof') in ('hipped','pyramidal','half-hipped','round','gambrel') else 27)
+    if len(row)>4 and row[4] and tags.get('roof') in PITCHED:
+        return n*(51 if tags['roof'] in ('hipped','pyramidal','half-hipped','round','gambrel') else 27)
     if tags.get('clearance'):return 12*n-12
     return 9*n-6
 
@@ -330,12 +331,13 @@ def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True,appro
     building_styles.sunshades(ring,cx/10,cz/10,top,h,face,tags)
     if solid_roof and not form:building_styles.skyline(ring,top,h,form_seed,face)
     grade=building_styles.facade_grade(ring,ground)
+    levels=floors(tags)
     roof_color=building_styles.commercial_roof(tags,style_seed)
     for a,b in zip(ring,ring[1:]+ring[:1]):
         lo=(a[0],ground(*a)-1,a[1]);hi=(b[0],ground(*b)-1,b[1])
         roof_a=(a[0],top,a[1]);roof_b=(b[0],top,b[1])
         material=building_styles.wall_material(tags,style,h,a,b,style_seed)
-        building_styles.wall_face(lo,hi,roof_a,roof_b,tone,0. if kind=='house' else material,(),face,grade)
+        building_styles.wall_face(lo,hi,roof_a,roof_b,tone,0. if kind=='house' else material,(),face,grade,levels)
     if form:
         roof_cap(form,ring,triangles,face,tone,roof_color,ROOF_MATERIAL)
     else:
@@ -666,6 +668,10 @@ class Neighborhood:
         self.optic_revision=self.scenery_path.stat().st_mtime_ns
         self.cell=None
         self.escapes=[]
+        self.utility_sites=[]
+        self.wires=[]
+        self.premises=[]
+        self.solar_lamps=set()
         self.entries=[]
         self.home=None
         self.doors=[]
@@ -734,7 +740,7 @@ class Neighborhood:
             for tile in staging.render_tiles:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
                 walls.include(tile.obstacles)
-            state={k:getattr(staging,k) for k in ('loaded_key','cell','walk_focus','escapes','doors','entries','home','counters','room','places','signals','lamps','parking','wildlife','foot_routes','render_tiles')}
+            state={k:getattr(staging,k) for k in ('loaded_key','cell','walk_focus','escapes','doors','entries','home','counters','room','places','signals','lamps','utility_sites','wires','premises','solar_lamps','parking','wildlife','foot_routes','render_tiles')}
             state.update(flight_radius=flight_radius,flight_detail=staging.flight_detail,walking_detail=staging.walking_detail)
             return mesh,walls,state
         finally:staging.close()
@@ -914,6 +920,10 @@ class Neighborhood:
         if self.bore_active==key:return (None,None)
         self.bore_active=key
         self.room=None
+        self.utility_sites=[]
+        self.wires=[]
+        self.premises=[]
+        self.solar_lamps=set()
         self.entries=[]
         self.home=None
         self.doors=[]
@@ -1030,6 +1040,10 @@ class Neighborhood:
         ground=lru_cache(maxsize=1024)(ground)
         self.room=None
         self.escapes=[]
+        self.utility_sites=[]
+        self.wires=[]
+        self.premises=[]
+        self.solar_lamps=set()
         self.entries=[]
         self.home=None
         self.doors=[]
@@ -1097,8 +1111,12 @@ class Neighborhood:
             if obsolete and obsolete.is_set():return None
             for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='utilities'",(tx,tz)):
                 for row in json.loads(zlib.decompress(blob)):
-                    if len(mesh)//7>=utility_limit:break
+                    if not airborne and row[0]=='wire' and math.hypot((row[1]+row[4])/2-x,(row[2]+row[5])/2-z)<520:
+                        self.wires.append(((row[1],row[2]),(row[4],row[5])))
+                    if len(mesh)//7>=utility_limit:continue
                     if row[0]=='pole' and (flight_local is False or math.hypot(row[1]-x,row[2]-z)>450):continue
+                    if not airborne and row[0]=='pole' and math.hypot(row[1]-x,row[2]-z)<260:
+                        self.utility_sites.append((row[1],row[2]))
                     draw_utilities((row,),ground,face)
         if flight_local is None:regional_bridges(bridges,cells,nearby,ground,face,airborne)
         # Keep a share of the vertex budget for individual tile silhouettes.
@@ -1366,6 +1384,7 @@ class Neighborhood:
             elif kind in ('building','garage','house'):
                 _,ring,cx,cz,*_=row
                 if ring:
+                    if not airborne and math.hypot(cx/10-x,cz/10-z)<400:self.premises.append((cx,cz,ring))
                     xs,zs=zip(*ring)
                     l,r=(cx+min(xs))/10,(cx+max(xs))/10
                     b,t=(cz+min(zs))/10,(cz+max(zs))/10
@@ -1394,7 +1413,13 @@ class Neighborhood:
                 continue
             if kind=='street_lamp':
                 from pnw.roadside_places import lamp
-                self.lamps.append(lamp(row[0]/10,row[1]/10,*row[2:],ground,face))
+                solar=len(row)>5 and row[5]
+                self.lamps.append(lamp(row[0]/10,row[1]/10,*row[2:5],ground,face,solar=solar))
+                if solar:
+                    u,_,v,_=self.lamps[-1]
+                    self.solar_lamps.add((u,v))
+                elif not airborne and abs(self.lamps[-1][3])>5.5:
+                    self.utility_sites.append((row[0]/10,row[1]/10))
                 continue
             if kind=='garden':
                 points=[(u/10,v/10) for u,v in row]
@@ -1570,10 +1595,11 @@ class Neighborhood:
             if roof and not form and vertex_count()<220000:
                 building_styles.skyline(points,top,height,form_seed,face)
             grade=building_styles.facade_grade(points,ground)
+            levels=floors(tags)
             courses=building_styles.COURSES.get(style,())
             # Low retail sheds have display glass at street level. Keep upper
             # floor windows on mixed-use, historic and taller buildings.
-            shed=retail and style in ('plain','retail') and tags.get('use')=='retail' and height<=8 and not form
+            shed=retail and style in ('plain','retail') and tags.get('use')=='retail' and height<=8 and levels<=1 and not form
             if shed: courses=((.08,.28,(.23,.25,.24)),(.46,.59,(.51,.49,.44)))
             if height>28 and not courses:
                 courses=((.18,.82,(.18,.24,.26)),(1.05,1.45,(.59,.62,.60)))
@@ -1609,8 +1635,9 @@ class Neighborhood:
                         hi=(u[0],upper,u[1]);far=(v[0],upper,v[1])
                         if i==1 and upper<=max(low[1],end[1]):continue
                         building_styles.wall_face(low,end,hi,far,tone,material,courses,face,
-                                                  max(grade,low[1],end[1]) if i==1 else grade)
-                else:building_styles.wall_face(av,bv,at,bt,tone,material,courses,face,grade)
+                                                  max(grade,low[1],end[1]) if i==1 else grade,
+                                                  0 if i==1 else levels)
+                else:building_styles.wall_face(av,bv,at,bt,tone,material,courses,face,grade,levels)
             # Attach the bay to the footprint that actually contains the POI.
             for shop,curb in services:
                 sx,sz=shop

@@ -73,7 +73,7 @@ class Utility(Round):
             block_power.trip(v,room.x,room.z,ai=True)
             return 'Local AI offline for 120s'
         if block_power.dark(v,room.x,room.z):
-            v.outage=None
+            block_power.restore(v)
             return 'Block power restored'
         return 'Service checked'
 

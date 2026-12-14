@@ -70,6 +70,7 @@ struct gpu_scene {
  float winch_line[6];int winch_visible;
  float marine_fog;float headlamps[4][8];int headlamp_count;
  float room_frame[8],room_blocks[12][4];unsigned room_count;
+ GLuint circuit;
  float outage[3],street_lamps[8][4];unsigned street_lamp_count;
  GLuint ball_program;int ball_fallback;
  GLuint cart_buffer;unsigned cart_solid,cart_count,cart_seed;
@@ -636,6 +637,7 @@ void pocket_scene_rainier_release(void *ptr){
  memset(s->crowns,0,sizeof s->crowns);
  glDeleteBuffers(FLIGHT_GRID_MAX+1,s->grid_indices);memset(s->grid_indices,0,sizeof s->grid_indices);
  glDeleteTextures(1,&s->empty_photo);s->empty_photo=0;
+ glDeleteTextures(1,&s->circuit);s->circuit=0;
  glDeleteTextures(1,&s->empty_map);s->empty_map=0;
  glDeleteTextures(2,s->survey_delta);memset(s->survey_delta,0,sizeof s->survey_delta);
  memset(s->survey_window,0,sizeof s->survey_window);memset(s->survey_extent,0,sizeof s->survey_extent);

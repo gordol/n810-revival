@@ -271,10 +271,14 @@ def impact(view,position):
     x,z=position
     from pnw import block_power
     from pnw.street_jobs import mayhem_mode
+    if block_power.damage(view,position):
+        view.photo_hint='Power out · local crew dispatched'
+        view.hint_until=view.age+4
+        return
     if mayhem_mode() and (any(e.kind=='bank' and math.dist(position,block_power.relay(e))<.64
                               for e in getattr(hood,'doors',())) or
                           any(min(math.hypot(x-u,z-v),math.hypot(x-u+1.15,z-v))<.35
-                              for u,_,v,h in getattr(hood,'lamps',()) if abs(h)>5.5)):
+                              for u,_,v,h in getattr(hood,'lamps',()) if abs(h)>5.5 and (u,v) not in getattr(hood,'solar_lamps',()))):
         block_power.trip(view,x,z)
         view.photo_hint='Local blackout · 120 s'
         view.hint_until=view.age+4

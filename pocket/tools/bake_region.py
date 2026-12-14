@@ -10,6 +10,7 @@ import zlib
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
 from geojson_sequence import geojson_features
+from pnw.building_profile import dimensions,metres
 from pnw.waterways import channel_width,channels
 from pnw.terrain import layout, pixel
 from bake_parking import Parking
@@ -217,7 +218,8 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                     if props.get('highway')=='traffic_signals':model='signal'
                     elif props.get('highway')=='street_lamp':
                         x,z=project(*coords[:2])
-                        store(x,z,'street_lamp',[x,z,props.get('lamp_mount',''),props.get('lamp_type',''),props.get('height','')])
+                        solar=props.get('power_source')=='solar' or props.get('solar')=='yes'
+                        store(x,z,'street_lamp',[x,z,props.get('lamp_mount',''),props.get('lamp_type',''),props.get('height','')]+([True] if solar else []))
                         continue
                     elif props.get('natural')=='tree':model='tree'
                     else:continue
@@ -226,10 +228,6 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                              else [props.get('traffic_signals','')])
                     store(x,z,model,[x,z,name,*details])
                 elif kind in ('MultiPolygon','Polygon') and (layer=='building' or 'building' in props or props.get('subtype')=='building' or 'num_floors' in props or props.get('parking')=='multi-storey'):
-                    try:height=float(props.get('height') or float(props.get('building:levels') or props.get('num_floors') or 0)*3.15)
-                    except (TypeError,ValueError):height=0
-                    surveyed=1<height<500
-                    if not surveyed:height=4.8 if props.get('building')=='roof' else 7.5
                     for polygon in coords if kind=='MultiPolygon' else [coords]:
                         ring=[project(*p[:2]) for p in polygon[0][:-1]]
                         if len(ring)<3:continue
@@ -239,15 +237,17 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                             l,r,b,t=min(xs),max(xs),min(zs),max(zs)
                             parking.protect_curb(((l,b),(r,b),(r,t),(l,t)))
                         model='garage' if props.get('parking')=='multi-storey' else 'building'
-                        row=[round(height,1),[[px-x,pz-z] for px,pz in ring],x,z,len(polygon)==1]
                         use=props.get('building:use') or props.get('building') or props.get('class') or ''
                         tags={key:props[source] for key,source in (('wall_color','building:colour'),
                               ('roof_color','roof:colour'),('roof','roof:shape'),('wall_material','building:material'),
                               ('roof_material','roof:material'),('year','start_date'),
-                              ('levels','building:levels'),('roof_levels','roof:levels'),
+                              ('roof_orientation','roof:orientation'),('roof_levels','roof:levels'),
                               ('roof_direction','roof:direction')) if props.get(source)}
+                        height,surveyed=dimensions(props,ring,tags,
+                            'retail' if props.get('shop') and use in ('','yes','building') else use)
+                        row=[height,[[px-x,pz-z] for px,pz in ring],x,z,len(polygon)==1]
                         try:
-                            clearance=float(props.get('min_height') or float(props.get('building:min_level',0))*3.15)
+                            clearance=metres(props.get('min_height')) or float(props.get('building:min_level',0))*3.15
                             if not clearance and int(props.get('layer',0))>0:clearance=5.
                             if 0<clearance<500:tags['clearance']=clearance
                         except (TypeError,ValueError):pass
@@ -255,7 +255,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                             tags['use']=use
                         elif props.get('shop'):
                             tags['use']='retail'
-                        if surveyed and tags.get('use')=='retail':tags['survey_height']=True
+                        if surveyed:tags['survey_height']=True
                         if facility:tags['facility']=facility
                         if use in ('warehouse','industrial','manufacture','factory','hangar'):
                             if use=='warehouse':tags['workplace']='warehouse'

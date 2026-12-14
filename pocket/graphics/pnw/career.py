@@ -371,13 +371,20 @@ class Office:
             lines.extend(('Motion sensor · detect approaching runners','Night vision · low-light boost on foot',
                           'Scout · fly on foot · D-pad or Q/E altitude','Select owned gear to toggle it'))
         elif page=='Missions':
+            selected=list(self.missions.values())[index] if 0<=index<len(self.missions) else None
             if c.mission:lines.extend((c.mission.name,c.mission.title))
             elif self.busy():lines.append('Finish your current job first')
-            elif index<len(self.missions) and list(self.missions.values())[index]=='Neighbor meal':
+            elif getattr(selected,'name',None)=='Restore power':
+                if selected.available(v):
+                    lines.extend((f'{v.circuit.buildings} buildings affected',
+                                  'Meet crew · check on neighbors · return',
+                                  'Use Action or E at each outdoor marker'))
+                else:lines.append('Dispatch closed')
+            elif selected=='Neighbor meal':
                 lines.extend(('Collect the starred groceries','Cook in the kitchen · follow the handoff'))
-            elif index<len(self.missions) and list(self.missions.values())[index] in ('Moving day','Home inspection'):
+            elif selected in ('Moving day','Home inspection'):
                 lines.append('Start on foot by a split-entry house')
-                if list(self.missions.values())[index]=='Moving day':
+                if selected=='Moving day':
                     lines.extend(('Carry three boxes from the porch','Pause 1.5 s to pick up or unpack'))
                 else:lines.append('Face each fixture for 1.5 seconds')
             else:lines.extend(('Follow moving cars · two for convoys',

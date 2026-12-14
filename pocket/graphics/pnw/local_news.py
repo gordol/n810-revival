@@ -13,12 +13,20 @@ def briefs(view,ads):
     memory=view.street.memory
     def distance(point):return math.dist(point,here)
 
-    x,z,radius=block_power.zone(view)
-    if radius and distance((x,z))<=RADIUS:
-        left=math.ceil(view.outage[2]-view.age)
+    x,z,active=block_power.zone(view)
+    if active and distance((x,z))<=RADIUS:
+        left=math.ceil(block_power.remaining(view))
         title='Block without power'
+        if getattr(view,'outage_cause','')=='storm':title='Storm · '+title
         if getattr(view,'ai_outage',False):title+=' · Local AI offline'
-        yield title,f'{round(distance((x,z)))} m away · Service due back in {left}s'
+        if any(j.name=='Restore power' for j in ads):
+            yield title,f'Help wanted · Restore power · {left}s left'
+        else:yield title,f'{round(distance((x,z)))} m away · Service due back in {left}s'
+
+    elif not active and getattr(view,'restored',None):
+        x,z,when=view.restored
+        if 0<=view.age-when<120 and distance((x,z))<=RADIUS:
+            yield 'Power restored',f'Crews cleared the outage · {round(distance((x,z)))} m away'
 
     # One sighting can reach several residents. Only print the most recent
     # direct account of each kind, without claiming the road is still blocked.

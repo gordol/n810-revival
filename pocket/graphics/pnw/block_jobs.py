@@ -58,6 +58,8 @@ class Round:
         self.pay=rate*len(self.stops)+round(sum(math.dist(a.point,b.point)
                                                for a,b in zip(self.stops,self.stops[1:]))*.4)
 
+    def available(self,v):return True
+
     def label(self):
         count=len(self.stops)
         noun='stop' if count==1 else 'stops'
@@ -168,7 +170,9 @@ def offers(v,origin=None):
     if not v.on_city_foot() or not v.camera:return
     here=v.camera[:2]
     homes=[e for e in getattr(v.neighborhood,'entries',()) if e.post and math.dist(here,e.post)<120]
-    from pnw import work_shifts
+    from pnw import work_shifts,utility_calls
+    call=utility_calls.offer(v)
+    if call:yield call
     yield from work_shifts.offers(v,getattr(v.neighborhood,'doors',()),homes)
     if not homes:return
     route=[]

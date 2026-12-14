@@ -19,7 +19,9 @@ PALETTES = {
 FINISH = {'brick':(.52,.30,.23),'wood':(.55,.44,.33),'timber':(.55,.44,.33),
           'stone':(.54,.52,.48),'metal':(.55,.59,.60),'concrete':(.62,.61,.58),
           'plaster':(.82,.77,.68),'stucco':(.81,.75,.65),'glass':(.51,.60,.63)}
-ROOFS = {'metal':(.45,.49,.48),'slate':(.27,.29,.31),'tiles':(.51,.29,.19),
+ROOFS = {'asphalt_shingle':(.22,.23,.24),'shingles':(.32,.33,.31),'wood_shingles':(.40,.32,.25),
+         'glass':(.39,.53,.59),'grass':(.27,.39,.19),'plants':(.24,.36,.21),
+         'metal':(.45,.49,.48),'slate':(.27,.29,.31),'tiles':(.51,.29,.19),
          'concrete':(.54,.53,.49),'copper':(.36,.49,.43),'tar_paper':(.25,.25,.24)}
 
 
@@ -111,11 +113,12 @@ _PITCH=(3.15,3.65,3.15,3.65,3.8,3.5,3.45,3.15,3.15,3.05,4.25,3.65,3.3,3.3,3.3,3.
 _WINDOW_CODES={m:((96+i)/256+32/65536,pitch) for i,(m,pitch) in enumerate(zip(_BAYS,_PITCH))}
 
 
-def floor_pitch(span,preferred):
+def floor_pitch(span,preferred,levels=0):
+    if levels and 2.1<=span/levels<=9.:return span/levels
     return span/min(220,max(1,round(span/preferred)))
 
 
-def window_levels(material,grade,top,vertices):
+def window_levels(material,grade,top,vertices,levels=0):
     """Fit complete rows between plinth and cornice, with no extra triangles.
 
     A float carries the style and fractional floor (-32..223) to the vertex
@@ -127,11 +130,11 @@ def window_levels(material,grade,top,vertices):
     start=grade+.32
     span=top-start
     if span<2.1:return 0.
-    scale=1/(floor_pitch(span,pitch)*65536)
+    scale=1/(floor_pitch(span,pitch,levels)*65536)
     return tuple(origin+max(-31/65536,(p[1]-start)*scale) for p in vertices)
 
 
-def wall_face(a,b,high_a,high_b,color,material,courses,face,grade=None):
+def wall_face(a,b,high_a,high_b,color,material,courses,face,grade=None,levels=0):
     # Split the wall itself. Centimetre offsets on an overlaid panel disappear
     # in single-precision meshes far from the regional origin.
     peak=high_a[1]
@@ -142,7 +145,7 @@ def wall_face(a,b,high_a,high_b,color,material,courses,face,grade=None):
         code=_WINDOW_CODES.get(round(material,3))
         if grade is not None and code and peak-grade>=2.42:
             gap=.065 if round(material,3) in (.227,.229) else .14
-            scale=min(1.,gap*floor_pitch(peak-grade-.32,code[1])/courses[-1][1])
+            scale=min(1.,gap*floor_pitch(peak-grade-.32,code[1],levels)/courses[-1][1])
         for upper,lower,tone in courses:
             upper*=scale
             lower*=scale
@@ -152,16 +155,16 @@ def wall_face(a,b,high_a,high_b,color,material,courses,face,grade=None):
             face((low,end,v,low,v,u),tone,0.)
             high_a,high_b=low,end
     vertices=(a,b,high_b,a,high_b,high_a)
-    if grade is not None:material=window_levels(material,grade,peak,vertices)
+    if grade is not None:material=window_levels(material,grade,peak,vertices,levels)
     face(vertices,color,material)
 
 
 # Solid walls have modeled windows. The second group uses the same cladding
 # with window bays in the shader. Keep these in sync with rainier_scene.h.
 SHAKES,BRICK,ASHLAR,RENDER,PANELS=.321,.322,.323,.324,.325
-CLADDING={'shingles':SHAKES,'wood_shingles':SHAKES,'brick':BRICK,'stone':ASHLAR,
+CLADDING={'vinyl':.284,'shingles':SHAKES,'wood_shingles':SHAKES,'brick':BRICK,'stone':ASHLAR,
           'stucco':RENDER,'plaster':RENDER,'concrete':PANELS,'concrete_plates':PANELS}
-GLAZED={SHAKES:.326,BRICK:.327,ASHLAR:.328,RENDER:.329,PANELS:.330}
+GLAZED={.284:.313,SHAKES:.326,BRICK:.327,ASHLAR:.328,RENDER:.329,PANELS:.330}
 
 
 def commercial_roof(tags,seed):
