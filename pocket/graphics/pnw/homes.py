@@ -26,7 +26,7 @@ TRIM=(((.85,.83,.74),(.81,.72,.53),(.27,.31,.25)),
 DOORS=((.25,.16,.09),(.44,.11,.08),(.09,.26,.22),(.08,.16,.24),(.60,.34,.09),(.35,.12,.16))
 
 
-def house(points,triangles,ground,face,height,seed,tags,detail):
+def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visit=None):
     edges=list(zip(points,points[1:]+points[:1]))
     a,b=max(edges,key=lambda e:math.dist(*e))
     length=math.dist(a,b)
@@ -71,10 +71,27 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
               tags.get('home') not in ('bungalow','cabin','terrace') and seed%5==1)
     split=(below and not multi and length>=9 and eave-entry_ground>=4.25
            and tags.get('split_entry',inferred))
+    if split:
+        middle=ground(a[0]+dx*length*.5,a[1]+dz*length*.5)
+        split=eave-middle>=4.25
+        if split:entry,entry_ground=length*.5,middle
     landing=1.32 if split else 0.
     rise=1.78 if split else 1.16 if basement and below else (.65,.40,.55)[style]
     floor=min(entry_ground+rise,max(base,eave-2.45))
     top=form.top
+    winding=1 if sum(p[0]*q[1]-p[1]*q[0] for p,q in edges)>0 else -1
+    opened=None
+    if detail and entries is not None and below and not multi and eave-floor>=2.42:
+        if split or basement or any(floor-ground(*p)>1.3 for p in points):
+            from pnw.home_interior import fit
+            plan=fit(points,a,b,a[0]+dx*entry,a[1]+dz*entry,winding*dz,-winding*dx,
+                     floor,landing,ground)
+            if plan:
+                entries.append(plan)
+                # Surveys may refine heights between the closed and open
+                # meshes. Match the door in plan, use the new elevations.
+                if visit and (plan.x,plan.z,plan.nx,plan.nz)==(visit.x,visit.z,visit.nx,visit.nz):
+                    opened=plan
     palette={'main':(0,6,7,10),'urban':(7,9,10,11),'garden':(1,2,4,8),'courtyard':(0,5,6,9),
              'works':(3,5,7,9)}.get(area,range(len(SIDING)))
     default=building_styles.mapped_color(accent.get('siding')) or SIDING[palette[(seed//7)%len(palette)]]
@@ -93,11 +110,21 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
     door=DOORS[(seed//17)%len(DOORS)]
     foundation=BRICK if split else ASHLAR if style==0 else PANELS
     masonry=(.46,.29,.22) if split else (.50,.49,.45)
-    for p,q in edges:
+    shell=edges
+    if opened:
+        from pnw.home_interior import DOOR
+        left,right=((a[0]+dx*t,a[1]+dz*t) for t in (entry-DOOR,entry+DOOR))
+        shell=[(a,left),(right,b)]+[edge for edge in edges if edge!=(a,b)]
+        low=floor-landing+2.18
+        l=(left[0],low,left[1]);r=(right[0],low,right[1])
+        hi=(right[0],top(right),right[1]);end=(left[0],top(left),left[1])
+        face((l,r,hi,l,hi,end),siding,finish or .284)
+        opened.render(face)
+    for p,q in shell:
         lo=(p[0],min(floor,ground(*p)-1),p[1]);ro=(q[0],min(floor,ground(*q)-1),q[1])
         lt=(p[0],floor,p[1]);rt=(q[0],floor,q[1])
         face((lo,ro,rt,lo,rt,lt),masonry,foundation)
-    for l,r in edges:
+    for l,r in shell:
         cladding=finish or .284
         if style==2 and not finish:cladding=.285 if abs(r[0]-l[0])>=abs(r[1]-l[1]) else .286
         chain=form.edge(l,r)
@@ -107,7 +134,6 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
             face((lo,ro,rt,lo,rt,lt),siding,cladding)
     form.surface(triangles,face,roof,ROOF_MATERIAL)
     if not detail:return
-    winding=1 if sum(p[0]*q[1]-p[1]*q[0] for p,q in edges)>0 else -1
     for p,q in edges:
         span=math.dist(p,q)
         if span<3.:continue
@@ -127,8 +153,13 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                 band.append((x+winding*uz*.09,top((x,z))+h,z-winding*ux*.09))
             l,r,s,t=band
             face((l,r,s,l,s,t),trim,0.)
-        if split:panel(0.,span,-.09,.06,.04,trim)
+        if split:
+            if p==a:
+                panel(0.,entry-.77,-.09,.06,.04,trim)
+                panel(entry+.77,span,-.09,.06,.04,trim)
+            else:panel(0.,span,-.09,.06,.04,trim)
         bays=max(1,min(8,int(span/3)))
+        if p==a and split and bays%2==0:bays-=1
         def grade(x,z,radius):
             return max(ground(x+t*ux,z+t*uz) for t in (-radius,0.,radius))-floor
         stories=5 if multi else 1 if split else 2
@@ -169,10 +200,9 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                 if split:
                     panel(center-.61,center+.61,1.78,2.31,.06,trim)
                     panel(center-.52,center+.52,1.86,2.23,.09,(.32,.43,.47),DARK_PANE)
-                entry_panel(center-.61,center+.61,0,2.2,.045,trim)
-                entry_panel(center-.5,center+.5,0,2.1,.08,door)
-                entry_panel(center-.32,center+.32,1.38,1.91,.10,(.32,.43,.47),LIT_PANE)
-                entry_panel(center+.32,center+.38,.91,1.02,.12,(.83,.64,.33))
+                for side in (-.72,.72):
+                    entry_panel(center+side-.06,center+side+.06,0,2.28,.08,trim)
+                entry_panel(center-.78,center+.78,2.18,2.28,.08,trim)
                 # A small covered stoop gives timber houses a sheltered entrance.
                 # Keep the porch and posts within the width of their host wall.
                 outer=.95 if span<6 else 1.35
@@ -182,12 +212,29 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                 def canopy(t,depth,h):
                     x,z=p[0]+t*ux,p[1]+t*uz
                     return x+winding*uz*depth,floor-landing+h,z-winding*ux*depth
+                # Swing the glazed leaf out over the stoop, clear of both runs.
+                def leaf(left,right,bottom,upper,offset,color,material=0.):
+                    if not opened:
+                        entry_panel(center+left,center+right,bottom,upper,.08+offset,color,material)
+                        return
+                    def swung(u,h):
+                        return canopy(center-.66-.866*(u+.66),.08+.5*(u+.66)+offset,h)
+                    l,r,s,t=swung(left,bottom),swung(right,bottom),swung(right,upper),swung(left,upper)
+                    face((l,r,s,l,s,t),color,material)
+                leaf(-.66,.66,0,2.18,0.,door)
+                leaf(-.4,.4,1.30,1.95,.02,(.32,.43,.47),LIT_PANE)
+                leaf(.43,.49,.91,1.02,.04,(.83,.64,.33))
                 drop=max(0.,floor-landing-ground(x+winding*uz,z-winding*ux))
                 steps=min(9,math.ceil(drop/.18))
                 for step in range(steps):
                     near=0. if step==0 else 1.+(step-1)*.26
                     far=1.+step*.26
                     y=-step*drop/steps
+                    for u in (-outer,outer):
+                        corners=[canopy(center+u,d,h) for d,h in
+                                 ((near,y),(far,y),(far,-drop-.15),(near,-drop-.15))]
+                        l,r,s,t=corners
+                        face((l,r,s,l,s,t),(.43,.42,.38),foundation)
                     for coords in (((-outer,near,y),(outer,near,y),(outer,far,y),(-outer,far,y)),
                                    ((-outer,far,y),(outer,far,y),(outer,far,y-drop/steps),(-outer,far,y-drop/steps))):
                         l,r,s,t=[canopy(u+center,d,h) for u,d,h in coords]
@@ -222,6 +269,7 @@ def house(points,triangles,ground,face,height,seed,tags,detail):
                 elif (style==1 and seed%2) or (seed+17*i)%100<65*garden or accent.get('planters'):
                     panel(center-width-.08,center+width+.08,sill-.16,sill,.23,(.44,.24,.14))
                     panel(center-width,center+width,sill,sill+.10,.21,(.35,.47,.19))
+    return opened
 
 
 def front_yard(points,seed,ground,face,blocked,site):

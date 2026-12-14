@@ -3429,12 +3429,7 @@ class RainierView:
                 self.photo_hint='End of cable · hook returned'
                 self.hint_until=self.age+2.
             if walking:
-                from pnw.vehicle_impact import walk_past_obstacles
-                layers=[w for w in self.wall_layers if w]
-                owner.x,owner.z=walk_past_obstacles(self.camera[:2],(owner.x,owner.z),self.walk_height,layers)
-                room=self.neighborhood.room if self.neighborhood else None
-                if room and room.contains(owner.x,owner.z):
-                    owner.x,owner.z=room.aisle_clearance(owner.x,owner.z)
+                owner.x,owner.z=self.walk_through_doors(start,(owner.x,owner.z))
             support=self.walk_bridges
             bed=self.terrain_height(owner.x,owner.z)
             if arriving or self.roof_level is not None or self.climb_trip:
@@ -3668,6 +3663,20 @@ class RainierView:
     def terrain_height(self,x,z):
         return self.elevation(x,z)
 
+    def walk_through_doors(self,start,goal):
+        from pnw.vehicle_impact import walk_past_obstacles
+        home=getattr(self.neighborhood,'home',None)
+        if not (home and home.contains(*start)):
+            goal=walk_past_obstacles(start,goal,self.walk_height,[w for w in self.wall_layers if w])
+            room=self.neighborhood.room if self.neighborhood else None
+            if room and room.contains(*goal):return room.aisle_clearance(*goal)
+            if not (home and home.contains(*goal)):return goal
+            self.neighborhood.downstairs=False
+        # The street index sees both floors at the same XZ. Inside the
+        # threshold the stair plan owns collision and the current storey.
+        x,z,self.neighborhood.downstairs=home.move(start,goal,self.neighborhood.downstairs)
+        return x,z
+
     def walk_height(self,x,z):
         if self.vehicle_slip:
             deck=self.vehicle_slip.floor(x,z)
@@ -3678,9 +3687,14 @@ class RainierView:
             return self.elevation(*places()['Space Needle'])+DECK_HEIGHT
         if self.road and self.road.bridge_roads and self.road.bridge_roads.deck is not None:
             return self.road.bridge_roads.sample(x,z,self.terrain_height(x,z))
-        if self.on_city_foot() and self.walk_bridges and self.walk_bridges.deck is not None:
-            bed=self.terrain_height(x,z)
-            return self.walk_bridges.sample(x,z,bed)
+        if self.on_city_foot():
+            hood=getattr(self,'neighborhood',None)
+            if getattr(hood,'home',None):
+                y=hood.home.height(x,z,hood.downstairs)
+                if y is not None:return y+.025
+            if self.walk_bridges and self.walk_bridges.deck is not None:
+                bed=self.terrain_height(x,z)
+                return self.walk_bridges.sample(x,z,bed)
         return self.surface_walk_height(x,z)
 
     def surface_walk_height(self,x,z):
@@ -3831,6 +3845,8 @@ class RainierView:
         if self.weather in (2,5) and self.outing and self.outing not in (*market_visit.FLOORS,'scuba'):
             shelter=self.traffic_bridges and self.traffic_bridges.overhead(x,z,eye+origin.y)
             indoors=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z)
+            home=getattr(self.neighborhood,'home',None)
+            indoors=indoors or home and home.contains(x,z)
             if self.edit_tile and self.on_city_foot():
                 from pnw.world_edits import inside
                 house=inside(self.edit_tile.lots,x,z)
@@ -3987,9 +4003,11 @@ class RainierView:
             if terrain is not previous and not self.glider:
                 _,eye,_=self.eye_position(x,z)
                 self.frame_camera=((x,eye,z,yaw,pitch),rect[2]/rect[3])
-            opening_key=(math.floor(x/32),math.floor(z/32),terrain)
+            home=getattr(self.neighborhood,'home',None)
+            opening_key=(math.floor(x/32),math.floor(z/32),terrain,home)
             if not deep and (self.upload or opening_key!=self.opening_key):
-                openings=self.traffic_bridges.openings(*opening_key)
+                openings=self.traffic_bridges.openings(*opening_key[:3])
+                if home:openings=[home.opening(),*openings[:47]]
                 buffer=C.c_float*(len(openings)*4)
                 frames,sections,widths=(buffer(*(v for row in openings for v in row[i])) for i in (1,2,3))
                 upload=ctx.lib.pocket_scene_openings
@@ -4513,6 +4531,9 @@ class RainierView:
                                          WinterGear.choices.index(gear.kind),math.degrees(math.atan(grade)))]
             if gear.kind=='Sled':eye-=.55
         inside_shop=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z) and self.on_city_foot()
+        home=getattr(self.neighborhood,'home',None)
+        if home and self.on_city_foot() and home.height(x,z,self.neighborhood.downstairs) is not None:
+            inside_shop=True
         if self.edit_tile and self.on_city_foot():
             from pnw.world_edits import inside
             inside_shop=inside_shop or inside(self.edit_tile.lots,x,z)

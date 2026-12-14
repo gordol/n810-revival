@@ -48,7 +48,15 @@ base on the downhill side. On houses, only exposed foundation areas receive
 basement windows. New scenery builds read `basement` and
 `building:levels:underground`, plus split-entry hints in `building:architecture`
 or `building:style`. Older packs still get inferred split entries on some wide
-postwar homes with adequate headroom. These details describe the exterior only.
+postwar homes with adequate headroom. Approach the front door on foot to
+open a house with a fitted basement. The left flight goes down. The right
+leads to the main room, up a half flight in a split entry or straight ahead
+in a conventional house. Return by the same side to the shared landing.
+
+The game generates this layout inside the mapped outline. Only the active
+house loads its interior. Narrow, shallow or notched footprints that cannot
+fit a safe stair and two stacked rooms stay exterior-only, as do apartment
+blocks and homes marked without a basement.
 
 Find the object on openstreetmap.org and copy the **type and numeric ID**
 from its URL. A building outline and a business inside it often have separate

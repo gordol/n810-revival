@@ -19,6 +19,7 @@ from pnw.terrain import location
 from pnw import front_street,building_styles
 from pnw.roof_form import mapped_roof,roof_cap
 from pnw.homes import ROOF_MATERIAL
+from pnw.home_interior import Entry, STOREY
 
 ASSETS=Path(__file__).resolve().parents[1]/'assets/seattle'
 
@@ -648,8 +649,10 @@ class Neighborhood:
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.loader=self.pending=self.pending_cell=self.pending_walk=None
         self.walking_detail=False
+        self.walk_focus=None
         self.flight_radius=3
         self.flight_detail=frozenset()
+        self.downstairs=False
         self.air_lead=3.
         self.air_snapshots=OrderedDict()
         self.flight_tile_meshes=FlightTileCache()
@@ -663,6 +666,8 @@ class Neighborhood:
         self.optic_revision=self.scenery_path.stat().st_mtime_ns
         self.cell=None
         self.escapes=[]
+        self.entries=[]
+        self.home=None
         self.doors=[]
         self.counters=[]
         from pnw.park_wildlife import Encounters
@@ -729,7 +734,7 @@ class Neighborhood:
             for tile in staging.render_tiles:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
                 walls.include(tile.obstacles)
-            state={k:getattr(staging,k) for k in ('loaded_key','cell','escapes','doors','counters','room','places','signals','lamps','parking','wildlife','foot_routes','render_tiles')}
+            state={k:getattr(staging,k) for k in ('loaded_key','cell','walk_focus','escapes','doors','entries','home','counters','room','places','signals','lamps','parking','wildlife','foot_routes','render_tiles')}
             state.update(flight_radius=flight_radius,flight_detail=staging.flight_detail,walking_detail=staging.walking_detail)
             return mesh,walls,state
         finally:staging.close()
@@ -755,7 +760,7 @@ class Neighborhood:
             return self.update(x,z,ground,field=field,on_foot=True,bridges=bridges),None
         if self.pending and self.pending_walk!=(key,room):
             self.cancel_pending()
-        if self.walking_detail and self.loaded_key==key and self.room==room:
+        if self.walking_detail and self.current_walk(x,z,key,room):
             return None,None
         if self.pending:
             if not self.pending.done():return None,None
@@ -909,6 +914,8 @@ class Neighborhood:
         if self.bore_active==key:return (None,None)
         self.bore_active=key
         self.room=None
+        self.entries=[]
+        self.home=None
         self.doors=[]
         self.counters=[]
         self.escapes=[]
@@ -984,6 +991,12 @@ class Neighborhood:
         self.cell=(cx,cz,True)
         return mesh
 
+    def current_walk(self,x,z,key,room):
+        # If only the nearest houses fit the mesh, refresh the set while
+        # crossing a block instead of waiting for the next 512 m tile.
+        return (self.loaded_key==key and (self.home or self.room)==room and
+                (not self.walk_focus or math.dist(self.walk_focus,(x,z))<32))
+
     def walk_target(self,x,z):
         cell=(math.floor(x/512),math.floor(z/512),False)
         if self.walking_detail and self.cell and not self.cell[2]:
@@ -992,7 +1005,8 @@ class Neighborhood:
                 cell=self.cell
         # Keep the room resident until the walker has left its storefront.
         if self.room and self.room.contains(x,z):return cell,self.room
-        room=min((door for door in self.doors if math.hypot(door.x-x,door.z-z)<7),
+        if self.home and self.home.contains(x,z):return cell,self.home
+        room=min((door for door in (*self.doors,*self.entries) if math.hypot(door.x-x,door.z-z)<7),
                  key=lambda door:math.hypot(door.x-x,door.z-z),default=None)
         return cell,room
 
@@ -1002,7 +1016,10 @@ class Neighborhood:
         detail=getattr(ground,'cell_detail',None)
         patches,signature=detail(*cell[:2]) if detail else (getattr(ground,'patches',()),())
         key=(cell,signature)
-        if self.loaded_key==key and room==self.room and on_foot==self.walking_detail:return None
+        if on_foot==self.walking_detail and self.current_walk(x,z,key,room):return None
+        self.walk_focus=None
+        visit=room if isinstance(room,Entry) else None
+        if visit:room=None
         self.walking_detail=on_foot
         self.loaded_key=key
         # Road and building faces share corners. Scope the height cache to this
@@ -1011,6 +1028,8 @@ class Neighborhood:
         ground=lru_cache(maxsize=1024)(ground)
         self.room=None
         self.escapes=[]
+        self.entries=[]
+        self.home=None
         self.doors=[]
         self.counters=[]
         self.cell=cell
@@ -1307,6 +1326,9 @@ class Neighborhood:
                 else:px,pz=row[:2]
                 return (px/10-x)**2+(pz/10-z)**2
             rows=sorted(rows,key=distance)
+            # Keep entrances available even where dense road geometry has
+            # already exhausted the usual facade budget.
+            detail_limit=max(detail_limit,vertex_count()+18000)
         signal_nodes=set()
         for tx,tz,rowid,kind,row in rows:
             if obsolete and obsolete.is_set():return None
@@ -1333,7 +1355,9 @@ class Neighborhood:
                     signal_nodes.add(signal)
                     self.signals.append(signal)
                 continue
-            if vertex_count()>detail_limit:continue
+            if vertex_count()>detail_limit:
+                if on_foot and kind in ('house','building'):self.walk_focus=(x,z)
+                continue
             drawn.add(rowid)
             if kind=='farm_site':
                 farm_sites.append((row[0]/10,row[1]/10,row[2]))
@@ -1446,8 +1470,14 @@ class Neighborhood:
                     tile=planting.get((tx,tz))
                     site=habitats.at(tile,px,pz)[0] if tile else habitats.GENERIC
                     yards.append((math.hypot(px-x,pz-z),points,style_seed,site))
-                house(points,roof_faces(points),ground,face,height,style_seed,tags,
-                      not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and vertex_count()<240000)
+                detailed=not airborne and ((tx,tz)==cell[:2] or math.hypot(px-x,pz-z)<400) and (on_foot or vertex_count()<240000)
+                plan=house(points,roof_faces(points),ground,face,height,style_seed,tags,detailed,
+                           self.entries if on_foot else None,visit)
+                if plan:
+                    self.home=plan
+                    u,v=plan.point(0.,plan.end+.75)
+                    for h in (plan.main,plan.main-STOREY):
+                        self.lamps.append((u,h+2.16,v,2.16))
                 continue
             from pnw.building_exteriors import warehouse
             tags=metadata[0] if metadata else {}

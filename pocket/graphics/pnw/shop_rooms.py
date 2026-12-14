@@ -145,7 +145,7 @@ class Room:
         return (abs(-self.nz*dx+self.nx*dz)<=self.width and
                 -.25<=-self.nx*dx-self.nz*dz<=4.35)
 
-    def fits(self,outline):
+    def fits(self,outline,depth=4.2):
         # Reject a room crossed by any other wall, including concave notches.
         for a,b in zip(outline,outline[1:]+outline[:1]):
             if (a,b)==self.edge:continue
@@ -154,7 +154,7 @@ class Room:
                 dx,dz=x-self.x,z-self.z
                 local.append((-self.nz*dx+self.nx*dz,-self.nx*dx-self.nz*dz))
             lo,hi=0.,1.
-            for axis,l,r in ((0,-self.width,self.width),(1,.02,4.2)):
+            for axis,l,r in ((0,-self.width,self.width),(1,.02,depth)):
                 start,end=local[0][axis],local[1][axis]
                 if abs(end-start)<1e-8:
                     if not l<start<r:lo,hi=1.,0.
