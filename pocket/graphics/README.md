@@ -106,8 +106,7 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   and open the radio to accept it.
 * While exploring alone on foot, look for invitations from friends you've
   spent time with. Choose **Join** or **Maybe later** on the radio. Rowan
-  likes trail walks and camping. Jules suggests climbing practice. Either
-  can invite you to play Switchyard on Pocket.
+  likes trail walks and camping. Jules suggests climbing practice.
 * Practice climbing with a visitor, or choose **Climb the wall** at a
   mapped indoor climbing center. Newly prepared scenery recognizes
   OpenStreetMap sports and fitness centers tagged `sport=climbing`.
@@ -145,8 +144,10 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   of flowers and shared meals build friendship. Locals remember the last
   meal and their workplace across visits. They can work from home when
   there is no available shop. Some households include a partner, cousin
-  or sibling. Visit the living room after making friends for a game night
-  invitation. Clear a Switchyard board together to build friendship.
+  or sibling. After making friends, visit the living room and
+  choose **Shoot hoops**. Take three shots each to build friendship.
+  The resident takes their turn with the same ball. Walk out of the room
+  to stop early.
   These visits and jobs work without local AI.
 * **Companions** at home offers adoption and care. Mapped shelters have
   cats and dogs. Pet shops have guinea pigs and fish. Bring the right
@@ -186,10 +187,11 @@ a two-character version header. Damage uses the mapped feature ID where
 available and a location on its frontage. The game regenerates geometry
 from these records, leaving downloaded map data and caches alone.
 
-**Pause → Pocket → Arcade** opens Switchyard. Tap a square or press Enter
-to flip it and its neighbors. Clear every light to advance. Also try
-`place arcade` and interact with the cabinet, or look for a mapped arcade
-counter. The game works offline without ROMs.
+For solo basketball, choose **Shoot hoops** at a fitted arcade counter
+or use **E** near a cabinet built with `place arcade`. Walk back, face the
+rim and use **E** or the on-screen **Shoot** action to throw. The game
+adjusts power for distance. Turn to aim left or right. Face away and
+use **E** again to finish.
 
 At eligible tall, flat-roofed storefronts, choose **Counter → Lift to sky
 lounge**. Wider buildings also have a gallery one floor below. Take

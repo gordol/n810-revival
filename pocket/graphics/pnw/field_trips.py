@@ -84,12 +84,12 @@ class Circle:
 
     def propose(self,v,i,turn):
         # The conversation and the radio use the same playable suggestion.
-        if i==JULES:plan='Pocket climbing' if turn%2==0 else 'Game night'
+        if i==JULES:plan='Pocket climbing'
         elif not v.regional:
             at_camp=math.dist(v.camera[:2],CAMP)<5
             trout=math.dist(v.camera[:2],(7.,7.))<5
             plan='Trout bank walk' if at_camp or (not trout and (turn%2 or v.camp_built)) else 'Base camp hike'
-        else:plan='Camping trip' if turn%2==0 else 'Game night'
+        else:plan='Camping trip'
         self.offer=i,plan
         self.next_offer=90.
         v.photo_hint=f'{NEIGHBORS[i]} · {plan} · Explore → Pocket field radio'
@@ -104,12 +104,11 @@ class Circle:
         i,plan=self.offer
         if self.guest==i:self.defer()
         else:self.invite(i)
-        if plan in ('Pocket climbing','Game night'):
+        if plan=='Pocket climbing':
             from pnw.bouldering import Climb
-            from pnw.pocket_arcade import Switchyard
             v.notebook=None
             v.pause_game()
-            v.notebook.game=Climb(v) if plan=='Pocket climbing' else Switchyard()
+            v.notebook.game=Climb(v)
             return True
         if plan=='Camping trip':
             v.photo_hint='Rowan brought gear · find a clearing and use the radio'

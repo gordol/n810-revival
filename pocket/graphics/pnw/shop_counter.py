@@ -75,7 +75,7 @@ class CounterMenu(HikeMenu):
             if self.room.gallery():rows.append('Lift to gallery · stairs to lounge')
         if self.room.kind in SHOPS:rows.append(SHOPS[self.room.kind])
         if self.room.kind=='climbing':rows.append('Climb the wall')
-        if self.room.kind=='arcade':rows.append('Play Switchyard')
+        if self.room.kind=='arcade' and self.room==v.neighborhood.room:rows.append('Shoot hoops')
         if self.room.kind in ('dmv','garage','dealer'):
             rows.append('Car lot' if self.room.kind=='dealer' else 'Garage')
         if v.food_order:
@@ -161,12 +161,10 @@ class CounterMenu(HikeMenu):
             v.pause_game()
             v.notebook.game=Climb(v,self.room)
             return True
-        if not self.board and label=='Play Switchyard':
-            from pnw.pocket_arcade import Switchyard
-            v.notebook=None
-            v.pause_game()
-            v.notebook.game=Switchyard()
-            return True
+        if not self.board and label=='Shoot hoops':
+            from pnw.hoops import Hoops
+            v.hoops=Hoops(v,self.room)
+            return False
         if not self.board and label in ('Car lot','Garage'):
             v.notebook=None
             v.pause_game()

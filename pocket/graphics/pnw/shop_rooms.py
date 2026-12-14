@@ -254,7 +254,7 @@ class Room:
                     panel(((u-.05,y+.085,4.),(u+.07,y+.08,4.),(u+.08,y+.14,4.14),(u-.09,y+.13,4.14)),tone)
         elif self.kind=='arcade':
             wall(-w,w,1.1,3.2,4.17,(.08,.12,.23))
-            lettering('SWITCHYARD',-w+.24,2.65,4.12,.38,panel,(.31,.93,.79),board_width=2*w-.48)
+            lettering('HOOPS',-w+.24,2.65,4.12,.38,panel,(.31,.93,.79),board_width=2*w-.48)
             for i in range(-1,2):
                 x=i*w*.61
                 wall(x-.49,x+.49,1.1,2.47,4.04,(.11,.34,.39))

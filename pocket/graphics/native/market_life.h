@@ -1189,6 +1189,50 @@ static void walker_hair(struct gpu_scene *s,unsigned seed,float pose,const float
  }
 }
 
+/* A clip-on board and a soft practice ball. Local origin is the rim centre. */
+static void practice_hoop(float flex){
+ market_panel(0,-.105f,.34f,.59f,.68f,.035f,.06f,.19f,.24f);
+ market_panel(0,-.067f,.30f,.55f,.60f,.01f,.89f,.88f,.78f);
+ for(int side=-1;side<=1;side+=2){
+  market_panel(.235f*side,.02f,.28f,.015f,.33f,.012f,.88f,.24f,.09f);
+  market_panel(0,.17f+side*.15f,.28f,.23f,.03f,.012f,.88f,.24f,.09f);
+ }
+ market_panel(0,-.04f,.24f,.09f,.06f,.055f,.88f,.24f,.09f);
+ glBegin(GL_QUADS);
+ for(int i=0;i<24;i++){
+  float a=i*.2617994f,b=a+.2617994f;
+  float x=.21f*cosf(a),z=.21f*sinf(a),u=.21f*cosf(b),v=.21f*sinf(b);
+  glColor3f(1.f,.28f,.04f);
+  glVertex3f(x,.016f,z);glVertex3f(u,.016f,v);
+  glVertex3f(u,-.016f,v);glVertex3f(x,-.016f,z);
+  glColor3f(.96f,.92f,.83f);
+  if(i%2)continue;
+  for(int side=-1;side<=1;side+=2){
+   float t=a+.53f*side,r=.12f+.04f*flex,h=-.29f-.07f*flex;
+   float l=r*cosf(t),d=r*sinf(t);
+   glVertex3f(x,0,z);glVertex3f(.8f*x+.2f*u,0,.8f*z+.2f*v);
+   glVertex3f(l-.01f*sinf(t),h,d+.01f*cosf(t));glVertex3f(l,h,d);
+  }
+ }
+ glEnd();
+}
+
+static void practice_ball(float spin){
+ glRotatef(spin,1,0,0);
+ glBegin(GL_QUADS);
+ for(int i=0;i<12;i++)for(int j=0;j<24;j++){
+  float light=.74f+.24f*sinf((i+.5f)*.2617994f);
+  if(j%6==0 || i==5)glColor3f(.18f,.09f,.05f);
+  else glColor3f(light,.36f*light,.045f);
+  for(int k=0;k<4;k++){
+   float a=(i+(k>=2))*.2617994f,b=(j+(k==1 || k==2))*.2617994f;
+   float r=.084f*sinf(a);
+   glVertex3f(r*cosf(b),.084f*cosf(a),r*sinf(b));
+  }
+ }
+ glEnd();
+}
+
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  struct traffic_batch batch;batch.count=0;
@@ -1876,6 +1920,10 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    if((int)p[6]==4)passenger_catamaran();else docked_ferry((int)p[6],pose);
    glPopAttrib();
    glUseProgram(0);
+  }else if(kind==74){
+   practice_hoop(pose);
+  }else if(kind==75){
+   practice_ball(pose);
   }else if(kind==73){
    /* Service rounds. Props belong to the outstanding stop, never the map. */
    if((int)pose==1){

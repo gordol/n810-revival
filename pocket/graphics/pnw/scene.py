@@ -930,6 +930,7 @@ class RainierView:
         self.camp_built=False
         self.gathering=False
         self.fishing=Fishing()
+        self.hoops=None
         self.trail=BerryTrail()
         self.cruise=False
         self.cruise_heading=None
@@ -1077,7 +1078,8 @@ class RainierView:
             rental=self.near_rental()
             if self.upper_room:label='Lift down'
             elif self.riding:label='Hop off'
-            elif self.near_cabinet():label='Play Switchyard'
+            elif self.hoops:label=self.hoops.name if self.hoops.turn else 'Shoot'
+            elif self.near_cabinet():label='Shoot hoops'
             elif self.visiting():
                 e=self.neighborhood.home
                 label='Lift' if e.floors>1 and e.local(*self.camera[:2])[1]<1.55 else e.room(*self.camera[:2],False)
@@ -1463,10 +1465,13 @@ class RainierView:
         if self.winch and self.winch.carrying and not self.road:
             self.winch_action(release=True)
         if self.glider and self.outing=='helicopter':return self.leave_helicopter()
-        if self.near_cabinet():
-            from pnw.pocket_arcade import Switchyard
-            self.pause_game()
-            self.notebook.game=Switchyard()
+        if self.hoops:
+            self.hoops.action(self)
+            return True
+        cabinet=self.near_cabinet()
+        if cabinet:
+            from pnw.hoops import Hoops
+            self.hoops=Hoops(self,cabinet)
             return True
         if self.on_city_foot() and self.camera:
             from pnw import block_jobs
@@ -2295,7 +2300,7 @@ class RainierView:
                 self.change_car()
                 return
             if button==0 and self.on_city_foot() and not self.lens:
-                if (self.upper_room or self.riding or self.visiting() or self.home_site() or self.camp_site(3.6) or self.near_cabinet() or self.near_helicopter()
+                if (self.hoops or self.upper_room or self.riding or self.visiting() or self.home_site() or self.camp_site(3.6) or self.near_cabinet() or self.near_helicopter()
                         or self.near_rental() or self.shop_counter() or self.climb_target()):self.change_car()
                 else:self.jump()
                 return
@@ -2464,6 +2469,7 @@ class RainierView:
         self.album_loaded=None
         self.frame_camera=self.destination=self.shutter=None
         self.fishing=Fishing()
+        self.hoops=None
         self.age=0.
         self.trip_traffic=None
         self.trip_backlog=None
@@ -3507,6 +3513,7 @@ class RainierView:
                 self.gait.advance(camera[0]-self.camera[0],camera[1]-self.camera[1],camera[2],elapsed,camera[3])
             if not self.notebook:self.career.tick(elapsed)
             self.camera=camera;self.age=age;self.pixel_dirty=True
+            if self.hoops and not self.notebook:self.hoops.update(self,max(0.,elapsed))
             if not self.notebook and not arriving:self.career.circle.update(self,elapsed)
             if not self.notebook and self.career.mission and elapsed>0:
                 self.career.mission.update(self,min(elapsed,.5))
@@ -4364,11 +4371,13 @@ class RainierView:
             if local_walk:
                 from pnw import neighbors
                 reserved.extend(self.career.household.actors(self,x,z,yaw,ground))
-                host=neighbors.actor(self,ground)
-                if host:reserved.append(host)
                 from pnw import routines
-                family=routines.family_actor(self)
-                if family:reserved.append(family)
+                if self.hoops:reserved.extend(self.hoops.actors(self))
+                for person in (neighbors.actor(self,ground),routines.family_actor(self)):
+                    if person:
+                        if self.hoops and self.hoops.host and person[6]==neighbors.actor_key(self.hoops.host):
+                            person=self.hoops.partner_pose(person)
+                        reserved.append(person)
                 reserved.extend(routines.walkers(self,pedestrian_ground))
                 if self.visiting() and self.career.household.servings:
                     from pnw.home_interior import STOREY

@@ -6,12 +6,12 @@ from pnw.weather import WEATHER,SEASONS,TIMES
 
 VEHICLES=('sports-car','pickup','electric','beetle','atv','dirt-bike','dune-buggy','golf-cart','bicycle','scooter','motorcycle')
 TABS={
-    'Player':('god','money 10000','money 100000','repair','fuel','where','arcade','help'),
+    'Player':('god','money 10000','money 100000','repair','fuel','where','help'),
     'Spawn':tuple('spawn '+kind for kind in VEHICLES),
     'World':('time day','time dusk','time night','time cycle','weather clear','weather fog',
              'weather rain','weather snow','season summer','season autumn','season winter','season spring'),
     'Build':('buy lot','inspect','build next','home','rebuild',*edits.UPGRADES,*('paint '+c for c in edits.FINISHES),'reset'),
-    'Decor':(*('place '+k for k in edits.PRICES),'remove','arcade')
+    'Decor':(*('place '+k for k in edits.PRICES),'remove')
 }
 HELP='Type a command or select a preset · arrows browse · Enter runs · Esc closes'
 
@@ -113,7 +113,7 @@ def execute(v,line):
         v.career.edition+=1
         v.career.save(v)
         return 'Removed local lots, decor and damage · wallet and garage kept'
-    if line in TABS['Build']+TABS['Decor'] and line not in ('arcade','reset'):
+    if line in TABS['Build']+TABS['Decor'] and line!='reset':
         if not outside(v):return 'Stand outdoors on the regional map first'
         return edits.build(v,line)
     return 'Unknown command · select a preset or type help'
@@ -150,10 +150,6 @@ class Console:
         elif line in ('reset','reset confirm'):
             self.note='Erase ALL profile lots, decorations and damage? Enter confirms · Esc cancels'
             self.confirm=True
-            return
-        if line=='arcade':
-            from pnw.pocket_arcade import Switchyard
-            self.menu.game=Switchyard()
             return
         self.note=execute(v,line)
         if v.career.warning:self.note+=' · '+v.career.warning

@@ -402,14 +402,14 @@ class LifeMenu(HikeMenu):
                 yield f'{role} · Talk to '+name,'talk',key
                 if key in v.street.memory.locals:
                     yield f'Give flowers to {name}','bouquet',key
-                    if v.street.memory.locals[key][2]:
-                        yield name+' invites you · Game night','game',key
+                    if self.location=='Living room' and v.street.memory.locals[key][2]:
+                        yield name+' invites you · Shoot hoops','hoops',key
             if neighbors.home_now(v,self.who):
                 if self.location=='Living room':
                     if h.servings:yield 'Share with '+self.host,'host',None
                     yield 'Talk to '+self.host,'talk',self.who
                     if v.street.memory.locals[self.who][2]:
-                        yield self.host+' invites you · Game night','game',self.who
+                        yield self.host+' invites you · Shoot hoops','hoops',self.who
                     yield f'Give flowers · {h.count("Flowers")} in pack','bouquet',self.who
             if not v.career.target and h.order<0:
                 dinner=neighbors.offer(v,e)
@@ -440,7 +440,6 @@ class LifeMenu(HikeMenu):
                 yield 'Supper job · '+RECIPES[h.order][0],'list',None
                 yield 'Cancel supper job','cancel',None
             yield 'Companions · care and adoption','page','Companions'
-            if h.served:yield 'Game night · Switchyard','game',None
             yield 'Neighbors · invite or go out together','page','Neighbors'
             lot=world_edits.inside(self.view.career.edits,*self.view.camera[:2])
             if lot:
@@ -559,12 +558,10 @@ class LifeMenu(HikeMenu):
             v.pause_game()
             v.notebook.game=Climb(v)
             return True
-        elif action=='game':
-            from pnw.pocket_arcade import Switchyard
-            v.notebook=None
-            v.pause_game()
-            v.notebook.game=Switchyard(value)
-            return True
+        elif action=='hoops':
+            from pnw.hoops import Hoops
+            v.hoops=Hoops(v,self.visit,value)
+            return False
         elif action=='add':
             if len(h.basket)<12:h.basket.append(value)
             else:self.note='Cart full · check out first'

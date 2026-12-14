@@ -201,20 +201,48 @@ class SandboxTests(unittest.TestCase):
         self.assertFalse(v.career.edits)
         self.assertEqual(v.wallet,250)
 
-    def test_arcade_and_seaplane(self):
-        m=self.menu
-        c=self.console()
-        c.text='arcade';c.run()
-        game=m.game
-        board=game.board
-        m.button(0);self.assertNotEqual(game.board,board)
-        m.button(0);self.assertEqual(game.board,board)
-        m.button(1)
-        self.assertIs(m.console,c)
-        self.assertIsNone(m.game)
+    def test_arcade_shots_use_walk_position_and_heading(self):
+        from pnw.shop_counter import CounterMenu
+        from pnw.pocket_phone import Handset
+        v=self.v
+        self.assertNotIn('Arcade',Handset(self.menu).apps())
+        self.assertFalse(any('arcade' in presets for presets in sandbox.TABS.values()))
         self.assertEqual(style('leisure=amusement_arcade'),'arcade')
         room=Room('The Pier','arcade',0,0,1,0,2,(),2)
         room.render(flat,lambda *a:None)
+        v.neighborhood.room=room
+        v.neighborhood.doors=(room,)
+        v.camera=(*room.point(0,1),-math.pi/2,0.)
+        menu=CounterMenu(v,room)
+        self.assertFalse(menu.activate_row(menu.lines(80).index('Shoot hoops')))
+        g=v.hoops
+        v.change_car()
+        for _ in range(105):g.update(v,1/60)
+        self.assertEqual(g.scores[0],1)
+        v.camera=(*room.point(.64,1),-math.pi/2,0.)
+        v.change_car()
+        g.update(v,1.8)
+        self.assertEqual((g.round,g.scores[0]),(2,1))
+        v.camera=(*room.point(.64,1),math.pi/2,0.)
+        v.change_car()
+        self.assertIsNone(v.hoops)
+
+    def test_placed_arcade_uses_its_orientation_and_leaves_with_cabinet(self):
+        v=self.v
+        cabinet=edits.Edit('arcade',2.,3.,.72)
+        v.career.edits.append(cabinet)
+        v.edit_tile=NS(items=[cabinet])
+        v.camera=(*cabinet.point(0,-2.6),cabinet.yaw,0.)
+        v.change_car()
+        self.assertIsNone(v.notebook)
+        v.change_car()
+        v.hoops.update(v,1.8)
+        self.assertEqual(v.hoops.scores[0],1)
+        v.career.edits.clear()
+        v.hoops.update(v,.1)
+        self.assertIsNone(v.hoops)
+
+    def test_seaplane(self):
         v=self.v
         v.outing='seaplane'
         v.glider=SoundVehicle('seaplane',NS(height=flat))

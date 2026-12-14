@@ -1,6 +1,7 @@
 """A fictional apartment, shop and resident through a full working day."""
 from dataclasses import replace
 import json
+import math
 from pathlib import Path
 import sqlite3
 import sys
@@ -273,7 +274,6 @@ class NeighborTests(unittest.TestCase):
 
     def test_family_recognition_and_game_invite(self):
         from pnw import routines
-        from pnw.pocket_arcade import Switchyard
         v,e=self.v,self.e
         self.place(0,e.end+.55)
         v.time_mode=2
@@ -292,14 +292,46 @@ class NeighborTests(unittest.TestCase):
         neighbors.bond(v,who)
         v.change_car()
         self.assertIn(role,' '.join(v.notebook.lines(80)))
-        self.assertIn('Game night',' '.join(v.notebook.lines(80)))
-        v.pause_game=lambda:setattr(v,"notebook",SimpleNamespace())
-        self.press(v.notebook,neighbors.resident(who).name+" invites")
-        game=v.notebook.game
-        self.assertIsInstance(game,Switchyard)
-        self.assertEqual(game.host,who)
-        for _ in range(2):
-            game.board=0
-            game.flip(game.cursor)
-            game.button(SimpleNamespace(view=v),0)
+        self.assertIn('Shoot hoops',' '.join(v.notebook.lines(80)))
+        v.notebook.selected_row=next(i for i,row in enumerate(v.notebook.lines(80))
+                                     if row.startswith(neighbors.resident(who).name+' invites'))
+        v.controller_button(0)
+        self.assertIsNone(v.notebook)
+        g=v.hoops
+        self.assertEqual(g.host,who)
+        self.assertEqual(g.floor,e.main+level*STOREY)
+        for shot in range(3):
+            self.place(.38*shot,e.end+.32)
+            x,z=v.camera[:2]
+            v.camera=x,z,math.atan2(g.x-x,g.z-z),0.
+            v.change_car()
+            self.assertIsNotNone(g.ball)
+            board,ball=g.actors(v)
+            self.assertEqual((board[0],ball[0]),(74,75))
+            g.update(v,.32)
+            self.assertGreater(g.ball[1],1.8)
+            g.update(v,1.45)
+            self.assertEqual(g.scores[0],shot+1)
+            self.assertEqual(g.turn,1)
+            v.change_car()
+            self.assertIsNone(g.ball)
+            g.update(v,.82)
+            self.assertIsNotNone(g.ball)
+            g.update(v,1.8)
+        self.assertIsNone(v.hoops)
         self.assertEqual(StreetMemory(v.street.memory.path).locals[who][2],2)
+
+    def test_leave_early_or_change_floor_ends_play_without_reward(self):
+        from pnw.hoops import Hoops
+        v,e=self.v,self.e
+        self.place(.3,e.end+.44)
+        v.time_mode=2
+        who=neighbors.settle(v,e)
+        for place,floor in ((.9,0),(e.end+.4,1)):
+            v.hoops=Hoops(v,e,who)
+            self.place(.3,place)
+            v.apartment=(e.x,e.z),floor
+            v.hoops.update(v,.2)
+            self.assertIsNone(v.hoops)
+            self.place(.3,e.end+.44)
+        self.assertEqual(v.street.memory.locals[who][2],0)

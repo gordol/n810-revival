@@ -24,7 +24,7 @@ class Handset:
 
     def apps(self):
         return ('Missions','Scanner','Jobs','Career','Calendar',
-                'Rainier walk' if self.depth else 'Pocket','Arcade','Back')
+                'Rainier walk' if self.depth else 'Pocket','Back')
 
     def button(self,b):
         if self.calendar:
@@ -37,9 +37,6 @@ class Handset:
         if b not in (0,1,6,13,14):return
         name='Back' if b in (1,6,13) else self.apps()[self.selected]
         if name=='Calendar':self.calendar=CalendarView()
-        elif name=='Arcade':
-            from pnw.pocket_arcade import Switchyard
-            self.menu.game=Switchyard()
         elif name=='Pocket':self.depth=1;self.selected=0
         elif name=='Back' and self.depth:self.depth=0;self.selected=5
         else:
