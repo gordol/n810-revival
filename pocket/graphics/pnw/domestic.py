@@ -20,7 +20,8 @@ AISLES={
     **decor.AISLES,
 }
 GROCERY=tuple(AISLES)[:4]
-GOODS=dict(item for items in AISLES.values() for item in items)
+GOODS=dict(item for name,items in AISLES.items() if name not in decor.AISLES for item in items)
+GOODS.update(decor.STOCK)
 INDEX={name:i for i,name in enumerate(GOODS)}
 RECIPES=(
     ('Lemon butter salmon',('Salmon','Lemon','Butter','Rice')),
@@ -291,30 +292,33 @@ class LifeMenu(HikeMenu):
                     if i and not lot.key&world_edits.ROOMS:break
                     yield name,'area',i
         elif self.page=='Surfaces':
-            for surface in decor.SURFACES:
-                label='Walls · accent or whole room' if surface=='Walls' else surface
-                yield label,'page',surface
-        elif self.page in decor.SURFACES:
+            yield 'Wall paint','page','Wall paint'
+            yield 'Walls · accent or whole room','page','Walls'
+            yield 'Ceiling','page','Ceiling'
+            yield 'Floor','page','Floor'
+        elif self.page in decor.SURFACES or self.page=='Wall paint':
             lot=world_edits.inside(self.view.career.edits,*self.view.camera[:2])
             if lot:
-                current=decor.chosen(lot,self.area,self.page)
-                products=decor.SURFACES[self.page][2]
-                # Offer a single wall first. Product IDs stay in save order.
-                order=range(1,len(products)+1)
-                if self.page=='Walls':order=(*range(decor.ACCENT+1,len(products)+1),*range(1,decor.ACCENT+1))
-                for i in (0,*order):
-                    name=products[i-1][0] if i else 'Original'
+                paint=self.page=='Wall paint'
+                surface='Walls' if paint else self.page
+                products=decor.SURFACES[surface]
+                current=decor.background(lot,self.area) if paint else decor.chosen(lot,self.area,surface)
+                options=(0,*products)
+                if surface=='Walls':options=decor.PAINT_IDS if paint else (0,*decor.ACCENTS,*decor.FULL)
+                for i in options:
+                    name=products[i][0] if i else 'Original'
                     label=name
-                    if self.page=='Walls' and (0<i<=len(decor.PAPER) or i>decor.ACCENT):
-                        label=('Accent · ' if i>decor.ACCENT else 'All walls · ')+name
+                    if surface=='Walls' and not i and current in decor.ACCENTS:label='Remove accent'
+                    if surface=='Walls' and i and not paint:
+                        label=('Accent · ' if i in decor.ACCENTS else 'All walls · ')+name
                     if i==current:status='Installed'
-                    elif self.view.career.open_mode or not decor.needs_kit(lot,self.area,self.page,i):status='Available'
+                    elif self.view.career.open_mode or not decor.needs_kit(lot,self.area,surface,i):status='Available'
                     else:status=f'Pack {h.count(name)}'
-                    yield f'{label:<26} {status}','sample',(lot,self.page,i)
+                    yield f'{label:<26} {status}','sample',(lot,surface,i)
         elif self.page=='Sample':pass
         elif self.page=='Install':
             _,surface,index=self.selection
-            fee=0 if self.view.career.open_mode else decor.SURFACES[surface][3]
+            fee=0 if self.view.career.open_mode else decor.LABOR[surface]
             yield 'DIY · prepare surface','page','DIY'
             yield f'Hire installer · ${fee} labor','install',True
         elif self.page=='DIY':
@@ -414,8 +418,10 @@ class LifeMenu(HikeMenu):
         if action=='back':
             if not self.page:return False
             if self.page=='DIY':self.page='Install'
-            elif self.page in ('Install','Sample'):self.page=self.selection[1]
-            elif self.page in decor.SURFACES:self.page='Surfaces'
+            elif self.page in ('Install','Sample'):
+                _,surface,index=self.selection
+                self.page='Wall paint' if surface=='Walls' and index in decor.PAINT_IDS else surface
+            elif self.page in decor.SURFACES or self.page=='Wall paint':self.page='Surfaces'
             elif self.page=='Surfaces':self.page='Decorate'
             else:self.page=''
         elif action=='area':
@@ -424,9 +430,9 @@ class LifeMenu(HikeMenu):
         elif action=='sample':
             self.selection=value
             lot,surface,index=value
-            if decor.chosen(lot,self.area,surface)==index:self.note='Already installed'
+            if decor.preview(lot,self.area,surface,index)==lot:self.note='Already installed'
             elif (not v.career.open_mode and decor.needs_kit(lot,self.area,surface,index)
-                  and not h.count(decor.SURFACES[surface][2][index-1][0])):
+                  and not h.count(decor.SURFACES[surface][index][0])):
                 self.note='Buy at a hardware store · one kit per surface'
                 self.page='Sample'
             else:self.page='Install'
@@ -534,11 +540,12 @@ class LifeMenu(HikeMenu):
         if h.order>=0:hint='Serve at home · '+RECIPES[h.order][0]
         if self.page=='Decorate':hint='Get supplies at a hardware or paint store'
         if self.page in decor.SURFACES or self.page=='Surfaces':hint=decor.ROOM_NAMES[self.area]+' · one kit per surface'
+        if self.page=='Wall paint':hint='Paint the room · keep your accent wallpaper'
         if self.page=='Walls':hint='Accent · '+decor.FEATURES[self.area]+' wall only'
         if self.page in ('Install','DIY','Sample'):
             _,surface,index=self.selection
-            label=decor.SURFACES[surface][2][index-1][0] if index else 'Original'
-            if surface=='Walls' and index>decor.ACCENT:surface=decor.FEATURES[self.area]+' wall'
+            label=decor.SURFACES[surface][index][0] if index else 'Original'
+            if surface=='Walls' and index in decor.ACCENTS:surface=decor.FEATURES[self.area]+' wall'
             hint=f'{decor.ROOM_NAMES[self.area]} · {surface} · {label}'
         if self.page=='Finishes' and self.view.career.open_mode:hint='Open mode · changes are free'
         if self.page=='Furnish':hint='Buy at a home store · face the placement spot'

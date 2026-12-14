@@ -79,10 +79,13 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
 * At home press **E → Decorate** and select a room and surface. The
   bedroom and bathroom appear after the room upgrade. Face the surface
   before opening the menu to preview a design. Back cancels the preview.
+  Choose **Wall paint** and **Ceiling** separately. Try Marsh flight
+  over Ink blue or Gilded fan over Deep plum or Oxheart crimson.
   Under **Walls**, **Accent** papers just the fireplace, headboard or
-  vanity wall. **All walls** covers the room. For ceiling paper alone,
-  leave **Walls** on **Original** and select a pattern under **Ceiling**.
-  Switching from all walls to a matching accent needs no extra kit.
+  vanity wall. Try Hollyhocks with Tidepool paint. Repainting leaves
+  the accent in place. **Remove accent** reveals the paint underneath.
+  **All walls** replaces the room finish. Switching from all walls
+  to a matching accent needs no extra kit.
   DIY normally uses one kit per surface. Hiring also costs $95 for
   walls, $125 for a ceiling or $185 for flooring. Open mode waives both
   costs. Selecting **Original** restores the original finish.

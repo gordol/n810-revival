@@ -89,6 +89,62 @@ class HomeTests(unittest.TestCase):
         points=paper_points(edits.mesh([ceiling],flat),2)
         self.assertEqual({round(y,2) for x,y,z in points},{8.43})
 
+    def test_dark_paint_accent_and_ceiling_are_independent(self):
+        from pnw import decor
+        v=self.view
+        goods=('Marsh flight','Ink blue','Hollyhocks','Deep plum')
+        self.h.basket.extend(goods)
+        self.h.checkout(v)
+        v.change_car()
+        self.press('Decorate')
+        self.press('Living area')
+        for surface,item in (('Ceiling','Marsh flight'),('Wall paint','Ink blue'),
+                             ('Walls','Accent · Hollyhocks'),('Wall paint','Deep plum')):
+            self.press(surface)
+            self.press(item)
+            self.press('DIY')
+            self.press('Fit and finish')
+        self.assertEqual(v.wallet,2500-sum(life.GOODS[g] for g in goods))
+        self.assertFalse(any(self.h.stock))
+        v.career.load(v,v.career.path)
+        lot,=v.career.edits
+        self.assertEqual(decor.chosen(lot,0,'Ceiling'),4)
+        self.assertEqual(decor.WALLS[decor.background(lot,0)][0],'Deep plum')
+        self.assertEqual(decor.WALLS[decor.chosen(lot,0,'Walls')][0],'Hollyhocks')
+        self.press('Walls')
+        self.press('Remove accent')
+        self.press('DIY')
+        self.press('Fit and finish')
+        lot,=v.career.edits
+        self.assertEqual(decor.WALLS[decor.chosen(lot,0,'Walls')][0],'Deep plum')
+        self.assertEqual(decor.chosen(lot,0,'Ceiling'),4)
+
+    def test_room_extension_preserves_old_rooms_and_stock(self):
+        from pnw import decor
+        self.assertEqual([life.INDEX[n] for n in ('Tidepool','Meadow bloom','Honey oak')],[45,50,54])
+        old=edits.Edit('lot',0.,0.,0.,6,edits.ROOMS|edits.FARM|(123<<8)|(0x91<<40))
+        packed=edits.encode([old])
+        self.assertTrue(packed.startswith('W1'))
+        lot,=edits.decode(packed)
+        for room in (1,2):
+            lot=decor.preview(lot,room,'Walls',decor.PAINT_IDS[-1])
+            lot=decor.preview(lot,room,'Walls',decor.ACCENTS[room+3])
+            lot=decor.preview(lot,room,'Ceiling',room+4)
+            lot=decor.preview(lot,room,'Floor',3)
+        packed=edits.encode([lot,self.home])
+        self.assertTrue(packed.startswith('W2'))
+        self.assertEqual(edits.decode(packed),[lot,self.home])
+        self.assertEqual(lot.key&((1<<48)-1),old.key)
+        self.assertEqual(decor.room_finishes(lot.key,0),(1,1,2,0))
+        self.assertEqual(decor.room_finishes(lot.key,1),(20,5,3,8))
+        self.assertEqual(decor.room_finishes(lot.key,2),(21,6,3,8))
+        tile=edits.mesh([lot],flat)
+        styles={round(tile[i-1]*16) for i in range(6,len(tile),7) if abs(tile[i]-.299)<.0001}
+        self.assertTrue({1,5,6,10,11}<=styles)
+        for kind,key in (('lot',4<<64),('lot',(2<<64)|(3<<44)),('fir',1<<64)):
+            with self.assertRaises(ValueError):
+                edits.decode(edits.encode([edits.Edit(kind,0.,0.,0.,0,key)]))
+
     def test_hardware_aisles_and_room_finishes(self):
         from pnw import decor
         v=self.view
@@ -140,7 +196,7 @@ class HomeTests(unittest.TestCase):
         self.press('Fired rosette')
         self.press('DIY')
         self.press('Fit and finish')
-        self.press('Walls')
+        self.press('Wall paint')
         self.press('Tidepool')
         self.press('DIY')
         self.press('Fit and finish')

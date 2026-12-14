@@ -8,7 +8,8 @@ import time
 
 # Append only. Coordinates are signed decimetres in the regional projection.
 KINDS=('lot','bench','planter','fence','fir','lamp','arcade','repair','sofa','table','shelf','bed','carport','garage','path','hedge','camp')
-RECORD=struct.Struct('<BBiihQ')
+RECORD=struct.Struct('<BBiih8s')
+EXTENDED=struct.Struct('<BBiih11s')
 LIMIT=256
 STAGES=('deed','grade','utilities','foundation','walls','roof','finish')
 COSTS=(8500,800,1500,2300,3200,2500,1800)
@@ -49,22 +50,30 @@ class Edit:
 def encode(items):
     # Keep wallet and purchases in one atomic profile update. No executable
     # deserialization, external paths or unbounded decompression.
-    data=b''.join(RECORD.pack(KINDS.index(o.kind),o.stage,round(o.x*10),round(o.z*10),
-                              round((o.yaw if abs(o.yaw)<=3.1416 else math.remainder(o.yaw,math.tau))*10000),o.key) for o in items)
-    return 'W1'+b85encode(data).decode('ascii')
+    items=tuple(items)
+    extended=any(o.key>>64 for o in items)
+    record=EXTENDED if extended else RECORD
+    data=b''.join(record.pack(KINDS.index(o.kind),o.stage,round(o.x*10),round(o.z*10),
+                              round((o.yaw if abs(o.yaw)<=3.1416 else math.remainder(o.yaw,math.tau))*10000),
+                              o.key.to_bytes(11 if extended else 8,'little')) for o in items)
+    return ('W2' if extended else 'W1')+b85encode(data).decode('ascii')
 
 
 def decode(value):
-    if not isinstance(value,str) or not value.startswith('W1') or len(value)>2+LIMIT*25:
+    if not isinstance(value,str) or not value.startswith(('W1','W2')):raise ValueError('Invalid world edits')
+    record=EXTENDED if value.startswith('W2') else RECORD
+    if len(value)>2+(LIMIT*record.size*5+3)//4:
         raise ValueError('Invalid world edits')
-    from pnw.decor import WALLS
+    from pnw.decor import valid_finishes
     data=b85decode(value[2:])
-    if len(data)%RECORD.size:raise ValueError('Partial edit')
+    if len(data)%record.size:raise ValueError('Partial edit')
     items=[]
-    for i,n,x,z,yaw,key in RECORD.iter_unpack(data):
+    for i,n,x,z,yaw,raw in record.iter_unpack(data):
+        key=int.from_bytes(raw,'little')
+        if i and key>>64:raise ValueError('Invalid object key')
         if i>=len(KINDS) or abs(yaw)>31416 or max(abs(x),abs(z))>300000000:
             raise ValueError('Invalid location')
-        if i==0 and (any(((key>>shift)&15)>len(WALLS) for shift in (40,48,56)) or key&CROP_MASK and not key&FARM):
+        if i==0 and (not valid_finishes(key) or key&CROP_MASK and not key&FARM):
             raise ValueError('Invalid lot finish')
         if n>(6 if i==0 else 1 if KINDS[i]=='repair' else 0):
             raise ValueError('Invalid build stage')
@@ -573,7 +582,7 @@ def draw(o,ground,face,opened=True,meal=None):
                 box(2.55*side,-.04,.41,2.68,.06,.13,wood)
                 for v in (-2.55,-.4):
                     box(1.24*side,v,.4,.13,.61,3.04,cream)
-                box(1.24*side,-1.47,2.68,.16,1.58,.76,cream)
+                box(1.24*side,-1.47,2.68,.13,1.58,.76,cream)
                 for v in (-2.25,-.7):box(1.24*side,v,.4,.2,.08,2.34,wood)
                 box(1.24*side,-1.47,2.65,.2,1.64,.09,wood)
             # Fir bed, quilt, reading light and a woven rug.

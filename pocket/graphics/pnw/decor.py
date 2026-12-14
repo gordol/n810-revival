@@ -1,35 +1,78 @@
-"""One byte per room in the existing lot record. Choices are permanent save IDs."""
+"""Room finishes. Existing surface and inventory indices are permanent save IDs."""
 from dataclasses import replace
 
 ROOM_NAMES=('Living area','Bedroom','Bathroom')
-PAPER=(('Midnight vine',82),('Meadow bloom',76),('Fern mist',69))
-PAINT=(('Rain shadow',35),('Tidepool',42),('Terra cotta',38),('Berry wine',43),('Soft linen',32))
+PAPER=(('Midnight vine',82),('Meadow bloom',76),('Fern mist',69),
+       ('Marsh flight',98),('Gilded fan',92),('Hollyhocks',88))
+PAINT=(('Rain shadow',35),('Tidepool',42),('Terra cotta',38),('Berry wine',43),('Soft linen',32),
+       ('Ink blue',46),('Deep plum',48),('Oxheart crimson',48))
 FLOOR=(('Harbor check',110),('Fired rosette',160),('Honey oak',140))
 AISLES={'Paint':PAINT,'Wallpaper':PAPER,'Tile & flooring':FLOOR}
 HARDWARE=('Paint','Wallpaper','Tile & flooring','Home & garden')
-COLORS=((.48,.58,.60),(.11,.31,.32),(.71,.37,.26),(.44,.17,.25),(.88,.81,.67))
-# Wall IDs 1–8 keep existing saves. IDs 9–11 reuse the same rolls on one wall.
-ACCENT=8
+# Stock is serialized by position, independently of department display order.
+STOCK=PAINT[:5]+PAPER[:3]+FLOOR+PAPER[3:]+PAINT[5:]
+COLORS=((.48,.58,.60),(.11,.31,.32),(.71,.37,.26),(.44,.17,.25),(.88,.81,.67),
+        (.085,.15,.19),(.225,.095,.205),(.345,.065,.115))
 FEATURES=('fireplace','headboard','vanity')
-WALLS=PAPER+PAINT+PAPER
-SURFACES={'Walls':(0,15,WALLS,95),'Ceiling':(4,3,PAPER,125),'Floor':(6,3,FLOOR,185)}
+# IDs 12–15 remain invalid in legacy lots. Material IDs 4–8 are floors and brick.
+FULL=(1,2,3,16,17,18)
+ACCENTS=(9,10,11,19,20,21)
+PAINT_IDS=(4,5,6,7,8,22,23,24)
+PRINTS=(1,2,3,9,10,11)
+WALLS={**dict(zip(ACCENTS,PAPER)),**dict(zip(FULL,PAPER)),**dict(zip(PAINT_IDS,PAINT))}
+SURFACES={'Walls':WALLS,'Ceiling':dict(enumerate(PAPER,1)),'Floor':dict(enumerate(FLOOR,1))}
+LABOR={'Walls':95,'Ceiling':125,'Floor':185}
+
+
+def room_finishes(key,room):
+    # Keep the original eight bits in place. A second byte per room carries
+    # the high wall and ceiling bits and the paint behind an accent.
+    low=(key>>(40+room*8))&255
+    high=(key>>(64+room*8))&255
+    return (low&15)|((high&1)<<4), ((low>>4)&3)|((high&2)<<1), low>>6, high>>2
+
+
+def valid_finishes(key):
+    for room in range(len(ROOM_NAMES)):
+        wall,ceiling,_,paint=room_finishes(key,room)
+        if wall and wall not in WALLS or ceiling>len(PAPER):return False
+        if paint and (wall not in ACCENTS or paint>len(PAINT)):return False
+    return True
 
 
 def chosen(lot,room,surface):
-    shift,mask,_,_=SURFACES[surface]
-    return (lot.key>>(40+room*8+shift))&mask
+    wall,ceiling,floor,_=room_finishes(lot.key,room)
+    return {'Walls':wall,'Ceiling':ceiling,'Floor':floor}[surface]
+
+
+def background(lot,room):
+    wall,_,_,paint=room_finishes(lot.key,room)
+    if wall in PAINT_IDS:return wall
+    return PAINT_IDS[paint-1] if paint else 0
 
 
 def needs_kit(lot,room,surface,index):
     if not index:return False
     # Stripping back an existing installation leaves its feature wall intact.
-    return not (surface=='Walls' and index>ACCENT and chosen(lot,room,surface)==index-ACCENT)
+    return not (surface=='Walls' and index in ACCENTS and chosen(lot,room,surface)==FULL[ACCENTS.index(index)])
 
 
 def preview(lot,room,surface,index):
-    offset,mask,_,_=SURFACES[surface]
-    shift=40+8*room+offset
-    return replace(lot,key=(lot.key&~(mask<<shift))|(index<<shift))
+    wall,ceiling,floor,paint=room_finishes(lot.key,room)
+    if surface=='Ceiling':ceiling=index
+    elif surface=='Floor':floor=index
+    elif surface=='Walls':
+        base=background(lot,room)
+        if index in PAINT_IDS and wall in ACCENTS:
+            paint=PAINT_IDS.index(index)+1
+        else:
+            paint=PAINT_IDS.index(base)+1 if index in ACCENTS and base else 0
+            wall=base if not index and wall in ACCENTS else index
+    else:raise ValueError('Unknown surface')
+    low=(wall&15)|((ceiling&3)<<4)|(floor<<6)
+    high=(wall>>4)|((ceiling>>2)<<1)|(paint<<2)
+    shift=40+8*room
+    return replace(lot,key=(lot.key&~(0xff0000ff<<shift))|((low|(high<<24))<<shift))
 
 
 def install(view,lot,room,surface,index,hire):
@@ -37,15 +80,15 @@ def install(view,lot,room,surface,index,hire):
     from pnw.world_edits import ROOMS,inside
     if (not view.on_city_foot() or inside(view.career.edits,*view.camera[:2])!=lot or
             (room and not lot.key&ROOMS)):return 'Return to the room first'
-    _,_,goods,fee=SURFACES[surface]
-    if chosen(lot,room,surface)==index:return 'Already installed'
+    fee=LABOR[surface]
+    updated=preview(lot,room,surface,index)
+    if lot==updated:return 'Already installed'
     cost=fee if hire and not view.career.open_mode else 0
     if view.wallet<cost:return f'Need ${cost} for labor'
     if needs_kit(lot,room,surface,index) and not view.career.open_mode:
-        product=INDEX[goods[index-1][0]]
+        product=INDEX[SURFACES[surface][index][0]]
         if not view.career.household.stock[product]:return 'Buy materials at a hardware store'
         view.career.household.stock[product]-=1
-    updated=preview(lot,room,surface,index)
     items=view.career.edits
     items[items.index(lot)]=updated
     view.wallet-=cost
@@ -60,17 +103,17 @@ def surfaces(lot,point,quad,divided):
     def wall(room,l,r,b,t,d,side=False,feature=False):
         def p(a,y):return point(d,a,y) if side else point(a,d,y)
         style=chosen(lot,room,'Walls')
-        if style>ACCENT:
-            if not feature:return
-            style-=ACCENT
-        if style>3:quad(p(l,b),p(r,b),p(r,t),p(l,t),COLORS[style-4])
-        elif style:quad(p(l,b),p(r,b),p(r,t),p(l,t),(style,int(side),0),.299)
+        if style in ACCENTS:
+            style=FULL[ACCENTS.index(style)] if feature else background(lot,room)
+        if style in PAINT_IDS:quad(p(l,b),p(r,b),p(r,t),p(l,t),COLORS[PAINT_IDS.index(style)])
+        elif style:quad(p(l,b),p(r,b),p(r,t),p(l,t),(PRINTS[FULL.index(style)],int(side),0),.299)
     def plane(room,l,r,a,b):
-        for surface,height,offset in (('Floor',.413,3),('Ceiling',3.43,0)):
+        for surface,height in (('Floor',.413),('Ceiling',3.43)):
             style=chosen(lot,room,surface)
             if not style:continue
             if room==2 and surface=='Floor':height=.441
-            quad(point(l,a,height),point(r,a,height),point(r,b,height),point(l,b,height),(style+offset,2,0),.299)
+            material=style+3 if surface=='Floor' else PRINTS[style-1]
+            quad(point(l,a,height),point(r,a,height),point(r,b,height),point(l,b,height),(material,2,0),.299)
     if not divided:
         plane(0,-3.83,3.83,-2.84,2.84)
         return wall
