@@ -28,7 +28,7 @@ def briefs(view,ads):
 
     if getattr(view,'restored',None):
         x,z,when=view.restored
-        if 0<=view.age-when<120 and distance((x,z))<=RADIUS:
+        if 0<=view.age-when<120 and distance((x,z))<=RADIUS and not block_power.dark(view,x,z):
             yield 'Power restored',f'Crews cleared the outage · {round(distance((x,z)))} m away'
 
     # One sighting can reach several residents. Only print the most recent

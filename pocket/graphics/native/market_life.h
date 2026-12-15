@@ -1605,6 +1605,15 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    else if(kind==5 && ((int)pose>>14)){
     int service=(int)pose>>14;
     street_vehicle(1,service==1?8:2,(int)pose,travel);
+    if(service==3){
+     /* Utility ladder rack, amber beacon and side lockers. */
+     for(int i=-1;i<=1;i+=2){
+      market_panel(i*.32f,2.16f,0,.035f,.04f,2.07f,.75f,.78f,.76f);
+      market_panel(i*.95f,.82f,-1.f,.04f,.23f,1.f,.52f,.57f,.59f);
+     }
+     for(int i=-5;i<=5;i++)market_panel(0,2.16f,i*.38f,.30f,.025f,.025f,.66f,.71f,.76f);
+     market_panel(0,2.22f,1.58f,.36f,.085f,.085f,1.f,((int)pose&12)?.78f:.32f,.03f);
+    }
     if(service==1){
      market_panel(0,.78f,-.95f,1.02f,1.68f,1.67f,.15f,.39f,.26f);
      market_panel(0,.78f,-2.62f,.83f,1.19f,.04f,.08f,.16f,.15f);
@@ -2001,12 +2010,12 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   }else if(kind==67){
    const float vest[]={.80f,.90f,.12f};
    float hands[2][3]={{0}};
-   market_person_draw(&s->people[0],0,12.f,vest,0.f,0,hands,NULL,NULL,0);
+   market_person_draw(&s->people[0],0,pose>=2.f?pose-2.f:12.f,vest,0.f,0,hands,NULL,NULL,0);
    market_panel(0,1.73f,0,.105f,.035f,.11f,.08f,.12f,.18f);
    market_panel(0,1.70f,.08f,.10f,.012f,.08f,.08f,.12f,.18f);
    glPushMatrix();
    glTranslatef(hands[0][0],hands[0][1],hands[0][2]);
-   glRotatef(pose>.5f?50.f+22.f*sinf(age*3.f):10.f,0,0,1);
+   glRotatef(pose==1.f?50.f+22.f*sinf(age*3.f):10.f,0,0,1);
    market_panel(0,.16f,0,.025f,.16f,.025f,1.f,.39f,.05f);
    glPopMatrix();
   }else if(kind==65){

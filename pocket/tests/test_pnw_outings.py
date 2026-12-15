@@ -255,6 +255,43 @@ class OutingTests(unittest.TestCase):
         self.assertEqual(calls,[([(0,3),(1,3)],[0,1]), ([(2,3)],[1,2]),
                                 ([],[0,1]), ([(0,0),(1,0),(2,0)],[])])
 
+    def test_street_handoff_preserves_triangles_and_reuses_identical_districts(self):
+        from pnw.regional_scenery import StreetMesh,FlightTileCache
+        cache=FlightTileCache()
+        def prepare():
+            mesh=StreetMesh()
+            mesh.extend(range(21))
+            for _,_,_,_,value in mesh.building_rows(((2,3,1,'house',21),(2,3,2,'tree',42),
+                                                    (3,3,3,'building',63),(2,3,4,'garage',84))):
+                mesh.extend(range(value,value+21))
+            mesh.extend(range(105,126))
+            tiles=mesh.split_buildings(cache)
+            self.assertEqual([t.district for t in tiles],[(2,3),(3,3)])
+            self.assertEqual(list(mesh),[*range(21),*range(42,63),*range(105,126)])
+            self.assertEqual(list(tiles[0]),[*range(21,42),*range(84,105)])
+            self.assertEqual(list(tiles[1]),list(range(63,84)))
+            return tiles
+        first=prepare()
+        self.assertEqual([t.serial for t in first],[t.serial for t in prepare()])
+
+    def test_district_swap_keeps_old_slot_until_complementary_fade_finishes(self):
+        from array import array
+        from unittest.mock import Mock
+        from pnw.regional_scenery import FlightTile
+        from pnw.scene import RainierView
+        values=memoryview(array('f',[1.]*21))
+        a,b,c=(FlightTile(values) for _ in range(3))
+        a.district=b.district=(7,8)
+        c.district=(8,8)
+        writes=[]
+        upload=Mock(side_effect=lambda _,n,slots,ptrs,counts,mask,size:writes.append((n,list(mask[:3]))))
+        ctx=SimpleNamespace(handle=None,check=lambda _:None,lib=SimpleNamespace(
+            pocket_scene_city_tiles_sized=upload,pocket_scene_city_fades=True))
+        view=SimpleNamespace(city_tile_slots={},city_tile_buffers={},neighborhood=SimpleNamespace(render_tiles=[a]))
+        for wanted in ([a],[b],[b,c],[c,b],[a,c],[]):
+            RainierView.present_city_tiles(view,ctx,wanted)
+        self.assertEqual(writes,[(1,[1,0,0]),(1,[3,2,0]),(1,[4,1,2]),(0,[2,3,1]),(3,[0,0,0])])
+
     def test_laptop_keeps_return_tiles_without_drawing_them(self):
         from array import array
         from unittest.mock import Mock,patch

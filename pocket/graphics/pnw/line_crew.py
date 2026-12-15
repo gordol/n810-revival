@@ -1,0 +1,145 @@
+"""Last-block dispatch on loaded streets. Keep the approach through map reloads."""
+from bisect import bisect_left
+from dataclasses import dataclass
+from math import atan2, cos, degrees, dist, floor, inf, sin, sqrt
+from pnw.vehicle_impact import Body, blocks_pull
+
+
+def landing(fault):
+    if not fault.clients:return fault.source
+    return fault.clients[0].point(.95 if fault.crew%2 else -.95,-2)
+
+
+@dataclass
+class Visit:
+    route:object
+    stop:float
+    at:float
+    meeting:tuple
+    truck:Body|None=None
+    walked:float=0.
+    blocked:float=0.
+    departing:bool=False
+
+    def pose(self,at,ground):
+        from pnw.traffic import point
+        x,z,h=point(self.route,at,1.8)
+        # Pull out of traffic gradually over the last 15 m.
+        t=max(0.,1.-abs(at-self.stop)/15.)
+        shift=3.25*t*t*(3-2*t)
+        x+=cos(h)*shift
+        z-=sin(h)*shift
+        return Body(x,z,h,0.,0.,0.,2800.,2.95,1.,elevation=ground(x,z))
+
+    def door(self):
+        b=self.truck
+        return b.x+cos(b.heading)*1.16,b.z-sin(b.heading)*1.16
+
+    def arrived(self):
+        return self.at==self.stop and self.walked>=dist(self.door(),self.meeting)
+
+    def move(self,dt,ground,walls,others,signals):
+        if self.at==self.stop and (not self.departing or self.walked>0):
+            length=dist(self.door(),self.meeting)
+            self.walked=max(0.,min(length,self.walked+(-1 if self.departing else 1)*dt*1.55))
+            return True
+        end=min(self.route[1][-1],self.stop+70.) if self.departing else self.stop
+        speed=min(8.,2.5+abs(self.stop-self.at)*.34)
+        if signals:
+            from pnw.traffic import signal_clearance
+            b=self.truck
+            gap=signal_clearance(signals,b.x,b.z,b.elevation,b.heading,speed,b.length,0.,0.,inf)
+            if gap<end-self.at:
+                if gap<.15:return True
+                speed=min(speed,sqrt(6.*gap))
+        at=min(end,self.at+dt*speed)
+        b=self.pose(at,ground)
+        if occupied(b,self.truck,others) or any(w.contact(x,z,b.elevation+.65,b.radius)
+                                                for x,z in b.discs() for w in walls):
+            self.blocked+=dt
+            return self.blocked<9.
+        self.blocked=0.
+        self.at,self.truck=at,b
+        return not self.departing or at<end
+
+    def worker(self):
+        if self.at!=self.stop:return
+        a,b=self.door()
+        x,z=self.meeting
+        t=min(1.,self.walked/max(.01,dist((a,b),(x,z))))
+        yaw=degrees(atan2(x-a,z-b))+(180 if self.departing else 0)
+        return a+t*(x-a),b+t*(z-b),yaw,1. if self.arrived() else 2.+self.walked*7%12
+
+
+def occupied(b,old,others):
+    return any(other is not old and abs(b.x-other.x)<other.length+4 and abs(b.z-other.z)<other.length+4
+               and blocks_pull(old,b,other) for other in others)
+
+
+def approach(traffic,target,ground,walls,others):
+    from pnw.road_recovery import verge_clear
+    from pnw.street_games import obstructed
+    a,b=target
+    choices=[]
+    for i in range(floor((a-32)/256),floor((a+32)/256)+1):
+        for j in range(floor((b-32)/256),floor((b+32)/256)+1):
+            cell=i,j
+            for key in traffic.by_cell.get(cell,()):
+                route=traffic.network[key]
+                if route.motorway:continue
+                spans,ends,index=route
+                for k in index[cell]:
+                    x,z,dx,dz,start,count,deck=spans[k]
+                    if count>1 or deck not in (None,-1):continue
+                    side=(a-x)*dz-(b-z)*dx
+                    if not 4.5<=side<=32:continue
+                    at=min(ends[k],max(start,start+(a-x)*dx+(b-z)*dz))
+                    if at<18 or ends[-1]-at<18:continue
+                    first=bisect_left(ends,at-65)
+                    last=bisect_left(ends,at+77)
+                    if any(s[5]>1 or s[6] not in (None,-1) for s in spans[first:last+1]):continue
+                    choices.append((side,key,at))
+    for _,key,at in sorted(set(choices))[:8]:
+        route=traffic.network[key]
+        for shift in (0.,-7.,7.):
+            stop=at+shift
+            if stop<18 or route[1][-1]-stop<18:continue
+            visit=Visit(route,stop,max(.1,stop-58.),target)
+            visit.truck=parked=visit.pose(stop,ground)
+            gap=dist(visit.door(),target)
+            if gap>28 or occupied(parked,None,others):continue
+            if not verge_clear(parked,ground,walls) or obstructed(visit.door(),target,gap,ground,walls):continue
+            visit.truck=visit.pose(visit.at,ground)
+            if not occupied(visit.truck,None,others):return visit
+
+
+def advance(v,age,dt,ground,walls,stationary,observer,signals=()):
+    from pnw.block_power import active
+    faults=active(v)
+    runs=v.crew_runs
+    if not faults and not runs:return
+    traffic=v.traffic
+    others=[*stationary,*traffic.bodies.values(),*traffic.wrecks.values()]
+    for tow in traffic.tows.values():
+        others.extend(t for t in (tow.truck,tow.winch_anchor) if t)
+    if traffic.control.cruiser:others.append(traffic.control.cruiser)
+    if observer:others.append(observer)
+    others.extend(run.truck for run in runs.values())
+    # At most one curb search per tick. Never wait indefinitely for a
+    # drivable approach on a pedestrian-only or disconnected street.
+    for f in faults:
+        if f.dispatched or not traffic.by_cell or age-f.started>10:continue
+        f.dispatched=True
+        run=approach(traffic,landing(f),ground,walls,others)
+        if run:
+            runs[f]=run
+            others.append(run.truck)
+        break
+    for fault,run in tuple(runs.items()):
+        run.departing=fault not in faults
+        distant=observer and dist((observer.x,observer.z),run.meeting)>500
+        if distant or (run.departing and run.at<run.stop) or not run.move(dt,ground,walls,others,signals):
+            del runs[fault]
+            continue
+        others.append(run.truck)
+        stationary.append(run.truck)

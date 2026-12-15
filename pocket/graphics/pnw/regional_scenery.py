@@ -383,7 +383,9 @@ def sightline_tile(path,revision,tx,tz,ground):
         ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
         if not occupies_arcade(ring,arcade_origin()):
             building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4],distant=True)
-    return FlightTile(memoryview(mesh))
+    tile=FlightTile(memoryview(mesh))
+    tile.district=tx,tz
+    return tile
 
 
 def mapped_tree_shape(row, site=0):
@@ -418,7 +420,40 @@ class StreetMesh(array):
         mesh=super().__new__(cls,'f')
         mesh.crowns=array('f'),array('f')
         mesh.crown_vertices=0
+        mesh.facades=[]
         return mesh
+
+    def building_rows(self,rows):
+        # Record even the early-return paths (homes, shops, canopies).
+        for row in rows:
+            start=len(self)
+            yield row
+            if len(self)>start and row[3] in ('building','garage','house'):
+                self.facades.append((start,len(self),row[:2]))
+
+    def split_buildings(self,cache):
+        """After collision indexing, move facades into swappable GPU cells."""
+        if not self.facades:return []
+        groups={}
+        rest=array('f')
+        src=memoryview(self)
+        last=0
+        for a,b,cell in self.facades:
+            if a>last:rest.frombytes(src[last:a].cast('B'))
+            if cell not in groups:groups[cell]=array('f')
+            groups[cell].frombytes(src[a:b].cast('B'))
+            last=b
+        rest.frombytes(src[last:].cast('B'))
+        src.release()
+        self[:]=rest
+        self.facades.clear()
+        tiles=[]
+        for key,vertices in groups.items():
+            mesh=memoryview(vertices)
+            tile=cache.intern(mesh) if cache is not None else FlightTile(mesh)
+            tile.district=key
+            tiles.append(tile)
+        return tiles
 
     def add_crown(self,site,seed,x,y,z,shape,face):
         from pnw import habitats
@@ -713,7 +748,7 @@ class Neighborhood:
         if not self.cell:return []
         radius=self.flight_radius if self.cell[2] else 2
         if self.cell[2] and radius==1:return []
-        slots=96-len(self.render_tiles)
+        slots=min(96,flight_cache_limits().gpu_slots-12)-len(self.render_tiles)
         budget=min(slots, (16 if high else 6)+min(18,int(altitude/3))+min(12,int(speed/3)))
         if os.environ.get('POCKET_TERMUX')=='1':budget=min(budget,12)
         if budget<=0:return []
@@ -765,6 +800,7 @@ class Neighborhood:
             for tile in staging.render_tiles:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
                 walls.include(tile.obstacles)
+            if not airborne:staging.render_tiles=mesh.split_buildings(tile_meshes)
             state={k:getattr(staging,k) for k in ('loaded_key','cell','walk_focus','escapes','doors','entries','home','counters','room','places','signals','lamps','utility_sites','wires','premises','solar_lamps','parking','wildlife','foot_routes','render_tiles')}
             state.update(flight_radius=flight_radius,flight_detail=staging.flight_detail,walking_detail=staging.walking_detail)
             return mesh,walls,state
@@ -919,7 +955,7 @@ class Neighborhood:
                 self.flight_tile_base=field
                 self.flight_tile_meshes=FlightTileCache()
             radius=1 if airborne and (not self.cell or not self.cell[2]) else 3
-            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes if airborne else None,radius,self.flight_detail)
+            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes,radius,self.flight_detail)
         return result
 
     @staticmethod
@@ -1009,7 +1045,9 @@ class Neighborhood:
             elif key in cache:
                 cache.move_to_end(key)
             resident[key]=entry
-            if entry.mesh:tiles.append(entry.mesh)
+            if entry.mesh:
+                entry.mesh.district=tx,tz
+                tiles.append(entry.mesh)
             for name in names:combined[name].extend(entry.features[name])
             parking.update(entry.parking)
         cache.resident=resident
@@ -1402,6 +1440,7 @@ class Neighborhood:
             # Keep entrances available even where dense road geometry has
             # already exhausted the usual facade budget.
             detail_limit=max(detail_limit,vertex_count()+18000)
+        if not airborne:rows=mesh.building_rows(rows)
         signal_nodes=set()
         for tx,tz,rowid,kind,row in rows:
             if obsolete and obsolete.is_set():return None
@@ -1812,7 +1851,9 @@ class Neighborhood:
                 from pnw.pike_market import occupies_arcade
                 from pnw.seattle_places import arcade_origin
                 if occupies_arcade(ring,arcade_origin()):continue
+                start=len(mesh)
                 building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4],previews(tx,tz),distant=not local)
+                if not airborne and len(mesh)>start:mesh.facades.append((start,len(mesh),(tx,tz)))
                 budget-=cost
         if approaches:
             from pnw import frontage

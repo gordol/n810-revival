@@ -16,6 +16,7 @@ class Fault:
     crew:int
     reserve_until:float
     clients:tuple|None=None
+    dispatched:bool=False
 
     @property
     def source(self):return self.circuit.source
@@ -86,11 +87,21 @@ def damage(view,position):
 
 
 def actors(view,x,z,ground):
+    runs=getattr(view,'crew_runs',{})
+    for run in runs.values():
+        body=run.truck
+        if math.hypot(body.x-x,body.z-z)<180:
+            blink=12 if view.age%1<.5 else 0
+            yield 5,body.x,body.elevation+.06,body.z,math.degrees(body.heading),(3<<14)|blink|2,2
+        worker=run.worker()
+        if worker:
+            a,b,heading,gait=worker
+            if math.hypot(a-x,b-z)<65:yield 67,a,ground(a,b),b,heading,gait,0
     for f in active(view):
         if f.fallen and math.dist(f.fallen,(x,z))<100:
             a,b=f.fallen
             yield 80,a,ground(a,b),b,0.,view.age%1,0
-        if f.clients and (f.circuit.assigned or view.age-f.started>=10):
+        if f not in runs and f.clients and (f.circuit.assigned or view.age-f.started>=10):
             a,b=f.clients[0].point(.95 if f.crew%2 else -.95,-2)
             if math.hypot(a-x,b-z)>=60:continue
             heading=math.degrees(math.atan2(f.source[0]-a,f.source[1]-b))

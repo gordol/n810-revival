@@ -1026,7 +1026,6 @@ These are source inventories. They do not indicate renderer support.
 Credit [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 when sharing results (ODbL).
 
-Run `make regional-scenery` to refresh an older default pack explicitly.
 Run `make regional-scenery` once per installation after updating. The target
 reuses the cached extract and skips current packs. For custom packs, run
 `python3 tools/prepare_region.py --region area.osm.pbf --output new.sqlite`
@@ -1038,6 +1037,13 @@ floor spacing varies with use, and the footprint sets the roof span. The
 same profile drives shells, collision geometry, glazing and fitted apartment
 floors. An explicit tenant takes priority over a building-type lobby.
 
+On High, driving and flying load lightweight shells ahead of the camera.
+Aircraft can see a deeper ring with increasing altitude and speed. Termux
+limits these extra requests to 12 cells. The renderer holds the old and new
+versions of a district in spare GPU slots and dissolves between them over
+360 ms. If a pair cannot fit, the current mesh takes priority. Gameplay uses
+the current collision snapshot throughout the visual transition.
+
 ### Restore power
 
 On the regional map, choose **Pause → Time of day → Night** and **Weather →
@@ -1048,6 +1054,12 @@ Missions → Restore power**. Use **Action** or **E** to meet the crew, check
 on neighbors and return to confirm service. The newspaper reports active
 outages and recent repairs. Ordinary play includes weather calls. Only
 Mayhem permits deliberate damage, and kid mode overrides it.
+
+On a suitable mapped street a utility truck approaches the curb, parks,
+and the worker walks to the meeting point. Wait for **Meet line crew**
+before pressing **E**. The worker returns to the truck after repair. If the
+street is inaccessible or traffic blocks the approach, the crew meets you
+on foot. The driving simulation covers the final block near the appointment.
 
 Up to eight local incidents can run independently. Crews clear an unanswered fault after
 two simulation minutes. Taking the job extends the deadline to five minutes

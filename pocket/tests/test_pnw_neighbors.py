@@ -536,6 +536,59 @@ class NeighborTests(unittest.TestCase):
         self.assertFalse(block_power.dark(v,100,100))
         self.assertFalse(calls[1].available(v))
 
+    def test_line_crew_drives_pulls_over_walks_and_leaves_after_repair(self):
+        from pnw import block_power,line_crew,traffic,utility_calls
+        from unittest.mock import patch
+        from pnw.vehicle_impact import Body
+        h,v=self.hood,self.v
+        v.age=0.
+        h.home=h.room=None
+        v.camera=(118.,83.,0.,0.)
+        event=block_power.trip(v,118,82,cause='storm')
+        job=utility_calls.offer(v)
+        self.assertEqual(field_missions.start(v,job),'')
+        m=v.career.mission
+        v.camera=(*job.stops[0].point,0,0)
+        x,z=line_crew.landing(event)
+        route=traffic.make_route([(x-86,z+10),(x+95,z+10)],local=True)
+        v.traffic.network={8:route}
+        v.traffic.by_cell={cell:[8] for cell in route[2]}
+        def tick(observer=None):
+            v.age+=.1
+            bodies=[]
+            line_crew.advance(v,v.age,.1,flat,(),bodies,observer)
+            return bodies
+        with patch('pnw.inland_water.wet',return_value=False):
+            truck,=tick()
+        self.assertFalse(job.work(m,v))
+        self.assertIn(truck,[b for _,b in v.service_bodies(truck.x,truck.z,3)])
+        self.assertTrue(any(a[0]==5 for a in block_power.actors(v,truck.x,truck.z,flat)))
+        blocker=Body(truck.x+4,truck.z,truck.heading,0,0,0,1200,2.,1.,elevation=50.)
+        self.assertEqual(tick(blocker)[0],truck)
+        crew=v.crew_runs[event]
+        steps=set()
+        for i in range(180):
+            tick()
+            if crew.worker():steps.add(crew.worker()[:2])
+        self.assertGreater(len(steps),12)
+        self.assertTrue(crew.arrived())
+        self.assertAlmostEqual(crew.truck.x,x)
+        self.assertGreater(abs(crew.truck.z-truck.z),3)
+        self.assertTrue(job.work(m,v))
+        block_power.restore(v,event)
+        tick()
+        self.assertTrue(crew.departing)
+        for i in range(200):tick()
+        self.assertFalse(v.crew_runs)
+
+    def test_no_crew_truck_on_motorway_or_bridge(self):
+        from pnw import line_crew,traffic
+        for motorway in (True,False):
+            points=[(0.,40.),(180.,40.)]
+            road=traffic.make_route(points,motorway=motorway,decks=None if motorway else {tuple(points):4})
+            roads=SimpleNamespace(network={1:road},by_cell={(0,0):[1]})
+            self.assertIsNone(line_crew.approach(roads,(96.,30.),flat,(),[]))
+
     def test_generator_loss_disables_district_kiosk_but_preserves_staffed_lane(self):
         from pnw import block_power,shop_floor,local_news
         h,v=self.hood,self.v

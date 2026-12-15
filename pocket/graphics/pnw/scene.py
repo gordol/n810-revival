@@ -983,6 +983,7 @@ class RainierView:
         self.parked_bike=None
         self.third_person=False
         self.city_tile_slots={}
+        self.city_districts={}
         self.optic_tiles_visible=False
         self.city_tile_buffers={}
         self.neighborhood=None
@@ -1026,6 +1027,7 @@ class RainierView:
         self.age=0.
         self.storm_start=self.restored=None
         self.faults=()
+        self.crew_runs={}
         self.world_time_offset=0.
         self.trip_traffic=None
         self.trip_backlog=None
@@ -1398,6 +1400,9 @@ class RainierView:
         return body
 
     def service_bodies(self,x,z,reach):
+        for run in self.crew_runs.values():
+            b=run.truck
+            if math.hypot(x-b.x,z-b.z)<=reach+b.length:yield None,b
         for car in self.parked_cars:
             length=BODY_SIZE.get(car.actor_kind,(2.2,1.45))[0]
             if math.hypot(x-car.x,z-car.z)<=reach+length:
@@ -2558,6 +2563,7 @@ class RainierView:
         self.freight_decks=()
         self.riding=self.ride_level=None
         self.city_tile_slots.clear()
+        self.city_districts.clear()
         self.edit_tile=self.edit_key=self.edit_walls=self.porch_boxes=None
         self.city_tile_buffers.clear()
         self.context=None
@@ -2571,6 +2577,7 @@ class RainierView:
         self.age=0.
         self.storm_start=self.restored=None
         self.faults=()
+        self.crew_runs={}
         self.trip_traffic=None
         self.trip_backlog=None
         self.wet_walk_time=0.
@@ -3100,6 +3107,9 @@ class RainierView:
                     if walker:stops.append((walker[1],walker[3],stop[2],None,stop[4]))
             signals.extend(stops)
         signals.extend(meters)
+        if (self.faults or self.crew_runs) and not deep and altitude<80:
+            from pnw.line_crew import advance
+            advance(self,age,elapsed,terrain,walls,stationary,observer,signals)
         if self.dispatch and self.traffic.curb:
             self.traffic.curb.begin(self.dispatch.work,age)
         cars=self.traffic.update(x,z,age,radius,self.road,lane_height,stationary,pedestrian,signals,self.walk_height(x,z) if self.road else None,
@@ -3751,7 +3761,13 @@ class RainierView:
         upload=getattr(ctx.lib,'pocket_scene_city_tiles_sized',None)
         capacity=limits.gpu_slots if upload else 98
         spare_bytes=limits.spare_gpu_mib*1024**2
-        for key in reversed(buffers):
+        # Prefer the outgoing version of a district to unrelated return
+        # buffers. Only GPU slots survive a handoff, never collision meshes.
+        previous=getattr(self,'city_districts',{})
+        districts={tile.district:key for key,tile in wanted.items() if hasattr(tile,'district')}
+        pairs={previous[d]:key for d,key in districts.items() if d in previous and previous[d]!=key}
+        for key in (*pairs,*reversed(buffers)):
+            if key in retained:continue
             if not wanted or len(retained)>=capacity-len(wanted):break
             if key in wanted:continue
             slot,size=buffers[key]
@@ -3774,6 +3790,21 @@ class RainierView:
         visible={key:retained[key][0] for key in wanted}
         mask=(C.c_ubyte*capacity)()
         for slot in visible.values():mask[slot]=1
+        if hasattr(ctx.lib,'pocket_scene_city_fades') and districts:
+            # 2/3 start complementary coverage, 4 carries an in-flight
+            # dissolve through unrelated horizon uploads. A missing old
+            # slot must never fade a replacement in over an empty street.
+            for key in retained.keys()-visible.keys():mask[retained[key][0]]=4
+            for d,key in districts.items():
+                old=previous.get(d)
+                if old in pairs and old in retained:
+                    mask[retained[old][0]]=3
+                    mask[visible[key]]=2
+                elif old is None and (previous or not self.neighborhood.render_tiles):
+                    mask[visible[key]]=2
+            for d,key in previous.items():
+                if d not in districts and key in retained:mask[retained[key][0]]=3
+        self.city_districts=districts
         slots,meshes,counts=zip(*updates) if updates else ((),(),())
         n=len(updates)
         suffix=(capacity,) if upload else ()

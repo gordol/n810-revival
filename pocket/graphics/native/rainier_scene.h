@@ -167,7 +167,7 @@ static GLuint rainier_program(void){
   "vec3 H=normalize(vec3(xz.x,d.y,xz.y)*inversesqrt(r2+.01)-relativePos/max(.01,distanceToEye));"
   "gleam=.145*pow(max(dot(H,n),0.),22.)/(1.+.13*r2);}"
   "return (albedo*(fill+light)+hue*gleam)*ao;}"
-  "uniform int faultCount;uniform vec2 faults[8];uniform sampler2D circuit;uniform int streetLampCount;uniform vec4 streetLamps[8];uniform vec4 beacon;"
+  "uniform float cityFade;uniform int faultCount;uniform vec2 faults[8];uniform sampler2D circuit;uniform int streetLampCount;uniform vec4 streetLamps[8];uniform vec4 beacon;"
   // An elongated reflection on a rough water film. Resolve cross-track
   // error separately so a grazing view stretches the glint toward the eye.
   "float streak(vec3 d,vec3 ray){float t=dot(d,ray);if(t<=0.)return 0.;"
@@ -355,7 +355,9 @@ static GLuint rainier_program(void){
   "c=mix(c,vec3(.71,.47,.41),1.-smoothstep(edge-aa,edge+aa,r));"
   "c=mix(c,vec3(.86,.69,.44),1.-smoothstep(.026-aa,.026+aa,r));}"
   "return mix(c,paper,smoothstep(.025,.09,max(pixel.x,pixel.y)));}"
-  "void main(){if(skyPass==0 && regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
+  "void main(){if(cityFade!=0.){float rank=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));"
+  "if(cityFade>0.?rank>=cityFade:rank< -cityFade)discard;}"
+  "if(skyPass==0 && regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
   "if(roadbedPass==0 && roadbedArea.z>0. && all(lessThanEqual(abs(pos.xz-roadbedArea.xy),vec2(roadbedArea.z))))discard;"
   "if(insidePassage())discard;if(tint.a<.218){if(hiddenGround(-1))discard;}else if(checkPhotoCoverage!=0 && hiddenGround(photoSlot))discard;}"
   "if(underwater!=0){vec3 fog=vec3(.035,.20,.21);"
@@ -1404,6 +1406,20 @@ static void draw_crowns(struct gpu_scene *s,const struct river_frustum *view){
 
 /* Publish the changed slots once per neighborhood swap. All other VBOs and
  * their culling bounds remain resident. A zero count evicts a slot. */
+/* Coverage is complementary so coincident walls never fight over depth.
+ * Use the presentation clock, independent of accelerated trip time. */
+int pocket_scene_city_fades(void){return 1;}
+#define CITY_FADE_MS 360u
+static float city_coverage(struct city_tile *tile,Uint32 now){
+ if(!tile->fade)return 0.f;
+ Uint32 elapsed=now-tile->fade_start;
+ if(elapsed>=CITY_FADE_MS){
+  if(tile->fade<0)return -1.f;
+  tile->fade=0;return 0.f;
+ }
+ return tile->fade*(elapsed+1.f)/(CITY_FADE_MS+1.f);
+}
+
 int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,const float *const *meshes,const unsigned *counts,const unsigned char *visible,unsigned capacity){
  struct gpu_scene *s=ptr;
  if(!s || capacity>CITY_TILE_CAPACITY || n>capacity || !visible || (n && (!slots || !meshes || !counts)))return SDL_SetError("Invalid regional tile update");
@@ -1423,13 +1439,26 @@ int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,con
   glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&allocated);
   if(allocated!=bytes){glBindBuffer(GL_ARRAY_BUFFER,0);return SDL_SetError("Could not allocate regional tile buffer");}
   /* A tile can end in a small batch of glass triangles. */
-  tile->panes=0;
+  tile->fade=0;tile->panes=0;
   while(count && mesh[(count-1)*7+6]==.298f){count-=3;tile->panes+=3;}
   river_bounds_build(&tile->bounds,mesh,count);
   tile->extent=river_vertex_bounds(mesh,count+tile->panes);tile->count=count;
  }
  s->city_draw_count=0;
- for(unsigned slot=0;slot<capacity;slot++)if(visible[slot])s->city_draw_slots[s->city_draw_count++]=slot;
+ Uint32 now=SDL_GetTicks();
+ for(unsigned slot=0;slot<capacity;slot++){
+  struct city_tile *tile=&s->city_tiles[slot];
+  unsigned state=visible[slot];
+  if(!state){tile->fade=0;continue;}
+  if(state==4 && (tile->fade>=0 || now-tile->fade_start>=CITY_FADE_MS))continue;
+  if(state==2 || state==3){
+   int direction=state==2?1:-1;
+   Uint32 elapsed=now-tile->fade_start;
+   tile->fade_start=now-(tile->fade==-direction && elapsed<CITY_FADE_MS?CITY_FADE_MS-elapsed:0);
+   tile->fade=direction;
+  }else if(state==1 && tile->fade<0)tile->fade=0;
+  s->city_draw_slots[s->city_draw_count++]=slot;
+ }
  glBindBuffer(GL_ARRAY_BUFFER,0);
  return 0;
 }
@@ -2713,14 +2742,21 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   river_draw_land(s->grove_blocks,0,grove_count,0,&frustum,0);
   glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  }
+ GLint city_fade=glGetUniformLocation(s->rainier_program,"cityFade");
+ Uint32 city_now=SDL_GetTicks();
+ float last_fade=0.f;
  for(unsigned i=0;i<s->city_draw_count;i++){
   struct city_tile *tile=&s->city_tiles[s->city_draw_slots[i]];
   if(!tile->count || river_outside_view(&frustum,&tile->extent,0))continue;
+  float fade=city_coverage(tile,city_now);
+  if(fade<=-1.f)continue;
+  if(fade!=last_fade){glUniform1f(city_fade,fade);last_fade=fade;}
   glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
   river_draw_land(tile->bounds,0,tile->count,0,&frustum,0);
  }
+ if(last_fade!=0.f){glUniform1f(city_fade,0.f);last_fade=0.f;}
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  glDepthFunc(GL_LESS);
  int roadbed_visible=exterior && lens==-2 && s->roadbed_count && !river_outside_view(&frustum,&s->roadbed_bounds,0);
@@ -2808,6 +2844,9 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  for(unsigned i=0;i<s->city_draw_count;i++){
   struct city_tile *tile=&s->city_tiles[s->city_draw_slots[i]];
   if(!tile->panes || river_outside_view(&frustum,&tile->extent,0))continue;
+  float fade=city_coverage(tile,city_now);
+  if(fade<=-1.f)continue;
+  if(fade!=last_fade){glUniform1f(city_fade,fade);last_fade=fade;}
   glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
   glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
@@ -2815,6 +2854,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glDrawArrays(GL_TRIANGLES,tile->count,tile->panes);
   glDepthMask(GL_TRUE);glDisable(GL_BLEND);
  }
+ if(last_fade!=0.f)glUniform1f(city_fade,0.f);
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  if(high){
   glUseProgram(0);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);

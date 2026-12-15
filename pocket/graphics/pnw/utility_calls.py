@@ -86,6 +86,13 @@ class Restore(Round):
     def label(self):
         return super().label()+f' · Crew {self.event.crew}'
 
+    def traveling(self,m,v):
+        run=getattr(v,'crew_runs',{}).get(self.event)
+        return m.stage==0 and run is not None and not run.arrived()
+
+    def ready(self,m,v):
+        return not self.traveling(m,v) and super().ready(m,v)
+
     def update(self,m,v):
         if not self.available(v):
             if v.career.mission is m:
@@ -94,6 +101,7 @@ class Restore(Round):
             return
         self.event.circuit.assigned=True
         super().update(m,v)
+        if self.traveling(m,v):m.title=f"1/3 Crew {self.event.crew} en route"
         minutes,seconds=divmod(math.ceil(self.event.remaining(v.age)),60)
         m.title+=f' · {minutes}:{seconds:02}'
 
