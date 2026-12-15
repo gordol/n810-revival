@@ -581,6 +581,26 @@ class NeighborTests(unittest.TestCase):
         for i in range(200):tick()
         self.assertFalse(v.crew_runs)
 
+    def test_crew_keeps_up_with_batched_walking_without_skipping_obstacles(self):
+        from pnw import block_power,line_crew,traffic
+        from pnw.vehicle_impact import Body
+        v=self.v
+        v.age=0.
+        event=block_power.trip(v,118,82,cause='storm')
+        road=traffic.make_route([(0.,100.),(180.,100.)],local=True)
+        run=line_crew.Visit(road,120.,20.,(120.,90.),last=0.)
+        run.truck=run.pose(run.at,flat)
+        v.crew_runs[event]=run
+        v.age=1.5
+        line_crew.advance(v,v.age,.15,flat,(),[],None)
+        self.assertAlmostEqual(run.at,32.)
+        walker=Body(38.,run.truck.z,0.,0,0,0,75,.32,.32,elevation=50.)
+        v.age=3.
+        line_crew.advance(v,v.age,.15,flat,(),[],walker)
+        self.assertGreater(run.at,32.)
+        self.assertLess(run.at,35.)
+        self.assertGreater(run.blocked,0.)
+
     def test_no_crew_truck_on_motorway_or_bridge(self):
         from pnw import line_crew,traffic
         for motorway in (True,False):

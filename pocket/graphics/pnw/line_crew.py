@@ -20,6 +20,7 @@ class Visit:
     walked:float=0.
     blocked:float=0.
     departing:bool=False
+    last:float|None=None
 
     def pose(self,at,ground):
         from pnw.traffic import point
@@ -109,8 +110,15 @@ def approach(traffic,target,ground,walls,others):
             gap=dist(visit.door(),target)
             if gap>28 or occupied(parked,None,others):continue
             if not verge_clear(parked,ground,walls) or obstructed(visit.door(),target,gap,ground,walls):continue
-            visit.truck=visit.pose(visit.at,ground)
-            if not occupied(visit.truck,None,others):return visit
+            # Check the approach as well as the bay. A clear parking space
+            # can still have a parked car or a wall across the pull-in.
+            for offset in range(2,16,2):
+                probe=visit.pose(stop-offset,ground)
+                if occupied(probe,None,others) or any(w.contact(x,z,probe.elevation+.65,probe.radius)
+                                                      for x,z in probe.discs() for w in walls):break
+            else:
+                visit.truck=visit.pose(visit.at,ground)
+                if not occupied(visit.truck,None,others):return visit
 
 
 def advance(v,age,dt,ground,walls,stationary,observer,signals=()):
@@ -138,7 +146,17 @@ def advance(v,age,dt,ground,walls,stationary,observer,signals=()):
     for fault,run in tuple(runs.items()):
         run.departing=fault not in faults
         distant=observer and dist((observer.x,observer.z),run.meeting)>500
-        if distant or (run.departing and run.at<run.stop) or not run.move(dt,ground,walls,others,signals):
+        # Several simulation polls can precede one traffic frame while
+        # walking. Catch up in collision-sized steps, never across a pause.
+        elapsed=dt if run.last is None else min(1.5,max(0.,age-run.last))
+        run.last=age
+        keep=not distant and not (run.departing and run.at<run.stop)
+        blockers=[b for b in others if b is not run.truck]
+        while keep and elapsed>1.e-6:
+            step=min(.125,elapsed)
+            keep=run.move(step,ground,walls,blockers,signals)
+            elapsed-=step
+        if not keep:
             del runs[fault]
             continue
         others.append(run.truck)
