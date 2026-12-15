@@ -30,7 +30,23 @@ static const GLfloat fleet_paint[][3]={
  {.68f,.022f,.032f},{.14f,.27f,.41f},{.83f,.84f,.82f},{.12f,.15f,.18f},{.37f,.035f,.072f},
  {.58f,.61f,.64f},{.28f,.30f,.32f},{.065f,.073f,.080f},{.17f,.26f,.22f},{.57f,.50f,.40f}
 };
-static void street_vehicle(int van,unsigned paint,int lamps,float travel){
+/* Procedural vehicles have no mesh normals. Use the fleet shader's
+ * face-normal material for all solid parts, then draw the lenses separately. */
+static void body_finish(struct gpu_scene *s,float day,int amber){
+ if(s->fleet_program){
+  glUseProgram(s->fleet_program);glUniform1i(s->fleet_finish,amber?-5:-2);
+ }else{
+  glPushAttrib(GL_LIGHTING_BIT|GL_ENABLE_BIT|GL_CURRENT_BIT);
+  glEnable(GL_LIGHTING);glDisable(GL_LIGHT0);glEnable(GL_COLOR_MATERIAL);
+  glColorMaterial(GL_FRONT_AND_BACK,GL_AMBIENT_AND_DIFFUSE);
+  glLightModelfv(GL_LIGHT_MODEL_AMBIENT,(GLfloat[]){.23f+.77f*day,.31f+.69f*day,.43f+.57f*day,1.f});
+ }
+}
+static void end_body_finish(struct gpu_scene *s){
+ if(s->fleet_program)glUseProgram(0);else glPopAttrib();
+}
+
+static void street_vehicle(struct gpu_scene *s,float day,int van,unsigned paint,int lamps,float travel){
  static const float coupe[][5]={
   {-2.18f,.78f,.76f,.82f,.70f},{-1.74f,.94f,.85f,.92f,.78f},
   {-1.26f,.98f,.87f,.97f,.78f},{-.70f,.96f,.89f,1.33f,.62f},
@@ -42,6 +58,7 @@ static void street_vehicle(int van,unsigned paint,int lamps,float travel){
   {.46f,.93f,1.17f,2.02f,.82f},{1.18f,.90f,1.10f,1.26f,.80f},
   {1.75f,.88f,.99f,1.05f,.80f},{2.14f,.84f,.86f,.92f,.77f}};
 
+ body_finish(s,day,van && (lamps>>14)==3 && (lamps&12));
  const float (*profile)[5]=van?delivery:coupe;
  const float *body=fleet_paint[van && !paint?2:paint%10];
  for(int i=0;i<7;i++)for(int side=-1;side<=1;side+=2){
@@ -75,9 +92,6 @@ static void street_vehicle(int van,unsigned paint,int lamps,float travel){
    if(!van)market_panel(0,.805f,end[0]+.05f,.76f,.035f,.075f,.14f,.14f,.15f);
   }
   for(int k=-1;k<=1;k+=2){
-   float strength=side<0?(lamps&1?1.f:.52f):(lamps&2?1.f:.62f);
-   int signal=lamps&(k<0?4:8);
-   market_panel(k*end[1]*.72f,end[2]-.14f,end[0]+side*.04f,.17f,.085f,.02f,signal?1.f:strength,signal?.58f:strength*(side<0?.055f:.96f),signal?.01f:strength*(side<0?.025f:.85f));
    float z=k*1.37f;
    glBegin(GL_QUAD_STRIP);
    for(int j=0;j<=24;j++){
@@ -95,6 +109,20 @@ static void street_vehicle(int van,unsigned paint,int lamps,float travel){
     }
     glEnd();
    }
+  }
+ }
+ end_body_finish(s);
+ for(int side=-1;side<=1;side+=2){
+  const float *end=profile[side<0?0:7];
+  float rear=lamps&1?1.f:lamps&2?.58f:.12f+.28f*day;
+  float front=lamps&2?1.f:.12f+.50f*day;
+  for(int k=-1;k<=1;k+=2){
+   int signal=lamps&(k<0?4:8);
+   float x=k*end[1],y=end[2]-.14f,z=end[0]+side*.04f;
+   if(side<0)market_panel(x*.69f,y,z,.12f,.085f,.02f,rear,.045f*rear,.022f*rear);
+   else market_panel(x*.69f,y,z,.12f,.085f,.02f,front,front*.96f,front*.85f);
+   float amber=signal?1.f:.08f+.21f*day;
+   market_panel(x*.91f,y,z,.05f,.085f,.02f,amber,.52f*amber,.01f*amber);
   }
  }
 }
@@ -180,7 +208,8 @@ static void rolling_wheel(float x,float radius,float z,float half_width,float tr
  glPopMatrix();
 }
 
-static void heavy_vehicle(int kind,int lamps,float travel){
+static void heavy_vehicle(struct gpu_scene *s,float day,int kind,int lamps,float travel){
+ body_finish(s,day,0);
  int bus=kind==11;
  if(bus){
   market_panel(0,.44f,0,1.24f,2.62f,5.8f,.22f,.43f,.57f);
@@ -200,6 +229,9 @@ static void heavy_vehicle(int kind,int lamps,float travel){
    float axle=bus?(n?3.7f:-3.4f):(float[]){6.2f,2.95f,-5.5f,-6.8f}[n];
    rolling_wheel(side*1.17f,.52f,axle,.24f,travel);
   }
+ }
+ end_body_finish(s);
+ for(int side=-1;side<=1;side+=2){
   market_panel(side*.93f,.79f,bus?5.84f:7.49f,.19f,.14f,.025f,1.f,.94f,.78f);
   market_panel(side*.94f,.98f,bus?-5.84f:-7.83f,.17f,.14f,.025f,lamps&1?1.f:.6f,.035f,.025f);
  }
@@ -1511,22 +1543,19 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    if(!rig && !shell && kind==0)walker_hair(s,seed,pose,motion,anchors);
   }else if(kind==60){
-   if((int)p[6]==2){
-    /* Dark medical examiner transport with amber beacons. */
-    street_vehicle(1,3,2,travel);
-    market_panel(0,1.12f,-.78f,.95f,1.20f,1.4f,.20f,.23f,.28f);
-    for(int side=-1;side<=1;side+=2){
-     market_panel(side*.953f,1.42f,-.78f,.006f,.09f,1.4f,.76f,.72f,.58f);
-     market_panel(side*.58f,2.32f,.35f,.23f,.10f,.10f,pose<.5f?.94f:.30f,.48f,.08f);
-    }
-   }else{
-    street_vehicle(1,2,2,travel);
-    market_panel(0,1.12f,-.78f,.95f,1.20f,1.4f,.92f,.94f,.91f);
-    for(int side=-1;side<=1;side+=2){
-     market_panel(side*.953f,1.42f,-.78f,.006f,.12f,1.4f,.08f,.3f,.54f);
-     market_panel(side*.58f,2.32f,.35f,.23f,.10f,.10f,pose<.5f?.95f:.25f,.04f,.05f);
-    }
+   int examiner=(int)p[6]==2;
+   street_vehicle(s,day,1,examiner?3:2,2,travel);
+   body_finish(s,day,0);
+   if(examiner)market_panel(0,1.12f,-.78f,.95f,1.20f,1.4f,.20f,.23f,.28f);
+   else market_panel(0,1.12f,-.78f,.95f,1.20f,1.4f,.92f,.94f,.91f);
+   for(int side=-1;side<=1;side+=2){
+    if(examiner)market_panel(side*.953f,1.42f,-.78f,.006f,.09f,1.4f,.76f,.72f,.58f);
+    else market_panel(side*.953f,1.42f,-.78f,.006f,.12f,1.4f,.08f,.3f,.54f);
    }
+   end_body_finish(s);
+   float flash=pose<.5f?.95f:.16f;
+   for(int side=-1;side<=1;side+=2)
+    market_panel(side*.58f,2.32f,.35f,.23f,.10f,.10f,flash,flash*(examiner?.51f:.04f),flash*.05f);
   }else if(road_vehicle){
    glPushMatrix();
    if((int)pose&16){
@@ -1604,15 +1633,17 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    else if(kind==5 && ((int)pose>>14)){
     int service=(int)pose>>14;
-    street_vehicle(1,service==1?8:2,(int)pose,travel);
+    street_vehicle(s,day,1,service==1?8:2,(int)pose,travel);
+    body_finish(s,day,service==3 && ((int)pose&12));
     if(service==3){
      /* Utility ladder rack, amber beacon and side lockers. */
      for(int i=-1;i<=1;i+=2){
-      market_panel(i*.32f,2.16f,0,.035f,.04f,2.07f,.75f,.78f,.76f);
+      market_panel(i*.32f,2.16f,-.67f,.035f,.04f,1.54f,.75f,.78f,.76f);
+      market_panel(0,2.07f,-.7f+i*.99f,.73f,.09f,.055f,.19f,.21f,.24f);
       market_panel(i*.95f,.82f,-1.f,.04f,.23f,1.f,.52f,.57f,.59f);
      }
-     for(int i=-5;i<=5;i++)market_panel(0,2.16f,i*.38f,.30f,.025f,.025f,.66f,.71f,.76f);
-     market_panel(0,2.22f,1.58f,.36f,.085f,.085f,1.f,((int)pose&12)?.78f:.32f,.03f);
+     for(int i=-5;i<=5;i++)market_panel(0,2.16f,-.67f+i*.28f,.30f,.025f,.025f,.66f,.71f,.76f);
+     market_panel(.85f,1.89f,-1.48f,.06f,.14f,.22f,.16f,.17f,.19f);
     }
     if(service==1){
      market_panel(0,.78f,-.95f,1.02f,1.68f,1.67f,.15f,.39f,.26f);
@@ -1621,22 +1652,28 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     }
     for(int i=-1;i<=1;i+=2){
      market_panel(i*(service==1?1.025f:.94f),1.21f,-.9f,.011f,.14f,1.20f,.97f,.62f,.14f);
-     market_panel(i*.42f,2.08f,.20f,.10f,.11f,.12f,.95f,.53f,.08f);
     }
+    end_body_finish(s);
+    float amber=((int)pose&12)?1.f:.13f+.24f*day;
+    for(int i=-1;i<=1;i+=2)
+     market_panel(i*.55f,2.16f,.29f,.14f,.11f,.09f,amber,.53f*amber,.015f);
+    if(service==3 && ((int)pose&8192))
+     market_panel(.92f,1.92f,-1.48f,.018f,.075f,.18f,.93f,.96f,1.f);
    }
    else if((disabled || paint<32 || kind>=17 || kind==12) && s->vehicle_mesh[slot])hinged_vehicle(s,slot,paint%32,(int)pose,kind==19?fork:door,travel);
    else if(kind==19)trail_bike(fork,0.f,travel);
-   else if(kind==11 || kind==12)heavy_vehicle(kind,(int)pose,travel);
-   else street_vehicle(kind==5,paint%32,(int)pose,travel);
+   else if(kind==11 || kind==12)heavy_vehicle(s,day,kind,(int)pose,travel);
+   else street_vehicle(s,day,kind==5,paint%32,(int)pose,travel);
    if(disabled){
     if(s->fleet_program){glUseProgram(s->fleet_program);glUniform1f(s->crush_axle,0.f);glUseProgram(0);}
     wreck_smoke(age,front_axle,kind==12||kind==11?1.85f:.94f);
    }
    if(kind==17 && ((int)pose>>14)==3){
+    body_finish(s,day,0);
     glPushMatrix();glTranslatef(0,.05f,2.70f);glRotatef(13.f,0,1,0);
     market_panel(0,0,0,1.23f,.56f,.10f,.94f,.48f,.09f);
     market_panel(0,0,.10f,1.23f,.09f,.03f,.12f,.16f,.17f);
-    glPopMatrix();
+    glPopMatrix();end_body_finish(s);
    }
    if(kind==14 && ((int)pose&8192)){
     /* Amber taxi lamp with a checker band, legible from the chase camera. */
@@ -1646,10 +1683,12 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
      market_panel(i*.08f,1.535f+(i&1)*.08f,0,.04f,.08f,.134f,.08f,.07f,.06f);
    }
    if(kind==62){
+    body_finish(s,day,0);
     market_panel(0,1.23f,-.96f,.24f,.52f,.30f,.28f,.30f,.29f);
     glPushMatrix();glTranslatef(0,1.62f,-1.68f);glRotatef(17.f,1,0,0);
     market_panel(0,0,0,.12f,.12f,1.1f,.91f,.62f,.13f);glPopMatrix();
     market_panel(0,.56f,-2.65f,.72f,.10f,.23f,.27f,.28f,.29f);
+    end_body_finish(s);
     for(int side=-1;side<=1;side+=2){
      float amber=fmodf(age*3.f+(side+1)*.25f,1.f)<.5f?1.f:.45f;
      market_panel(side*.49f,1.95f,0,.22f,.085f,.10f,amber,.47f*amber,.02f);
@@ -2141,9 +2180,10 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    for(int i=-1;i<=1;i+=2){
     glPushMatrix();glTranslatef(1.45f,0,i*.92f);
+    body_finish(s,day,0);
     for(int j=-1;j<=1;j+=2){
      market_panel(j*.86f,.02f,0,.12f,.05f,.31f,.14f,.16f,.17f);
-     market_panel(j*.86f,.50f,0,.049f,.96f,.05f,.90f,.88f,.81f);
+     market_panel(j*.86f,.06f,0,.049f,.92f,.05f,.90f,.88f,.81f);
     }
     market_panel(0,.64f,0,1.03f,.24f,.07f,.98f,.95f,.83f);
     for(int j=-3;j<=3;j++){
@@ -2151,6 +2191,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
      market_panel(0,-.127f,0,.061f,.254f,.073f,1.f,.31f,.035f);
      glPopMatrix();
     }
+    end_body_finish(s);
     market_panel(.86f,.98f,0,.08f,.16f,.08f,pose<.5f?1.f:.5f,pose<.5f?.63f:.2f,.03f);
     glPopMatrix();
    }
@@ -2162,7 +2203,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    glTranslatef(0,pose+.14f,0);
    if(s->vehicle_mesh[10])hinged_vehicle(s,10,(unsigned)p[6],0,0,0);
-   else street_vehicle(0,(unsigned)p[6],0,0);
+   else street_vehicle(s,day,0,(unsigned)p[6],0,0);
   }else if(kind==76){
    /* Small two-sided open/closed light below the checkout number. */
    market_panel(0,0,0,.48f,.05f,.06f,pose?.13f:.94f,pose?.91f:.13f,.12f);

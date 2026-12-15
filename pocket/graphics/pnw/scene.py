@@ -4502,7 +4502,7 @@ class RainierView:
             street.reset()
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=crossing_walkers
-            if not deep:reserved.extend(block_power.actors(self,x,z,pedestrian_ground))
+            if not deep:reserved.extend(block_power.actors(self,x,z,pedestrian_ground,lights_on))
             if local_walk:reserved.extend(self.career.actors(x,z,pedestrian_ground,getattr(self.neighborhood,"room",None)))
             craft=self.parked_helicopter
             if not deep and craft and math.hypot(craft.x-x,craft.z-z)<450:
@@ -5148,6 +5148,9 @@ class RainierView:
                 for entry in self.neighborhood.entries[:16]:
                     if block_power.dark(self,entry.x,entry.z):
                         dark.update((u,v) for u,_,v,_ in entry.fixtures)
+            if self.crew_runs and poses and not in_tunnel:
+                from pnw.line_crew import truck_lights
+                truck_lights(packed,camera_x,camera_z,headlamps,street_lamps)
             from pnw.postal import exterior_lights
             for _,u,y,v,height in exterior_lights(self,x,z,8-len(street_lamps)//4,dark):
                 street_lamps.extend((u-origin.x,y-origin.y,v-origin.z,height))

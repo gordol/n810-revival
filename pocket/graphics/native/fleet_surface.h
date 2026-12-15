@@ -56,6 +56,9 @@ static GLuint fleet_surface_program(void){
   "c*=1.-.13*seam+.014*grain;"
   "float tide=1.-smoothstep(.12,.58,abs(at.y-.32));c=mix(c,vec3(.12,.16,.12),.21*tide);}"
   "c*=mix(vec3(.23,.31,.43),vec3(1.),day);"
+  // Reflected amber on the roof and ladder while the two beacons flash.
+  "if(finish==-5){vec3 d=vec3(abs(at.x),at.yz)-vec3(.55,2.22,.29);"
+  "c+=base.rgb*vec3(1.,.42,.06)*(.66-.44*day)/(1.+5.*dot(d,d));}"
   "if(finish==13)c=max(c,base.rgb*.70);if(finish==14 && base.r>.95)c=base.rgb;"
   "if((finish==13 || finish==14) && abs(at.x)>turnLamps.z && (at.x<0.?turnLamps.x:turnLamps.y)>.5)"
   "c=vec3(1.,.53,.015);"

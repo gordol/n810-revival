@@ -581,6 +581,48 @@ class NeighborTests(unittest.TestCase):
         for i in range(200):tick()
         self.assertFalse(v.crew_runs)
 
+    def test_dispatch_lights_follow_stop_and_beacon_without_switching_off_headlights(self):
+        from pnw import block_power,line_crew,traffic
+        road=traffic.make_route([(0.,100.),(180.,100.)],local=True)
+        run=line_crew.Visit(road,120.,20.,(120.,90.))
+        self.v.crew_runs[object()]=run
+        def frame(age,lights=True):
+            self.v.age=age
+            run.truck=run.pose(run.at,flat)
+            x,z=run.truck.x,run.truck.z
+            actor=next(block_power.actors(self.v,x,z,flat,lights))
+            beams,fixtures=[],[]
+            line_crew.truck_lights([*actor,.1,0.],x,z,beams,fixtures)
+            return beams,fixtures
+        self.assertEqual(frame(.75,False),([],[]))
+        approach,lights=frame(.25)
+        self.assertEqual(lights[3::4],[-.875,-.9375])
+        self.assertAlmostEqual(approach[0],run.truck.x+2.18)
+        self.assertAlmostEqual(approach[6],.1)
+        run.at=run.stop
+        beam,flash=frame(.25)
+        self.assertEqual(flash[3::4],[.75,-.875,-.9375])
+        self.assertLess(flash[2],run.truck.z)  # curb side heading east
+        steady,lights=frame(.75)
+        self.assertEqual(beam,steady)
+        self.assertEqual(lights[3::4],[.75,-.9375])
+
+    def test_dispatch_shares_light_limits_and_skips_unrelated_vans(self):
+        from pnw.line_crew import truck_lights
+        player=[0.]*8
+        beams=player+[55.]*24
+        fixtures=[1.]*28
+        def van(service,z):return [5,0,0,z,0,(service<<14)|8192|14,2,0,0]
+        truck_lights(van(1,1)+van(2,2)+van(3,150),0,0,beams,fixtures)
+        self.assertEqual(beams,player+[55.]*24)
+        self.assertEqual(fixtures,[1.]*28)
+        truck_lights(van(3,25)+van(3,10),0,0,beams,fixtures)
+        self.assertEqual(len(beams),32)
+        self.assertEqual(beams[:24],player+[55.]*16)
+        self.assertAlmostEqual(beams[-6],12.18)
+        self.assertEqual(len(fixtures),32)
+        self.assertEqual(fixtures[-1],.75)
+
     def test_crew_keeps_up_with_batched_walking_without_skipping_obstacles(self):
         from pnw import block_power,line_crew,traffic
         from pnw.vehicle_impact import Body

@@ -1,7 +1,7 @@
 """Last-block dispatch on loaded streets. Keep the approach through map reloads."""
 from bisect import bisect_left
 from dataclasses import dataclass
-from math import atan2, cos, degrees, dist, floor, inf, sin, sqrt
+from math import atan2, cos, degrees, dist, floor, inf, radians, sin, sqrt
 from pnw.vehicle_impact import Body, blocks_pull
 
 
@@ -161,3 +161,38 @@ def advance(v,age,dt,ground,walls,stationary,observer,signals=()):
             continue
         others.append(run.truck)
         stationary.append(run.truck)
+
+
+def truck_lights(packed,x,z,beams,fixtures):
+    """Use the closest visible dispatch's fitted chassis, including road grade.
+
+    Work in renderer coordinates. Keep the player beam and share the existing
+    four beam / eight fixture limit with traffic and the neighborhood.
+    """
+    nearest=90.**2
+    best=None
+    for i in range(0,len(packed),9):
+        if packed[i]!=5 or int(packed[i+5])>>14!=3:continue
+        r2=(packed[i+1]-x)**2+(packed[i+3]-z)**2
+        if r2<nearest:
+            best=i
+            nearest=r2
+    if best is None:return
+    _,a,y,b,yaw,flags,_,dx,dz=packed[best:best+9]
+    lamps=int(flags)
+    sn,cs=sin(radians(yaw)),cos(radians(yaw))
+    grade=sn*dx+cs*dz
+    if lamps&2:
+        from pnw.traffic import beam_pattern
+        spread,_=beam_pattern(5,0,radians(yaw),0.)
+        if len(beams)<32 or nearest<(beams[-8]-x)**2+(beams[-6]-z)**2:
+            beams[24:32]=[a+2.18*sn,y+.76+2.18*grade,b+2.18*cs,.58,sn,cs,grade,spread]
+    if nearest>45.**2:return
+    def lamp(side,height,along,kind):
+        if len(fixtures)>=32:return
+        u=cs*side+sn*along
+        v=cs*along-sn*side
+        fixtures.extend((a+u,y+height+dx*u+dz*v,b+v,kind))
+    if lamps&8192:lamp(.94,1.96,-1.48,.75)
+    if lamps&12:lamp(0,2.22,.29,-.875)
+    if lamps&2:lamp(0,1.06,-2.24,-.9375)

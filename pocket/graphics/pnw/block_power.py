@@ -86,13 +86,16 @@ def damage(view,position):
     return bool(site and trip(view,*site,cause='damage'))
 
 
-def actors(view,x,z,ground):
+def actors(view,x,z,ground,lights_on=True):
     runs=getattr(view,'crew_runs',{})
     for run in runs.values():
         body=run.truck
         if math.hypot(body.x-x,body.z-z)<180:
             blink=12 if view.age%1<.5 else 0
-            yield 5,body.x,body.elevation+.06,body.z,math.degrees(body.heading),(3<<14)|blink|2,2
+            # The roof accessory bit denotes the curb flood on a utility van.
+            lamps=blink | (2 if lights_on else 0)
+            if lights_on and run.at==run.stop:lamps|=8192
+            yield 5,body.x,body.elevation+.06,body.z,math.degrees(body.heading),(3<<14)|lamps,2
         worker=run.worker()
         if worker:
             a,b,heading,gait=worker

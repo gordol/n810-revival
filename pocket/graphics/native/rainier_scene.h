@@ -183,6 +183,12 @@ static GLuint rainier_program(void){
      floor and ceiling instead of clipping the street cone across walls. */
   "if(height==.5){float r2=dot(d,d);float fall=(1.-smoothstep(8.,25.,r2))/(1.+.48*r2);"
   "fire+=surfaceColor*vec3(1.,.79,.57)*fall*1.38*(1.-.87*daylight);continue;}"
+  /* Vehicle-powered beacon and rear marker spill, including on dark circuits.
+   * Both use the same wet-road reflection as other local fixtures. */
+  "if(lamp.w==-.875 || lamp.w==-.9375){float r2=dot(d,d);bool amber=lamp.w==-.875;"
+  "float fall=amber?.68*(1.-smoothstep(5.,42.,r2)):.40*(1.-smoothstep(.3,6.,r2));"
+  "vec3 hue=amber?vec3(1.,.40,.035):vec3(1.,.018,.008);"
+  "light+=fall*hue;if(wet>0.)shine+=hue*fall*streak(d,mirror);continue;}"
   /* Yard fixtures share the existing eight sources. A negative quarter
    * is an upward solar spot. The flood fades from .75 to .51. */
   "if(height<.8){float r2=dot(d,d);if(r2>81.)continue;"
@@ -190,7 +196,7 @@ static GLuint rainier_program(void){
   "if(lamp.w<0.){float cone=smoothstep(.72,.95,-d.y*inversesqrt(.04+r2));"
   "power=1.45*cone/(1.+.38*r2);}"
   "else if(height>.5){float spread=smoothstep(-.12,.42,d.y*inversesqrt(.04+r2));"
-  "power=(height-.51)*5.1*spread/(1.+.13*r2);hue=vec3(.95,.93,.91);}"
+  "power=(height-.51)*5.1*spread*(1.-smoothstep(25.,81.,r2))/(1.+.13*r2);hue=vec3(.95,.93,.91);}"
   "else if(height<.2)power=.92*(1.-smoothstep(.3,2.6,r2))/(1.+3.*r2);"
   "else power=.95*(1.-smoothstep(5.,22.,r2))/(1.+.45*r2);"
   "light+=power*hue;if(wet>0.)shine+=hue*min(1.,power)*streak(d,mirror);continue;}"
