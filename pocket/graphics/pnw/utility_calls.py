@@ -34,11 +34,14 @@ def storm(v):
     if len(calls)>=block_power.MAX_CALLS or not (v.road or v.on_city_foot()):return
     here=v.camera[:2]
     sites=getattr(v.neighborhood,'utility_sites',())
-    if not getattr(v.neighborhood,'wires',()):return
+    links=getattr(v.neighborhood,'service_links',())
+    if not links and not getattr(v.neighborhood,'wires',()):return
     close=sorted((d,p) for p in sites if (d:=math.dist(here,p))<=110)
     from pnw.service_grid import Circuit
     # Retain the scan cursor when the nearest section is already out.
     # Never rasterize more than one prospective circuit per weather tick.
+    if not close and links:
+        close=sorted((d,p) for p in {a for edge in links for a in edge} if (d:=math.dist(here,p))<=110)
     if not close:return
     offset=getattr(v,'storm_cursor',0)%len(close)
     for i in range(offset,offset+len(close)):

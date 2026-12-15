@@ -69,7 +69,7 @@ def for_trip(points, graph, source=None, *, alternates=()):
     cache.mkdir(exist_ok=True)
     if not source.is_file():
         if not (cache/(key+'.sqlite')).is_file():
-            for version in (7,6,5,4):
+            for version in range(SCENERY_VERSION-1,3,-1):
                 previous = hashlib.sha256(json.dumps([version,*identity[1:]]).encode()).hexdigest()[:20]
                 if (cache/(previous+'.sqlite')).is_file():
                     return cache/(previous+'.sqlite')

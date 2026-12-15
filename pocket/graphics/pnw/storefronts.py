@@ -73,7 +73,7 @@ class Frontages:
     def accessible(self,x,z,nx,nz):
         return not self.occupied or not any(self.occupied(x+nx*d,z+nz*d) for d in (.45,1.5))
 
-    def add(self,x,z,name,category,cuisine='',brand=''):
+    def add(self,x,z,name,category,cuisine='',brand='',hours=''):
         kind=style(category)
         if not kind:return
         # Service and shelving behavior stays shared. Keep the survey subtype
@@ -85,18 +85,31 @@ class Frontages:
         tenants=self.cells[math.floor(x/64),math.floor(z/64)]
         for i,(u,v,label,*_) in enumerate(tenants):
             if label==name and math.hypot(u-x,v-z)<2:
-                if category.startswith('motor=') and tenants[i][3]!=kind:tenants[i]=(x,z,name,kind,cuisine,brand,form,category)
+                if category.startswith('motor=') and tenants[i][3]!=kind:tenants[i]=(x,z,name,kind,cuisine,brand,form,category,hours)
                 return
-        tenants.append((x,z,name,kind,cuisine,brand,form,category))
+        tenants.append((x,z,name,kind,cuisine,brand,form,category,hours))
 
-    def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False,use=None,height=0):
+    def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False,use=None,height=0,indoor=(),origin=(0,0)):
         walls=list(zip(points,points[1:]+points[:1]))
         xs,zs=zip(*points)
         direction=1 if sum(a*d-c*b for (a,b),(c,d) in walls)>0 else -1
         tenants=defaultdict(set)
+        interior=tuple((k,level) for k,level,_,_ in indoor) if doors is not None else ()
+        # Use ground-floor boundaries behind this entrance. Ignore remote
+        # rooms in the same building and never enlarge beyond the outer shell.
+        def room_depth(room):
+            limit=math.inf
+            for kind,level,ring,_ in indoor:
+                if kind not in ('room','corridor') or '0' not in level.split(';'):continue
+                local=[room.local(origin[0]+dx/10,origin[1]+dz/10) for dx,dz in ring]
+                for (a,b),(c,d) in zip(local,local[1:]+local[:1]):
+                    if (a>0)==(c>0):continue
+                    crossing=b-a*(d-b)/(c-a)
+                    if crossing>=.5:limit=min(limit,crossing)
+            return limit
         for i in range(math.floor(min(xs)/64),math.floor(max(xs)/64)+1):
             for j in range(math.floor(min(zs)/64),math.floor(max(zs)/64)+1):
-                for x,z,name,kind,cuisine,brand,form,category in self.cells.get((i,j),()):
+                for x,z,name,kind,cuisine,brand,form,category,hours in self.cells.get((i,j),()):
                     if not sum((a[1]>z)!=(b[1]>z) and x<a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1])
                                for a,b in walls)%2:continue
                     choices=[]
@@ -124,7 +137,7 @@ class Frontages:
                             f=t/math.dist(a,b)
                             door=(a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]))
                             if any(math.dist(door,other)<10 for other in accepted):continue
-                            tenants[a,b].add((t,name,kind,cuisine,brand,form,True,category))
+                            tenants[a,b].add((t,name,kind,cuisine,brand,form,True,category,hours))
                             accepted.append(door)
                             if len(accepted)==3:break
                         continue
@@ -134,7 +147,7 @@ class Frontages:
                         margin=min(4.8,length*.46)
                         center=max(margin,min(t,length-margin))
                         if self.accessible(a[0]+dx*center,a[1]+dz*center,direction*dz,-direction*dx):
-                            tenants[a,b].add((t,name,kind,cuisine,brand,form,False,category))
+                            tenants[a,b].add((t,name,kind,cuisine,brand,form,False,category,hours))
                             break
         # Only infer a public lobby when the survey has no named tenant.
         if not tenants and doors is not None and use in LOBBIES:
@@ -148,7 +161,7 @@ class Frontages:
                 if not self.accessible(x,z,nx,nz):continue
                 probe=Room(name,kind,x,z,nx,nz,min(4.8,length*.46),(a,b),length/2)
                 if probe.fits(points):
-                    tenants[a,b].add((length/2,name,kind,'','',form,False,''))
+                    tenants[a,b].add((length/2,name,kind,'','',form,False,'',''))
                     break
         specialized=False
         for (a,b),shops in tenants.items():
@@ -162,7 +175,7 @@ class Frontages:
                 # A wide, otherwise unmarked frontage has two customer bays.
                 pair=[(length*f,*rows[0][1:]) for f in (.26,.74)]
                 if all(self.accessible(a[0]+dx*t,a[1]+dz*t,nx,nz) for t,*_ in pair):rows=pair
-            for index,(t,name,kind,cuisine,brand,form,mapped,category) in enumerate(rows):
+            for index,(t,name,kind,cuisine,brand,form,mapped,category,hours) in enumerate(rows):
                 span=length/len(rows)
                 width=min(7.2 if kind in ('market','hardware') else 4.8,span*.46)
                 if mapped:
@@ -181,12 +194,14 @@ class Frontages:
                 opened=False
                 if doors is not None and width>=1.65 and kind!='worship' and self.accessible(x,z,nx,nz):
                     from pnw.shop_rooms import Room
-                    room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine,brand,category=category)
+                    room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine,brand,category=category,hours=hours,
+                              interior=interior)
                     if kind=='garage' and category!='shop=car_parts' and width>=4.6:form='bay'
                     if form in ('corner','grocery','hospital','bay') and width>=3.65:
                         from dataclasses import replace
+                        limit=room_depth(room)
                         for depth in ((11.,9.,7.) if form in ('grocery','hospital') else (8.,) if form=='bay' else (8.,7.)):
-                            if room.fits(points,depth):
+                            if depth<=limit+.1 and room.fits(points,depth):
                                 # A single level slab above the highest terrain sample.
                                 level=max(ground(*room.point(width*i/4,depth*j/6))
                                           for i in range(-4,5) for j in range(7))+.12

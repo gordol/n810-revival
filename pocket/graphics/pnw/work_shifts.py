@@ -90,6 +90,8 @@ def offers(v,rooms,homes):
     from pnw import neighbors
     here=v.camera[:2]
     from pnw import service_work
+    from pnw.opening_hours import interruption
+    rooms=[r for r in rooms if not interruption(v,r)]
     # Keep the neighborhood list short. A counter asks for its own location.
     venues=sorted((r for r in rooms if (r.kind in ('school','office','farm','factory') or r.kind in service_work.PLACES) and r.width>=2.1),
                   key=lambda r:math.dist(here,(r.x,r.z)))

@@ -1030,24 +1030,57 @@ Run `make regional-scenery` once per installation after updating. The target
 reuses the cached extract and skips current packs. For custom packs, run
 `python3 tools/prepare_region.py --region area.osm.pbf --output new.sqlite`
 from `pocket` and point `POCKET_REGION_SCENERY` at the new file.
-Version 31 preserves additional roof measurements, orientation and solar
-street lighting. Launch still accepts older compatible packs. Building height
+The default pack covers Puget Sound and the surrounding region. Road trips
+outside its bounds build versioned corridor packs from the routing extract.
+Use a PBF covering the drive. Version 32 uses the same importer for every
+region. Launch still accepts older compatible packs. Building height
 includes the roof. Floor count excludes the roof. Without surveyed heights,
 floor spacing varies with use, and the footprint sets the roof span. The
 same profile drives shells, collision geometry, glazing and fitted apartment
 floors. An explicit tenant takes priority over a building-type lobby.
+
+The importer joins mapped building parts to the smallest matching outline
+and keeps measured free-standing parts. Fitted homes and warehouses keep
+their specialized interiors. Generic street and skyline meshes share
+a generated base and a bounded set of upper volumes. Ground-floor room
+and corridor boundaries constrain retail depth. Mapped stairs and elevators
+allow upper rooms in shorter buildings when clearance permits. Furnishings,
+stairs and room layouts remain procedural.
+
+Mapped opening hours govern counter service, nearby shifts, commutes and
+delivery offers. Supported rules include weekday ranges, split shifts,
+overnight service, closed days and `24/7`. Dynamic time starts at noon on
+Monday. Fixed lighting presets use Monday. Unknown rules keep the default
+schedule. Emergency care remains available. An accepted delivery can still
+be dropped off after closing.
+
+From `pocket`, compare a pack to its original extract or audit several packs.
+
+```sh
+python3 tools/scenery_coverage.py --source area.osm.pbf new.sqlite
+python3 tools/scenery_coverage.py town.sqlite city.sqlite
+```
+
+The report counts features eligible for rendering and gameplay. Visibility
+also depends on distance, available space and mesh budgets. Raw OSM tags
+can overlap or span multiple polygons. Indoor counts include stairs and
+lifts. Service estimates classify each building center once, with priority
+given to surveyed wires. They measure potential coverage in the game.
 
 On High, driving and flying load lightweight shells ahead of the camera.
 Aircraft can see a deeper ring with increasing altitude and speed. Termux
 limits these extra requests to 12 cells. The renderer holds the old and new
 versions of a district in spare GPU slots and dissolves between them over
 360 ms. If a pair cannot fit, the current mesh takes priority. Gameplay uses
-the current collision snapshot throughout the visual transition.
+the current collision snapshot throughout the visual transition. A pending
+elevation change keeps the previous skyline until the replacement arrives.
+Light frames can preload one upcoming district within a 1 MiB upload budget.
+The moving Auto resolution policy also applies during flight.
 
 ### Restore power
 
 On the regional map, choose **Pause → Time of day → Night** and **Weather →
-Downpour** near overhead wires and accessible buildings. After eight seconds
+Downpour** near accessible buildings on a serviced street. After eight seconds
 the game looks for a local outage with two usable front approaches. Each eligible
 section can trip once per downpour, at least 35 seconds apart. On foot, open **Pause →
 Missions → Restore power**. Use **Action** or **E** to meet the crew, check
@@ -1070,6 +1103,9 @@ exchange interrupts network services such as self-checkout in a fictional
 The snapshot follows mapped wire endpoints across tile boundaries and
 estimates service from the nearest span within 45 m. Connected spans within
 roughly 180 m along the line form a playable section. This approximates
-local service and makes no claims about a utility's actual customers or
-switching. An isolated fault can still affect its own building. Tagged solar
+local service. When no surveyed span is close, the game can instead follow
+a separate graph along local streets. Crossings require a shared endpoint.
+This is a fictional network, including the local water pressure loss that
+affects kitchens and some businesses after 45 seconds without power.
+An isolated fault can still affect its own building. Tagged solar
 streetlights and generated solar garden lights stay independent.

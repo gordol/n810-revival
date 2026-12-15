@@ -22,7 +22,7 @@ from bake_traffic import bake_traffic
 
 from washington_source import cached_state,SOURCE
 from seattle_curbs import cached_inventory
-SCENERY_VERSION = 31
+SCENERY_VERSION = 32
 BOUNDS = '-123.30,46.70,-121.50,48.15'
 
 
@@ -184,7 +184,7 @@ def prepare(launch=False):
             if version<SCENERY_VERSION:
                 action=('Rebuild the custom pack with --region and --output' if os.environ.get('POCKET_REGION_SCENERY')
                         else 'Run make regional-scenery once')
-                print(f'Scenery v{version} · {action} for updated buildings and solar lighting.')
+                print(f'Scenery v{version} · {action} for building parts, hours and utility coverage.')
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -214,12 +214,12 @@ def install(target, region=None, *, road_region=None):
         trip_region = region is not None
         region = region or cached_region()
         features = folder / 'features.osm.pbf'
-        subprocess.run(['osmium', 'tags-filter', region, 'w/waterway=river,stream,canal', 'wr/building', 'n/addr:housenumber', 'n/entrance', 'nwr/shop', 'nwr/amenity',
+        subprocess.run(['osmium', 'tags-filter', region, 'w/waterway=river,stream,canal', 'wr/building', 'wr/building:part', 'nwr/indoor', 'nw/highway=steps,elevator', 'n/addr:housenumber', 'n/entrance', 'nwr/shop', 'nwr/amenity',
                         'nwr/telecom', 'nwr/industrial=data_center,data_centre,datacenter,datacentre',
                         'nwr/building:use=data_center,data_centre,datacenter,datacentre', 'nwr/power=plant', 'nwr/healthcare',
                         'nwr/tourism', 'nwr/office', 'nwr/craft', 'nwr/leisure', 'wr/landuse=residential,retail,commercial,industrial,flowerbed','wr/animal_keeping','wr/animal','wr/garden:type=flower_garden', 'n/natural=tree', 'w/natural=tree_row',
                         'w/footway=sidewalk', 'w/sidewalk', 'w/sidewalk:left', 'w/sidewalk:right', 'w/sidewalk:both', 'n/highway=traffic_signals,street_lamp', 'nwr/highway=services', 'w/parking=multi-storey',
-                        'w/highway=residential,living_street,secondary,tertiary,unclassified','w/parking:left','w/parking:right','w/parking:both','w/parking:lane:left','w/parking:lane:right',
+                        'w/highway=residential,living_street,primary,secondary,tertiary,unclassified','w/parking:left','w/parking:right','w/parking:both','w/parking:lane:left','w/parking:lane:right',
                         'w/parking:lane:both','w/highway=service','w/footway=crossing','n/highway=bus_stop,crossing',
                         'n/emergency=fire_hydrant','nwr/public_transport=station,platform','-o',features], check=True)
         curbs = None if trip_region else cached_inventory()

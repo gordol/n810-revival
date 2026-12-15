@@ -1,0 +1,139 @@
+"""Small surveys exercise the same importer and streaming paths as regional packs."""
+from array import array
+from concurrent.futures import Future
+from io import BytesIO
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock,patch
+import zlib
+
+root=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(root/'tools'),str(root/'graphics')]
+from bake_region import build
+from bake_details import Details
+from scenery_coverage import coverage
+from pnw import block_power,opening_hours
+from pnw.regional_scenery import Neighborhood,building_shell,FlightTile
+from pnw.scene import RainierView
+from pnw.service_grid import Circuit
+from pnw.shop_rooms import Room
+
+
+class SurveyTests(unittest.TestCase):
+    def test_two_regions_same_pipeline(self):
+        for lon,lat in [(-117.42,47.66),(-86.82,33.52)]:
+            with self.subTest(lon=lon),tempfile.TemporaryDirectory() as folder:
+                stream=BytesIO()
+                def feature(kind,coords,**tags):
+                    row=dict(properties=tags,geometry=dict(type=kind,coordinates=coords),type='Feature')
+                    stream.write(json.dumps(row).encode()+b'\n')
+                def rectangle(a,b,**tags):
+                    ring=[[lon+i*.0001,lat+j*.0001] for i,j in [(a,-1),(b,-1),(b,1),(a,1),(a,-1)]]
+                    feature('Polygon',[ring],**tags)
+                rectangle(-1.8,0,**{'building:part':'yes','height':'8'})
+                feature('Point',[lon,lat],highway='elevator',level='0;1')
+                rectangle(-2,2,building='office')
+                rectangle(0,1.8,**{'building:part':'yes','height':'24','building:material':'brick'})
+                feature('Point',[lon,lat],name='Morning',amenity='cafe',opening_hours='Mo-Fr 06:00-13:00')
+                feature('LineString',[[lon-.001,lat-.0002],[lon+.001,lat-.0002]],highway='residential')
+                path=Path(folder)/'test.sqlite'
+                stream.seek(0)
+                build([stream],path)
+                report=coverage(path)
+                self.assertEqual([report[k] for k in ('shells','parts','indoor','usable_hours','inferred_drop')],[1,2,1,1,1])
+                with sqlite3.connect(path) as db:
+                    h,ring,cx,cz,roof,tags=json.loads(zlib.decompress(db.execute("select data from features where model='building'").fetchone()[0]))
+                points=[((cx+x)/10,(cz+z)/10) for x,z in ring]
+                heights=set()
+                flat=lambda x,z:0.
+                for far in (False,True):
+                    heights.clear()
+                    building_shell('building',h,cx,cz,points,flat,lambda pts,*_:heights.update(p[1] for p in pts),tags,distant=far)
+                    self.assertTrue({8.,24.}<=heights)
+                hood=Neighborhood(source=path)
+                try:
+                    hood.update(cx/10,cz/10,flat,on_foot=True)
+                    self.assertTrue(hood.service_links)
+                    room=next(d for d in hood.doors if d.name=='Morning')
+                    self.assertTrue(room.vertical_access)
+                    self.assertEqual(room.hours,'Mo-Fr 06:00-13:00')
+                finally:hood.close()
+
+    def test_closed_way_exported_twice_and_indoor_depth(self):
+        from pnw.storefronts import Frontages
+        details=Details()
+        ring=[(0,0),(100,0),(100,80),(0,80),(0,0)]
+        for kind,coords in [('LineString',ring),('MultiPolygon',[[ring]])]:
+            details.observe({'building:part':'yes'},kind,coords,lambda a,b:(a,b),'way/3')
+        self.assertEqual(sum(map(len,details.rows.values())),1)
+        fronts=Frontages()
+        fronts.add(10,1,'Market','shop=supermarket')
+        for level,depth in [('0',7),('1',11)]:
+            rooms=[]
+            fronts.draw([(0,0),(20,0),(20,20),(0,20)],lambda *_:0.,lambda *_:None,False,
+                        rooms,indoor=[('room',level,[(0,0),(200,0),(200,80),(0,80)],None)])
+            self.assertEqual(rooms[0].depth,depth)
+
+    def test_virtual_drops_cross_tiles_but_respect_mapped_service(self):
+        details=Details()
+        details.street([(4700,0),(5200,0),(6200,0)])
+        self.assertEqual(set(details.services),{(0,0),(1,0)})
+        links=[((a/10,b/10),(c/10,d/10)) for group in details.services.values() for (a,b),(c,d) in group]
+        ring=[(-40,-40),(40,-40),(40,40),(-40,40)]
+        hood=NS(wires=[((590,21),(620,21))],service_links=links,
+                premises=[(5300,100,ring),(6000,100,ring)])
+        v=NS(age=0,neighborhood=hood)
+        f=block_power.trip(v,470,0)
+        self.assertTrue(f.circuit.inferred)
+        self.assertTrue(block_power.dark(v,530,10))
+        self.assertFalse(block_power.dark(v,600,10))
+        self.assertFalse(block_power.low_pressure(v,530,10))
+        hood.service_links=[]
+        v.age=46
+        self.assertTrue(block_power.low_pressure(v,530,10))
+        block_power.restore(v,f)
+        self.assertFalse(block_power.low_pressure(v,530,10))
+        self.assertTrue(Circuit(hood,(590,21)).dark(600,10))
+
+    def test_schedule_and_overnight_service(self):
+        v=NS(time_mode=3,age=0)
+        room=Room('Shop','market',0,0,0,1,4,(),0,hours='Mo-Fr 08:00-12:00,13:00-18:00; Sa 22:00-02:00; Su off')
+        for weekday,hour,expected in [(0,12,False),(2,15,True),(5,23,True),(6,1,True),(6,2,False),(6,22,False)]:
+            v.age=(weekday*24+hour-12)*30
+            self.assertEqual(opening_hours.open_now(v,room),expected)
+            self.assertEqual(any(a<=hour<b for a,b in opening_hours.shifts(v,'aa',room)),expected)
+        self.assertTrue(opening_hours.open_now(v,NS(hours='24/7')))
+        self.assertIsNone(opening_hours.week('Mo-Fr sunrise-sunset'))
+        self.assertTrue(opening_hours.open_now(v,NS(hours='PH off')))
+
+    def test_change_of_survey_holds_old_district_until_ready(self):
+        from collections import OrderedDict
+        previous=object()
+        h=NS(cell=(0,0),scenery_path=None,optic_revision=1,optic_view=None,
+             optic_tiles=OrderedDict([((3,2,1),previous)]),optic_job=None,loader=Mock())
+        future=h.loader.submit.return_value=Future()
+        ground=NS(cell_detail=lambda *args:((),2))
+        with patch('pnw.regional_scenery.sightline_cells',return_value=((3,2),)):
+            self.assertEqual(Neighborhood.sightline(h,0,1,1,ground),[previous])
+            new=object()
+            future.set_result(new)
+            self.assertEqual(Neighborhood.sightline(h,0,1,1,ground),[new])
+
+    def test_prestage_one_tile_then_swap_without_upload(self):
+        a,b,c=[FlightTile(memoryview(array('f',[1.]*21))) for _ in range(3)]
+        a.district=b.district=(0,0)
+        c.district=(1,0)
+        h=NS(city_tile_slots={},city_tile_buffers={},neighborhood=NS(render_tiles=[a]))
+        writes=[]
+        upload=Mock(side_effect=lambda _,n,slots,ptrs,counts,mask,size:writes.append((n,list(mask[:2]))))
+        ctx=NS(handle=None,check=lambda _:None,lib=NS(pocket_scene_city_tiles_sized=upload,pocket_scene_city_fades=True))
+        RainierView.present_city_tiles(h,ctx,[a])
+        RainierView.present_city_tiles(h,ctx,[a],[b,c])
+        self.assertEqual(set(h.city_tile_slots),{a.serial})
+        RainierView.present_city_tiles(h,ctx,[b])
+        self.assertEqual(writes,[(1,[1,0]),(1,[1,4]),(0,[3,2])])

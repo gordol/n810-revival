@@ -25,6 +25,13 @@ class Room:
     level: float|None = field(default=None,compare=False)
     category: str = field(default="",compare=False)
 
+    hours: str = field(default="",compare=False)
+    interior: tuple = field(default=(),compare=False)
+
+    @property
+    def vertical_access(self):
+        return any(k in ('steps','elevator') for k,_ in self.interior)
+
     @property
     def sales_floor(self):
         return self.form in ('corner','grocery') and self.depth>=7

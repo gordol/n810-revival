@@ -120,6 +120,11 @@ def dark(view,x,z):
     return any(f.dark(view.age,x,z) for f in active(view))
 
 
+def low_pressure(view,x,z):
+    # A fictional local booster loses pressure after a sustained interruption.
+    return any(view.age-f.started>=45 and f.dark(view.age,x,z) for f in active(view))
+
+
 def offline(view,x,z):
     # Dependent services share a fictional 512 m game district, even at
     # addresses whose own lights are still powered.

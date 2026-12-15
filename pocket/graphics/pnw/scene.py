@@ -1101,7 +1101,10 @@ class RainierView:
             elif block_power.nearby(self):label='Power relay'
             elif self.shop_counter():
                 shop=self.shop_counter()
-                if shop.form=='hospital':
+                from pnw.opening_hours import interruption
+                if interruption(self,shop):
+                    label='Drop off' if self.food_order and self.food_order[1:]==(shop.x,shop.z) else 'Closed'
+                elif shop.form=='hospital':
                     from pnw.emergency_room import action
                     label=action(self,shop)
                 else:
@@ -1591,6 +1594,16 @@ class RainierView:
                 from pnw.emergency_room import action
                 self.photo_hint=action(self,shop,True)
                 self.hint_until=self.age+4
+                self.pixel_dirty=True
+                return True
+            from pnw.opening_hours import interruption
+            notice=interruption(self,shop)
+            if notice:
+                if self.food_order and self.food_order[1:]==(shop.x,shop.z):
+                    self.notebook=CounterMenu(self,shop)
+                else:
+                    self.photo_hint=notice
+                    self.hint_until=self.age+5
                 self.pixel_dirty=True
                 return True
             lane=shop.register(self)
@@ -3749,9 +3762,10 @@ class RainierView:
             if upload(ctx.handle,*args)==0:return
         if groups:stand.expand_crowns()
 
-    def present_city_tiles(self,ctx,tiles):
+    def present_city_tiles(self,ctx,tiles,upcoming=()):
         wanted={tile.serial:tile for tile in tiles}
-        if wanted.keys()==self.city_tile_slots.keys():return
+        unchanged=wanted.keys()==self.city_tile_slots.keys()
+        if unchanged and (not upcoming or all(t.serial in self.city_tile_buffers for t in upcoming)):return
         # Keep a short return path in spare slots. Entries contain only the GPU
         # slot and byte size, so they do not pin Python meshes or collision data.
         buffers=self.city_tile_buffers
@@ -3785,6 +3799,19 @@ class RainierView:
             slot=next(available)
             updates.append((slot,tile.buffer_info()[0],len(tile)//7))
             retained[key]=(slot,len(tile)*tile.itemsize)
+        # Pre-stage one upcoming district per light frame. Never evict
+        # a visible tile or a fading predecessor to make space for it.
+        if upcoming and upload and len(updates)<=1:
+            allowance=min(spare_bytes,1024**2-sum(count*28 for _,_,count in updates))
+            slot=next(available,None)
+            if slot is not None:
+                for tile in upcoming:
+                    size=len(tile)*tile.itemsize
+                    if tile.serial in retained or not 0<size<=allowance:continue
+                    updates.append((slot,tile.buffer_info()[0],len(tile)//7))
+                    retained[tile.serial]=(slot,size)
+                    break
+        if unchanged and not updates:return
         removed={slot for slot,_ in buffers.values()}-{slot for slot,_ in retained.values()}
         updates.extend((slot,None,0) for slot in sorted(removed))
         visible={key:retained[key][0] for key in wanted}
@@ -3958,7 +3985,9 @@ class RainierView:
         book=isinstance(self.notebook,DiscoveryBook)
         if self.world is None or self.camera is None or (self.notebook and not paused and not book and not isinstance(self.notebook,(ReliefMap,market_visit.DistrictMap))):return ()
         field,origin,data,terrain_count,indices,spans,base_count,shadows=self.world
-        self.quality.frame(time.monotonic(),bool(self.road and abs(self.road.speed)>1.))
+        # Apply the moving frame budget in flight as well as on the road.
+        vehicle=self.road or self.glider
+        self.quality.frame(time.monotonic(),bool(vehicle and abs(getattr(vehicle,'speed',0.))>1.))
         detailed_lighting=self.lighting_quality=="High" or (self.lighting_quality=="Auto" and self.quality.high)
         high=self.quality.high and not self.regional
         x,z,yaw,pitch=self.camera
@@ -4253,14 +4282,15 @@ class RainierView:
             boxes=None
             if home and mission and mission.name=='Moving day' and mission.house.entry==home:
                 boxes=mission.house.boxes(mission)
-            if changed or stand is not None or magnified or distant or self.optic_tiles_visible or boxes is not self.porch_boxes:
+            upcoming=self.neighborhood.upcoming_tiles() if mover and not deep and stand is None else ()
+            if changed or stand is not None or magnified or distant or self.optic_tiles_visible or boxes is not self.porch_boxes or upcoming:
                 self.porch_boxes=boxes
                 if self.edit_tile or boxes:
                     from pnw.regional_scenery import flight_cache_limits
                     capacity=flight_cache_limits().gpu_slots if hasattr(ctx.lib,'pocket_scene_city_tiles_sized') else 98
                     extras=tuple(tile for tile in (self.edit_tile,boxes) if tile)
                     tiles=(*tiles[:capacity-len(extras)],*extras)
-                self.present_city_tiles(ctx,tiles)
+                self.present_city_tiles(ctx,tiles,upcoming)
             self.optic_tiles_visible=bool(magnified or distant)
             parking_cell=(math.floor(x/64),math.floor(z/64))
             if not deep and (stand is not None or parking_cell!=self.parking_cell):
@@ -4590,17 +4620,19 @@ class RainierView:
                 room=self.neighborhood.room
                 worker=neighbors.actor(self,pedestrian_ground,room) if local_walk else None
                 bay=room.service_bay
-                if bay:
+                from pnw.opening_hours import open_now
+                trading=open_now(self,room)
+                if trading and bay:
                     from pnw.repair_bay import actors as service_bay
                     reserved.extend(service_bay(room,self.age,pedestrian_ground,worker or room.walker(self.age,pedestrian_ground),7<=neighbors.hour(self)<19))
                 elif room.form=='hospital':
                     from pnw.emergency_room import actors
                     reserved.extend(actors(self,room,pedestrian_ground,worker))
-                elif room.sales_floor:
+                elif trading and room.sales_floor:
                     from pnw.shop_floor import employees
                     reserved.extend(employees(room,neighbors.hour(self),pedestrian_ground,worker,room.kiosks_online(self)))
-                else:reserved.append(worker or room.walker(self.age,pedestrian_ground))
-                if local_walk and not bay and room.form!='hospital':
+                elif trading:reserved.append(worker or room.walker(self.age,pedestrian_ground))
+                if trading and local_walk and not bay and room.form!='hospital':
                     from pnw.shop_floor import visits
                     clock=self.age-street.delays.get(room,0.)
                     shoppers=visits(self,room,clock,pedestrian_ground) if room.sales_floor else (room.customer(clock,pedestrian_ground),)

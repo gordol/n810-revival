@@ -1070,6 +1070,24 @@ static void river_bounds_build(struct river_bounds **output,const float *vertice
  }
 }
 
+/* Merge block bounds instead of rereading every vertex on the render thread.
+ * Glass is a separate tail outside the opaque draw batches. */
+static struct river_bounds river_mesh_bounds(const struct river_bounds *blocks,const float *mesh,unsigned count,unsigned panes){
+ if(!count || !blocks)return river_vertex_bounds(mesh,count+panes);
+ struct river_bounds box=blocks[0];
+ unsigned n=(count+RIVER_BATCH-1)/RIVER_BATCH;
+ for(unsigned i=1;i<n+(panes!=0);i++){
+  struct river_bounds part=i<n?blocks[i]:river_vertex_bounds(mesh+7*count,panes);
+  for(int a=0;a<3;a++){
+   float lo=fminf(box.center[a]-box.extent[a],part.center[a]-part.extent[a]);
+   float hi=fmaxf(box.center[a]+box.extent[a],part.center[a]+part.extent[a]);
+   box.center[a]=(hi+lo)*.5f;
+   box.extent[a]=fmaxf(hi-box.center[a],box.center[a]-lo);
+  }
+ }
+ return box;
+}
+
 struct river_frustum {float normal[6][3],offset[6];};
 static struct river_frustum river_frustum_build(float x,float y,float z,float yaw,float pitch,
                                                 float cb,float sb,float tx,float ty,float bottom,float far_clip){
@@ -1448,7 +1466,7 @@ int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,con
   tile->fade=0;tile->panes=0;
   while(count && mesh[(count-1)*7+6]==.298f){count-=3;tile->panes+=3;}
   river_bounds_build(&tile->bounds,mesh,count);
-  tile->extent=river_vertex_bounds(mesh,count+tile->panes);tile->count=count;
+  tile->extent=river_mesh_bounds(tile->bounds,mesh,count,tile->panes);tile->count=count;
  }
  s->city_draw_count=0;
  Uint32 now=SDL_GetTicks();
@@ -1679,13 +1697,13 @@ int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsi
  glBindBuffer(GL_ARRAY_BUFFER,s->flight_mesh[slot]);
  glBufferData(GL_ARRAY_BUFFER,count*7*sizeof(float),mesh,GL_STATIC_DRAW);
  glBindBuffer(GL_ARRAY_BUFFER,(GLuint)previous);
- s->flight_bounds[slot]=river_vertex_bounds(mesh,count);
  s->flight_columns[slot]=columns;
  s->flight_rows[slot]=rows;
  s->flight_count[slot]=(GLsizei)count;
  struct flight_grid_cut *cut=&s->flight_cuts[slot];
  if(columns){free(cut->blocks);cut->blocks=NULL;}
  else river_bounds_build(&cut->blocks,mesh,count);
+ s->flight_bounds[slot]=river_mesh_bounds(cut->blocks,mesh,count,0);
  cut->dirty=1;
  for(unsigned i=0;i<columns;i++)cut->x[i]=mesh[7*i];
  for(unsigned j=0;j<rows;j++)cut->z[j]=mesh[7*j*columns+2];
@@ -1777,8 +1795,8 @@ int pocket_scene_roadbed(void *ptr,const float *mesh,unsigned count,float x,floa
  glBindBuffer(GL_ARRAY_BUFFER,(GLuint)previous);
  if(bytes!=(GLint)(count*7*sizeof(float)))return SDL_SetError("Insufficient graphics memory for baked roadbed");
  s->roadbed_count=count;s->roadbed_area[0]=x;s->roadbed_area[1]=z;s->roadbed_area[2]=half;
- s->roadbed_bounds=river_vertex_bounds(mesh,count);
  river_bounds_build(&s->roadbed_blocks,mesh,count);
+ s->roadbed_bounds=river_mesh_bounds(s->roadbed_blocks,mesh,count,0);
  return 0;
 }
 static void river_draw_roadbed(struct gpu_scene *s,const struct river_frustum *view,GLint uniform,int pass){

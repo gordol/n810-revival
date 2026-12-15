@@ -3,6 +3,7 @@ import math
 from pnw.hiking import HikeMenu
 from pnw.domestic import LifeMenu,SHOPS
 from pnw.river_overlay import hit
+from pnw.opening_hours import interruption
 
 MENUS={'cafe':(('Coffee',3),('Pastry',4)), 'restaurant':(('Lunch special',12),('Seattle dog',6),('Soup and bread',7)),
        'bakery':(('Fresh bread',5),('Pastry',4)), 'bar':(('Fish and chips',12),('Rainier',5),('Ginger beer',4)),
@@ -60,7 +61,7 @@ class CounterMenu(HikeMenu):
         street=getattr(view,'street',None)
         # One job per distance band. Keep the closest short job and rotate
         # among nearby doors as the player completes deliveries.
-        options=[(math.hypot(d.x-room.x,d.z-room.z),d) for d in view.neighborhood.doors]
+        options=[(math.hypot(d.x-room.x,d.z-room.z),d) for d in view.neighborhood.doors if not interruption(view,d)]
         for low,high,pay in ((18,100,8),(100,220,13),(220,400,20)):
             band=[(dist,d) for dist,d in options if low<dist<=high]
             if not cargo or not band:continue
@@ -74,6 +75,8 @@ class CounterMenu(HikeMenu):
     def lines(self,width):
         v=self.view
         if self.board:return self.board.rows()
+        if interruption(v,self.room) and v.food_order and v.food_order[1:]==(self.room.x,self.room.z):
+            return (self.room.name,'Leave order','Back')
         rows=[f'{self.room.name} · ${v.wallet}',*self.items]
         if self.worker:
             from pnw.residents import resident
@@ -122,6 +125,7 @@ class CounterMenu(HikeMenu):
         if self.board:note=self.board.note()
         elif target:
             note='Order for '+target[0]
+        elif getattr(self.room,'hours',''):note=self.room.hours
         elif self.offer:note=f'Paid work   Deliver {self.cargo}'
         else:note='Menu'
         ink.label(left+1,top+2.1,note[:panel-2],0xFFD15A)
@@ -225,7 +229,7 @@ class CounterMenu(HikeMenu):
         elif label=='Cancel delivery' and v.food_order:
             v.food_order=None
             message='Delivery cancelled'
-        elif label=='Hand over order' and v.food_order:
+        elif label in ('Hand over order','Leave order') and v.food_order:
             v.wallet+=v.delivery_pay;v.food_order=None
             if getattr(v,'street',None):v.street.delivered(self.room)
             message=f'Delivered · earned ${v.delivery_pay} · balance ${v.wallet}'

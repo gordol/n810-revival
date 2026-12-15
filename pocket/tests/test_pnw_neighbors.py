@@ -80,6 +80,18 @@ class NeighborTests(unittest.TestCase):
             self.assertEqual(self.hood.room,door)
             self.assertTrue(door.contains(*door.point(0,2)))
 
+    def test_closed_counter_still_accepts_an_existing_delivery(self):
+        v=self.v
+        room=replace(self.hood.doors[0],hours='Mo-Fr 08:00-16:00')
+        v.time_mode=2
+        v.food_order=(room.name,room.x,room.z)
+        v.delivery_pay=12
+        menu=CounterMenu(v,room)
+        self.assertEqual(menu.lines(80)[1:],('Leave order','Back'))
+        self.assertFalse(menu.activate_row(1))
+        self.assertEqual(v.wallet,92)
+        self.assertIsNone(v.food_order)
+
     def test_lunch_run_and_evening_recognition(self):
         v,h=self.v,self.h
         self.place(0,self.e.end+.5)

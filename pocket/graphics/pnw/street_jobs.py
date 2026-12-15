@@ -19,9 +19,10 @@ def offers(view):
     here=view.camera[:2]
     district=view.neighborhood
     choices={}
+    from pnw.opening_hours import interruption
     doors=list(getattr(district,'doors',()))+list(getattr(district,'counters',()))
     # Use the exact entrance since two branches can share a name.
-    stops=sorted((math.dist(here,(d.x,d.z)),d.name,d.x,d.z) for d in doors)
+    stops=sorted((math.dist(here,(d.x,d.z)),d.name,d.x,d.z) for d in doors if not interruption(view,d))
     for radius,pay in ((150,1500),(350,3000)):
         stop=next((row for row in stops if radius<=row[0]<radius+200),None)
         if stop:choices[f'Express {stop[0]:.0f} m   +${pay}']=stop[1:],pay

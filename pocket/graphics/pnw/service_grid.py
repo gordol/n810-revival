@@ -52,6 +52,13 @@ class Circuit:
         self.buildings=0
         edges=sorted(set(tuple(sorted(edge)) for edge in getattr(hood,'wires',())))
         self.cut=section(edges,source)
+        self.inferred=False
+        surveyed=set(edges)
+        if not self.cut:
+            links=sorted(set(getattr(hood,'service_links',())))
+            self.cut=section(links,source)
+            self.inferred=bool(self.cut)
+            if self.inferred:edges.extend(links)
         mask=bytearray(SIZE*SIZE)
         # Capture fitted venues with the grid. A streamed-out room must not
         # lose its generator or reconnect the district's fictional services.
@@ -87,6 +94,8 @@ class Circuit:
         def served(x,z):
             near=index.get((x//64,z//64))
             if not near or not self.cut:return False
+            if self.inferred and any(e in surveyed and distance((x,z),e)<=DROP for e in near):
+                return False
             edge=min(near,key=lambda e:distance((x,z),e))
             return edge in self.cut and distance((x,z),edge)<=DROP
         x,z=source

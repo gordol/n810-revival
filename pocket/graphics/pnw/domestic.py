@@ -210,6 +210,10 @@ def kitchen_check(v,site,index):
     if (site!=CAMP and site.kind=='camp' and index not in (4,6) and not
             (site.key&world_edits.HEARTH or h.count('Camp stove') or v.career.open_mode or v.career.circle.guest==ROWAN)):
         return 'Light the fire or bring a camp stove'
+    if site!=CAMP and site.kind!='camp' and index not in (4,6) and getattr(v,'camera',None):
+        from pnw import block_power
+        if block_power.low_pressure(v,*v.camera[:2]):return 'Water pressure low · choose a cold meal'
+        if block_power.dark(v,*v.camera[:2]):return 'Power out · choose a cold meal'
     return h.missing(index)
 
 

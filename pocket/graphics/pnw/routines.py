@@ -50,21 +50,27 @@ def links(v):
             d=doors[job[0]]
             if math.hypot(d.x-e.x,d.z-e.z)>180:continue
             path=sidewalk(hood.foot_routes,e.point(0,-2),d.point(0,-1))
-            if path:paths[who]=path
+            if path:paths[who]=(*path,d)
     hood.commutes=hood.entries,hood.foot_routes,memory,paths
     return paths
 
 
-def transit(v):
+def transit(v,with_direction=False):
     if v.time_mode!=3 or not v.neighborhood or not v.street.memory.locals:return
     hour=neighbors.hour(v)
-    if not (4<=hour<8 or 16<=hour<22):return
-    for who,(line,ends,a,b) in links(v).items():
+    from pnw.opening_hours import shifts
+    for who,(line,ends,a,b,room) in links(v).items():
         speed=1.25+int(who[1],16)*.015
         distance=abs(a-b)
-        elapsed=(hour-16-int(who[0],16)%3)*30
-        if hour<8:elapsed=distance/speed-(8-hour)*30
-        else:a,b=b,a
+        schedule=shifts(v,who,room)
+        if not schedule or any(start<=hour<end for start,end in schedule):continue
+        arrival=min((start-hour for start,end in schedule if hour<start),default=24)
+        departure=min((hour-end for start,end in schedule if hour>=end),default=24)
+        inbound=arrival<departure
+        if inbound:elapsed=distance/speed-arrival*30
+        else:
+            elapsed=departure*30
+            a,b=b,a
         if 0<=elapsed<distance/speed:
             direction=1 if b>a else -1
             at=a+direction*elapsed*speed
@@ -72,16 +78,17 @@ def transit(v):
             x,z=line[i]
             dx,dz=line[i+1][0]-x,line[i+1][1]-z
             t=(at-ends[i])/max(.001,ends[i+1]-ends[i])
-            yield who,(x+t*dx,z+t*dz,math.degrees(math.atan2(dx*direction,dz*direction)),
+            row=who,(x+t*dx,z+t*dz,math.degrees(math.atan2(dx*direction,dz*direction)),
                        elapsed*speed*12/1.35%12)
+            yield (*row,inbound) if with_direction else row
 
 
 def walkers(v,ground):
     x,z=v.camera[:2]
-    for who,(a,b,yaw,phase) in transit(v):
+    for who,(a,b,yaw,phase),inbound in transit(v,True):
         if math.hypot(a-x,b-z)>90:continue
         key=neighbors.actor_key(who)
-        v.street.activity[key]=('work' if neighbors.hour(v)<8 else 'home',0,who)
+        v.street.activity[key]=('work' if inbound else 'home',0,who)
         yield 0,a,ground(a,b),b,yaw,phase,key
 
 

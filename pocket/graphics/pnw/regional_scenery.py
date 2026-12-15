@@ -184,14 +184,16 @@ def shell_cost(kind,row):
     if tags.get('use')=='roof':return 120+12*n
     if (len(row)<5 or row[4]) and (kind=='house' or tags.get('home')):
         return n*(51 if tags.get('roof') in ('hipped','pyramidal','half-hipped','round','gambrel') else 27)
-    if len(row)>4 and row[4] and tags.get('roof') in PITCHED:
+    if len(row)>4 and row[4] and not tags.get('parts') and tags.get('roof') in PITCHED:
         return n*(51 if tags['roof'] in ('hipped','pyramidal','half-hipped','round','gambrel') else 27)
     if tags.get('clearance'):return 12*n-12
+    if tags.get('parts'):
+        return 9*n-6+sum(cost for _,cost in upper_volumes(tags['parts'],row[0]))
     return 9*n-6
 
 
 @lru_cache(maxsize=128)
-def flight_silhouettes(path,revision,tx,tz,near=False):
+def silhouette_sets(path,revision,tx,tz):
     """Select a repeatable set of low-detail features for each 512 m cell."""
     from contextlib import closing
     buildings=[]
@@ -254,23 +256,29 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
     # Always keep the same base selection through horizon, road and flight
     # transitions. Local detail fills gaps after these shells have a slot.
     selected=landmarks[:1]+distributed+landmarks[1:]
-    if near:
-        included.update(rowid for rowid,_,_ in landmarks)
-        remaining=NEAR_BUILDING_VERTICES
-        # Fill the streets nearest the viewer with inexpensive real shells.
-        # Favor usable buildings over tiny structures such as garden sheds.
-        for _,rowid,kind,row in sorted(buildings,key=shell_priority):
-            if rowid in included:continue
-            cost=shell_cost(kind,row)
-            if cost<=remaining:
-                selected.append((rowid,kind,row))
-                remaining-=cost
-                if remaining<21:break
+    # One read and decompression for all three rings. Cache the selected
+    # rows only, never the full district's detailed outlines.
+    base=tuple(selected)
+    included.update(rowid for rowid,_,_ in landmarks)
+    remaining=NEAR_BUILDING_VERTICES
+    # Fill the streets nearest the viewer with inexpensive real shells.
+    # Favor usable buildings over tiny structures such as garden sheds.
+    for _,rowid,kind,row in sorted(buildings,key=shell_priority):
+        if rowid in included:continue
+        cost=shell_cost(kind,row)
+        if cost<=remaining:
+            selected.append((rowid,kind,row))
+            remaining-=cost
+            if remaining<21:break
     count=min(16,len(trees))
     for i in range(count):
         rowid,blob=trees[i*len(trees)//count]
         selected.append((rowid,'tree',json.loads(zlib.decompress(blob))))
-    return tuple(selected)
+    return base+tuple(row for row in selected if row[1]=='tree'),tuple(selected)
+
+
+def flight_silhouettes(path,revision,tx,tz,near=False):
+    return silhouette_sets(path,revision,tx,tz)[int(near)]
 
 
 @lru_cache(maxsize=2)
@@ -315,6 +323,62 @@ def overhead_shell(points,ground,face,height,clearance,roof):
             face([(u,floor,v) for u,v in reversed(tri)],(.31,.33,.34),0.)
 
 
+def upper_volumes(parts,height):
+    # Charge the same bounded set against both skyline and street budgets.
+    remaining=960
+    for part in sorted(parts,key=lambda p:-(p[0] or height)):
+        peak,start,ring,tags,_=part
+        cost=(51 if tags.get('roof') in PITCHED else 9)*len(ring)
+        if cost<=remaining and (peak or height)>start:
+            yield part,cost
+            remaining-=cost
+
+
+def stepped_shell(tags,h,cx,cz,ground,face,kind):
+    """A continuous street frontage with surveyed wings above a common podium."""
+    parts=tags.get('parts')
+    if not parts:return h,tags
+    x,z=cx/10,cz/10
+    datum=ground(x,z)
+    seed=building_styles.feature_seed(tags,cx*73+cz*19)
+    volumes=[p for p,_ in upper_volumes(parts,h)]
+    if not volumes:return h,tags
+    # Preserve the doorway and room ceiling even for a low attached canopy.
+    podium=min(h,max(3.6,min((p[1] or p[0] or h) for p in volumes)))
+    if podium==h and len(volumes)>1:podium=min(h,3.6)
+    base=dict(tags)
+    for peak,start,ring,details,_ in volumes:
+        if not start and (peak or h)<=podium:
+            base.update(details)
+            break
+    if podium>=h:return h,base
+    base.update(roof='flat',levels=max(1,round(podium/3.4)))
+    for peak,start,ring,details,source in volumes:
+        peak=peak or h
+        start=max(start,podium)
+        if peak<=start:continue
+        points=[((cx+a)/10,(cz+b)/10) for a,b in ring]
+        triangles=roof_faces(points)
+        surface={**tags,**details}
+        if source:surface["osm"]=source
+        style=building_styles.facade(surface,x,z,peak,kind)
+        tone=building_styles.finish(surface,style,x,z,peak,seed)
+        color=building_styles.commercial_roof(surface,seed)
+        top=datum+peak
+        floor=datum+start
+        form=mapped_roof(points,surface,top,peak-start,True)
+        if form:
+            top=form.eave
+            roof_cap(form,points,triangles,face,tone,color,ROOF_MATERIAL)
+        else:
+            for tri in triangles:face([(u,top,v) for u,v in tri],color,ROOF_MATERIAL)
+        for a,b in zip(points,points[1:]+points[:1]):
+            mat=building_styles.wall_material(surface,style,peak,a,b,seed)
+            building_styles.wall_face((a[0],floor,a[1]),(b[0],floor,b[1]),
+                (a[0],top,a[1]),(b[0],top,b[1]),tone,mat,(),face,floor,floors(details))
+    return podium,base
+
+
 def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True,approaches=None,*,distant=False):
     from pnw.building_exteriors import warehouse
     tags=tags or {}
@@ -335,13 +399,14 @@ def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True,appro
     if tags.get('use') in ('industrial','warehouse'):
         warehouse(ring,triangles,ground,face,h,form_seed,tags,False)
         return
+    if solid_roof:h,tags=stepped_shell(tags,h,cx,cz,ground,face,kind)
     top=ground(cx/10,cz/10)+h
     form=mapped_roof(ring,tags,top,h,solid_roof)
     if form:top=form.eave
     style=building_styles.facade(tags,cx/10,cz/10,h,kind)
     tone=building_styles.finish(tags,style,cx/10,cz/10,h,style_seed)
     building_styles.sunshades(ring,cx/10,cz/10,top,h,face,tags)
-    if solid_roof and not form:building_styles.skyline(ring,top,h,form_seed,face)
+    if solid_roof and not form and not tags.get("parts"):building_styles.skyline(ring,top,h,form_seed,face)
     grade=building_styles.facade_grade(ring,ground)
     levels=floors(tags)
     roof_color=building_styles.commercial_roof(tags,style_seed)
@@ -555,6 +620,25 @@ class Footprint(list):
     __slots__=('source',)
 
 
+@lru_cache(maxsize=16)
+def district_features(path,revision,tx,tz):
+    # A three-by-three street view shares six cells with the next one.
+    # Cache source rows only. Elevations and occupancy still belong to the
+    # current snapshot. Do not retain a worker's SQLite connection.
+    from contextlib import closing
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+        rows=db.execute("""SELECT rowid,model,data FROM features WHERE tx=? AND tz=?
+            AND model IN ('tree','building','garage','house','signal','garden','street_lamp','farm_site')
+            ORDER BY rowid""",(tx,tz))
+        def decode(kind,blob):
+            row=json.loads(zlib.decompress(blob))
+            if kind in ('building','garage','house'):
+                # Immutable point tuples are untracked after a young collection.
+                row[1]=tuple(map(tuple,row[1]))
+            return row
+        return tuple((rowid,kind,decode(kind,blob)) for rowid,kind,blob in rows)
+
+
 @lru_cache(maxsize=64)
 def building_outlines(path,revision,tx,tz):
     from contextlib import closing
@@ -710,6 +794,7 @@ class Neighborhood:
         self.loaded_key=None
         self.render_tiles=[]
         self.optic_tiles=OrderedDict()
+        self.optic_previous={}
         self.optic_job=None
         self.optic_view=None
         self.optic_revision=self.scenery_path.stat().st_mtime_ns
@@ -717,6 +802,7 @@ class Neighborhood:
         self.escapes=[]
         self.utility_sites=[]
         self.wires=[]
+        self.service_links=[]
         self.premises=[]
         self.solar_lamps=set()
         self.entries=[]
@@ -763,6 +849,8 @@ class Neighborhood:
             detail=getattr(ground,'cell_detail',None)
             self.optic_keys=[(tx,tz,detail(tx,tz,768)[1] if detail else ground) for tx,tz in cells]
             self.optic_view=cells,ground
+            # Only consult prior revisions when the view changes.
+            self.optic_previous={k[:2]:tile for k,tile in self.optic_tiles.items() if k[:2] in cells}
         if self.optic_job and self.optic_job.done():
             self.optic_tiles[self.optic_key]=self.optic_job.result()
             self.optic_job=None
@@ -774,7 +862,14 @@ class Neighborhood:
                 tile=self.optic_tiles[key]
                 self.optic_tiles.move_to_end(key)
                 if tile:tiles.append(tile)
-            elif self.optic_job is None and not (self.pending and not self.pending.done()):
+            else:
+                # Keep the last silhouette for the same district until a
+                # changed elevation survey can replace it in one handoff.
+                old=self.optic_previous.get((tx,tz))
+                if old:tiles.append(old)
+                if self.optic_job is not None:continue
+                # One short task can queue behind the active street build.
+                # A continuous run of prefetches must not starve the skyline.
                 if self.loader is None:self.loader=ThreadPoolExecutor(max_workers=1)
                 self.optic_key=key
                 self.optic_job=self.loader.submit(sightline_tile,path,revision,tx,tz,ground)
@@ -801,7 +896,7 @@ class Neighborhood:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
                 walls.include(tile.obstacles)
             if not airborne:staging.render_tiles=mesh.split_buildings(tile_meshes)
-            state={k:getattr(staging,k) for k in ('loaded_key','cell','walk_focus','escapes','doors','entries','home','counters','room','places','signals','lamps','utility_sites','wires','premises','solar_lamps','parking','wildlife','foot_routes','render_tiles')}
+            state={k:getattr(staging,k) for k in ('loaded_key','cell','walk_focus','escapes','doors','entries','home','counters','room','places','signals','lamps','utility_sites','wires','service_links','premises','solar_lamps','parking','wildlife','foot_routes','render_tiles')}
             state.update(flight_radius=flight_radius,flight_detail=staging.flight_detail,walking_detail=staging.walking_detail)
             return mesh,walls,state
         finally:staging.close()
@@ -843,6 +938,16 @@ class Neighborhood:
         self.pending=self.loader.submit(self.prepare_drive,x,z,ground,field,bridges,
                                         obsolete=self.obsolete,walk=(self.scenery_path,cell,room))
         return None,None
+
+    def upcoming_tiles(self):
+        # Only completed snapshots. Never wait for the worker in present().
+        if self.pending and self.pending.done() and not self.pending.cancelled():
+            result=self.pending.result()
+            if result:return result[2].get('render_tiles',())
+        if self.air_snapshots:
+            key=next(reversed(self.air_snapshots))
+            if key!=self.loaded_key:return self.air_snapshots[key][2]['render_tiles']
+        return ()
 
     def drive(self,x,z,heading,speed,ground,field,bridges,airborne=False):
         from concurrent.futures import ThreadPoolExecutor
@@ -983,6 +1088,7 @@ class Neighborhood:
         self.room=None
         self.utility_sites=[]
         self.wires=[]
+        self.service_links=[]
         self.premises=[]
         self.solar_lamps=set()
         self.entries=[]
@@ -1105,6 +1211,7 @@ class Neighborhood:
         self.escapes=[]
         self.utility_sites=[]
         self.wires=[]
+        self.service_links=[]
         self.premises=[]
         self.solar_lamps=set()
         self.entries=[]
@@ -1172,6 +1279,11 @@ class Neighborhood:
         utility_limit=len(mesh)//7+(1200 if flight_local is not None else 10000)
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
+            if not airborne and (tx,tz) in nearby:
+                for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='service_links'",(tx,tz)):
+                    for (a,b),(u,v) in json.loads(zlib.decompress(blob)):
+                        if abs(a+u-x*20)<7600 and abs(b+v-z*20)<7600:
+                            self.service_links.append(((a/10,b/10),(u/10,v/10)))
             for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='utilities'",(tx,tz)):
                 for row in json.loads(zlib.decompress(blob)):
                     if not airborne and row[0]=='wire' and math.hypot((row[1]+row[4])/2-x,(row[2]+row[5])/2-z)<520:
@@ -1376,7 +1488,7 @@ class Neighborhood:
                     self.places.append((px/10,pz/10,display))
                 brand=tags[2] if len(tags)>2 else ''
                 if len(tags)>3:brand=town.recipes().get(tags[3],{}).get('brand',brand)
-                frontages.add(px/10,pz/10,name,category,tags[1] if len(tags)>1 else '',brand)
+                frontages.add(px/10,pz/10,name,category,tags[1] if len(tags)>1 else '',brand,tags[4] if len(tags)>4 else '')
                 if local and category in ('amenity=fuel','highway=services','shop=farm'):
                     roadside_sites.add((px/10,pz/10,name,category,brand))
         from pnw import town
@@ -1424,8 +1536,8 @@ class Neighborhood:
         village = math.dist((x,z), front_street.GAZEBO) < 650.
         def features():
             for tx,tz in nearby:
-                for rowid,kind,blob in self.db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('tree','building','garage','house','signal','garden','street_lamp','farm_site') ORDER BY rowid",(tx,tz)):
-                    yield tx,tz,rowid,kind,json.loads(zlib.decompress(blob))
+                for rowid,kind,row in district_features(path,revision,tx,tz):
+                    yield tx,tz,rowid,kind,row
         rows=features()
         if on_foot:
             def distance(feature):
@@ -1572,7 +1684,7 @@ class Neighborhood:
                 # have their own ceiling and fit against the outer wall.
                 doors=[] if not airborne and not authored and height>3.4 else None
                 retail=frontages.draw(points,ground,face,storefront_vertices<18000 and math.hypot(px-x,pz-z)<250,
-                               doors,room,airborne,metadata[0].get("workplace",metadata[0].get("use")) if metadata else None,height)
+                               doors,room,airborne,metadata[0].get("workplace",metadata[0].get("use")) if metadata else None,height,metadata[0].get("indoor",()) if metadata else (),(px,pz))
                 self.lamps.extend(frontages.lamps)
                 frontages.lamps.clear()
                 # Only the occupied building pays for shelf stock and staff fixtures.
@@ -1613,12 +1725,12 @@ class Neighborhood:
                     self.home=plan
                 continue
             from pnw.building_exteriors import warehouse
-            tags=metadata[0] if metadata else {}
             depot=doors[0] if doors and doors[0].kind in ('warehouse','factory') else None
             if tags.get('use') in ('industrial','warehouse') and (not doors or depot):
                 warehouse(points,roof_faces(points) if roof else (),ground,face,height,form_seed,tags,
                           not airborne and math.hypot(px-x,pz-z)<400,depot=depot,opened=bool(depot and self.room==depot))
                 continue
+            if roof:height,tags=stepped_shell(tags,height,cx,cz,ground,face,kind)
             # Older packs use a two-storey default for every unknown roof.
             if retail and tags.get('use')=='retail' and height==7.5 and not tags.get('survey_height') and max(r-l,t-b)<35:
                 height=4.45
@@ -1656,7 +1768,7 @@ class Neighborhood:
                 front_street.shopfront(points,top,height,form_seed,face,tags)
             tone=building_styles.finish(tags,style,cx/10,cz/10,height,style_seed)
             if vertex_count()<220000:building_styles.sunshades(points,px,pz,top,height,face,tags)
-            if roof and not form and vertex_count()<220000:
+            if roof and not form and not tags.get("parts") and vertex_count()<220000:
                 building_styles.skyline(points,top,height,form_seed,face)
             grade=building_styles.facade_grade(points,ground)
             levels=floors(tags)
@@ -1689,7 +1801,7 @@ class Neighborhood:
                         sill=3.28 if i==1 else -1.
                         low=(u[0],ground(*u)+sill,u[1]);end=(v[0],ground(*v)+sill,v[1])
                         upper=top
-                        if i==1 and top-max(low[1],end[1])>=12 and not form and not alpine:
+                        if i==1 and top-max(low[1],end[1])>=(7.2 if self.room.vertical_access else 12) and not form and not alpine:
                             # Use the same verified room outline. Cut a real aperture
                             # in the active frontage so the window sees the live city.
                             from dataclasses import replace

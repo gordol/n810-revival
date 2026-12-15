@@ -30,8 +30,12 @@ def hour(v):
     return (12.,17.5,2.,(12.+v.age/30.)%24.)[v.time_mode]
 
 
-def shift(v,who):
-    return 8<=hour(v)<16+int(who[0],16)%3
+def shift(v,who,room=None):
+    from pnw.opening_hours import shifts
+    if room is None:
+        job=v.street.memory.locals[who][0]
+        room=next((d for d in getattr(v.neighborhood,'doors',()) if business(d)==job),None)
+    return any(a<=hour(v)<b for a,b in shifts(v,who,room))
 
 
 def keep_customer(v):
@@ -86,7 +90,7 @@ def staff(v,room):
     if not getattr(getattr(v,'street',None),'memory',None) or not v.street.memory.locals:return
     key=business(room)
     return next((who for who,row in v.street.memory.locals.items()
-                 if row[0]==key and shift(v,who)),None)
+                 if row[0]==key and shift(v,who,room)),None)
 
 
 def actor_key(who):

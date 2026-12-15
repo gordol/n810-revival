@@ -99,6 +99,8 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
         municipal_curbs=cached_inventory()
     db=sqlite3.connect(target)
     db.execute('CREATE TABLE features (tx INTEGER,tz INTEGER,model TEXT,data BLOB)')
+    from bake_details import Details
+    details_index=Details()
     housing=ResidentialAreas(db)
     db.execute('CREATE TEMP TABLE postal(i,j,x,z,num,street)')
     workplaces={use:AreaMask() for use in ('retail','industrial','commercial')}
@@ -138,6 +140,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                         and props.get('access','yes') in ('yes','customers','permissive') and str(props.get('level',0))=='0'):
                     x,z=project(*coords[:2])
                     store(x,z,'entrance',[x,z])
+                details_index.observe(props,kind,coords,project,source_id)
                 parking.observe(props,kind,coords,project)
                 name=props.get('name') or (props.get('names') or {}).get('primary','')
                 if kind in ('Polygon','MultiPolygon'):
@@ -167,6 +170,10 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                 if kind=='LineString':
                     points=[project(*p[:2]) for p in coords]
                     if props.get('highway') in ('residential','living_street'):housing.street(points)
+                    if (props.get('highway') in ('residential','living_street','primary','secondary','tertiary','unclassified','service')
+                            and props.get('service') not in ('driveway','parking_aisle') and not (props.get('bridge') or props.get('tunnel'))):
+                        details_index.street(points)
+                        if details_index.spans>=50000:details_index.flush(store)
                     if props.get('waterway') and props.get('tunnel')=='culvert':
                         for (a,b),(c,d) in zip(points,points[1:]):
                             # A road midpoint can be 24 m past a tile edge.
@@ -213,6 +220,8 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                             cuisine=props.get('cuisine','')
                             brand=props.get('brand','')
                             info=[cuisine,brand,source_id] if source_id else [cuisine,brand] if brand else [cuisine] if cuisine else []
+                            if props.get('opening_hours'):
+                                info=[cuisine,brand,source_id or '',str(props['opening_hours'])[:256]]
                             store(x,z,'place',[x,z,label,category]+info)
                 if kind=='Point':
                     if props.get('highway')=='traffic_signals':model='signal'
@@ -227,7 +236,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                     details=([props.get('leaf_type',''),props.get('leaf_cycle','')] if model=='tree'
                              else [props.get('traffic_signals','')])
                     store(x,z,model,[x,z,name,*details])
-                elif kind in ('MultiPolygon','Polygon') and (layer=='building' or 'building' in props or props.get('subtype')=='building' or 'num_floors' in props or props.get('parking')=='multi-storey'):
+                elif kind in ('MultiPolygon','Polygon') and props.get('building:part') in (None,'no') and (layer=='building' or 'building' in props or props.get('subtype')=='building' or 'num_floors' in props or props.get('parking')=='multi-storey'):
                     for polygon in coords if kind=='MultiPolygon' else [coords]:
                         ring=[project(*p[:2]) for p in polygon[0][:-1]]
                         if len(ring)<3:continue
@@ -292,6 +301,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
     housing.finish(db,workplaces)
     classify_workplaces(db,workplaces)
     attach_numbers(db)
+    details_index.finish(db,store)
     db.execute('CREATE INDEX tiles ON features(tx,tz)')
     db.commit();db.close()
     return counts
