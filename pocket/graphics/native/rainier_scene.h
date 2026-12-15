@@ -12,7 +12,7 @@ void pocket_scene_room_lights(void *ptr,const float *frame,const float *blocks,u
 /* One byte per 2 m cell, shared with service_grid.Circuit. Upload once per fault. */
 void pocket_scene_circuit(void *ptr,const unsigned char *cells,size_t bytes){
  struct gpu_scene *s=ptr;
- if(!s || !cells || bytes!=256*256)return;
+ if(!s || !cells || !bytes || bytes%(256*256) || bytes>8*256*256)return;
  glPushAttrib(GL_TEXTURE_BIT);glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
  glActiveTexture(GL_TEXTURE8);
  if(!s->circuit)glGenTextures(1,&s->circuit);
@@ -20,15 +20,16 @@ void pocket_scene_circuit(void *ptr,const unsigned char *cells,size_t bytes){
  glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
  glPixelStorei(GL_UNPACK_ROW_LENGTH,0);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
  glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
- glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE8,256,256,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,cells);
+ glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE8,256,(GLsizei)(bytes/256),0,GL_LUMINANCE,GL_UNSIGNED_BYTE,cells);
  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
  glPopClientAttrib();glPopAttrib();
 }
-void pocket_scene_outage(void *ptr,float x,float z,float active){
+void pocket_scene_faults(void *ptr,const float *offsets,unsigned count){
  struct gpu_scene *s=ptr;
  if(!s)return;
- s->outage[0]=x;s->outage[1]=z;s->outage[2]=active;
+ s->fault_count=offsets && count<=8?count:0;
+ if(s->fault_count)memcpy(s->faults,offsets,s->fault_count*sizeof(s->faults[0]));
 }
 void pocket_scene_street_lamps(void *ptr,const float *sources,unsigned count){
  struct gpu_scene *s=ptr;
@@ -166,7 +167,7 @@ static GLuint rainier_program(void){
   "vec3 H=normalize(vec3(xz.x,d.y,xz.y)*inversesqrt(r2+.01)-relativePos/max(.01,distanceToEye));"
   "gleam=.145*pow(max(dot(H,n),0.),22.)/(1.+.13*r2);}"
   "return (albedo*(fill+light)+hue*gleam)*ao;}"
-  "uniform vec3 outage;uniform sampler2D circuit;uniform int streetLampCount;uniform vec4 streetLamps[8];uniform vec4 beacon;"
+  "uniform int faultCount;uniform vec2 faults[8];uniform sampler2D circuit;uniform int streetLampCount;uniform vec4 streetLamps[8];uniform vec4 beacon;"
   // An elongated reflection on a rough water film. Resolve cross-track
   // error separately so a grazing view stretches the glint toward the eye.
   "float streak(vec3 d,vec3 ray){float t=dot(d,ray);if(t<=0.)return 0.;"
@@ -542,14 +543,14 @@ static GLuint rainier_program(void){
   "float night=step(tint.a,.30)*(1.-smoothstep(.13,.62,daylight));"
   "emission=vec3(.74,.39,.16)*night*(.73+.18*sin(pos.y*29.));}"
   // Use the same collision material for the roof while weathering its shingles.
-  "if(regional==2 && animal==0 && abs(tint.a-.001)<.0001 && distanceToEye<110.){"
+  "if(regional==2 && animal==0 && abs(tint.a-.001)<.0001 && distanceToEye<155.){"
   "vec3 rn=normalize(cross(dFdx(relativePos),dFdy(relativePos))+vec3(1.e-9));"
   "vec2 tile=pos.xz*vec2(3.,5.);tile.x+=.5*mod(floor(tile.y),2.);"
   "vec2 seam=.5-abs(fract(tile)-.5);float close=1.-smoothstep(.12,.87,length(fwidth(pos.xz*4.)));"
   "col*=1.+close*(.17*(hash(floor(tile))-.5)-.23*(1.-smoothstep(.0,.11,min(seam.x,seam.y))));"
   "if(pos.x<25000. && pos.x> -220000. && abs(pos.z)<230000. && season!=2){"
   "float damp=noise(pos.xz*.53)*.58+noise(pos.xz*4.)*.32+.15*rn.z;"
-  "col=mix(col,vec3(.25,.32,.13)*(.78+.39*noise(pos.xz*9.)),smoothstep(.54,.72,damp)*.82);}}"
+  "col=mix(col,vec3(.25,.32,.13)*(.78+.39*noise(pos.xz*9.)),smoothstep(.54,.72,damp)*.82*(1.-smoothstep(75.,155.,distanceToEye)));}}"
   /* 321-325 are solid exteriors. 326-330 carry the same finishes
    * beneath procedural glazing. Use eye-relative distances for small joints. */
   "if(regional==2 && animal==0 && tint.a>.3209 && tint.a<.3301 && distanceToEye<105.){"
@@ -819,8 +820,10 @@ static GLuint rainier_program(void){
   "float stall=exp(-2.*length(max(vec2(bay-1.65,abs(local.z-5.25)-.75),0.)));"
   "if(local.x> -2. && local.x<6.)stall=0.;lit*=1.-.38*stall-.24*base;}"
   "if(abs(tint.a-.256)<.0001||abs(tint.a-.244)<.0001||abs(tint.a-.259)<.0001)lit+=vec3(.67,.49,.30)*spec;}}"
-  "vec2 cell=(relativePos.xz-outage.xy)/512.+.5;"
-  "bool darkBlock=outage.z>0. && all(greaterThanEqual(cell,vec2(0.))) && all(lessThan(cell,vec2(1.))) && texture2D(circuit,cell).r>.5;"
+  "bool darkBlock=false;for(int i=0;i<8;i++){if(i>=faultCount)break;"
+  "vec2 cell=(relativePos.xz-faults[i])/512.+.5;"
+  "if(all(greaterThanEqual(cell,vec2(0.))) && all(lessThan(cell,vec2(1.)))"
+  " && texture2D(circuit,vec2(cell.x,(cell.y+float(i))/float(faultCount))).r>.5){darkBlock=true;break;}}"
   /* The near flight tiles bake a porch pool into the walk. No per-house
    * uniforms or extra lights in the fragment loop. */
   "if(regional==2 && animal==0 && abs(tint.a-.332)<.0001){"
@@ -2546,7 +2549,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glActiveTexture(GL_TEXTURE8);glBindTexture(GL_TEXTURE_2D,s->circuit?s->circuit:s->empty_map);
  glUniform1i(glGetUniformLocation(s->rainier_program,"circuit"),8);
  glActiveTexture(GL_TEXTURE0);
- glUniform3fv(glGetUniformLocation(s->rainier_program,"outage"),1,s->outage);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"faultCount"),s->fault_count);
+ if(s->fault_count)glUniform2fv(glGetUniformLocation(s->rainier_program,"faults[0]"),s->fault_count,s->faults[0]);
  glUniform1i(glGetUniformLocation(s->rainier_program,"streetLampCount"),s->street_lamp_count);
  if(s->street_lamp_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"streetLamps[0]"),s->street_lamp_count,&s->street_lamps[0][0]);
  glUniform1i(glGetUniformLocation(s->rainier_program,"headlampCount"),s->headlamp_count);

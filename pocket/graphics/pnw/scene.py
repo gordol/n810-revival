@@ -1024,8 +1024,8 @@ class RainierView:
         self.pixel_jobs=self.pixel_frames=0
         self.pool=self.job=self.world=self.camera=None
         self.age=0.
-        self.outage=self.storm_start=self.fallen_line=self.circuit=self.restored=None
-        self.ai_outage=False
+        self.storm_start=self.restored=None
+        self.faults=()
         self.world_time_offset=0.
         self.trip_traffic=None
         self.trip_backlog=None
@@ -1532,11 +1532,11 @@ class RainierView:
             relay=block_power.nearby(self)
             if relay:
                 if block_power.dark(self,relay.x,relay.z):
-                    block_power.restore(self)
-                    self.photo_hint='Power restored'
+                    block_power.restore_at(self,relay.x,relay.z)
+                    self.photo_hint='Another outage remains' if block_power.dark(self,relay.x,relay.z) else 'Power restored'
                 else:
-                    block_power.trip(self,relay.x,relay.z)
-                    self.photo_hint='Local blackout · 120 s'
+                    fault=block_power.trip(self,relay.x,relay.z)
+                    self.photo_hint='Local blackout' if fault else 'Dispatch full'
                 self.hint_until=self.age+4
                 self.pixel_dirty=True
                 return True
@@ -2569,8 +2569,8 @@ class RainierView:
         self.hoops=None
         self.porch_motion={}
         self.age=0.
-        self.outage=self.storm_start=self.fallen_line=self.circuit=self.restored=None
-        self.ai_outage=False
+        self.storm_start=self.restored=None
+        self.faults=()
         self.trip_traffic=None
         self.trip_backlog=None
         self.wet_walk_time=0.
@@ -4185,8 +4185,15 @@ class RainierView:
                 self.opening_key=opening_key
             tiles=self.neighborhood.render_tiles
             magnified=self.on_city_foot() and not in_tunnel and focal>1 and (self.binoculars or self.lens)
+            distant=not in_tunnel and self.neighborhood.cell and (self.scout or airborne or
+                     (self.road and self.quality.high and detailed_lighting))
             if magnified:
                 tiles=tiles+self.neighborhood.sightline(yaw,focal,rect[2]/rect[3],terrain)
+            elif distant:
+                altitude=self.scout.height if self.scout else max(0.,eye+origin.y-terrain(x,z)) if airborne else 0.
+                tiles=tiles+self.neighborhood.horizon(self.scout.yaw if self.scout else yaw,
+                    rect[2]/rect[3],terrain,altitude,abs(mover.speed) if mover else 0.,
+                    self.quality.high and detailed_lighting)
             # A separate, retained mesh keeps local edits out of survey caches.
             key=None
             if self.career.edits and not deep:
@@ -4215,7 +4222,7 @@ class RainierView:
             boxes=None
             if home and mission and mission.name=='Moving day' and mission.house.entry==home:
                 boxes=mission.house.boxes(mission)
-            if changed or stand is not None or magnified or self.optic_tiles_visible or boxes is not self.porch_boxes:
+            if changed or stand is not None or magnified or distant or self.optic_tiles_visible or boxes is not self.porch_boxes:
                 self.porch_boxes=boxes
                 if self.edit_tile or boxes:
                     from pnw.regional_scenery import flight_cache_limits
@@ -4223,7 +4230,7 @@ class RainierView:
                     extras=tuple(tile for tile in (self.edit_tile,boxes) if tile)
                     tiles=(*tiles[:capacity-len(extras)],*extras)
                 self.present_city_tiles(ctx,tiles)
-            self.optic_tiles_visible=magnified
+            self.optic_tiles_visible=bool(magnified or distant)
             parking_cell=(math.floor(x/64),math.floor(z/64))
             if not deep and (stand is not None or parking_cell!=self.parking_cell):
                 self.refresh_parked_cars(x,z)
@@ -4452,7 +4459,7 @@ class RainierView:
         local_walk=sound_region and self.on_city_foot() and not (deep or self.travel_job)
         street=self.street
         from pnw import block_power
-        street.offline=getattr(self,'ai_outage',False) and block_power.dark(self,x,z)
+        street.offline=block_power.offline(self,x,z)
         company=(self.career.circle.guest is not None and not (self.party or choosing or self.radio_ride)
                  and (local_walk or not self.regional))
         if local_walk or company:
@@ -4560,7 +4567,7 @@ class RainierView:
                     reserved.extend(actors(self,room,pedestrian_ground,worker))
                 elif room.sales_floor:
                     from pnw.shop_floor import employees
-                    reserved.extend(employees(room,neighbors.hour(self),pedestrian_ground,worker))
+                    reserved.extend(employees(room,neighbors.hour(self),pedestrian_ground,worker,room.kiosks_online(self)))
                 else:reserved.append(worker or room.walker(self.age,pedestrian_ground))
                 if local_walk and not bay and room.form!='hospital':
                     from pnw.shop_floor import visits
@@ -5046,19 +5053,22 @@ class RainierView:
         fog.restype=None
         fog(ctx.handle,marine_fog(camera_x,camera_z,eye+origin.y,self.age,self.weather) if sound_region else 0.)
         from pnw import block_power
-        ox,oz,active=block_power.zone(self)
-        outage=getattr(ctx.lib,'pocket_scene_outage',None)
-        if outage:
-            outage.argtypes=[C.c_void_p,C.c_float,C.c_float,C.c_float]
+        active=block_power.active(self) if sound_region else ()
+        upload=getattr(ctx.lib,'pocket_scene_circuit',None)
+        outage=getattr(ctx.lib,'pocket_scene_faults',None)
+        if outage and upload:
+            if active:
+                key=tuple((f.circuit,f.backup(self.age)) for f in active)
+                if getattr(ctx,'circuit',None)!=key:
+                    masks=b''.join(c.emergency if backup else c.mask for c,backup in key)
+                    upload.argtypes=[C.c_void_p,C.c_char_p,C.c_size_t]
+                    upload.restype=None
+                    upload(ctx.handle,masks,len(masks))
+                    ctx.circuit=key
+            offsets=[u for f in active for u in (f.source[0]-camera_x,f.source[1]-camera_z)]
+            outage.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.c_uint]
             outage.restype=None
-            upload=getattr(ctx.lib,'pocket_scene_circuit',None)
-            enabled=active and sound_region and upload is not None
-            if enabled and getattr(ctx,'circuit',None) is not self.circuit:
-                upload.argtypes=[C.c_void_p,C.c_char_p,C.c_size_t]
-                upload.restype=None
-                upload(ctx.handle,self.circuit.mask,len(self.circuit.mask))
-                ctx.circuit=self.circuit
-            outage(ctx.handle,ox-camera_x,oz-camera_z,float(enabled))
+            outage(ctx.handle,(C.c_float*len(offsets))(*offsets),len(active))
         rooms=getattr(ctx.lib,'pocket_scene_room_lights',None)
         if rooms:
             rooms.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_float),C.c_uint]
@@ -5103,9 +5113,9 @@ class RainierView:
             if active:
                 dark=set(dark)
                 dark.update((u,v) for u,_,v,_ in self.neighborhood.lamps
-                            if (u,v) not in self.neighborhood.solar_lamps and self.circuit.dark(u,v))
+                            if (u,v) not in self.neighborhood.solar_lamps and block_power.dark(self,u,v))
                 for entry in self.neighborhood.entries[:16]:
-                    if self.circuit.dark(entry.x,entry.z):
+                    if block_power.dark(self,entry.x,entry.z):
                         dark.update((u,v) for u,_,v,_ in entry.fixtures)
             from pnw.postal import exterior_lights
             for _,u,y,v,height in exterior_lights(self,x,z,8-len(street_lamps)//4,dark):

@@ -98,6 +98,29 @@ class TripTests(unittest.TestCase):
             self.assertEqual(extract.call_count,2)
             self.assertNotEqual(bake.call_args.kwargs['region'],bake.call_args.kwargs['road_region'])
 
+    def test_scenery_revision_rebuilds_once_and_keeps_offline_trip(self):
+        from trip_scenery import for_trip
+        import prepare_region
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            graph=root/'graph'
+            graph.mkdir()
+            source=root/'fictional.pbf'
+            source.touch()
+            stat=source.stat()
+            (graph/'source.json').write_text(json.dumps(dict(path=str(source),size=stat.st_size,mtime_ns=stat.st_mtime_ns)))
+            points=[(100000.,0.),(104000.,4000.)]
+            with patch('trip_scenery.subprocess.run'),patch('prepare_region.install',side_effect=lambda target,**kw:target.touch()) as bake:
+                with patch.object(prepare_region,'SCENERY_VERSION',7):
+                    old=for_trip(points,graph)
+                source.rename(root/'offline')
+                self.assertEqual(for_trip(points,graph),old)
+                (root/'offline').rename(source)
+                current=for_trip(points,graph)
+                self.assertNotEqual(old,current)
+                self.assertEqual(current,for_trip(points,graph))
+                self.assertEqual(bake.call_count,2)
+
     def test_offered_alternates_and_detours_get_road_coverage(self):
         from trip_scenery import for_trip, corridor
         selected=[(100000.,0.),(140000.,0.)]

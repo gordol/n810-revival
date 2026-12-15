@@ -140,9 +140,9 @@ class Callout:
 
     def finish(self,view):
         if not self.available(view):return 'Job closed'
-        from pnw.block_power import dark,restore
+        from pnw.block_power import dark,restore_at
         if self.blackout and not dark(view,self.x,self.z):return 'Needs blackout · use the exterior relay'
-        if not self.vault and dark(view,self.x,self.z):restore(view)
+        if not self.vault and dark(view,self.x,self.z):restore_at(view,self.x,self.z)
         view.completed_work.add(self)
         if view.work_order==self:view.work_order=None
         view.wallet+=self.pay

@@ -301,6 +301,55 @@ class HousingTests(unittest.TestCase):
             self.assertEqual(postal.lot_number(e),postal.lot_number(replace(e,main=1.4)))
             self.assertTrue(mesh)
 
+    def test_directional_horizon_tracks_motion_without_overlapping_resident_tiles(self):
+        from unittest.mock import patch
+        from pnw.regional_scenery import Neighborhood,sightline_cells
+        import math
+        region=Neighborhood()
+        self.addCleanup(region.close)
+        region.cell=(11,-3,True)
+        region.render_tiles=[None]*49
+        with patch.dict('os.environ',POCKET_TERMUX='0'),patch.object(region,'sightline') as fetch:
+            region.horizon(0,1.8,None,4,0,True)
+            low=fetch.call_args.args
+            region.horizon(math.pi/2,1.8,None,180,55,True)
+            high=fetch.call_args.args
+            self.assertLess(low[5],high[5])
+            self.assertGreater(high[6],low[6])
+            self.assertLessEqual(high[5]+49+2,98)
+            visible=sightline_cells(11,-3,16,1.,1.8,*high[4:])
+            self.assertTrue(visible)
+            self.assertTrue(all(x>11 and max(abs(x-11),abs(z+3))>3 for x,z in visible))
+            with patch.dict('os.environ',POCKET_TERMUX='1'):
+                region.horizon(0,1.8,None,180,55,True)
+                self.assertLessEqual(fetch.call_args.args[5],12)
+            region.flight_radius=1
+            self.assertEqual(region.horizon(0,1.8,None,180,55,True),[])
+
+    def test_winged_hip_stays_within_footprint_across_detail_changes(self):
+        from pnw.regional_scenery import building_shell,mesh_writer
+        from pnw.roof_form import wing_roof
+        from pnw.homes import ROOF_MATERIAL
+        ring=[(0,0),(9,0),(18,0),(18,8),(8,8),(8,22),(0,22)]
+        for points in (ring,ring[::-1]):
+            triangles=tuple(roof_faces(points))
+            self.assertEqual(len(triangles),len(points)-2)
+            panels=wing_roof(tuple(points),triangles)
+            self.assertTrue(panels)
+            area=0.
+            for (a,h,b),(c,i,d),(e,j,f) in panels:
+                self.assertTrue((a+c+e)/3<=8 or (b+d+f)/3<=8)
+                area+=abs((c-a)*(f-b)-(e-a)*(d-b))/2
+                for x,y,z in ((a,h,b),(c,i,d),(e,j,f)):
+                    if (x,z) in ring:self.assertEqual(y,0.)
+            self.assertAlmostEqual(area,18*8+8*14)
+            mesh=array('f')
+            building_shell('building',10.,90,110,points,lambda *_:0.,mesh_writer(mesh),
+                           dict(use='school',roof='hipped',roof_height=3.))
+            heights=[mesh[k+1] for k in range(0,len(mesh),7) if abs(mesh[k+6]-ROOF_MATERIAL)<1e-6]
+            self.assertEqual((min(heights),max(heights)),(7.,10.))
+            self.assertEqual(StreetObstacles(mesh,len(mesh)//7).roof_height(14,17),float('-inf'))
+
     def test_generated_yards_and_small_flight_mesh(self):
         from pnw import frontage,postal
         from pnw.home_interior import Entry

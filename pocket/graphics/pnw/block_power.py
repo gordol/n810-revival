@@ -1,23 +1,80 @@
-"""One temporary game-world outage. No edits to the underlying scenery."""
+"""Bounded, session-local repair dispatches. Scenery is never modified."""
+from dataclasses import dataclass
 import math
+
+MAX_CALLS=8  # one vertical stack of 256px masks on a 2048px texture
+RESERVE=75.
+
+
+@dataclass(eq=False)
+class Fault:
+    circuit:object
+    started:float
+    cause:str
+    fallen:tuple|None
+    ai:bool
+    crew:int
+    reserve_until:float
+    clients:tuple|None=None
+
+    @property
+    def source(self):return self.circuit.source
+
+    def remaining(self,age):
+        return max(0.,self.started+(300 if self.circuit.assigned else 120)-age)
+
+    def backup(self,age):
+        return self.circuit.backup and age<self.reserve_until
+
+    def dark(self,age,x,z):
+        return self.circuit.dark(x,z,self.backup(age))
+
+
+def active(view):
+    calls=getattr(view,'faults',())
+    if not calls:return ()
+    if any(view.age<f.started or not f.remaining(view.age) for f in calls):
+        for f in calls:
+            if not f.remaining(view.age):view.restored=(*f.source,view.age)
+        view.faults=tuple(f for f in calls if f.started<=view.age and f.remaining(view.age))
+    return view.faults
 
 
 def trip(view,x,z,*,ai=False,cause='local',circuit=None):
     from pnw.service_grid import Circuit
-    view.circuit=circuit or Circuit(getattr(view,'neighborhood',None),(x,z))
+    calls=active(view)
+    for f in calls:
+        if math.dist(f.source,(x,z))<1.5:
+            f.ai|=ai
+            return f
+    if len(calls)>=MAX_CALLS:return
+    hood=getattr(view,'neighborhood',None)
+    circuit=circuit or Circuit(hood,(x,z))
+    fallen=next((p for p in getattr(hood,'utility_sites',()) if math.dist((x,z),p)<1.5),None)
+    crew=min(set(range(1,MAX_CALLS+1))-{f.crew for f in calls})
+    # A second fault cannot refill a generator already running on reserve.
+    until=view.age+RESERVE
+    for f in calls:
+        if f.circuit.generators & circuit.generators:until=min(until,f.reserve_until)
+    fault=Fault(circuit,view.age,cause,fallen,ai,crew,until)
+    from pnw.utility_calls import clients
+    fault.clients=clients(hood,fault.source,circuit)
+    view.faults=(*calls,fault)
     view.outage_cause=cause
-    sites=getattr(getattr(view,'neighborhood',None),'utility_sites',())
-    view.fallen_line=next((p for p in sites if math.hypot(x-p[0],z-p[1])<1.5),None)
-    view.ai_outage=ai
-    view.outage=(x,z,view.age)
+    return fault
 
 
-def restore(view):
-    if zone(view)[2]:view.restored=(*view.outage[:2],view.age)
-    view.outage=None
-    view.circuit=None
-    view.ai_outage=False
-    view.fallen_line=None
+def restore(view,fault):
+    calls=active(view)
+    if fault not in calls:return False
+    view.restored=(*fault.source,view.age)
+    view.faults=tuple(f for f in calls if f is not fault)
+    return True
+
+
+def restore_at(view,x,z):
+    calls=(f for f in active(view) if f.circuit.dark(x,z))
+    return restore(view,min(calls,key=lambda f:math.dist(f.source,(x,z)),default=None))
 
 
 def damage(view,position):
@@ -25,33 +82,38 @@ def damage(view,position):
     if not mayhem_mode():return False
     sites=getattr(view.neighborhood,'utility_sites',())
     site=next((p for p in sites if math.dist(position,p)<.75),None)
-    if not site:return False
-    if not dark(view,*site):trip(view,*site,cause='damage')
-    return True
+    return bool(site and trip(view,*site,cause='damage'))
 
 
 def actors(view,x,z,ground):
-    point=getattr(view,'fallen_line',None)
-    if point and zone(view)[2] and math.dist(point,(x,z))<100:
-        a,b=point
-        yield 80,a,ground(a,b),b,0.,view.age%1,0
-
-
-def remaining(view):
-    state=getattr(view,'outage',None)
-    if not state or view.age<state[2]:return 0
-    # Give slower walkers time to complete an accepted dispatch. Reopening
-    # the menu or abandoning the job cannot extend this deadline again.
-    return max(0.,state[2]+(300 if view.circuit.assigned else 120)-view.age)
+    for f in active(view):
+        if f.fallen and math.dist(f.fallen,(x,z))<100:
+            a,b=f.fallen
+            yield 80,a,ground(a,b),b,0.,view.age%1,0
+        if f.clients and (f.circuit.assigned or view.age-f.started>=10):
+            a,b=f.clients[0].point(.95 if f.crew%2 else -.95,-2)
+            if math.hypot(a-x,b-z)>=60:continue
+            heading=math.degrees(math.atan2(f.source[0]-a,f.source[1]-b))
+            yield 67,a,ground(a,b),b,heading,1.,0
 
 
 def zone(view):
-    if remaining(view):return view.outage[0],view.outage[1],True
-    return 0.,0.,False
+    calls=active(view)
+    return (*calls[0].source,True) if calls else (0.,0.,False)
 
 
 def dark(view,x,z):
-    return zone(view)[2] and view.circuit.dark(x,z)
+    return any(f.dark(view.age,x,z) for f in active(view))
+
+
+def offline(view,x,z):
+    # Dependent services share a fictional 512 m game district, even at
+    # addresses whose own lights are still powered.
+    for f in active(view):
+        if f.ai and f.dark(view.age,x,z):return True
+        if not f.backup(view.age) and any((a//5120,b//5120)==(x//512,z//512)
+                                          for a,b in f.circuit.exchanges):return True
+    return False
 
 
 def relay(room):

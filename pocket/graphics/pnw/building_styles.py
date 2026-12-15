@@ -154,6 +154,12 @@ def wall_face(a,b,high_a,high_b,color,material,courses,face,grade=None,levels=0)
             low=(a[0],peak-lower,a[2]);end=(b[0],peak-lower,b[2])
             face((low,end,v,low,v,u),tone,0.)
             high_a,high_b=low,end
+    # A downhill foundation should read as masonry, with the sill
+    # at one level across the facade. Split the wall, avoiding coplanar trim.
+    if courses and grade is not None and grade-min(a[1],b[1])>1.35 and grade+.2<high_a[1] and grade>=max(a[1],b[1]):
+        l=(a[0],grade+.16,a[2]);r=(b[0],grade+.16,b[2])
+        face((a,b,r,a,r,l),tuple(.24+.34*c for c in color),ASHLAR)
+        a,b=l,r
     vertices=(a,b,high_b,a,high_b,high_a)
     if grade is not None:material=window_levels(material,grade,peak,vertices,levels)
     face(vertices,color,material)

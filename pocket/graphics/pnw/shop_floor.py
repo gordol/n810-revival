@@ -36,8 +36,9 @@ def register_at(room,x,z,hour):
             return 'Self checkout' if kiosk else f'Checkout {i+1}'
 
 
-def employees(room,hour,ground,worker):
+def employees(room,hour,ground,worker,kiosks_online=True):
     for i,(u,kiosk,opened) in enumerate(registers(room,hour)):
+        if kiosk and not kiosks_online:opened=False
         x,z=room.point(u,1.55)
         yield 76,x,room.floor(ground,x,z)+2.18,z,math.degrees(math.atan2(room.nx,room.nz)),int(opened),0
         if kiosk or not opened:continue

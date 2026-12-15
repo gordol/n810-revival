@@ -22,6 +22,7 @@ from bake_traffic import bake_traffic
 
 from washington_source import cached_state,SOURCE
 from seattle_curbs import cached_inventory
+SCENERY_VERSION = 31
 BOUNDS = '-123.30,46.70,-121.50,48.15'
 
 
@@ -178,8 +179,12 @@ def prepare(launch=False):
             has_roads=road_table and db.execute('SELECT 1 FROM road_tiles LIMIT 1').fetchone()
         # Preserve installed packs on launch. Explicit rebuilds retain
         # workplace subtypes and telecom, health and utility facilities.
-        minimum=28 if launch else 31
+        minimum=28 if launch else SCENERY_VERSION
         if os.environ.get('POCKET_REGION_SCENERY') or (has_roads and version >= minimum):
+            if version<SCENERY_VERSION:
+                action=('Rebuild the custom pack with --region and --output' if os.environ.get('POCKET_REGION_SCENERY')
+                        else 'Run make regional-scenery once')
+                print(f'Scenery v{version} · {action} for updated buildings and solar lighting.')
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -240,7 +245,7 @@ def install(target, region=None, *, road_region=None):
         from bake_bridge_approaches import bake_approaches
         bake_approaches(database)
         with sqlite3.connect(database) as db:
-            db.execute('PRAGMA user_version=31')
+            db.execute(f'PRAGMA user_version={SCENERY_VERSION}')
         os.replace(database, target)
         print(f'Installed {target} ({dict(counts)})')
 

@@ -1027,6 +1027,10 @@ Credit [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 when sharing results (ODbL).
 
 Run `make regional-scenery` to refresh an older default pack explicitly.
+Run `make regional-scenery` once per installation after updating. The target
+reuses the cached extract and skips current packs. For custom packs, run
+`python3 tools/prepare_region.py --region area.osm.pbf --output new.sqlite`
+from `pocket` and point `POCKET_REGION_SCENERY` at the new file.
 Version 31 preserves additional roof measurements, orientation and solar
 street lighting. Launch still accepts older compatible packs. Building height
 includes the roof. Floor count excludes the roof. Without surveyed heights,
@@ -1038,16 +1042,19 @@ floors. An explicit tenant takes priority over a building-type lobby.
 
 On the regional map, choose **Pause → Time of day → Night** and **Weather →
 Downpour** near overhead wires and accessible buildings. After eight seconds
-the game looks for a local outage with two usable front approaches. The first
-eligible location gets one incident per downpour. On foot, open **Pause →
+the game looks for a local outage with two usable front approaches. Each eligible
+section can trip once per downpour, at least 35 seconds apart. On foot, open **Pause →
 Missions → Restore power**. Use **Action** or **E** to meet the crew, check
 on neighbors and return to confirm service. The newspaper reports active
 outages and recent repairs. Ordinary play includes weather calls. Only
 Mayhem permits deliberate damage, and kid mode overrides it.
 
-The game keeps one local incident. Crews clear an unanswered fault after
+Up to eight local incidents can run independently. Crews clear an unanswered fault after
 two simulation minutes. Taking the job extends the deadline to five minutes
-from the fault. A replacement incident closes the old ticket without pay.
+from the fault. Each call has a separate crew, repair and payout. A repair leaves overlapping
+faults active. Equipped facilities run on reserve for 75 seconds. Losing an
+exchange interrupts network services such as self-checkout in a fictional
+512 m district. Staffed registers can still work where power remains.
 The snapshot follows mapped wire endpoints across tile boundaries and
 estimates service from the nearest span within 45 m. Connected spans within
 roughly 180 m along the line form a playable section. This approximates

@@ -171,8 +171,7 @@ def offers(v,origin=None):
     here=v.camera[:2]
     homes=[e for e in getattr(v.neighborhood,'entries',()) if e.post and math.dist(here,e.post)<120]
     from pnw import work_shifts,utility_calls
-    call=utility_calls.offer(v)
-    if call:yield call
+    yield from utility_calls.offers(v)
     yield from work_shifts.offers(v,getattr(v.neighborhood,'doors',()),homes)
     if not homes:return
     route=[]

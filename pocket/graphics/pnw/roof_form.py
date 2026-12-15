@@ -1,4 +1,5 @@
 """Piecewise planar roofs clipped to the mapped building footprint."""
+from functools import lru_cache
 import math
 
 
@@ -57,6 +58,10 @@ class RoofForm:
             run=max(.001,run)
             lift=.5 if shape=='half-hipped' else 0.
             planes.extend((lambda p:lift+(along(p)-start)/run,lambda p:lift+(end-along(p))/run))
+        self.wings=False
+        if shape=='hipped' and 6<=len(points)<=64 and rise and not tags.get('roof_direction'):
+            turns=[_cross(points[i-2],points[i-1],points[i]) for i in range(len(points))]
+            self.wings=min(turns)<-.1 and max(turns)>.1
         self.planes=planes
         self.rise=rise
         self.eave=peak-rise
@@ -99,8 +104,82 @@ def mapped_roof(points,tags,peak,height,solid):
         return RoofForm(points,shape,peak,height,.45,minimum_eave=min(3.45,height*.85),tags=tags)
 
 
-def roof_cap(form,points,triangles,face,wall,roof,material):
+def _cross(a,b,c):
+    return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+
+
+@lru_cache(maxsize=512)
+def wing_roof(points,triangles):
+    """Approximate a hip over each wing of a concave survey outline.
+
+    Replace long ear diagonals by local ones inside convex pairs. Their
+    shared midpoints give a continuous ridge graph with level perimeter
+    eaves. Normalize the deepest point to the imported roof height.
+    """
+    if len(triangles)!=len(points)-2:return ()
+    edges=list(zip(points,points[1:]+points[:1]))
+    spans={}
+    def attach(tri):
+        a,b,c=tri
+        for u,v,w in ((a,b,c),(b,c,a),(c,a,b)):spans[u,v]=w
+    for tri in triangles:attach(tri)
+    for _ in range(8):
+        changed=False
+        for a,b in list(spans):
+            if a>b:continue
+            c,d=spans.get((a,b)),spans.get((b,a))
+            if not c or not d or math.dist(c,d)>=math.dist(a,b)-.01:continue
+            if min(_cross(c,d,b),_cross(d,c,a))<=.0001:continue
+            del spans[a,b],spans[b,a]
+            attach((c,d,b))
+            attach((d,c,a))
+            changed=True
+        if not changed:break
+
+    def setback(p):
+        x,z=p
+        best=math.inf
+        for (u,v),(a,b) in edges:
+            dx,dz=a-u,b-v
+            t=max(0.,min(1.,((x-u)*dx+(z-v)*dz)/max(.0001,dx*dx+dz*dz)))
+            best=min(best,math.hypot(x-u-t*dx,z-v-t*dz))
+        return best
+    heights=dict.fromkeys(points,0.)
+    panels=[]
+    for (a,b),c in spans.items():
+        if a!=min(a,b,c):continue
+        mids=[]
+        for u,v in ((a,b),(b,c),(c,a)):
+            p=((u[0]+v[0])*.5,(u[1]+v[1])*.5)
+            if p not in heights:heights[p]=setback(p) if (v,u) in spans else 0.
+            mids.append(p)
+        # At a convex corner, run a hip from the tip to the ridge
+        # instead of leaving a horizontal patch between perimeter edges.
+        corners=(a,b,c)
+        live=[i for i,p in enumerate(mids) if heights[p]>0]
+        if len(live)==1:
+            i=live[0]
+            p=mids[i]
+            panels.extend(((corners[i],p,corners[i-1]),(p,corners[(i+1)%3],corners[i-1])))
+        else:
+            l,m,n=mids
+            panels.extend(((a,l,n),(l,b,m),(n,m,c),(l,m,n)))
+    rise=max(heights.values())
+    if rise<.5:return ()
+    return tuple(tuple((x,heights[x,z]/rise,z) for x,z in tri) for tri in panels)
+
+
+def roof_cap(form,points,triangles,face,wall,roof,material,*,trim=False):
     """Close the gap from the level wall heads to the sloping roof."""
+    if form.wings:
+        triangles=tuple(triangles)
+        panels=wing_roof(tuple(points),triangles)
+        if panels:
+            for tri in panels:
+                face(tuple((x,form.eave+h*form.rise,z) for x,h,z in tri),roof,material)
+            return
+    if trim:
+        winding=1 if sum(a*d-b*c for (a,b),(c,d) in zip(points,points[1:]+points[:1]))>=0 else -1
     for a,b in zip(points,points[1:]+points[:1]):
         edge=form.edge(a,b)
         for p,q in zip(edge,edge[1:]):
@@ -108,4 +187,15 @@ def roof_cap(form,points,triangles,face,wall,roof,material):
             high=(p[0],form.top(p),p[1]);far=(q[0],form.top(q),q[1])
             if high[1]>form.eave+.001 or far[1]>form.eave+.001:
                 face((low,end,far,low,far,high),wall,0.)
+            if trim:
+                # Fold the fascia over the contour of the cut plane. Use
+                # the same breaks as the roof so the rake meets the ridge.
+                length=math.dist(p,q)
+                if length<.12:continue
+                nx,nz=winding*(q[1]-p[1])/length,winding*(p[0]-q[0])/length
+                u=(p[0]+nx*.11,high[1],p[1]+nz*.11)
+                v=(q[0]+nx*.11,far[1],q[1]+nz*.11)
+                l=(u[0],u[1]-.15,u[2]);r=(v[0],v[1]-.15,v[2])
+                face((high,far,v,high,v,u),roof,material)
+                face((l,r,v,l,v,u),tuple(.08+.46*c for c in roof),0.)
     form.surface(triangles,face,roof,material)

@@ -13,17 +13,20 @@ def briefs(view,ads):
     memory=view.street.memory
     def distance(point):return math.dist(point,here)
 
-    x,z,active=block_power.zone(view)
-    if active and distance((x,z))<=RADIUS:
-        left=math.ceil(block_power.remaining(view))
+    for event in sorted(block_power.active(view),key=lambda f:distance(f.source)):
+        if distance(event.source)>RADIUS:break
+        left=math.ceil(event.remaining(view.age))
         title='Block without power'
-        if getattr(view,'outage_cause','')=='storm':title='Storm · '+title
-        if getattr(view,'ai_outage',False):title+=' · Local AI offline'
-        if any(j.name=='Restore power' for j in ads):
-            yield title,f'Help wanted · Restore power · {left}s left'
-        else:yield title,f'{round(distance((x,z)))} m away · Service due back in {left}s'
+        if event.cause=='storm':title='Storm · '+title
+        if event.backup(view.age):title+=' · Generator on'
+        elif event.circuit.exchanges:title+=' · Network offline'
+        if event.ai:title+=' · Local AI offline'
+        prefix=f'Crew {event.crew} · '
+        if any(getattr(j,'event',None) is event for j in ads):
+            yield title,prefix+f'Help wanted · Restore power · {left}s left'
+        else:yield title,prefix+f'{round(distance(event.source))} m away · Service due back in {left}s'
 
-    elif not active and getattr(view,'restored',None):
+    if getattr(view,'restored',None):
         x,z,when=view.restored
         if 0<=view.age-when<120 and distance((x,z))<=RADIUS:
             yield 'Power restored',f'Crews cleared the outage · {round(distance((x,z)))} m away'

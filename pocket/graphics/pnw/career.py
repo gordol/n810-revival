@@ -376,7 +376,7 @@ class Office:
             elif self.busy():lines.append('Finish your current job first')
             elif getattr(selected,'name',None)=='Restore power':
                 if selected.available(v):
-                    lines.extend((f'{v.circuit.buildings} buildings affected',
+                    lines.extend((f'{selected.event.circuit.buildings} buildings affected',
                                   'Meet crew · check on neighbors · return',
                                   'Use Action or E at each outdoor marker'))
                 else:lines.append('Dispatch closed')

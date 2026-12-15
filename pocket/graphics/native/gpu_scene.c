@@ -71,7 +71,7 @@ struct gpu_scene {
  float marine_fog;float headlamps[4][8];int headlamp_count;
  float room_frame[8],room_blocks[12][4];unsigned room_count;
  GLuint circuit;
- float outage[3],street_lamps[8][4];unsigned street_lamp_count;
+ unsigned fault_count;float faults[8][2],street_lamps[8][4];unsigned street_lamp_count;
  GLuint ball_program;int ball_fallback;
  GLuint cart_buffer;unsigned cart_solid,cart_count,cart_seed;
  float market_lamps[12];int market_glow;GLuint market_materials,product_tags,sound_water,fleet_program;GLint fleet_finish,turn_lamps,crush_axle,wheel_turn,trailer_grade,part_pass,part_bounds;

@@ -141,8 +141,10 @@ def _roof_faces(points):
     while len(ring)>=3:
         for i,b in enumerate(ring):
             a,c=ring[i-1],ring[(i+1)%len(ring)]
-            if cross(a,b,c)<=0:continue
-            if any(p not in (a,b,c) and min(cross(a,b,p),cross(b,c,p),cross(c,a,p))>0 for p in ring):continue
+            if cross(a,b,c)<=1.e-7:continue
+            # An ear diagonal through a survey vertex leaves a T-junction
+            # and may strand the final triangles of a concave roof.
+            if any(p not in (a,b,c) and min(cross(a,b,p),cross(b,c,p),cross(c,a,p))>=-1.e-7 for p in ring):continue
             triangles.append((a,b,c))
             ring.pop(i);break
         else:break
@@ -222,12 +224,22 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
         # Among those, simpler shells leave room for the neighboring blocks.
         rank=(kind!='house',*shell_priority(item))
         if square not in blocks or rank<blocks[square][0]:blocks[square]=(rank,item)
+    # A complex landmark can exceed the entire secondary landmark
+    # allowance. Reserve it before distributing the rest of the district.
     distributed=[]
     remaining=1920
+    reserved=None
+    if buildings:
+        _,rowid,kind,row=min(buildings)
+        cost=shell_cost(kind,row)
+        if 1320<cost<=remaining:
+            reserved=rowid
+            distributed.append((rowid,kind,row))
+            remaining-=cost
     for _,item in sorted(blocks.values(),key=lambda pair:(pair[1][1]*2654435761)%2**32):
         _,rowid,kind,row=item
         cost=shell_cost(kind,row)
-        if cost<=remaining:
+        if cost<=remaining and rowid!=reserved:
             distributed.append((rowid,kind,row))
             remaining-=cost
     included={rowid for rowid,_,_ in distributed}
@@ -239,8 +251,8 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
             landmarks.append((rowid,kind,row))
             remaining-=cost
             if remaining<21:break
-    # The street view has a smaller fallback allowance. Keep the most
-    # prominent footprint and spread the rest of its shells across blocks.
+    # Always keep the same base selection through horizon, road and flight
+    # transitions. Local detail fills gaps after these shells have a slot.
     selected=landmarks[:1]+distributed+landmarks[1:]
     if near:
         included.update(rowid for rowid,_,_ in landmarks)
@@ -303,7 +315,7 @@ def overhead_shell(points,ground,face,height,clearance,roof):
             face([(u,floor,v) for u,v in reversed(tri)],(.31,.33,.34),0.)
 
 
-def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True,approaches=None):
+def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True,approaches=None,*,distant=False):
     from pnw.building_exteriors import warehouse
     tags=tags or {}
     if tags.get('use')=='roof':
@@ -317,7 +329,7 @@ def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True,appro
     form_seed=style_seed if tags.get('osm') else cx+cz
     if solid_roof and building_styles.cottage(kind,tags,ring,h):
         from pnw.homes import house
-        house(ring,roof_faces(ring),ground,face,h,style_seed,tags,False,approaches)
+        house(ring,roof_faces(ring),ground,face,h,style_seed,tags,False,approaches,distant=distant)
         return
     triangles=roof_faces(ring) if solid_roof else ()
     if tags.get('use') in ('industrial','warehouse'):
@@ -345,19 +357,19 @@ def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True,appro
 
 
 @lru_cache(maxsize=64)
-def sightline_cells(cx,cz,bearing,zoom,aspect):
-    """512 m tiles ahead of the walking mesh, ordered from foreground to horizon."""
+def sightline_cells(cx,cz,bearing,zoom,aspect,radius=2,limit=48,lead=0):
+    """512 m tiles beyond the current resident square. Favor the travel corridor."""
     yaw=bearing*math.tau/64
     sn,cs=math.sin(yaw),math.cos(yaw)
     spread=aspect/(zoom*1.2)+.05
     cells=[]
     for i in range(-9,10):
         for j in range(-9,10):
-            if max(abs(i),abs(j))<=2:continue
+            if max(abs(i),abs(j))<=radius:continue
             along=i*sn+j*cs
             if 0<along<=9 and abs(i*cs-j*sn)<=along*spread+1.4:
-                cells.append((i*i+j*j,cx+i,cz+j))
-    return tuple((u,v) for _,u,v in sorted(cells)[:48])
+                cells.append((i*i+j*j+lead*abs(i*cs-j*sn),cx+i,cz+j))
+    return tuple((u,v) for _,u,v in sorted(cells)[:limit])
 
 
 def sightline_tile(path,revision,tx,tz,ground):
@@ -370,7 +382,7 @@ def sightline_tile(path,revision,tx,tz,ground):
         h,outline,cx,cz=row[:4]
         ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
         if not occupies_arcade(ring,arcade_origin()):
-            building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4])
+            building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4],distant=True)
     return FlightTile(memoryview(mesh))
 
 
@@ -694,10 +706,23 @@ class Neighborhood:
             self.loader.shutdown(wait=False,cancel_futures=True)
         self.db.close()
 
-    def sightline(self,yaw,zoom,aspect,ground):
+    def horizon(self,yaw,aspect,ground,altitude,speed,high):
+        # Only lightweight roof and window shells extend past the simulation.
+        # Keep two slots free for edits. Ground and aircraft meshes cover
+        # different squares, including the small first frame of a flight.
+        if not self.cell:return []
+        radius=self.flight_radius if self.cell[2] else 2
+        if self.cell[2] and radius==1:return []
+        slots=96-len(self.render_tiles)
+        budget=min(slots, (16 if high else 6)+min(18,int(altitude/3))+min(12,int(speed/3)))
+        if os.environ.get('POCKET_TERMUX')=='1':budget=min(budget,12)
+        if budget<=0:return []
+        return self.sightline(yaw,1.,aspect,ground,radius,budget,min(6,int(speed/8)))
+
+    def sightline(self,yaw,zoom,aspect,ground,radius=2,limit=48,lead=0):
         from concurrent.futures import ThreadPoolExecutor
         cx,cz=self.cell[:2]
-        cells=sightline_cells(cx,cz,round(yaw/math.tau*64)%64,zoom,round(aspect,1))
+        cells=sightline_cells(cx,cz,round(yaw/math.tau*64)%64,zoom,round(aspect,1),radius,limit,lead)
         path,revision=self.scenery_path,self.optic_revision
         if self.optic_view!=(cells,ground):
             detail=getattr(ground,'cell_detail',None)
@@ -714,7 +739,7 @@ class Neighborhood:
                 tile=self.optic_tiles[key]
                 self.optic_tiles.move_to_end(key)
                 if tile:tiles.append(tile)
-            elif self.optic_job is None:
+            elif self.optic_job is None and not (self.pending and not self.pending.done()):
                 if self.loader is None:self.loader=ThreadPoolExecutor(max_workers=1)
                 self.optic_key=key
                 self.optic_job=self.loader.submit(sightline_tile,path,revision,tx,tz,ground)
@@ -1654,7 +1679,8 @@ class Neighborhood:
                 triangles=roof_faces(points)
                 color=building_styles.commercial_roof(tags,style_seed)
                 if form:
-                    roof_cap(form,points,triangles,face,tone,color,ROOF_MATERIAL)
+                    roof_cap(form,points,triangles,face,tone,color,ROOF_MATERIAL,
+                             trim=not airborne and math.hypot(px-x,pz-z)<200 and vertex_count()<detail_limit)
                 else:
                     for tri in triangles:face([(u,top,v) for u,v in tri],color,front_street.SNOW_ROOF_MATERIAL if alpine else 0.)
         from pnw.seattle_places import nearby_driving_segments
@@ -1764,7 +1790,7 @@ class Neighborhood:
             if obsolete and obsolete.is_set():return None
             local=(tx,tz) in nearby
             rows=flight_silhouettes(path,revision,tx,tz,near=local)
-            budget=1320+1920+16*18 if airborne else 1920
+            budget=1320+1920+16*18
             if local:budget+=NEAR_BUILDING_VERTICES
             for rowid,kind,row in rows:
                 if rowid in drawn:continue
@@ -1786,7 +1812,7 @@ class Neighborhood:
                 from pnw.pike_market import occupies_arcade
                 from pnw.seattle_places import arcade_origin
                 if occupies_arcade(ring,arcade_origin()):continue
-                building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4],previews(tx,tz))
+                building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4],previews(tx,tz),distant=not local)
                 budget-=cost
         if approaches:
             from pnw import frontage

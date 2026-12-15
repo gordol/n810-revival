@@ -112,7 +112,10 @@ class BuildingStyleTests(unittest.TestCase):
                 styles.wall_face((0,ground(0,0)-1,0),(20,ground(20,0)-1,0),
                                  (0,top,0),(20,top,0),(.5,.3,.2),material,
                                  styles.COURSES['retail'],mesh_writer(mesh),grade)
-                self.assertTrue(all(v==0 for v in mesh[6:-42:7]))
+                self.assertTrue(all(v==0 for v in mesh[6:-84:7]))
+                foundation=mesh[-84:-42]
+                for value in foundation[6::7]:self.assertAlmostEqual(value,styles.ASHLAR,places=5)
+                self.assertAlmostEqual(max(foundation[1::7]),grade+.16,delta=.001)
                 last=mesh[-42:]
                 decoded=[decode_window(value) for value in last[6::7]]
                 self.assertEqual({style for style,_ in decoded},{material})

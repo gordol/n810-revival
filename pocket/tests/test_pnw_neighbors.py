@@ -507,6 +507,86 @@ class NeighborTests(unittest.TestCase):
         self.assertEqual(v.outage_cause,'damage')
         self.assertTrue(utility_calls.offer(v).available(v))
 
+    def test_concurrent_dispatches_keep_independent_tickets_and_pay(self):
+        from pnw import block_power,utility_calls
+        h,v=self.hood,self.v
+        h.home=h.room=None
+        v.camera=(118.,83.,0.,0.)
+        v.age=1
+        first=block_power.trip(v,118,82,cause='storm')
+        second=block_power.trip(v,144,82,cause='damage')
+        self.assertIs(block_power.trip(v,144,82),second)
+        self.assertNotEqual(first.crew,second.crew)
+        calls=list(utility_calls.offers(v))
+        self.assertEqual(len({c.label() for c in calls}),2)
+        self.assertEqual(field_missions.start(v,calls[0]),'')
+        self.assertTrue(first.circuit.assigned)
+        self.assertFalse(second.circuit.assigned)
+        v.age+=12
+        self.assertEqual(sum(a[0]==67 for a in block_power.actors(v,118,83,flat)),2)
+        pay=v.wallet
+        for stop in calls[0].stops:
+            v.camera=(*stop.point,0.,0.)
+            self.assertTrue(v.change_car())
+        self.assertEqual(v.wallet,pay+calls[0].pay)
+        self.assertFalse(calls[0].available(v))
+        self.assertTrue(calls[1].available(v))
+        self.assertTrue(block_power.dark(v,100,100))
+        v.age=121
+        self.assertFalse(block_power.dark(v,100,100))
+        self.assertFalse(calls[1].available(v))
+
+    def test_generator_loss_disables_district_kiosk_but_preserves_staffed_lane(self):
+        from pnw import block_power,shop_floor,local_news
+        h,v=self.hood,self.v
+        v.age=0
+        exchange=Room('Exchange','office',160,95,0,-1,4,(),0,category='telecom=exchange')
+        h.doors=[exchange,replace(exchange,x=220,form='hospital',category='amenity=hospital')]
+        market=Room('Grocer','market',360,370,0,-1,6,(),0,form='grocery',depth=9)
+        lane,_,kiosk,_=shop_floor.lanes(market)
+        event=block_power.trip(v,118,82,cause='storm')
+        self.assertTrue(block_power.dark(v,100,100))
+        self.assertTrue(event.circuit.dark(160,100))
+        self.assertFalse(block_power.dark(v,160,100))
+        self.assertFalse(block_power.dark(v,220,100))
+        self.assertIn('Generator on',str(list(local_news.briefs(v,[]))))
+        h.doors=[]
+        v.camera=(*market.point(kiosk[0],1.52),0,0)
+        self.assertEqual(market.register(v),'Self checkout')
+        v.age=block_power.RESERVE
+        self.assertTrue(block_power.dark(v,160,100))
+        self.assertFalse(block_power.dark(v,360,370))
+        self.assertTrue(block_power.offline(v,360,370))
+        self.assertFalse(block_power.offline(v,550,370))
+        self.assertEqual(market.register(v),'Lane closed')
+        v.camera=(*market.point(lane[0],1.52),0,0)
+        self.assertEqual(market.register(v),'Checkout 1')
+        block_power.restore(v,event)
+        v.camera=(*market.point(kiosk[0],1.52),0,0)
+        self.assertEqual(market.register(v),'Self checkout')
+
+    def test_storm_visits_independent_sections_with_separate_deadlines(self):
+        from pnw import block_power,utility_calls
+        h,v=self.hood,self.v
+        h.home=h.room=None
+        h.wires.append(((80,158),(235,158)))
+        h.utility_sites.append((118,158))
+        h.premises.extend([(x,z+700,ring) for x,z,ring in h.premises])
+        h.doors.extend([Room('Store','retail',x,170,0,-1,4,(),0) for x in (100,160)])
+        v.camera=(118.,83.,0.,0.)
+        v.weather=5
+        for age in (0,8,43):
+            v.age=age
+            utility_calls.storm(v)
+        one,two=block_power.active(v)
+        self.assertFalse(one.circuit.cut & two.circuit.cut)
+        self.assertTrue(block_power.dark(v,100,170))
+        v.age=130
+        utility_calls.storm(v)
+        self.assertEqual(block_power.active(v),(two,))
+        self.assertFalse(block_power.dark(v,100,100))
+        self.assertTrue(block_power.dark(v,100,170))
+
     def test_crossing_wires_and_independent_lighting(self):
         from pnw import service_grid,postal
         from types import SimpleNamespace

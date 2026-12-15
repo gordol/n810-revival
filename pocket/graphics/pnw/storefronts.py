@@ -255,6 +255,22 @@ def shopfront(kind,name,w,panel,detail,airborne=False,brand=''):
     if airborne:
         rect(-w,2.52,w,3.25,.18,tone)
         return
+    if detail and kind in ('office','library','school','post_office','bank','health','hotel','lodging','museum','gallery'):
+        # A shallow cantilever with a recessed soffit, return faces and
+        # paired door reveals. Keep the pedestrian opening clear.
+        span=min(w-.09,2.3 if kind in ('school','library','museum') else 1.68)
+        metal=tuple(.09+.4*c for c in tone)
+        cap=(.65,.62,.55) if kind in ('library','museum','bank') else tone
+        for side in (-1,1):
+            u=span*side
+            panel(((u,2.39,.12),(u,2.39,1.15),(u,2.54,1.15),(u,2.54,.12)),metal)
+            mid=(span-.09)*side
+            rect(mid-.075,.10,mid+.075,2.39,.22,metal)
+            rect(mid-.10,.09,mid+.10,.42,.24,(.44,.43,.39))
+        panel(((-span,2.54,.12),(span,2.54,.12),(span,2.54,1.15),(-span,2.54,1.15)),cap)
+        panel(((-span,2.39,1.15),(span,2.39,1.15),(span,2.39,.12),(-span,2.39,.12)),metal)
+        rect(-span,2.39,span,2.54,1.15,cap)
+        rect(-span,2.40,span,2.43,1.165,metal)
     if kind!='garage':
         for side in (-1,1):
             l,r=(-w+.15,-.5) if side<0 else (.5,w-.15)

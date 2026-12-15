@@ -53,14 +53,26 @@ class Circuit:
         edges=sorted(set(tuple(sorted(edge)) for edge in getattr(hood,'wires',())))
         self.cut=section(edges,source)
         mask=bytearray(SIZE*SIZE)
-        def fill(left,right,bottom,top):
+        # Capture fitted venues with the grid. A streamed-out room must not
+        # lose its generator or reconnect the district's fictional services.
+        generators=[]
+        self.exchanges=set()
+        self.generators=set()
+        for room in getattr(hood,'doors',()):
+            category=getattr(room,'category','')
+            network=category.startswith('telecom=') or category.partition('=')[2] in (
+                'data_center','data_centre','datacenter','datacentre')
+            if network or getattr(room,'form','')=='hospital':
+                generators.append((room.point(0,1.),network))
+        protected=[]
+        def fill(left,right,bottom,top,target=mask,value=255):
             a,b=self.cell(left,bottom)
             c,d=self.cell(right,top)
             a,c=max(0,a),min(SIZE,c+1)
             if c<=a:return
-            row=b'\xff'*(c-a)
+            row=bytes([value])*(c-a)
             for j in range(max(0,b),min(SIZE,d+1)):
-                mask[j*SIZE+a:j*SIZE+c]=row
+                target[j*SIZE+a:j*SIZE+c]=row
         # Index span bounds once. Nearest service wins even when a second
         # street is only a few metres away, on an independent wire.
         index=defaultdict(list)
@@ -82,24 +94,40 @@ class Circuit:
         for cx,cz,ring in getattr(hood,'premises',()):
             if max(abs(cx/10-x),abs(cz/10-z))>SIZE*CELL/2:continue
             points=[((cx+a)/10,(cz+b)/10) for a,b in ring]
+            def inside(u,v):
+                return sum(a+(c-a)*(v-b)/(d-b)>u for (a,b),(c,d) in zip(points,points[1:]+points[:1])
+                           if (b>v)!=(d>v))%2
             if not served(cx/10,cz/10):
                 # An isolated fault can still affect its own premises.
-                if not sum(a+(c-a)*(z-b)/(d-b)>x for (a,b),(c,d) in zip(points,points[1:]+points[:1])
-                           if (b>z)!=(d>z))%2:continue
+                if not inside(x,z):continue
+            backup=False
+            for point,network in generators:
+                if inside(*point):
+                    backup=True
+                    self.generators.add((cx,cz))
+                    if network:self.exchanges.add((cx,cz))
             self.buildings+=1
             # Scan-convert the footprint, with a small apron for porch lights.
             zs=[p[1] for p in points]
             for j in range(max(-SIZE//2,math.floor((min(zs)-z)/CELL)),min(SIZE//2,math.ceil((max(zs)-z)/CELL))):
                 y=z+(j+.5)*CELL
                 hits=sorted(a+(c-a)*(y-b)/(d-b) for (a,b),(c,d) in zip(points,points[1:]+points[:1]) if (b>y)!=(d>y))
-                for a,b in zip(hits[::2],hits[1::2]):fill(a-2,b+2,y-2,y+2)
+                for a,b in zip(hits[::2],hits[1::2]):
+                    if backup:protected.append((a-2,b+2,y-2,y+2))
+                    fill(a-2,b+2,y-2,y+2)
+        self.backup=bool(protected)
+        emergency=bytearray(mask) if protected else mask
+        for rect in protected:fill(*rect,emergency,0)
         for a,_,b,_ in getattr(hood,'lamps',()):
-            if (a,b) not in getattr(hood,'solar_lamps',()) and served(a,b):fill(a-.6,a+.6,b-.6,b+.6)
+            if (a,b) not in getattr(hood,'solar_lamps',()) and served(a,b):
+                fill(a-.6,a+.6,b-.6,b+.6)
+                if protected:fill(a-.6,a+.6,b-.6,b+.6,emergency)
         self.mask=bytes(mask)
+        self.emergency=bytes(emergency) if protected else self.mask
 
     def cell(self,x,z):
         return math.floor((x-self.source[0])/CELL)+SIZE//2,math.floor((z-self.source[1])/CELL)+SIZE//2
 
-    def dark(self,x,z):
+    def dark(self,x,z,backup=False):
         i,j=self.cell(x,z)
-        return 0<=i<SIZE and 0<=j<SIZE and bool(self.mask[j*SIZE+i])
+        return 0<=i<SIZE and 0<=j<SIZE and bool((self.emergency if backup else self.mask)[j*SIZE+i])

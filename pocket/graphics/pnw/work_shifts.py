@@ -70,10 +70,11 @@ class Utility(Round):
         from pnw import block_power
         room=self.employer
         if self.name=='AI blackout':
-            block_power.trip(v,room.x,room.z,ai=True)
-            return 'Local AI offline for 120s'
+            if not block_power.trip(v,room.x,room.z,ai=True):return 'Dispatch full'
+            return 'Local AI offline' if block_power.offline(v,room.x,room.z) else 'Backup power active'
         if block_power.dark(v,room.x,room.z):
-            block_power.restore(v)
+            block_power.restore_at(v,room.x,room.z)
+            if block_power.dark(v,room.x,room.z):return 'Repair confirmed · another outage remains'
             return 'Block power restored'
         return 'Service checked'
 

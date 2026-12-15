@@ -33,10 +33,17 @@ class Room:
         dx,dz=x-self.x,z-self.z
         return -self.nz*dx+self.nx*dz,-self.nx*dx-self.nz*dz
 
+    def kiosks_online(self,view):
+        from pnw import block_power
+        return not (block_power.dark(view,self.x,self.z) or block_power.offline(view,self.x,self.z))
+
     def register(self,view):
         from pnw.shop_floor import register_at
         from pnw.neighbors import hour
-        if self.sales_floor and view.camera:return register_at(self,*view.camera[:2],hour(view))
+        if self.sales_floor and view.camera:
+            lane=register_at(self,*view.camera[:2],hour(view))
+            if lane=='Self checkout' and not self.kiosks_online(view):return 'Lane closed'
+            return lane
 
     def constrain(self,x,z):
         # Leave standing clearance at the window, walls and bench.

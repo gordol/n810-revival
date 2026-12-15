@@ -1,4 +1,4 @@
-"""One local dispatch ticket, shared by weather, street damage and the jobs board."""
+"""Local dispatch tickets, shared by weather, street damage and the jobs board."""
 import math
 from pnw import block_power
 from pnw.block_jobs import Round,Stop
@@ -20,38 +20,59 @@ def clients(hood,center,circuit):
 
 
 def storm(v):
-    # Check at most once every five simulated seconds. One fault per front.
+    # Check at most once every five simulated seconds. Space out storm calls and skip sections already visited.
     if v.weather!=5:
         v.storm_start=None
         return
-    if getattr(v,'storm_start',None) is None:v.storm_start=v.age+8
+    if getattr(v,'storm_start',None) is None:
+        v.storm_start=v.age+8
+        v.storm_cursor=0
+        v.storm_sections=set()
     if v.age<v.storm_start or not v.camera or not v.neighborhood:return
     v.storm_start=v.age+5
-    if block_power.zone(v)[2] or not (v.road or v.on_city_foot()):return
+    calls=block_power.active(v)
+    if len(calls)>=block_power.MAX_CALLS or not (v.road or v.on_city_foot()):return
     here=v.camera[:2]
     sites=getattr(v.neighborhood,'utility_sites',())
     if not getattr(v.neighborhood,'wires',()):return
     close=sorted((d,p) for p in sites if (d:=math.dist(here,p))<=110)
     from pnw.service_grid import Circuit
-    for _,point in close[:4]:
+    # Retain the scan cursor when the nearest section is already out.
+    # Never rasterize more than one prospective circuit per weather tick.
+    if not close:return
+    offset=getattr(v,'storm_cursor',0)%len(close)
+    for i in range(offset,offset+len(close)):
+        point=close[i%len(close)][1]
+        if any(math.dist(point,f.source)<1.5 for f in calls):continue
+        v.storm_cursor=i+1
         circuit=Circuit(v.neighborhood,point)
-        if circuit.cut and clients(v.neighborhood,point,circuit):
+        if (circuit.cut and not circuit.cut.intersection(v.storm_sections)
+                and not any(circuit.cut & f.circuit.cut for f in calls) and clients(v.neighborhood,point,circuit)):
+            v.storm_sections.update(circuit.cut)
             block_power.trip(v,*point,cause='storm',circuit=circuit)
-            v.storm_start=math.inf
+            v.storm_start=v.age+35
             v.photo_hint='Storm outage · Missions → Restore power'
             v.hint_until=v.age+6
             return
+        break
+
+
+def offers(v):
+    if not v.neighborhood or not v.camera:return
+    here=v.camera[:2]
+    for event in sorted(block_power.active(v),key=lambda f:math.dist(here,f.source)):
+        if math.dist(here,event.source)>200:break
+        if not event.clients:event.clients=clients(v.neighborhood,event.source,event.circuit)
+        pair=event.clients
+        if pair:
+            one,a,two,b=pair
+            yield Restore(event,[Stop(one,'Meet line crew',a,path=True),
+                                 Stop(two,'Check on neighbors',b,path=True),
+                                 Stop(one,'Confirm crew repair',a,path=True)])
 
 
 def offer(v):
-    x,z,active=block_power.zone(v)
-    if not active or not v.neighborhood or not v.camera or math.dist(v.camera[:2],(x,z))>200:return
-    pair=clients(v.neighborhood,(x,z),v.circuit)
-    if pair:
-        one,a,two,b=pair
-        return Restore(v.outage,[Stop(one,'Meet line crew',a,path=True),
-                                 Stop(two,'Check on neighbors',b,path=True),
-                                 Stop(one,'Confirm crew repair',a,path=True)])
+    return next(offers(v),None)
 
 
 class Restore(Round):
@@ -60,7 +81,10 @@ class Restore(Round):
         self.event=event
 
     def available(self,v):
-        return getattr(v,'outage',None) is self.event and bool(block_power.zone(v)[2])
+        return self.event in block_power.active(v)
+
+    def label(self):
+        return super().label()+f' · Crew {self.event.crew}'
 
     def update(self,m,v):
         if not self.available(v):
@@ -68,9 +92,9 @@ class Restore(Round):
                 m.finish(v,False)
                 v.photo_hint='Dispatch closed · outage no longer active'
             return
-        v.circuit.assigned=True
+        self.event.circuit.assigned=True
         super().update(m,v)
-        minutes,seconds=divmod(math.ceil(block_power.remaining(v)),60)
+        minutes,seconds=divmod(math.ceil(self.event.remaining(v.age)),60)
         m.title+=f' · {minutes}:{seconds:02}'
 
     def work(self,m,v):
@@ -80,12 +104,6 @@ class Restore(Round):
         return super().work(m,v)
 
     def completed(self,v):
-        block_power.restore(v)
+        block_power.restore(v,self.event)
+        if any(block_power.dark(v,s.site.x,s.site.z) for s in self.stops):return 'Repair confirmed · another outage remains'
         return 'Lights back on'
-
-    def props(self,stage,x,z,ground,room):
-        first=self.stops[0]
-        a,b=first.site.point(.95,-2)
-        if math.hypot(a-x,b-z)<60:
-            heading=math.degrees(math.atan2(first.point[0]-a,first.point[1]-b))
-            yield 67,a,ground(a,b),b,heading,1.,0

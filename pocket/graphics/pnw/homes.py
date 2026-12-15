@@ -26,7 +26,7 @@ TRIM=(((.85,.83,.74),(.81,.72,.53),(.27,.31,.25)),
 DOORS=((.25,.16,.09),(.44,.11,.08),(.09,.26,.22),(.08,.16,.24),(.60,.34,.09),(.35,.12,.16))
 
 
-def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visit=None):
+def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visit=None,*,distant=False):
     edges=list(zip(points,points[1:]+points[:1]))
     a,b=max(edges,key=lambda e:math.dist(*e))
     length=math.dist(a,b)
@@ -156,7 +156,13 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
         for p,q in zip(chain,chain[1:]):
             lo=(p[0],floor,p[1]);ro=(q[0],floor,q[1])
             lt=(p[0],top(p),p[1]);rt=(q[0],top(q),q[1])
-            face((lo,ro,rt,lo,rt,lt),siding,cladding)
+            vertices=(lo,ro,rt,lo,rt,lt)
+            if distant and not plan and math.dist(l,r)>=3. and max(lt[1],rt[1])<=eave+.01:
+                # Encode distant bays in the wall itself. Keep the original
+                # cladding on gables, with no extra panes or draw calls.
+                glass=building_styles.GLAZED.get(cladding,.313)
+                face(vertices,siding,building_styles.window_levels(glass,floor,eave,vertices,stories))
+            else:face(vertices,siding,cladding)
     form.surface(triangles,face,roof,ROOF_MATERIAL)
     if not detail and not plan:return
     # Some households are asleep. A visit turns the hall light on.
