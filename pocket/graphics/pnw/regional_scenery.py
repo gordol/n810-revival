@@ -289,31 +289,33 @@ def silhouette_sets(path,revision,tx,tz):
         sites[cell]=(seed,(u,v,h*.78,.12+.45*((seed>>8)&255)/255))
     # At most 480 extra vertices per tile. Tones below .7 are windows,
     # .78 and .9 are LED and sodium streetlights, 1 is independent solar.
-    from pnw.district_lighting import district
+    from pnw.district_lighting import district,lamp_sample
     mapped,extra=district(path,revision,tx,tz)
-    lamps=mapped+extra
-    count=min(80,len(lamps))
-    lights=tuple(lamps[i*len(lamps)//count].light() for i in range(count))
+    lights=tuple(p.light() for p in lamp_sample(mapped+extra,80))
     lights+=tuple(site for _,site in sorted(sites.values())[:80])
     return base+tuple(row for row in selected if row[1]=='tree'),tuple(selected),lights
 
 
-def flight_lights(mesh,path,revision,tx,tz,ground):
+def flight_lights(mesh,path,revision,tx,tz,ground,*,pavement=False):
     # One camera-facing triangle per light at the end of the cached tile.
     # The shader expands these in screen space only after sunset.
-    light_points(mesh,silhouette_sets(path,revision,tx,tz)[2],ground)
+    light_points(mesh,silhouette_sets(path,revision,tx,tz)[2],ground,street=pavement)
 
 
 def light_points(mesh,lights,ground,street=False):
     for x,z,h,tone in lights:
         y=ground(x,z)+h
-        if street:
-            # A sloped footprint fills the range beyond the eight nearby
-            # dynamic sources. Use small triangles to keep overdraw bounded.
-            radius=min(17.,h*1.55)
-            for u,v in ((0.,0.),(0.,1.),(1.,0.)):
-                a,b=x+(u*3.5-1)*radius,z+(v*3.5-1)*radius
-                mesh.extend((a,ground(a,b)+.22,b,u,v,tone,.352))
+        if street and tone>.7:
+            # Anchor the brightest point to the local grade. A single
+            # triangle spanning a crest can bury the entire pool.
+            radius=min(29.,h*2.25 if h>=10 else h*1.85)
+            center=(x,y-h+.22,z,.5,.5,tone,.352)
+            corners=[]
+            for u,v in ((0,0),(0,1),(1,1),(1,0)):
+                a,b=x+(2*u-1)*radius,z+(2*v-1)*radius
+                corners.append((a,ground(a,b)+.22,b,u,v,tone,.352))
+            for i in range(4):
+                mesh.extend(center+corners[i-1]+corners[i])
         for u,v in ((0.,0.),(1.,0.),(0.,1.)):
             mesh.extend((x,y,z,u,v,tone,.351))
 
@@ -1223,7 +1225,7 @@ class Neighborhood:
                 self.loaded_key=None
                 mesh=self.update(u,v,sample,True,field,bridges=bridges,obsolete=obsolete,flight_local=local)
                 if mesh is None:return None
-                flight_lights(mesh,path,revision,tx,tz,sample)
+                flight_lights(mesh,path,revision,tx,tz,sample,pavement=True)
                 entry=FlightCell(cache.intern(memoryview(mesh)),radius,signature(tx,tz,radius),
                                  {name:getattr(self,name) for name in names},self.parking)
                 cache.remember(key,entry)
@@ -2051,7 +2053,7 @@ class Neighborhood:
             for tx,tz in cells:flight_yard(tx,tz,ground,face)
         # Poles have their own small budget. Dense facades previously
         # exhausted the detail budget before some streets got any light.
-        from pnw.district_lighting import district
+        from pnw.district_lighting import district,lamp_sample
         from pnw.roadside_places import lamp
         close=[]
         for tx,tz in nearby:
@@ -2062,9 +2064,8 @@ class Neighborhood:
                     if airborne or d<470:close.append((d,p,surveyed))
             if not airborne:
                 points=array('f')
-                sources=mapped+extra
-                count=min(160,len(sources))
-                light_points(points,(sources[i*len(sources)//count].light() for i in range(count)),ground,street=True)
+                sources=lamp_sample(mapped+extra,160)
+                light_points(points,(p.light() for p in sources),ground,street=True)
                 mesh.lights[tx,tz]=points
         remaining=10 if airborne else 68
         for _,p,surveyed in sorted(close):

@@ -867,6 +867,16 @@ class Traffic:
         self.window=None
         self.yielding=set()
 
+    @staticmethod
+    def flight_focus(x,z,heading,altitude):
+        """Spend the existing car budget ahead of the aircraft as it climbs.
+
+        Follow the flight heading so looking around doesn't respawn traffic.
+        Keep takeoffs and approaches centered on the aircraft.
+        """
+        lead=min(900.,max(0.,altitude-100.)*1.2)
+        return x+lead*math.sin(heading),z+lead*math.cos(heading)
+
     def flight_radius(self,x,z,altitude,limit):
         """Keep a moving reserve beyond the last displayable vehicle."""
         reach=min(2400.,650.+altitude)

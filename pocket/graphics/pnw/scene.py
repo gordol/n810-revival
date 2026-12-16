@@ -4472,17 +4472,21 @@ class RainierView:
         disabled_wrecks=set()
         crossing_walkers=[]
         actor_limit=96
+        focus_x,focus_z=x,z
         self.traffic_gain=0.
         closing=pan=0.
         listener_height=eye+origin.y
         if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
             altitude=max(0.,eye+origin.y-ground(x,z))
             if altitude<4000.:
-                radius=self.traffic.flight_radius(x,z,altitude,actor_limit) if self.outing in AIRCRAFT else 400.
+                radius=400.
+                if self.glider and self.outing in (*AIRCRAFT,'helicopter'):
+                    focus_x,focus_z=self.traffic.flight_focus(x,z,self.glider.heading,altitude)
+                    radius=self.traffic.flight_radius(focus_x,focus_z,altitude,actor_limit)
                 if self.trip_traffic:
                     frame=self.trip_traffic
                 else:
-                    frame=self.step_traffic(x,z,yaw,self.age,radius,terrain,altitude,deep,viewer_deck)
+                    frame=self.step_traffic(focus_x,focus_z,yaw,self.age,radius,terrain,altitude,deep,viewer_deck)
                 cars,lane_height,signals_and_tows,recovery_decks,recovery_wheels,crossing_walkers=frame
                 vehicle_decks.update(recovery_decks)
                 poses.extend(signals_and_tows)
@@ -4519,6 +4523,7 @@ class RainierView:
                     if deep and deck!=viewer_deck:continue
                     if rendered_cars>=actor_limit:break
                     rendered_cars+=1
+                    if focus_x!=x or focus_z!=z:distance=math.hypot(px-x,pz-z)
                     gain=1./(1.+distance/12.)**2
                     if gain>self.traffic_gain and abs(road_y-listener_height)<5.:
                         self.traffic_gain=gain
@@ -4693,7 +4698,7 @@ class RainierView:
             slots=max(0,actor_limit-2-protected)
             if len(candidates)>slots:
                 priority=sorted(range(len(candidates)),key=lambda i:
-                                (candidates[i][1]-x)**2+(candidates[i][3]-z)**2)
+                                (candidates[i][1]-focus_x)**2+(candidates[i][3]-focus_z)**2)
                 candidates=[candidates[i] for i in sorted(priority[:slots])]
             poses=poses[:protected]+candidates
         radio=self.scanner

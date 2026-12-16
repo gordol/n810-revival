@@ -1446,9 +1446,69 @@ static void flight_lights(int rotor,int landing,float age,float day){
  glPopAttrib();
 }
 
-static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,const struct river_frustum *view){
+/* Subpixel lenses need a soft screen-space footprint. Emit the visible
+ * fleet together, after opaque bodies have written depth. */
+static void traffic_glow(float x,float y,float z,const float *across,const float *along,
+                         float width,float length,const float *rgb,float gain){
+ static const float ring[][2]={{1,0},{.707f,.707f},{0,1},{-.707f,.707f},{-1,0},
+                               {-.707f,-.707f},{0,-1},{.707f,-.707f},{1,0}};
+ if(gain<.006f)return;
+ for(int i=0;i<8;i++){
+  glColor4f(rgb[0],rgb[1],rgb[2],gain);glVertex3f(x,y,z);
+  glColor4f(rgb[0],rgb[1],rgb[2],0);
+  for(int j=i;j<=i+1;j++){
+   float a=width*ring[j][0],b=length*ring[j][1];
+   glVertex3f(x+a*across[0]+b*along[0],y+a*across[1]+b*along[1],z+a*across[2]+b*along[2]);
+  }
+ }
+}
+
+static void traffic_lights(const float **cars,int count,float ex,float ey,float ez,float focal,float day,float haze){
+ if(!count || focal<=0)return;
+ static const float white[]={1,.96f,.83f},red[]={1,.035f,.012f};
+ GLfloat view[16];glGetFloatv(GL_MODELVIEW_MATRIX,view);
+ float right[]={view[0],view[4],view[8]},up[]={view[1],view[5],view[9]};
+ glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_LIGHTING_BIT|GL_CURRENT_BIT);
+ glDisable(GL_LIGHTING);glDisable(GL_TEXTURE_2D);glDisable(GL_CULL_FACE);glDisable(GL_FOG);
+ glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE);glDepthMask(GL_FALSE);glShadeModel(GL_SMOOTH);
+ glBegin(GL_TRIANGLES);
+ for(int i=0;i<count;i++){
+  const float *p=cars[i];
+  float x=p[1]-ex,y=p[2]-ey,z=p[3]-ez,range=sqrtf(x*x+y*y+z*z);
+  if(range<40.f)continue;
+  float gain=fminf(1.f,(range-40.f)/55.f)*fminf(1.f,(.66f-day)*3.f)*expf(-haze*range);
+  float pixel=range/focal,heading=p[4]*.017453293f,s=sinf(heading),c=cosf(heading);
+  int kind=(int)p[0],tall=kind==15 || kind==17 || kind==24 || kind==25;
+  float length=kind==12?7.8f:kind==11?5.8f:kind==5?2.8f:tall?2.55f:2.22f;
+  float grade=kind==12?p[7]:p[7]*s+p[8]*c;
+  float across[]={c,0,-s},along[]={s,grade,c};
+  for(int end=-1;end<=1;end+=2){
+   const float *rgb=end>0?white:red;
+   float tip=end*(kind==12 && end>0?7.45f:length),at=tip+end*.18f;
+   float brake=end<0 && ((int)p[5]&1)?1.5f:1.f;
+   float facing=-end*(x*s+z*c)/range;
+   float power=gain*brake*fmaxf(.08f,.55f+.62f*facing);
+   /* Spill stays in road space, including when viewed from behind. */
+   float pool=tip+(end>0?6.f:-1.5f);
+   traffic_glow(x+s*pool,y+.18f+grade*pool,z+c*pool,across,along,end>0?3.2f:2.f,end>0?10.f:3.f,
+                rgb,gain*brake*(end>0?.42f:.19f));
+   /* Let the two lenses converge smoothly into one unresolved light. */
+   float split=fminf(1.f,.7f/pixel),radius=fmaxf(.32f,pixel*1.9f);
+   for(int side=-1;side<=1;side+=2){
+    float offset=side*.69f*split;
+    float u=x+s*at+c*offset,v=y+.76f+grade*at,w=z+c*at-s*offset;
+    traffic_glow(u,v,w,right,up,radius,radius,rgb,power*(.54f+.46f*split));
+    traffic_glow(u,v,w,right,up,radius*2.6f,radius*2.6f,rgb,power*.17f);
+   }
+  }
+ }
+ glEnd();glPopAttrib();
+}
+
+static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,float haze,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  struct traffic_batch batch;batch.count=0;
+ const float *lit_cars[96];int lit_count=0;
  float leash_hand[3]={0.f,0.f,0.f};
  for(unsigned i=0;i<count;i++){
   const float *p=actors+9*i;
@@ -1462,6 +1522,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    float radius=kind==12?20.f:kind==11?12.f:8.f;
    struct river_bounds vehicle={.center={p[1],p[2],p[3]},.extent={radius,radius,radius}};
    if(river_outside_view(view,&vehicle,0)){s->offscreen_vehicles++;continue;}
+   if(day<.66f && ((int)pose&2) && !((int)pose&256))lit_cars[lit_count++]=p;
   }
   /* Keep the handler even if only the dog is visible. Casualty rigs
    * can extend beyond an ordinary walking pose. */
@@ -2423,4 +2484,5 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   glPopMatrix();
  }
  draw_traffic_batch(s,&batch);
+ traffic_lights(lit_cars,lit_count,eye_x,eye_y,eye_z,focal_pixels,day,haze);
 }

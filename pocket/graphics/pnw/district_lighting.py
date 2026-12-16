@@ -22,6 +22,10 @@ def road_code(kind,lit):
     return code | (LIT if lit in ('yes','automatic','24/7','sunset-sunrise') else 0)
 
 
+# Mast height and spacing in metres for inferred roadside fixtures.
+ROAD_PROFILE={FREEWAY:(13.,34),RAMP:(10.,30),ARTERIAL:(9.,39),LOCAL:(6.,34)}
+
+
 class Fixture(NamedTuple):
     x:float
     z:float
@@ -29,6 +33,7 @@ class Fixture(NamedTuple):
     tone:float
     dx:float=1.
     dz:float=0.
+    freeway:bool=False
 
     def light(self):
         arm=1.15 if self.height>=4.5 else 0.
@@ -48,6 +53,19 @@ def site_profile(category):
     if category.startswith(('shop=','office=','healthcare=')) and category!='shop=vacant':return 5.,.78
 
 
+def spread(rows,limit):
+    n=min(limit,len(rows))
+    return tuple(rows[i*len(rows)//n] for i in range(n))
+
+
+def lamp_sample(lamps,limit):
+    """Keep freeway runs when sampling dense residential tiles."""
+    if len(lamps)<=limit:return lamps
+    main=spread([p for p in lamps if p.freeway],limit*3//5)
+    chosen=set(main)
+    return main+spread([p for p in lamps if p not in chosen],limit-len(main))
+
+
 def roadside(segments,codes,urban,sites):
     # Index only this tile's short segments. Anchor spacing to world axes
     # so that splitting a way into smaller spans doesn't add extra lamps.
@@ -62,13 +80,15 @@ def roadside(segments,codes,urban,sites):
         if sites:
             streets.setdefault((math.floor((x+dx*.5)/64),math.floor((z+dz*.5)/64)),[]).append((x,z,dx,dz,l2,w))
         if not flags&LIT and (not urban or road==LOCAL):continue
-        h,spacing=(13.,46) if road==FREEWAY else (9.,39) if road!=LOCAL else (6.,34)
+        # Overlap tall freeway pools across lanes. Shorter ramp masts
+        # need tighter intervals around the merge.
+        h,spacing=ROAD_PROFILE[road]
         a,d=(x,dx) if abs(dx)>=abs(dz) else (z,dz)
         for j in range(math.ceil(min(a,a+d)/spacing),math.ceil(max(a,a+d)/spacing)):
             f=(j*spacing-a)/d
-            sign=math.copysign(1,d) if road==FREEWAY or j%2 else -math.copysign(1,d)
+            sign=-1. if road==FREEWAY else math.copysign(1,d)*(1 if j%2 else -1)
             nx,nz=sign*dz/math.sqrt(l2),-sign*dx/math.sqrt(l2)
-            p=Fixture(x+dx*f-nx*(w+1.4),z+dz*f-nz*(w+1.4),h,.90 if road==FREEWAY else .78,nx,nz)
+            p=Fixture(x+dx*f-nx*(w+1.4),z+dz*f-nz*(w+1.4),h,.90 if road==FREEWAY else .78,nx,nz,road==FREEWAY)
             roads[ARTERIAL if road==RAMP else road].append(p)
     # POI coordinates are often inside the building. Put lights on the
     # nearest verge on that side of the street, never at the centroid.
@@ -177,10 +197,12 @@ def district(path,revision,tx,tz):
         segments=(*segments,*roads)
     additions=[]
     taken={(math.floor(p.x/20),math.floor(p.z/20)) for p in mapped}
-    # Give each source a share even where OSM marks every residential
-    # street lit. Otherwise input order could erase an entire interchange.
-    groups=roadside(segments,codes,urban or bool(yard or lamps),sites)
-    for p in chain.from_iterable(zip_longest(chain(perimeter,yard),*groups)):
+    # OSM often lists carriageways consecutively. Reserve room for up
+    # to three runs across a cell before filling in the other sources.
+    main,*groups=roadside(segments,codes,urban or bool(yard or lamps),sites)
+    priority=spread(main,48)
+    rest=zip_longest(chain(perimeter,yard),*groups,main if len(main)>48 else ())
+    for p in chain(priority,chain.from_iterable(rest)):
         if p is None:continue
         cell=math.floor(p.x/20),math.floor(p.z/20)
         if cell in taken:continue

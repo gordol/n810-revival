@@ -94,7 +94,7 @@ static GLuint rainier_program(void){
   // the unused storey varying to keep the bulb core at its original size.
   "wallLevel=1.;if(tint.b>.7){float down=smoothstep(25.,250.,-relativePos.y);"
   "float radius=min(22.,.5*gl_ProjectionMatrix[1][1]*28./(lightPixel.y*max(1.,distanceToEye)));"
-  "wallLevel=max(1.,mix(1.4,radius/size,down));}"
+  "wallLevel=max(1.,mix(2.,radius/size,down));}"
   "tint.rg=tint.rg*4.-1.;gl_Position.xy+=tint.rg*size*wallLevel*lightPixel*gl_Position.w;}}";
  const char *fs="#version 120\n"
   "uniform vec3 roadbedArea;uniform int roadbedPass;"
@@ -208,7 +208,7 @@ static GLuint rainier_program(void){
   "else if(height<.2)power=.92*(1.-smoothstep(.3,2.6,r2))/(1.+3.*r2);"
   "else power=.95*(1.-smoothstep(5.,22.,r2))/(1.+.45*r2);"
   "light+=power*hue;if(wet>0.)shine+=hue*min(1.,power)*streak(d,mirror);continue;}"
-  "if(d.y<0. || d.y>height+1.2)continue;float pool=1.-smoothstep(.12,1.,length(d.xz)/max(1.,d.y*1.8));"
+  "if(d.y<0. || d.y>height+1.2)continue;float pool=1.-smoothstep(.12,1.,length(d.xz)/max(1.,d.y*(height>=10.?2.25:1.85)));"
   "vec3 hue=lamp.w>0.?vec3(1.,.63,.30):vec3(.88,.92,1.);"
   "light+=pool*pool*hue;if(wet>0.)shine+=hue*streak(d,mirror);}"
   "return fire+(surfaceColor*min(light,vec3(1.))+wet*shine)*(1.-smoothstep(.32,.64,daylight));}"
@@ -376,10 +376,10 @@ static GLuint rainier_program(void){
   "void main(){if(cityFade!=0.){float rank=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));"
   "if(cityFade>0.?rank>=cityFade:rank< -cityFade)discard;}"
   "if(skyPass==0 && regional==2 && animal==0 && abs(tint.a-.352)<.0001){"
-  "vec2 p=tint.rg*3.5-1.;float r2=dot(p,p);if(r2>1. || (tint.b<.99 && unpowered()))discard;"
+  "vec2 p=tint.rg*2.-1.;float r2=dot(p,p);if(r2>1. || (tint.b<.99 && unpowered()))discard;"
   "float fade=smoothstep(22.,65.,distanceToEye)*(1.-smoothstep(.13,.66,daylight))*exp(-distanceToEye*hazeDensity);"
   "vec3 pool=abs(tint.b-.9)<.01?vec3(.90,.49,.15):vec3(.69,.75,.83);"
-  "gl_FragColor=vec4(pool,.29*fade*(1.-r2)*(1.-r2));return;}"
+  "gl_FragColor=vec4(pool,.35*fade*(1.-smoothstep(900.,1500.,distanceToEye))*(1.-r2)*(1.-r2));return;}"
   "if(skyPass==0 && regional==2 && animal==0 && abs(tint.a-.351)<.0001){"
   "float r2=dot(tint.rg,tint.rg);if(r2>1. || (tint.b<.99 && unpowered()))discard;"
   "bool fixture=tint.b>.7;float nearFade=fixture?smoothstep(5.,35.,distanceToEye):smoothstep(170.,480.,distanceToEye);"
@@ -388,7 +388,7 @@ static GLuint rainier_program(void){
   "vec3 hue=fixture?(abs(tint.b-.9)<.01?vec3(1.,.52,.15):tint.b<.76?vec3(.81,.91,1.):vec3(1.,.90,.74)):"
   "mix(vec3(1.,.54,.21),vec3(1.,.83,.59),tint.b);"
   "float core=r2*wallLevel*wallLevel;float glow=exp(-22.*core)+.21*exp(-4.*core);"
-  "if(fixture)glow+=.19*exp(-3.6*r2)*(1.-r2);"
+  "if(fixture)glow=.48*glow+.24*exp(-2.5*r2)*(1.-r2);"
   "gl_FragColor=vec4(hue,power*glow*(tint.b>.7?1.:.55+tint.b*.50));return;}"
   "if(skyPass==0 && regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
   "if(roadbedPass==0 && roadbedArea.z>0. && all(lessThanEqual(abs(pos.xz-roadbedArea.xy),vec2(roadbedArea.z))))discard;"
@@ -3015,7 +3015,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    glUniform1f(glGetUniformLocation(s->fleet_program,"day"),daylight);
    glUseProgram(0);
   }
-  market_people(s,market,market_count,weather,age,east,eye,north,rich_light,daylight,sun_angle,.1f*rh/half,&frustum);
+  market_people(s,market,market_count,weather,age,east,eye,north,rich_light,daylight,sun_angle,.1f*rh/half,density+.0016f*s->marine_fog,&frustum);
  }
  glPopAttrib();
  if(mirror){

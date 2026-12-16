@@ -12,7 +12,7 @@ import zlib
 root=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(root/'tools'),str(root/'graphics'),str(root/'shell'),str(root/'shell/apps/landscape-lab')]
 from bake_region import build
-from pnw.district_lighting import district,road_code,roadside,rim,site_profile
+from pnw.district_lighting import district,lamp_sample,road_code,roadside,rim,site_profile
 from pnw.regional_roads import SEGMENT
 from pnw.regional_scenery import light_points,StreetMesh
 
@@ -26,12 +26,27 @@ class LightingTests(unittest.TestCase):
         self.assertFalse(highway('no',True))
         self.assertEqual(highway('yes',False),highway(None,True))
         full=highway('yes',False)
-        self.assertEqual(len(full),4)
+        self.assertEqual(len(full),6)
         self.assertTrue(all(abs(p.z-10)>8 for p in full))
         halves=[(x,10.,92.,0.,92.**2,8.) for x in (0,92)]
         self.assertEqual(roadside(halves,[],True,[])[0],full)
         self.assertEqual(roadside([line],[],True,[])[0],full)
         self.assertFalse(roadside([line],[road_code('residential',None)],True,[])[3])
+
+    def test_freeway_and_merge_pools_overlap_across_lanes_but_windows_cast_none(self):
+        line=(0.,10.,184.,0.,184.**2,8.)
+        for kind,group in (('motorway',0),('motorway_link',2)):
+            fixtures=roadside([line],[road_code(kind,None)],True,[])[group]
+            self.assertGreaterEqual(len(fixtures),6)
+            p,q=fixtures[:2]
+            mesh=array('f')
+            light_points(mesh,[p.light(),(100,5,4,.45)],lambda x,z:12.-abs(x)*.1,street=True)
+            self.assertEqual(len(mesh),7*(12+3+3))
+            self.assertAlmostEqual(mesh[1],12.22,places=5)
+            self.assertEqual(tuple(mesh[3:5]),(.5,.5))
+            radius=abs(mesh[7]-mesh[0])
+            # At the midpoint, even the opposite pavement edge gets light.
+            self.assertGreater(radius**2,((q.x-p.x)/2)**2+(2*line[-1]+.25)**2)
 
     def test_streetside_sources_face_the_road_and_avoid_centroids(self):
         tags=['railway=station','shop=supermarket','leisure=park','amenity=fuel','office=company']
@@ -58,8 +73,9 @@ class LightingTests(unittest.TestCase):
                 insert('street_lamp',[200,200,'pole','LED','9',True])
                 lines=[(x,z,x+400,z,35) for z in range(300,4100,400) for x in range(0,4800,400)]
                 codes=[road_code('residential','yes')]*len(lines)
-                lines.append((0,4400,450,4400,80))
-                codes.append(road_code('motorway','yes'))
+                for z in (4200,4500,4800):
+                    lines.append((0,z,5000,z,80))
+                    codes.append(road_code('motorway','yes'))
                 for name,data in [('road_tiles',b''.join(SEGMENT.pack(*l) for l in lines)),('road_lighting',bytes(codes))]:
                     db.execute(f'CREATE TABLE {name}(tx,tz,data)')
                     db.execute(f'INSERT INTO {name} VALUES(0,0,?)',(zlib.compress(data),))
@@ -67,6 +83,11 @@ class LightingTests(unittest.TestCase):
             self.assertEqual(mapped[0].tone,1.)
             self.assertEqual(len(added),80)
             self.assertTrue({6,10,13,15}.issubset({p.height for p in added}))
+            selected=lamp_sample(mapped+added,80)
+            self.assertEqual(len(selected),80)
+            for z in (420,450,480):
+                lamps=[p for p in selected if p.freeway and abs(p.z-z)<10]
+                self.assertGreaterEqual(len(lamps),14)
             points=array('f')
             light_points(points,[mapped[0].light()],lambda x,z:10.,street=True)
             mesh=StreetMesh()

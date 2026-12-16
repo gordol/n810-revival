@@ -848,6 +848,14 @@ class OutingTests(unittest.TestCase):
             horizon.update(0,0,None,'Auto')
             self.assertEqual(horizon.auto,50)
 
+    def test_airborne_traffic_leads_the_plane_but_stays_local_on_approach(self):
+        from pnw.traffic import Traffic
+        self.assertEqual(Traffic.flight_focus(10,20,0,75),(10,20))
+        self.assertEqual(Traffic.flight_focus(10,20,0,350),(10,320))
+        x,z=Traffic.flight_focus(10,20,math.pi/2,3000)
+        self.assertAlmostEqual(x,910)
+        self.assertAlmostEqual(z,20)
+
     def test_flight_traffic_keeps_a_reserve_and_expands_into_sparse_areas(self):
         from pnw.traffic import Traffic
         traffic=Traffic()
