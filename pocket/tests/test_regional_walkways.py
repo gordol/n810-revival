@@ -33,6 +33,18 @@ class RegionalWalkwayTests(unittest.TestCase):
         menu.activate()
         context.registry.set_setting.assert_called_once_with('rainier-walk','lighting-quality','Low')
 
+    def test_walking_links_keep_branch_order_and_reverse_joined_paths(self):
+        from unittest.mock import patch
+        from pnw.foot_traffic import journey,path_ends
+        self.addCleanup(path_ends.cache_clear)
+        self.addCleanup(journey.cache_clear)
+        a,b,c,d=(1.,1.),(2.,1.),(3.,1.),(2.,2.)
+        ways=((2,'rail',(b,c)),(3,'path',(b,c)),(4,'path',(d,b)),(5,'path',(d,a)))
+        with patch('pnw.foot_traffic.tile',return_value=ways) as load:
+            self.assertEqual(journey('branches',1,(a,b))[0],[a,b,d])
+            self.assertEqual(journey('branches',6,(a,b))[0],[d,a,b,c])
+            load.assert_called_once()
+
     def test_walker_visible_midway_between_distant_path_vertices(self):
         from unittest.mock import patch
         from pnw.foot_traffic import actors,journey,neighborhood_routes

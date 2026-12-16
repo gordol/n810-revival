@@ -433,35 +433,74 @@ def demand(x,z,hour,reach=0.):
     return (1.-.65*overnight)*(1.+urban*peak)
 
 
+JUNCTION_TOLERANCE=.25
+
+
+class RoadCells(dict):
+    """Keep the 256 m road lookup and a finer index for junction searches."""
+    STEP=4
+
+    def __init__(self):
+        super().__init__()
+        self.starts={}
+
+    def index_route(self,direction,route,remove=False):
+        for cell in route[2]:
+            if remove:self[cell].remove(direction)
+            else:self.setdefault(cell,[]).append(direction)
+        # A circle arc can only be entered at its first node.
+        spans=route[0][:1] if hasattr(route,'circle_exit') else route[0]
+        for i,span in enumerate(spans):
+            key=math.floor(span[0]/self.STEP),math.floor(span[1]/self.STEP)
+            if remove:self.starts[key].remove((direction,i))
+            else:self.starts.setdefault(key,[]).append((direction,i))
+
+    def entries(self,x,z):
+        r=JUNCTION_TOLERANCE
+        for i in range(math.floor((x-r)/self.STEP),math.floor((x+r)/self.STEP)+1):
+            for j in range(math.floor((z-r)/self.STEP),math.floor((z+r)/self.STEP)+1):
+                yield from self.starts.get((i,j),())
+
+
+def nearby_entries(x,z,network,by_cell):
+    if isinstance(by_cell,RoadCells):
+        yield from by_cell.entries(x,z)
+        return
+    # Projection can put an exact endpoint a few ulps across a tile seam.
+    # Search the same quarter-metre tolerance used to match the node below.
+    r=JUNCTION_TOLERANCE
+    cells=[(i,j) for i in range(math.floor((x-r)/256),math.floor((x+r)/256)+1)
+           for j in range(math.floor((z-r)/256),math.floor((z+r)/256)+1)]
+    nearby=network if by_cell is None else {key for cell in cells for key in by_cell.get(cell,())}
+    for outgoing in nearby:
+        index_cells=network[outgoing][2]
+        for i in {i for cell in cells for i in index_cells.get(cell,())}:
+            yield outgoing,i
+
+
 def road_options(direction,route,network,index,by_cell):
     spans,ends,_=route
     ax,az,dx,dz,start,_,_=spans[index]
     length=ends[index]-start
     x,z=ax+dx*length,az+dz*length
-    # Projection can put an exact endpoint a few ulps across a tile seam.
-    # Search the same quarter-metre tolerance used to match the node below.
-    cells=[(i,j) for i in range(math.floor((x-.25)/256),math.floor((x+.25)/256)+1)
-           for j in range(math.floor((z-.25)/256),math.floor((z+.25)/256)+1)]
-    nearby=network if by_cell is None else {key for cell in cells for key in by_cell.get(cell,())}
     candidates=[]
-    for outgoing in nearby:
-        parts,out_ends,index_cells=network[outgoing]
+    for outgoing,i in nearby_entries(x,z,network,by_cell):
+        parts,out_ends,_=network[outgoing]
         if network[outgoing].local and not route.local:continue
-        for i in {i for cell in cells for i in index_cells.get(cell,())}:
-            u,v,ex,ez,station,lanes,_=parts[i]
-            # A closed way continues through its first station, retaining
-            # the same identity. Ignore its own internal continuation.
-            if outgoing==direction and (index!=-1 or i!=0):continue
-            if i and hasattr(network[outgoing],'circle_exit'):continue
-            if outgoing<2 and not lanes:continue
-            if math.hypot(x-u,z-v)>.25 or out_ends[-1]-station<=.25:continue
-            alignment=dx*ex+dz*ez
-            # At the end of a two-way residential cul-de-sac the last
-            # legal choice is to turn back onto the opposing lane.
-            if alignment<-.65 and not (index==-1 and (
-                    outgoing==route.continuation and i==0 or route.local and alignment<-.99)):continue
-            turn=math.atan2(dz*ex-dx*ez,alignment)
-            candidates.append((-alignment,outgoing,station,turn,lanes))
+        u,v,ex,ez,station,lanes,_=parts[i]
+        # A closed way continues through its first station, retaining
+        # the same identity. Ignore its own internal continuation.
+        if outgoing==direction and (index!=-1 or i!=0):continue
+        if i and hasattr(network[outgoing],'circle_exit'):continue
+        if outgoing<2 and not lanes:continue
+        if math.hypot(x-u,z-v)>JUNCTION_TOLERANCE or out_ends[-1]-station<=.25:continue
+        alignment=dx*ex+dz*ez
+        # At the end of a two-way residential cul-de-sac the last
+        # legal choice is to turn back onto the opposing lane.
+        if alignment<-.65 and not (index==-1 and (
+                outgoing==route.continuation and i==0 or route.local and alignment<-.99)):continue
+        turn=math.atan2(dz*ex-dx*ez,alignment)
+        candidates.append((-alignment,outgoing,station,turn,lanes))
     return candidates
 
 
@@ -647,8 +686,8 @@ def connect_small_circles(network,by_cell):
             arc.circle_exit=exits[end]
             key=direction+((i+1)<<52)
             network[key]=arc
-            for cell in arc[2]:by_cell.setdefault(cell,[]).append(key)
-        for cell in ring[2]:by_cell[cell].remove(direction)
+            by_cell.index_route(key,arc)
+        by_cell.index_route(direction,ring,remove=True)
         del network[direction]
 
 
@@ -662,11 +701,10 @@ def prepare_window(path,extent):
         network={d:routes()[d] for cell in nearby for d in road_cells().get(cell,()) if d<end}
     for i,j in {(cx//2,cz//2) for cx,cz in nearby}:
         network.update(traffic_tile(path,i,j))
-    by_cell={}
+    by_cell=RoadCells()
     near=set(nearby)
     for direction,route in sorted(network.items()):
-        for cell in route[2]:
-            by_cell.setdefault(cell,[]).append(direction)
+        by_cell.index_route(direction,route)
     connect_small_circles(network,by_cell)
     sections=[]
     for direction,route in sorted(network.items()):

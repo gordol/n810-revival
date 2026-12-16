@@ -16,6 +16,17 @@ def tile(path,tx,tz):
         return tuple((way,kind,tuple(map(tuple,json.loads(zlib.decompress(blob))))) for way,kind,blob in rows)
 
 
+@lru_cache(maxsize=48)
+def path_ends(path,tx,tz):
+    """Keep tile order so branching walks still follow the same seed."""
+    links={}
+    for way,kind,line in tile(path,tx,tz):
+        if kind in ('crossing','rail','rail_bridge','cycleway'):continue
+        links.setdefault(line[-1],[]).append((way,line))
+        if line[0]!=line[-1]:links.setdefault(line[0],[]).append((way,line))
+    return links
+
+
 @lru_cache(maxsize=256)
 def journey(path,way,points):
     route=list(points)
@@ -30,10 +41,11 @@ def journey(path,way,points):
         for _ in range(6):
             end=route[-1]
             options=[]
-            for other,kind,line in tile(path,math.floor(end[0]/512),math.floor(end[1]/512)):
-                if other in used or kind in ('crossing','rail','rail_bridge','cycleway'):continue
+            links=path_ends(path,math.floor(end[0]/512),math.floor(end[1]/512))
+            for other,line in links.get(end,()):
+                if other in used:continue
                 if line[-1]==end:line=line[::-1]
-                if line[0]==end and not any(p in visited for p in line[1:]):options.append((other,line))
+                if not any(p in visited for p in line[1:]):options.append((other,line))
             if not options:break
             other,line=options[way%len(options)]
             route.extend(line[1:]);used.add(other);visited.update(line)

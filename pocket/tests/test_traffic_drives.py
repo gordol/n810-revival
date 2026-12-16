@@ -1050,6 +1050,20 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertGreater(traffic.merge_clearance(25.,25.,32.)[1],normal[1]+10.)
         self.assertEqual(traffic.merge_clearance(0.,math.inf,0.),(9.,8.))
 
+    def test_junction_index_matches_span_search_across_cell_edges(self):
+        for edge in (-256.,0.,4.,256.):
+            incoming=traffic.make_route([(edge-20.,0.),(edge-.1,0.)])
+            network={10:incoming,
+                     11:traffic.make_route([(edge+.1,-10.),(edge+.1,0.),(edge+10.,0.)]),
+                     12:traffic.make_route([(edge+.2,0.),(edge+20.,0.)]),
+                     13:traffic.make_route([(edge-.1,0.),(edge+20.,0.)],local=True)}
+            with (patch.object(traffic,'pack_version',return_value=18),
+                  patch.object(traffic,'traffic_tile',return_value=network.items())):
+                roads,cells,_,_=traffic.prepare_window(None,(0,0,0,0))
+            expected=traffic.road_connections(10,incoming,roads)
+            self.assertEqual(expected,((11,10.),()))
+            self.assertEqual(traffic.road_connections(10,incoming,roads,by_cell=cells),expected)
+
     def test_worker_prepares_junctions_and_only_reuses_same_map(self):
         from concurrent.futures import Future
         jobs=[]
