@@ -1,7 +1,7 @@
 """Page nearby buildings, trees and places from the offline regional inventory."""
 from array import array
 from collections import OrderedDict,deque
-from functools import lru_cache
+from functools import lru_cache,partial
 from itertools import count
 import json
 import math
@@ -781,6 +781,7 @@ class Neighborhood:
         self.planting=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='planting'").fetchone()
         self.road_styles=self.db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone()
         self.loader=self.pending=self.pending_cell=self.pending_walk=None
+        self.building_tiles=[]
         self.walking_detail=False
         self.walk_focus=None
         self.flight_radius=3
@@ -795,6 +796,7 @@ class Neighborhood:
         self.render_tiles=[]
         self.optic_tiles=OrderedDict()
         self.optic_previous={}
+        self.optic_detail=None
         self.optic_job=None
         self.optic_view=None
         self.optic_revision=self.scenery_path.stat().st_mtime_ns
@@ -849,8 +851,16 @@ class Neighborhood:
             detail=getattr(ground,'cell_detail',None)
             self.optic_keys=[(tx,tz,detail(tx,tz,768)[1] if detail else ground) for tx,tz in cells]
             self.optic_view=cells,ground
-            # Only consult prior revisions when the view changes.
-            self.optic_previous={k[:2]:tile for k,tile in self.optic_tiles.items() if k[:2] in cells}
+            # A turn can demote a detailed district before its skyline
+            # has been built. Keep that exact mesh until its replacement
+            # arrives, including across small changes in bearing.
+            requested=set(cells)
+            previous={k[:2]:tile for k,tile in self.optic_tiles.items() if k[:2] in requested}
+            previous.update((k,t) for k,t in self.optic_previous.items() if k in requested)
+            if self.optic_detail is not self.render_tiles:
+                previous.update((t.district,t) for t in self.optic_detail or () if t.district in requested)
+            self.optic_previous=previous
+        self.optic_detail=self.render_tiles
         if self.optic_job and self.optic_job.done():
             self.optic_tiles[self.optic_key]=self.optic_job.result()
             self.optic_job=None
@@ -860,6 +870,7 @@ class Neighborhood:
             tx,tz,_=key
             if key in self.optic_tiles:
                 tile=self.optic_tiles[key]
+                self.optic_previous.pop((tx,tz),None)
                 self.optic_tiles.move_to_end(key)
                 if tile:tiles.append(tile)
             else:
@@ -876,13 +887,13 @@ class Neighborhood:
         return tiles
 
     @staticmethod
-    def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None,tile_meshes=None,flight_radius=3,retained_detail=(),*,walk=None):
+    def prepare_drive(x,z,ground,field,bridges,airborne=False,obsolete=None,tile_meshes=None,flight_radius=3,retained_detail=(),*,walk=None,ready=None):
         from pnw.street_furniture import fence_colliders
         from pnw.vehicle_impact import StreetObstacles
         staging=Neighborhood(source=walk[0] if walk else getattr(field,'scenery_path',None))
         try:
             if airborne and tile_meshes is not None:
-                mesh=staging.flight_cells(x,z,ground,field,bridges,obsolete,tile_meshes,flight_radius,retained_detail)
+                mesh=staging.flight_cells(x,z,ground,field,bridges,obsolete,tile_meshes,flight_radius,retained_detail,ready=ready)
             else:
                 mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,
                                     obsolete=obsolete,on_foot=bool(walk),target=walk[1:] if walk else None)
@@ -890,10 +901,10 @@ class Neighborhood:
             if airborne and tile_meshes is not None:
                 from pnw import foot_traffic
                 staging.foot_routes=foot_traffic.neighborhood_routes(staging.scenery_path,*staging.cell[:2])
-            walls=StreetObstacles(mesh,len(mesh)//7,streamed=not airborne)
+            walls=StreetObstacles(mesh,len(mesh)//7,streamed=True)
             fence_colliders(x,z,ground,walls)
             for tile in staging.render_tiles:
-                if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7)
+                if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7,streamed=True)
                 walls.include(tile.obstacles)
             if not airborne:staging.render_tiles=mesh.split_buildings(tile_meshes)
             state={k:getattr(staging,k) for k in ('loaded_key','cell','walk_focus','escapes','doors','entries','home','counters','room','places','signals','lamps','utility_sites','wires','service_links','premises','solar_lamps','parking','wildlife','foot_routes','render_tiles')}
@@ -906,6 +917,7 @@ class Neighborhood:
             self.obsolete.set()
             self.pending.cancel()
         self.pending=self.pending_walk=None
+        self.building_tiles=[]
 
     def walk(self,x,z,ground,field,bridges):
         """Keep geometry, collision and shop state live until a matching swap."""
@@ -940,7 +952,10 @@ class Neighborhood:
         return None,None
 
     def upcoming_tiles(self):
-        # Only completed snapshots. Never wait for the worker in present().
+        # A worker appends complete meshes to its own list. Never wait for
+        # the remaining districts or expose partial collision data.
+        if self.pending and self.building_tiles and not self.obsolete.is_set():
+            return tuple(self.building_tiles)
         if self.pending and self.pending.done() and not self.pending.cancelled():
             result=self.pending.result()
             if result:return result[2].get('render_tiles',())
@@ -1014,6 +1029,7 @@ class Neighborhood:
                 elif self.cell==here and self.pending_cell==tile_at(upcoming):
                     return result
             self.pending=None
+            self.building_tiles=[]
         current_key=mesh_key(here)
         if airborne and current_key not in self.air_snapshots:
             # The plane can pass the requested cell before its mesh is ready.
@@ -1060,7 +1076,9 @@ class Neighborhood:
                 self.flight_tile_base=field
                 self.flight_tile_meshes=FlightTileCache()
             radius=1 if airborne and (not self.cell or not self.cell[2]) else 3
-            self.pending=self.loader.submit(self.prepare_drive,*aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes,radius,self.flight_detail)
+            self.building_tiles=[]
+            self.pending=self.loader.submit(partial(self.prepare_drive,ready=self.building_tiles),
+                    *aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes,radius,self.flight_detail)
         return result
 
     @staticmethod
@@ -1112,7 +1130,7 @@ class Neighborhood:
         detail=state.get('flight_detail',())
         return all(tile in detail or abs(tile[0]-cx)>2 or abs(tile[1]-cz)>2 for tile in self.flight_detail)
 
-    def flight_cells(self,x,z,ground,field,bridges,obsolete,cache,rings=3,retained_detail=()):
+    def flight_cells(self,x,z,ground,field,bridges,obsolete,cache,rings=3,retained_detail=(),*,ready=None):
         cx,cz=math.floor(x/512),math.floor(z/512)
         path=self.scenery_path
         revision=path.stat().st_mtime_ns
@@ -1154,6 +1172,7 @@ class Neighborhood:
             if entry.mesh:
                 entry.mesh.district=tx,tz
                 tiles.append(entry.mesh)
+                if ready is not None:ready.append(entry.mesh)
             for name in names:combined[name].extend(entry.features[name])
             parking.update(entry.parking)
         cache.resident=resident

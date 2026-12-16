@@ -95,3 +95,20 @@ class NativeTrafficTests(unittest.TestCase):
             native_space.index_bodies({1:car(math.nan,0)})
         with self.assertRaises(TypeError):
             native_space.obstruction({(0,0):None},1,car(0,0))
+
+    def test_flight_join_shares_cold_cells_and_merges_overlap(self):
+        def tile(x):
+            mesh=array('f')
+            for point in ((x,0,2),(x,5,2),(x+6,0,2),(x,4,2),(x+6,4,2),(x,4,8)):
+                mesh.extend((*point,0,0,0,0))
+            return StreetObstacles(mesh,6,streamed=True)
+        area=tile(3)
+        incoming=tile(100)
+        area.include(incoming)
+        self.assertIsInstance(area.cells.bins[6,0],bytes)
+        self.assertIs(area.cells.bins[6,0],incoming.cells.bins[6,0])
+        self.assertIs(area.roofs.bins[3,0],incoming.roofs.bins[3,0])
+        area.include(tile(103))
+        self.assertIsNotNone(area.contact(108,2,1,.5))
+        self.assertIsNone(incoming.contact(108,2,1,.5))
+        self.assertEqual(area.roof_height(107,3),4.)

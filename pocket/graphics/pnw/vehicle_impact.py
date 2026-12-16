@@ -246,7 +246,17 @@ class StreetObstacles:
     def include(self,other):
         """Combine finished tile indices, sharing their immutable cell contents."""
         self.survey_sites.update(other.survey_sites)
-        for key,edges in other.cells.items():
+        # Flight snapshots join up to 49 tiles. Share untouched packed bins
+        # without decoding all the roofs and walls on every border crossing.
+        # Overlapping bins still use the normal merge and collision tie order.
+        def overlaps(target,source):
+            if isinstance(target,_StreamBins) and isinstance(source,_StreamBins):
+                for key,raw in source.bins.items():
+                    if key not in target and isinstance(raw,(bytes,tuple)):
+                        target.bins[key]=raw
+                    else:yield key,source[key]
+            else:yield from source.items()
+        for key,edges in overlaps(self.cells,other.cells):
             bucket=self.cells.get(key)
             if bucket is None:
                 # Tuples containing only numeric wall tuples can also be
@@ -257,7 +267,7 @@ class StreetObstacles:
                 if isinstance(bucket,tuple):bucket=self.cells[key]=set(bucket)
                 bucket.update(edges)
         for target,source in ((self.roofs,other.roofs),(self.pavement,other.pavement)):
-            for key,triangles in source.items():
+            for key,triangles in overlaps(target,source):
                 if isinstance(triangles,list):triangles=source[key]=tuple(triangles)
                 if key in target:target[key]=tuple(target[key])+triangles
                 else:target[key]=triangles

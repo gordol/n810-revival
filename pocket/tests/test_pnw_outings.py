@@ -833,6 +833,33 @@ class OutingTests(unittest.TestCase):
             self.assertEqual(horizon.resident[25],(key,pnw_terrain.PATCH_WIDTH))
             self.assertEqual(settle((key,)),[25])
 
+    def test_auto_horizon_does_not_block_on_host_memory(self):
+        from unittest.mock import patch
+        from concurrent.futures import Future
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        probe=Future()
+        with patch.object(horizon.pool,'submit',side_effect=[probe,Future()]) as submit:
+            horizon.update(0,0,None,'Auto')
+            horizon.update(0,0,None,'Auto')
+            self.assertEqual(submit.call_count,2)
+            self.assertEqual(horizon.auto,90)
+            probe.set_result(800*1024**2)
+            horizon.update(0,0,None,'Auto')
+            self.assertEqual(horizon.auto,50)
+
+    def test_flight_traffic_keeps_a_reserve_and_expands_into_sparse_areas(self):
+        from pnw.traffic import Traffic
+        traffic=Traffic()
+        traffic.center=(0,0)
+        self.assertEqual(traffic.flight_radius(0,0,850,96),1500.)
+        traffic.visible=[(6*i,) for i in range(200)]
+        self.assertEqual(traffic.flight_radius(0,0,850,96),750.)
+        traffic.visible=[]
+        self.assertEqual(traffic.flight_radius(20,0,850,96),774.)
+        self.assertEqual(traffic.flight_radius(1000,0,850,96),1500.)
+        self.assertEqual(traffic.flight_radius(0,0,20,96),670.)
+
     def test_horizon_keeps_landmarks_and_releases_tiles_under_memory_pressure(self):
         from unittest.mock import patch
         horizon=pnw_terrain.FlightHorizon()
@@ -842,8 +869,9 @@ class OutingTests(unittest.TestCase):
             for i in range(100):
                 drops,_=horizon.update(x,0,None,setting)
                 removed.extend(drops)
-                if not horizon.job:return removed
-                horizon.job.result()
+                if horizon.memory_job:horizon.memory_job.result()
+                elif not horizon.job:return removed
+                if horizon.job:horizon.job.result()
             self.fail('Horizon did not settle')
         with patch('pnw.terrain.flight_patch',return_value=(b'image',None)), patch(
                 'pnw.terrain.available_memory',return_value=4*1024**3) as memory:

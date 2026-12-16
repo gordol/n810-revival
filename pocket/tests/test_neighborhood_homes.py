@@ -144,7 +144,9 @@ class HousingTests(unittest.TestCase):
         region.update=build
         def select(x):region.flight_cells(x,256,ground,None,None,None,cache,retained_detail=region.flight_detail)
         with patch('pnw.regional_scenery.regional_landmarks'):
-            region.flight_cells(256,256,ground,None,None,None,cache,rings=1)
+            ready=[]
+            region.flight_cells(256,256,ground,None,None,None,cache,rings=1,ready=ready)
+            self.assertEqual(ready,region.render_tiles)
             close={tile.serial for tile in region.render_tiles}
             self.assertEqual(len(built),9)
             select(256)

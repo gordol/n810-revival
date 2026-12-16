@@ -76,7 +76,8 @@ def trace_drive(args,run,RainierView,Neighborhood):
     trace=FlightTrace()
     for owner,name,label in ((RainierView,'poll','Update outing'),(Traffic,'update','Update traffic'),
             (Traffic,'driving_speed_limit','Autopilot clearance'),
-            (RainierView,'prepare_flight_elevation','Request terrain'),(RainierView,'present_flight_elevation','Publish terrain'),
+            (RainierView,'prepare_flight_elevation','Request terrain'),(RainierView,'stage_relief','Stage terrain textures'),
+            (RainierView,'present_flight_elevation','Publish terrain'),
             (RainierView,'present_city_tiles','Upload city tiles'),(Neighborhood,'drive','Select neighborhood'),
             (Neighborhood,'update','Build or reuse neighborhood'),(StreetObstacles,'__init__','Index scene collisions'),
             (Neighborhood,'tunnel_interior','Select tunnel interior'),(Traffic,'install_window','Install traffic routes'),
@@ -279,7 +280,7 @@ def replay(args):
         RainierView.poll=trace.timed(RainierView.poll,'Update outing')
         Platform.present=trace.timed(Platform.present,'Present desktop frame')
         Context.present=trace.timed(Context.present,'Present GPU frame')
-        for name in ('prepare_flight_elevation','present_flight_elevation','present_city_tiles'):
+        for name in ('prepare_flight_elevation','stage_relief','present_flight_elevation','present_city_tiles','step_traffic'):
             setattr(RainierView,name,trace.timed(getattr(RainierView,name),name))
         Neighborhood.drive=trace.timed(Neighborhood.drive,'Select neighborhood')
     draws,starts = [],[]
@@ -308,9 +309,9 @@ def replay(args):
     builds=[]
     published=[]
     prepare=Neighborhood.prepare_drive
-    def prepare_neighborhood(*args):
+    def prepare_neighborhood(*args,**kwargs):
         start=time.monotonic()
-        snapshot=prepare(*args)
+        snapshot=prepare(*args,**kwargs)
         if snapshot is not None:builds.append((time.monotonic()-start,(len(snapshot[0])+sum(map(len,snapshot[2]["render_tiles"])))//7))
         return snapshot
     if trace:prepare_neighborhood=trace.timed(prepare_neighborhood,'Prepare neighborhood on worker')
@@ -354,6 +355,7 @@ def replay(args):
             trace.instrument_renderer(ctx)
         buffers=view.city_tile_buffers
         prior=view.city_tile_slots
+        old_tiles=view.neighborhood.render_tiles if view.neighborhood else None
         before = time.monotonic()
         rect = draw_scene(view,ctx)
         if rect:
@@ -362,18 +364,19 @@ def replay(args):
                 if lap==len(orbit_laps):
                     orbit_laps.append(dict(first=len(starts),uploads=tile_uploads,vertices=upload_vertices,
                                           cells=cell_builds,peak_gpu_bytes=0,peak_cell_bytes=0))
-            if prior is not view.city_tile_slots:
+            if buffers is not view.city_tile_buffers:
+                for serial,(_,size) in view.city_tile_buffers.items():
+                    if serial not in buffers:
+                        tile_uploads+=1
+                        upload_vertices+=size//28
+            if view.neighborhood and old_tiles is not view.neighborhood.render_tiles:
                 for tile in view.neighborhood.render_tiles:
                     if tile.serial in buffers:
                         reactivated_tiles+=int(tile.serial not in prior)
                         tile_reuses+=1
                         resident_vertices+=len(tile)//7
-                    else:
-                        tile_uploads+=1
-                        upload_vertices+=len(tile)//7
-            state=view.neighborhood.loaded_key if view.neighborhood else None
-            if state and (prior is not view.city_tile_slots or not published or state!=published[-1]):
                 residual_vertices+=view.stand_count
+            state=view.neighborhood.loaded_key if view.neighborhood else None
             if orbit and view.neighborhood:
                 record=orbit_laps[-1]
                 if prior is not view.city_tile_slots or record['first']==len(starts):

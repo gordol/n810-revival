@@ -800,6 +800,7 @@ class Traffic:
         self.lanes={}
         self.last=None
         self.center=None
+        self.air_radius=None
         self.horn=False
         self.courtesy={}
         self.horn_target=None
@@ -827,6 +828,24 @@ class Traffic:
         self.network_keys=None
         self.window=None
         self.yielding=set()
+
+    def flight_radius(self,x,z,altitude,limit):
+        """Keep a moving reserve beyond the last displayable vehicle."""
+        reach=min(2400.,650.+altitude)
+        if altitude<120 or not self.center or math.dist(self.center,(x,z))>256:
+            self.air_radius=None
+            return reach
+        # In sparse country keep the full view. In a dense city the actor
+        # budget is exhausted long before the outer simulation boundary.
+        # Leave room for turns, new arrivals and travel between ticks.
+        radius=self.air_radius or reach
+        if len(self.visible)>=limit:
+            target=max(650.,self.visible[limit-1][0]+180.)
+            if abs(target-radius)>48:radius=target
+        else:radius=reach
+        # Grow through the arrival ring, so new lanes can populate normally.
+        self.air_radius=min(reach,radius,(self.air_radius or reach)+24.)
+        return self.air_radius
 
     def install_window(self,window,result):
         prepared,junctions=result
@@ -923,6 +942,8 @@ class Traffic:
         dt=traffic_step(age,self.last,driver)
         old_center=self.center
         self.center=(x,z)
+        old_radius=getattr(self,'last_radius',radius)
+        self.last_radius=radius
         self.last=age
         visible=[];active={};offsets={};yielding=set()
         occupied=LaneTraffic()
@@ -1435,7 +1456,7 @@ class Traffic:
                             # boundary. Retrying every virtual car throughout the ring
                             # creates new traffic alongside queues and at route ends.
                             prior=lane_point(direction,route,max(0.,at-dt*pace),lateral,current_lane)
-                            if math.dist(prior[:2],old_center)<=radius+30:continue
+                            if math.dist(prior[:2],old_center)<=old_radius+30:continue
                     identity=n+direction
                     kind=vehicle_type(identity)
                     length=BODY_SIZE[kind][0]

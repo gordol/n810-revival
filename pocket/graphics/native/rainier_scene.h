@@ -1254,22 +1254,45 @@ static void river_draw_range(unsigned first,unsigned count,int indexed){
  else glDrawArrays(GL_TRIANGLES,first,count);
 }
 
+/* A neighborhood can produce hundreds of disjoint visible runs. Submit
+ * several at once without joining hidden triangles or changing draw order. */
+enum { RIVER_RUNS=128 };
+struct river_runs {
+ GLint first[RIVER_RUNS];
+ GLsizei size[RIVER_RUNS];
+ unsigned n;
+};
+static void river_submit_runs(struct river_runs *runs,int indexed){
+ if(!runs->n)return;
+ if(runs->n==1)river_draw_range(runs->first[0],runs->size[0],indexed);
+ else if(indexed){
+  const void *offsets[RIVER_RUNS];
+  for(unsigned i=0;i<runs->n;i++)offsets[i]=(const void *)((size_t)runs->first[i]*sizeof(unsigned));
+  glMultiDrawElements(GL_TRIANGLES,runs->size,GL_UNSIGNED_INT,offsets,runs->n);
+ }else glMultiDrawArrays(GL_TRIANGLES,runs->first,runs->size,runs->n);
+ runs->n=0;
+}
+
 static unsigned river_draw_land(const struct river_bounds *blocks,float padding,unsigned count,unsigned skip,const struct river_frustum *view,int indexed){
  if(!blocks){river_draw_range(skip,count-skip,indexed);return 0;}
- unsigned skipped=0;
- unsigned start=skip;
+ struct river_runs runs;
+ runs.n=0;
+ unsigned skipped=0,start=skip;
  for(unsigned first=skip/RIVER_BATCH*RIVER_BATCH;first<count;first+=RIVER_BATCH){
-  int outside=river_outside_view(view,blocks+first/RIVER_BATCH,padding);
-  if(!outside && blocks[first/RIVER_BATCH].covered){
+  const struct river_bounds *block=blocks+first/RIVER_BATCH;
+  if(!river_outside_view(view,block,padding)){
+   if(!block->covered)continue;
    unsigned end=count-first<RIVER_BATCH?count:first+RIVER_BATCH;
    skipped+=(end-(first<skip?skip:first))/3;
   }
-  if(outside || blocks[first/RIVER_BATCH].covered){
-   if(first>start)river_draw_range(start,first-start,indexed);
-   start=first+RIVER_BATCH;
+  if(first>start){
+   runs.first[runs.n]=start;runs.size[runs.n++]=first-start;
+   if(runs.n==RIVER_RUNS)river_submit_runs(&runs,indexed);
   }
+  start=first+RIVER_BATCH;
  }
- if(count>start)river_draw_range(start,count-start,indexed);
+ if(count>start){runs.first[runs.n]=start;runs.size[runs.n++]=count-start;}
+ river_submit_runs(&runs,indexed);
  return skipped;
 }
 
@@ -1469,7 +1492,7 @@ int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,con
   tile->extent=river_mesh_bounds(tile->bounds,mesh,count,tile->panes);tile->count=count;
  }
  s->city_draw_count=0;
- Uint32 now=SDL_GetTicks();
+ Uint32 now=s->city_clock;
  for(unsigned slot=0;slot<capacity;slot++){
   struct city_tile *tile=&s->city_tiles[slot];
   unsigned state=visible[slot];
@@ -1612,27 +1635,34 @@ static void flight_filter(void){
 
 /* Upload a bounded slice on the context thread. The occupied terrain keeps
  * its complete texture until the mesh and CPU survey can change together. */
-int pocket_scene_photo_rows(void *ptr,unsigned level,unsigned side,unsigned first,unsigned rows,const unsigned char *rgb){
+static struct photo_upload *photo_upload_for(struct gpu_scene *s,unsigned slot){
+ /* One local image and one horizon image or a paired medium/fine survey. */
+ return &s->photo_staging[slot<25?0:slot<109?1:slot-107];
+}
+
+int pocket_scene_photo_slice(void *ptr,unsigned slot,unsigned level,unsigned side,unsigned first,unsigned rows,const unsigned char *rgb){
  struct gpu_scene *s=ptr;
- if(!s || !rgb || !side || side>2048 || !rows || first>=side || rows>side-first || level>11)
+ if(!s || slot>=111 || !rgb || !side || side>2048 || !rows || first>=side || rows>side-first || level>11)
   return SDL_SetError("Invalid terrain image slice");
  if(scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
+ struct photo_upload *stage=photo_upload_for(s,slot);
  if(!level && !first){
-  glDeleteTextures(1,&s->photo_staging);glGenTextures(1,&s->photo_staging);
-  s->photo_size=side;s->photo_level=s->photo_row=0;
+  stage->slot=slot;
+  glDeleteTextures(1,&stage->texture);glGenTextures(1,&stage->texture);
+  stage->size=side;stage->level=stage->row=0;
  }
- if(!s->photo_staging || level!=s->photo_level || first!=s->photo_row || side!=(s->photo_size>>level))
+ if(!stage->texture || stage->slot!=slot || level!=stage->level || first!=stage->row || side!=(stage->size>>level))
   return SDL_SetError("Out of order terrain image slice");
  glPushAttrib(GL_TEXTURE_BIT);glActiveTexture(GL_TEXTURE1);
- glBindTexture(GL_TEXTURE_2D,s->photo_staging);
+ glBindTexture(GL_TEXTURE_2D,stage->texture);
  glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
  glPixelStorei(GL_UNPACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
  glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
  if(!first)glTexImage2D(GL_TEXTURE_2D,level,GL_RGB,side,side,0,GL_RGB,GL_UNSIGNED_BYTE,NULL);
  glTexSubImage2D(GL_TEXTURE_2D,level,0,first,side,rows,GL_RGB,GL_UNSIGNED_BYTE,rgb+first*side*3);
  glPopClientAttrib();glPopAttrib();
- s->photo_row+=rows;
- if(s->photo_row==side){s->photo_row=0;s->photo_level++;}
+ stage->row+=rows;
+ if(stage->row==side){stage->row=0;stage->level++;}
  return 0;
 }
 
@@ -1643,8 +1673,10 @@ int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsi
   * triangulation has fewer than two faces per source vertex (16-bit indices). */
  unsigned grid_limit=(128*128+4*128)*6;
  unsigned limit=columns?grid_limit:grid_limit+6u*(UINT16_MAX+1u);
- if(!s||slot>=111||!mesh||!count||count>limit||
-    (!rgb && (!s->photo_staging || s->photo_size!=pixels || (pixels>>s->photo_level)))||
+ if(!s||slot>=111)return SDL_SetError("Invalid flight photo slot");
+ struct photo_upload *stage=photo_upload_for(s,slot);
+ if(!mesh||!count||count>limit||
+    (!rgb && (stage->slot!=slot || !stage->texture || stage->size!=pixels || (pixels>>stage->level)))||
     (pixels!=512 && pixels!=1024 && pixels!=2048))
   return SDL_SetError("Invalid flight photo tile %u (%u pixels, %u vertices)",slot,pixels,count);
  if(columns || rows){
@@ -1685,7 +1717,7 @@ int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsi
  glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
  if(!rgb){
   glDeleteTextures(1,&s->flight_photo[slot]);
-  s->flight_photo[slot]=s->photo_staging;s->photo_staging=0;
+  s->flight_photo[slot]=stage->texture;stage->texture=0;
  }
  if(!s->flight_photo[slot])glGenTextures(1,&s->flight_photo[slot]);
  glBindTexture(GL_TEXTURE_2D,s->flight_photo[slot]);
@@ -2468,6 +2500,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  s->mirror_split=advanced;
  s->mirror_alerts=mirror_alerts;
  Uint32 now=SDL_GetTicks(),elapsed=now-s->mirror_time;
+ /* A long upload must not consume the entire dissolve between presents.
+  * Advance once for the main view and all mirrors, even across tick wrap. */
+ Uint32 city_step=now-s->city_tick;
+ s->city_tick=now;
+ s->city_clock+=city_step<CITY_FADE_MS/6?city_step:CITY_FADE_MS/6;
  float view[16]={0},camera[]={east,eye,north},jitter[2]={0};
  if(advanced){
   advanced=river_color_target(s,w,h) && history_targets(s,w,h);
@@ -2767,7 +2804,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  }
  GLint city_fade=glGetUniformLocation(s->rainier_program,"cityFade");
- Uint32 city_now=SDL_GetTicks();
+ Uint32 city_now=s->city_clock;
  float last_fade=0.f;
  for(unsigned i=0;i<s->city_draw_count;i++){
   struct city_tile *tile=&s->city_tiles[s->city_draw_slots[i]];

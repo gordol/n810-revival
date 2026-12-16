@@ -635,6 +635,7 @@ class FlightHorizon:
         self.resident={}
         self.retry={}
         self.settled=None
+        self.memory_job=None
         self.next_sample=0.
         self.auto=90
         self.deferred_medium=None
@@ -707,6 +708,7 @@ class FlightHorizon:
         relief=self.previous_flight_relief.pop(key,None)
         if relief is None:result=streamed_patch(entry[0],parent,entry[1],field)
         else:result=survey_image(*entry),relief
+        result=photo_levels(*result)
         self.survey_windows[key]=result
         # Flight and portal windows use about four times the bytes of a normal window.
         # Bound retained area so a long flight cannot keep six large meshes.
@@ -721,11 +723,16 @@ class FlightHorizon:
 
     def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,aircraft=False,flight_speed=0.,velocity=(0.,0.),local_landmarks=()):
         now=time.monotonic()
-        if setting=='Auto' and now>=self.next_sample:
-            free=available_memory()
+        # macOS vm_stat can take seconds. Never wait for a system query
+        # while selecting terrain. Keep the previous range until it returns.
+        if self.memory_job and self.memory_job.done():
+            free=self.memory_job.result()
+            self.memory_job=None
             self.auto=90
             if free is not None and free<1024**3:
                 self.auto=0 if free<512*1024**2 else 50
+        if setting=='Auto' and now>=self.next_sample and self.memory_job is None:
+            self.memory_job=self.pool.submit(available_memory)
             self.next_sample=now+30.
         radius={'Street':0,'Local':0,'50 km':50,'80 km':80,'90 km':90,'120 km':120}.get(setting,self.auto)
         if near_ground and setting=='Auto':
@@ -890,7 +897,7 @@ class FlightHorizon:
                         self.job=Future()
                         self.job.set_result(self.departure_fine[2])
                     else:self.job=self.pool.submit(self.prepare_survey,entry,self.pending_parent,parent,field)
-                else:self.job=self.pool.submit(horizon_patch,entry[0],field,2048 if slot>=109 else 1024,entry[1])
+                else:self.job=self.pool.submit(layered_surface,horizon_patch,entry[0],field,2048 if slot>=109 else 1024,entry[1])
                 break
         if not self.job and not self.retry:self.settled=neighborhood
         return removed,patch
@@ -952,8 +959,11 @@ class PhotoPyramid:
         return True
 
 
-def driving_surface(*args):
-    rgb,relief=load_surface(*args)
+def layered_surface(loader,*args):
+    return photo_levels(*loader(*args))
+
+
+def photo_levels(rgb,relief):
     size=math.isqrt(len(rgb)//3)
     if size in (512,1024,2048) and len(rgb)==size*size*3:
         try:rgb=PhotoPyramid(rgb,size)
@@ -1018,7 +1028,7 @@ class FlightImagery:
             for key in sorted(wanted,key=lambda k:(k!=(cx,cz),(k[0]*PATCH_STEP-tx)**2+(k[1]*PATCH_STEP-tz)**2)):
                 item=(key,*wanted[key])
                 if loaded(key) or item in self.jobs or item in self.retry:continue
-                self.jobs[item]=self.pool.submit(driving_surface if driving else load_surface,key,field,*wanted[key])
+                self.jobs[item]=self.pool.submit(layered_surface,load_surface,key,field,*wanted[key])
                 if len(self.jobs)==workers:break
         if not self.jobs and not self.retry:self.complete=neighborhood
         return result

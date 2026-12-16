@@ -1071,10 +1071,16 @@ On High, driving and flying load lightweight shells ahead of the camera.
 Aircraft can see a deeper ring with increasing altitude and speed. Termux
 limits these extra requests to 12 cells. The renderer holds the old and new
 versions of a district in spare GPU slots and dissolves between them over
-360 ms. If a pair cannot fit, the current mesh takes priority. Gameplay uses
+360 ms. Each frame advances the dissolve by at most 60 ms so a hitch
+cannot skip the transition. If a pair cannot fit, the current mesh takes
+priority. Gameplay uses
 the current collision snapshot throughout the visual transition. A pending
 elevation change keeps the previous skyline until the replacement arrives.
 Light frames can preload one upcoming district within a 1 MiB upload budget.
+After startup, staged aerial imagery shares a 2 MiB upload budget per
+frame across terrain layers. The old terrain stays visible until its
+replacement is ready. Above 120 m, dense traffic can shrink the simulation
+radius to keep a buffer around the nearest aircraft-visible vehicles.
 The moving Auto resolution policy also applies during flight.
 
 ### Restore power

@@ -3691,20 +3691,8 @@ class RainierView:
         side=getattr(mover,'side_speed',0.)
         velocity=(forward*math.sin(heading)+side*math.cos(heading),
                   forward*math.cos(heading)-side*math.sin(heading))
-        from pnw.terrain import PhotoPyramid
-        patch=self.photo_transfer or self.flight_imagery.update(x,z,field,self.ground_source,velocity,driving=bool(self.road))
-        if patch and isinstance(patch[2],PhotoPyramid):
-            image=patch[2]
-            upload=getattr(ctx.lib,'pocket_scene_photo_rows',None) if ctx else None
-            if not upload:
-                patch=(*patch[:2],image.levels[0],patch[3])
-            else:
-                upload.argtypes=[C.c_void_p,C.c_uint,C.c_uint,C.c_uint,C.c_uint,C.c_char_p]
-                def transfer(*args):ctx.check(upload(ctx.handle,*args))
-                if not image.transfer(transfer):
-                    self.photo_transfer=patch
-                    patch=None
-                else:self.photo_transfer=None
+        if self.photo_transfer:return self.stage_relief(ctx,self.photo_transfer)
+        patch=self.flight_imagery.update(x,z,field,self.ground_source,velocity,driving=bool(self.road))
         if self.flight_horizon is None:self.flight_horizon=FlightHorizon()
         long_range=self.outing in AIRCRAFT or self.outing=='helicopter'
         airborne_flight=long_range or self.outing in ('skydive','balloon')
@@ -3728,7 +3716,6 @@ class RainierView:
                 local_landmarks.append((ix,iz))
         removed,distant=self.flight_horizon.visible_updates(x,z,field,setting,low_flight,local_landmarks=tuple(local_landmarks),aircraft=airborne_flight,velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight or self.road else 0.,allow_survey=self.ground_source=='Aerial' and (not airborne_flight or low_flight))
         changes=dict.fromkeys(removed)
-        candidate=self.elevation
         for tile in (patch,*distant):
             if tile is None:continue
             slot,(ix,iz),rgb,(grid,mesh)=tile
@@ -3741,11 +3728,40 @@ class RainierView:
                     changes[slot]=None
                     continue
             changes[slot]=(cx,cz,width,rgb,grid,mesh)
-        if changes:
-            patches={slot:(change[0],change[1],change[2]/2,change[4]) if change else None
-                     for slot,change in changes.items()}
-            candidate=candidate.with_tiles(patches.items())
-            self.pending_relief=candidate,changes
+        if not changes:return self.elevation
+        from copy import copy
+        from pnw.terrain import PhotoPyramid
+        # Cached surveys share image bytes but each transfer owns its cursor.
+        for slot,change in changes.items():
+            if change and isinstance(change[3],PhotoPyramid):
+                changes[slot]=(*change[:3],copy(change[3]),*change[4:])
+        return self.stage_relief(ctx,changes)
+
+    def stage_relief(self,ctx,changes):
+        from pnw.terrain import PhotoPyramid
+        upload=getattr(ctx.lib,'pocket_scene_photo_slice',None) if ctx else None
+        # Finish a primed departure immediately so the first street snapshot
+        # matches its survey. In motion all levels share one transfer budget.
+        budget=2*1024**2 if self.neighborhood.cell else 64*1024**2
+        for slot,change in changes.items():
+            if not change or not isinstance(change[3],PhotoPyramid):continue
+            image=change[3]
+            if not upload:
+                changes[slot]=(*change[:3],image.levels[0],*change[4:])
+                continue
+            upload.argtypes=[C.c_void_p]+[C.c_uint]*5+[C.c_char_p]
+            def transfer(level,side,first,rows,data):
+                nonlocal budget
+                ctx.check(upload(ctx.handle,slot,level,side,first,rows,data))
+                budget-=side*rows*3
+            if not image.transfer(transfer,budget):
+                self.photo_transfer=changes
+                return self.elevation
+        self.photo_transfer=None
+        patches={slot:(change[0],change[1],change[2]/2,change[4]) if change else None
+                 for slot,change in changes.items()}
+        candidate=self.elevation.with_tiles(patches.items())
+        self.pending_relief=candidate,changes
         return candidate
 
     @staticmethod
@@ -3780,14 +3796,35 @@ class RainierView:
         previous=getattr(self,'city_districts',{})
         districts={tile.district:key for key,tile in wanted.items() if hasattr(tile,'district')}
         pairs={previous[d]:key for d,key in districts.items() if d in previous and previous[d]!=key}
-        for key in (*pairs,*reversed(buffers)):
-            if key in retained:continue
-            if not wanted or len(retained)>=capacity-len(wanted):break
-            if key in wanted:continue
-            slot,size=buffers[key]
-            if size<=spare_bytes:
-                retained[key]=(slot,size)
+        # Reserve room before retaining cold return buffers, otherwise a
+        # full cache prevents staging for the rest of the trip. Do not
+        # evict a still-visible or outgoing version for a speculative one.
+        preload=None
+        if upcoming and upload:
+            missing=[tile for key,tile in wanted.items() if key not in buffers]
+            if len(missing)<=1:
+                allowance=min(spare_bytes,1024**2-sum(len(t)*t.itemsize for t in missing))
+                preload=next((t for t in upcoming if t.serial not in buffers and t.serial not in wanted
+                              and 0<len(t)*t.itemsize<=allowance),None)
+        def retain(keys,limit):
+            nonlocal spare_bytes
+            for key in keys:
+                if len(retained)>=limit:break
+                if key in retained or key in wanted or key not in buffers:continue
+                slot,size=buffers[key]
+                if size<=spare_bytes:
+                    retained[key]=(slot,size)
+                    spare_bytes-=size
+        room=capacity-len(wanted) if wanted else 0
+        retain(pairs,room)
+        retain((t.serial for t in upcoming),room)
+        if preload is not None:
+            size=len(preload)*preload.itemsize
+            if size<=spare_bytes and len(retained)<room:
                 spare_bytes-=size
+                room-=1
+            else:preload=None
+        retain(reversed(buffers),room)
         # Restore oldest-first order before appending this frame's visible tiles.
         retained=dict(reversed(retained.items()))
         for key in wanted:
@@ -3799,18 +3836,10 @@ class RainierView:
             slot=next(available)
             updates.append((slot,tile.buffer_info()[0],len(tile)//7))
             retained[key]=(slot,len(tile)*tile.itemsize)
-        # Pre-stage one upcoming district per light frame. Never evict
-        # a visible tile or a fading predecessor to make space for it.
-        if upcoming and upload and len(updates)<=1:
-            allowance=min(spare_bytes,1024**2-sum(count*28 for _,_,count in updates))
-            slot=next(available,None)
-            if slot is not None:
-                for tile in upcoming:
-                    size=len(tile)*tile.itemsize
-                    if tile.serial in retained or not 0<size<=allowance:continue
-                    updates.append((slot,tile.buffer_info()[0],len(tile)//7))
-                    retained[tile.serial]=(slot,size)
-                    break
+        if preload is not None:
+            slot=next(available)
+            updates.append((slot,preload.buffer_info()[0],len(preload)//7))
+            retained[preload.serial]=(slot,len(preload)*preload.itemsize)
         if unchanged and not updates:return
         removed={slot for slot,_ in buffers.values()}-{slot for slot,_ in retained.values()}
         updates.extend((slot,None,0) for slot in sorted(removed))
@@ -4444,8 +4473,8 @@ class RainierView:
         listener_height=eye+origin.y
         if sound_region and self.outing not in (*market_visit.FLOORS,'scuba'):
             altitude=max(0.,eye+origin.y-ground(x,z))
-            radius=400. if self.outing not in AIRCRAFT else min(2400.,650.+altitude)
             if altitude<4000.:
+                radius=self.traffic.flight_radius(x,z,altitude,actor_limit) if self.outing in AIRCRAFT else 400.
                 if self.trip_traffic:
                     frame=self.trip_traffic
                 else:

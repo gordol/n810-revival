@@ -114,7 +114,7 @@ class SurveyTests(unittest.TestCase):
     def test_change_of_survey_holds_old_district_until_ready(self):
         from collections import OrderedDict
         previous=object()
-        h=NS(cell=(0,0),scenery_path=None,optic_revision=1,optic_view=None,
+        h=NS(cell=(0,0),optic_detail=None,render_tiles=[],optic_previous={},scenery_path=None,optic_revision=1,optic_view=None,
              optic_tiles=OrderedDict([((3,2,1),previous)]),optic_job=None,loader=Mock())
         future=h.loader.submit.return_value=Future()
         ground=NS(cell_detail=lambda *args:((),2))
@@ -137,3 +137,64 @@ class SurveyTests(unittest.TestCase):
         self.assertEqual(set(h.city_tile_slots),{a.serial})
         RainierView.present_city_tiles(h,ctx,[b])
         self.assertEqual(writes,[(1,[1,0]),(1,[1,4]),(0,[3,2])])
+
+    def test_camera_turn_keeps_demoted_block_while_worker_is_busy(self):
+        from collections import OrderedDict
+        block=NS(district=(3,2))
+        h=NS(cell=(0,0),optic_detail=[block],render_tiles=[],optic_previous={},scenery_path=None,
+             optic_revision=1,optic_view=None,optic_tiles=OrderedDict(),optic_job=None,loader=Mock())
+        future=h.loader.submit.return_value=Future()
+        ground=NS(cell_detail=lambda *args:((),2))
+        with patch('pnw.regional_scenery.sightline_cells',side_effect=[((3,2),),((3,2),(3,3)),((3,2),)]):
+            self.assertEqual(Neighborhood.sightline(h,0,1,1,ground),[block])
+            self.assertEqual(Neighborhood.sightline(h,.1,1,1,ground),[block])
+            skyline=object()
+            future.set_result(skyline)
+            self.assertEqual(Neighborhood.sightline(h,0,1,1,ground),[skyline])
+            self.assertNotIn((3,2),h.optic_previous)
+
+    def test_full_cache_can_preload_without_displacing_visible_tiles(self):
+        tiles=[FlightTile(memoryview(array('f',[1.]*21))) for _ in range(4)]
+        a,b,c,d=tiles
+        h=NS(city_tile_slots={},city_tile_buffers={},neighborhood=NS(render_tiles=[a]))
+        upload=Mock()
+        ctx=NS(handle=None,check=lambda _:None,lib=NS(pocket_scene_city_tiles_sized=upload))
+        limits=NS(spare_gpu_mib=1,gpu_slots=3)
+        with patch('pnw.regional_scenery.flight_cache_limits',return_value=limits):
+            RainierView.present_city_tiles(h,ctx,[a,b,c])
+            RainierView.present_city_tiles(h,ctx,[a,b])
+            before=h.city_tile_slots
+            RainierView.present_city_tiles(h,ctx,[a,b],[b,d])
+            self.assertEqual(h.city_tile_slots,before)
+            self.assertEqual(set(h.city_tile_buffers),{a.serial,b.serial,d.serial})
+            self.assertEqual(upload.call_args.args[1],1)
+            RainierView.present_city_tiles(h,ctx,[b,d])
+            self.assertEqual(upload.call_args.args[1],0)
+
+    def test_survey_pair_shares_transfer_budget_and_publishes_together(self):
+        from pnw.terrain import PhotoPyramid
+        from geometry import HeightField,Vec
+        import importlib.util
+        if not importlib.util.find_spec('PIL'):self.skipTest('Pillow unavailable')
+        base=HeightField(2,2,Vec(0,0,0),10,10,(0.,)*4)
+        h=RainierView.__new__(RainierView)
+        h.world=(base,)
+        h.neighborhood=NS(cell=(0,0,True))
+        h.pending_relief=None
+        original=h.elevation
+        levels={slot:(5,5,10,PhotoPyramid(bytes(3*1024**2),1024),base,None) for slot in (109,110)}
+        writes=[]
+        def record(_,slot,level,side,row,count,data):writes.append((slot,side*count*3))
+        ctx=NS(handle=None,check=lambda _:None,lib=NS(pocket_scene_photo_slice=record))
+        for i in range(5):
+            first=len(writes)
+            survey=h.stage_relief(ctx,levels)
+            self.assertLessEqual(sum(size for _,size in writes[first:]),2*1024**2)
+            if survey is not original:break
+            self.assertIsNone(h.pending_relief)
+        self.assertGreaterEqual(i,3)
+        self.assertIs(h.elevation,original)
+        self.assertEqual(set(survey.tiles),{109,110})
+        self.assertIsNone(h.photo_transfer)
+        for slot in levels:
+            self.assertEqual(sum(n for s,n in writes if s==slot),4*1024**2-1)

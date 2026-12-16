@@ -53,7 +53,7 @@ struct gpu_scene {
  struct river_bounds roadbed_bounds,*roadbed_blocks;
  GLfloat opening_frames[48][4],opening_sections[48][4],opening_widths[48][4],opening_bounds[4];int opening_count;
  GLfloat runway_frames[8][4],runway_sizes[8][2];int runway_count;
- GLuint photo_staging;unsigned photo_size,photo_level,photo_row;
+ struct photo_upload {GLuint texture;unsigned size,level,row,slot;} photo_staging[4];
  GLuint flight_photo[111],flight_mesh[111];GLsizei flight_count[111];unsigned char flight_columns[111],flight_rows[111];GLfloat flight_areas[111][3];
  struct flight_grid_cut {
   float x[FLIGHT_GRID_MAX],z[FLIGHT_GRID_MAX];
@@ -94,6 +94,7 @@ struct gpu_scene {
  GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed,bloom_shader_failed;
  GLuint land_indices,survey_anchors;unsigned land_saved;
  struct city_tile {Uint32 fade_start;int fade;GLuint buffer;unsigned count,panes;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
+ Uint32 city_clock,city_tick;
  unsigned short city_draw_slots[CITY_TILE_CAPACITY];unsigned city_draw_count;
  struct crown_batch {GLuint buffer;unsigned vertices,count;struct river_bounds *bounds;} crowns[2];
  void (APIENTRY *draw_instances)(GLenum,GLint,GLsizei,GLsizei);
@@ -641,7 +642,8 @@ void pocket_scene_rainier_release(void *ptr){
  glDeleteTextures(1,&s->empty_map);s->empty_map=0;
  glDeleteTextures(2,s->survey_delta);memset(s->survey_delta,0,sizeof s->survey_delta);
  memset(s->survey_window,0,sizeof s->survey_window);memset(s->survey_extent,0,sizeof s->survey_extent);
- glDeleteTextures(1,&s->photo_staging);s->photo_staging=0;
+ for(unsigned i=0;i<4;i++)glDeleteTextures(1,&s->photo_staging[i].texture);
+ memset(s->photo_staging,0,sizeof s->photo_staging);
  glDeleteTextures(111,s->flight_photo);memset(s->flight_photo,0,sizeof s->flight_photo);
  for(unsigned i=0;i<111;i++){
   glDeleteBuffers(1,&s->flight_cuts[i].indices);free(s->flight_cuts[i].blocks);
