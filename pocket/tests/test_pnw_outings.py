@@ -1703,6 +1703,31 @@ class OutingTests(unittest.TestCase):
         for _ in range(60):balloon.advance(.1,ground,limits)
         self.assertGreater(balloon.clearance,120.)
 
+    def test_landing_beams_use_airframe_heading_and_local_height(self):
+        origin=SimpleNamespace(x=10.,y=100.,z=-40.)
+        craft=SimpleNamespace(x=17.,altitude=103.,z=-20.,heading=math.pi/2,
+                              clearance=3.,elevation=0.,roll_angle=0.,gear_down=True)
+        x,y,z,width,sn,cs,slope,spread=pnw.landing_beam('seaplane',craft,origin)
+        self.assertAlmostEqual(x,8.41)
+        self.assertAlmostEqual(y,5.9)
+        self.assertAlmostEqual(z,20.)
+        self.assertEqual(width,2.15)
+        self.assertAlmostEqual(sn,1.)
+        self.assertAlmostEqual(cs,0.)
+        self.assertLess(slope,0.)
+        self.assertGreater(spread,0.)
+        craft.elevation=-.1
+        self.assertLess(pnw.landing_beam('plane',craft,origin)[6],slope)
+        craft.gear_down=False
+        self.assertFalse(pnw.landing_beam('jet',craft,origin))
+        self.assertFalse(pnw.landing_beam('boat',craft,origin))
+        del craft.roll_angle,craft.elevation,craft.gear_down
+        beam=pnw.landing_beam('helicopter',craft,origin)
+        self.assertEqual(beam[3],0.)
+        self.assertLess(beam[6],slope)
+        craft.clearance=800.
+        self.assertFalse(pnw.landing_beam('helicopter',craft,origin))
+
     def test_plane_manual_approach_and_controller_release(self):
         ground=lambda x,z:0.
         plane=SoundVehicle('plane',SimpleNamespace(height=ground))

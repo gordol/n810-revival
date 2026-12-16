@@ -1409,6 +1409,43 @@ static void market_cart_load(const struct gpu_scene *s){
  glPopClientAttrib();glPopAttrib();
 }
 
+/* The solid lenses and their soft, depth-tested halos share the aircraft's
+ * local frame. The camera can orbit the helicopter independently of yaw. */
+static void flight_lens(const GLfloat *view,float x,float y,float z,float r,float g,float b,float gain){
+ if(gain<=0)return;
+ for(int core=0;core<2;core++){
+  float radius=core?.085f:.35f;
+  glBegin(GL_TRIANGLE_FAN);
+  glColor4f(r,g,b,gain*(core?1.f:.37f));glVertex3f(x,y,z);
+  glColor4f(r,g,b,core?.45f*gain:0.f);
+  for(int i=0;i<=12;i++){
+   float u=radius*cosf(i*.5235988f),v=radius*sinf(i*.5235988f);
+   glVertex3f(x+u*view[0]+v*view[1],y+u*view[4]+v*view[5],z+u*view[8]+v*view[9]);
+  }
+  glEnd();
+ }
+}
+
+static void flight_lights(int rotor,int landing,float age,float day){
+ GLfloat view[16];glGetFloatv(GL_MODELVIEW_MATRIX,view);
+ glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_LIGHTING_BIT|GL_CURRENT_BIT);
+ glDisable(GL_LIGHTING);glDisable(GL_TEXTURE_2D);glDisable(GL_CULL_FACE);
+ glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE);glDepthMask(GL_FALSE);glShadeModel(GL_SMOOTH);
+ float phase=fmodf(age,1.2f),nav=1.f-.63f*day;
+ float flash=phase<.07f || (phase>.16f && phase<.23f);
+ for(int side=-1;side<=1;side+=2){
+  float x=side*(rotor?1.f:6.29f),y=rotor?1.46f:2.90f,z=rotor?.1f:.37f;
+  flight_lens(view,x,y,z,side<0?1.f:.025f,side<0?.035f:1.f,.095f,nav);
+  flight_lens(view,x,y,z-.16f,.91f,.95f,1.f,flash);
+  if(landing && !rotor)flight_lens(view,side*2.15f,2.9f,1.41f,1.f,.96f,.82f,1.f);
+ }
+ if(landing && rotor)flight_lens(view,0,.78f,1.73f,1.f,.96f,.82f,1.f);
+ flight_lens(view,0,rotor?2.13f:2.15f,rotor?-5.09f:-4.64f,1.f,.94f,.84f,nav);
+ flight_lens(view,0,rotor?2.54f:3.62f,rotor?-4.75f:-3.99f,1.f,.025f,.01f,
+             fmaxf(0.f,1.f-fabsf(phase-.68f)*6.f));
+ glPopAttrib();
+}
+
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  struct traffic_batch batch;batch.count=0;
@@ -1773,6 +1810,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    for(int i=-3;i<=3;i++)market_panel(i,1.1f,.27f,.08f,1.1f,.07f,.38f,.43f,.37f);
   }else if(kind==44){
    glRotatef(-pose,1,0,0);glRotatef(-p[6],0,0,1);
+   body_finish(s,day,0);
    for(int side=-1;side<=1;side+=2){
     market_body(side*1.15f,.25f,0,.35f,.32f,3.16f,.60f,.66f,.68f);
     for(int end=-1;end<=1;end+=2)market_panel(side*.92f,.45f,end*1.2f,.055f,.90f,.075f,.49f,.53f,.54f);
@@ -1782,11 +1820,13 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    market_body(0,2.85f,.37f,6.3f,.16f,1.08f,.88f,.71f,.19f);
    market_body(0,2.02f,-3.95f,2.09f,.10f,.62f,.78f,.66f,.19f);
    market_body(0,2.63f,-3.99f,.12f,.95f,.61f,.86f,.73f,.25f);
-   glTranslatef(0,1.88f,3.75f);glRotatef(age*1210.f,0,0,1);
-   market_body(0,0,0,.12f,1.23f,.07f,.23f,.23f,.21f);
+   glPushMatrix();glTranslatef(0,1.88f,3.75f);glRotatef(age*1210.f,0,0,1);
+   market_body(0,0,0,.12f,1.23f,.07f,.23f,.23f,.21f);glPopMatrix();
+   end_body_finish(s);flight_lights(0,p[7]>0,age,day);
   }else if(kind>=39 && kind<=43){
    leisure_ride(kind,fork,travel);
   }else if(kind==35){
+   body_finish(s,day,0);
    market_panel(0,0,0,7.3f,.08f,7.3f,.27f,.30f,.31f);
    for(int side=-1;side<=1;side+=2){
     market_panel(side*1.65f,.08f,0,.37f,.018f,2.85f,.96f,.95f,.84f);
@@ -1794,7 +1834,9 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,.08f,side*6.9f,7.f,.018f,.15f,.91f,.77f,.28f);
    }
    market_panel(0,.08f,0,1.63f,.018f,.36f,.96f,.95f,.84f);
+   end_body_finish(s);
   }else if((kind>=36 && kind<=38) || kind==56){
+   body_finish(s,day,0);
    if(p[6]>=0){
     /* The boat position is offset 3.5 metres from its mapped finger pier. */
     market_panel(-3.5f,-.04f,0,.65f,.52f,5.6f,.46f,.39f,.30f);
@@ -1804,6 +1846,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     }
    }
    marina_craft(kind,pose,p[6]);
+   end_body_finish(s);
   }else if(kind==32){
    market_panel(0,pose,0,1.64f,1.15f,5.9f,.74f,.45f,.14f);
    for(int side=-1;side<=1;side+=2)for(int end=-1;end<=1;end+=2)
@@ -1913,6 +1956,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    float size=jet?1.f:.32f;
    glScalef(size,size,size);
    glTranslatef(0,2.35f,0);
+   body_finish(s,day,0);
    /* Taper the pressure hull at the nose and tail and sweep each lifting surface. */
    const float stations[][2]={{-16,.13f},{-12,.95f},{-7,1.68f},{9,1.68f},{13,1.35f},{16,.22f}};
    for(int j=0;j<5;j++){
@@ -1930,7 +1974,6 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glVertex3f(0,1,-9);glVertex3f(side*5.6f,1.6f,-13);glVertex3f(side*5.6f,1.6f,-14.2f);glVertex3f(0,1,-13);
     glEnd();
     if(jet)market_body(side*5.3f,-.85f,1.2f,.82f,.82f,2.2f,.34f,.39f,.44f);
-    market_body(side*15,1,jet?-4.5f:2.f,.17f,.12f,.2f,side<0?1.f:.04f,side>0?1.f:.05f,.05f);
    }
    glColor3f(.18f,.30f,.47f);glBegin(GL_TRIANGLES);glVertex3f(0,1,-8);glVertex3f(0,6,-14);glVertex3f(0,1,-14);glEnd();
    if((int)p[6]&4){
@@ -1944,9 +1987,13 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glPushMatrix();glTranslatef(0,0,16.15f);glRotatef(fmodf(age*1640.f,360.f),0,0,1);
     market_panel(0,-3.4f,0,.16f,6.8f,.10f,.15f,.16f,.17f);glPopMatrix();
    }
-   if((int)p[6]&4)for(int side=-1;side<=1;side+=2)
-    market_body(side*2.8f,.2f,3.6f,.21f,.12f,.2f,1.f,.96f,.83f);
    market_body(0,.66f,13.3f,.94f,.38f,.63f,.12f,.18f,.24f);
+   end_body_finish(s);
+   for(int side=-1;side<=1;side+=2){
+    market_body(side*15,1,jet?-4.5f:2.f,.17f,.12f,.2f,side<0?1.f:.04f,side>0?1.f:.05f,.05f);
+    if((int)p[6]&4)market_body(side*2.8f,.2f,3.6f,.21f,.12f,.2f,1.f,.96f,.83f);
+   }
+   market_body(0,0,-16.12f,.14f,.14f,.14f,1.f,.95f,.86f);
    if((int)p[6]&1)market_body(0,1.8f,-1,.19f,.16f,.2f,1,.12f,.08f);
   }else if(kind==21){
    /* Match the drivable loading bridge, including its street-end grade. */
@@ -1963,6 +2010,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    }
    glEnd();
   }else if(kind==20){
+   body_finish(s,day,0);
    market_body(0,1.25f,0,1.f,.93f,2.f,.80f,.23f,.09f);
    market_body(0,1.42f,.73f,.95f,.75f,1.40f,.13f,.25f,.32f);
    market_body(0,1.45f,-2.75f,.28f,.30f,2.25f,.77f,.23f,.09f);
@@ -1978,6 +2026,8 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    market_panel(0,2.60f,0,.14f,.035f,4.9f,.18f,.19f,.20f);glPopMatrix();
    glPushMatrix();glTranslatef(.15f,1.9f,-4.72f);glRotatef(pose*2,1,0,0);
    market_panel(0,0,0,.035f,.72f,.075f,.19f,.20f,.21f);glPopMatrix();
+   end_body_finish(s);
+   if(p[6]>=0)flight_lights(1,p[7]>0,age,day);
   }else if(kind==26 || kind==27){
    market_panel(0,-.05f,0,.048f,2.52f,.042f,.39f,.40f,.40f);
    market_panel(0,2.24f,0,.24f,.46f,.10f,.12f,.13f,.13f);

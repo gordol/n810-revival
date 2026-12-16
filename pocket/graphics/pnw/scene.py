@@ -4440,6 +4440,10 @@ class RainierView:
         alerts=0
         headlamps=[]
         lights_on=daylight<.65 or bool(self.weather)
+        if lights_on and self.glider and self.outing in (*AIRCRAFT,'helicopter'):
+            from pnw.outings import landing_beam
+            headlamps.extend(landing_beam(self.outing,self.glider,origin))
+        landing=bool(headlamps)
         def headlights(kind,px,py,pz,angle,grade,steer,setting=0):
             from pnw.traffic import beam_pattern
             spread,aim=beam_pattern(kind,setting,angle,steer)
@@ -4565,7 +4569,7 @@ class RainierView:
             if local_walk:reserved.extend(self.career.actors(x,z,pedestrian_ground,getattr(self.neighborhood,"room",None)))
             craft=self.parked_helicopter
             if not deep and craft and math.hypot(craft.x-x,craft.z-z)<450:
-                reserved.append((20,craft.x,craft.altitude,craft.z,math.degrees(craft.heading),0.,0))
+                reserved.append((20,craft.x,craft.altitude,craft.z,math.degrees(craft.heading),0.,-1))
             self.freight_decks=[] if self.on_city_foot() or self.outing=='helicopter' else None
             if self.outing!='scuba' and not deep:
                 from pnw.freight import nearby as freight_near
@@ -5101,6 +5105,7 @@ class RainierView:
                 elif pose[0] in (0,1) and sound_region and self.outing not in (*ferries.SERVICES,*market_visit.FLOORS):
                     px,pz=pose[1],pose[3]
                     slopes=(ground(px+.5,pz)-ground(px-.5,pz),ground(px,pz+.5)-ground(px,pz-.5))
+                if pose[0] in (20,44):slopes=(float(landing),0.)
                 if pose[0]==68:
                     slopes=(.22*self.gait.weight*math.sin(self.gait.phase*math.tau/12),0.)
                 if pose[0]==8 and self.outing in ferries.SERVICES:

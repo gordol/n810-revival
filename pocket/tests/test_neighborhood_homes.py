@@ -68,6 +68,42 @@ class HousingTests(unittest.TestCase):
         self.assertTrue(authored_building(8,offsets,cx,cz))
         self.assertFalse(authored_building(8,[(0,0),(20,0),(0,20)],cx,cz))
 
+    def test_flight_lights_follow_mapped_sites_and_bound_dense_tiles(self):
+        import json,tempfile,zlib
+        from pnw.regional_scenery import flight_lights,flight_silhouettes,sightline_tile
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'lights.sqlite'
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE features(tx,tz,model,data)')
+                def insert(tx,kind,row):
+                    db.execute('INSERT INTO features VALUES(?,0,?,?)',
+                               (tx,kind,zlib.compress(json.dumps(row).encode())))
+                insert(0,'street_lamp',[100,350,'pole','sodium','9 m'])
+                insert(0,'street_lamp',[150,180,'bollard','LED',2,True])
+                for i in range(500):
+                    insert(1,'street_lamp',[5120+i*10,160,'pole','LED',8])
+                    insert(1,'house',[6,[[0,0],[80,0],[80,80],[0,80]],5120+i*10,120,1])
+            ground=lambda x,z:12.
+            def lights(tx):
+                mesh=array('f')
+                flight_lights(mesh,path,1,tx,0,ground)
+                return mesh
+            self.assertFalse(lights(-1))
+            self.assertFalse(flight_silhouettes(path,1,0,0))
+            pair=lights(0)
+            self.assertEqual(len(pair),42)
+            self.assertAlmostEqual(pair[0],11.15,places=5)
+            self.assertEqual(tuple(pair[1:3]),(21.,35.))
+            self.assertAlmostEqual(pair[5],.9)
+            self.assertEqual(tuple(pair[21:24]),(15.,14.,18.))
+            self.assertEqual(pair[26],1.)
+            self.assertEqual(pair,sightline_tile(path,1,0,0,ground))
+            dense=lights(1)
+            self.assertEqual(len(dense)%21,0)
+            self.assertLessEqual(len(dense),480*7)
+            self.assertTrue(any(t<.7 for t in dense[5::21]))
+            self.assertEqual(dense,lights(1))
+
     def test_flight_tile_keeps_largest_building_when_dense(self):
         import json
         import tempfile

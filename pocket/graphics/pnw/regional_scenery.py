@@ -198,13 +198,21 @@ def silhouette_sets(path,revision,tx,tz):
     from contextlib import closing
     buildings=[]
     trees=[]
+    lamps=[]
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
-        rows=db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','garage','house','tree') ORDER BY rowid",(tx,tz))
+        rows=db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','garage','house','tree','street_lamp') ORDER BY rowid",(tx,tz))
         for rowid,kind,blob in rows:
             if kind=='tree':
                 trees.append((rowid,blob))
                 continue
             row=json.loads(zlib.decompress(blob))
+            if kind=='street_lamp':
+                x,z,mount,bulb,height=row[:5]
+                from pnw.roadside_places import lamp_profile
+                h,arm=lamp_profile(mount,height)
+                solar=len(row)>5 and row[5]
+                lamps.append((x/10+arm,z/10,h,1. if solar else .9 if 'sodium' in bulb else .78))
+                continue
             h,ring,cx,cz=row[:4]
             tags=overhead_tags(row,path,revision)
             if tags.get('clearance'):row=[h,ring,cx,cz,row[4] if len(row)>4 else True,tags]
@@ -274,7 +282,34 @@ def silhouette_sets(path,revision,tx,tz):
     for i in range(count):
         rowid,blob=trees[i*len(trees)//count]
         selected.append((rowid,'tree',json.loads(zlib.decompress(blob))))
-    return base+tuple(row for row in selected if row[1]=='tree'),tuple(selected)
+    # Retain a sample of occupied facades even when individual window bays
+    # become subpixel. Use the same addresses in every level of detail.
+    sites={}
+    for _,_,kind,row in buildings:
+        h,ring,x,z=row[:4]
+        seed=(round(x)*73856093 ^ round(z)*19349663)&0xffffffff
+        if kind=='garage' or h<3 or seed%5<2:continue
+        cell=x//480,z//480
+        if cell in sites and sites[cell][0]<=seed:continue
+        i=seed%len(ring)
+        a,b=ring[i-1],ring[i]
+        u,v=(x+(a[0]+b[0])*.5)/10,(z+(a[1]+b[1])*.5)/10
+        sites[cell]=(seed,(u,v,h*.78,.12+.45*((seed>>8)&255)/255))
+    # At most 480 extra vertices per tile. Tones below .7 are windows,
+    # .78 and .9 are LED and sodium streetlights, 1 is independent solar.
+    count=min(80,len(lamps))
+    lights=tuple(lamps[i*len(lamps)//count] for i in range(count))
+    lights+=tuple(site for _,site in sorted(sites.values())[:80])
+    return base+tuple(row for row in selected if row[1]=='tree'),tuple(selected),lights
+
+
+def flight_lights(mesh,path,revision,tx,tz,ground):
+    # One camera-facing triangle per light at the end of the cached tile.
+    # The shader expands these in screen space only after sunset.
+    for x,z,h,tone in silhouette_sets(path,revision,tx,tz)[2]:
+        y=ground(x,z)+h
+        for u,v in ((0.,0.),(1.,0.),(0.,1.)):
+            mesh.extend((x,y,z,u,v,tone,.351))
 
 
 def flight_silhouettes(path,revision,tx,tz,near=False):
@@ -448,6 +483,7 @@ def sightline_tile(path,revision,tx,tz,ground):
         ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
         if not occupies_arcade(ring,arcade_origin()):
             building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4],distant=True)
+    flight_lights(mesh,path,revision,tx,tz,ground)
     tile=FlightTile(memoryview(mesh))
     tile.district=tx,tz
     return tile
@@ -1163,6 +1199,7 @@ class Neighborhood:
                 self.loaded_key=None
                 mesh=self.update(u,v,sample,True,field,bridges=bridges,obsolete=obsolete,flight_local=local)
                 if mesh is None:return None
+                flight_lights(mesh,path,revision,tx,tz,sample)
                 entry=FlightCell(cache.intern(memoryview(mesh)),radius,signature(tx,tz,radius),
                                  {name:getattr(self,name) for name in names},self.parking)
                 cache.remember(key,entry)

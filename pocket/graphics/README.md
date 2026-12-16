@@ -255,6 +255,13 @@ moving freight container, use **Jump** to board and again to hop off over
 clear ground. In a helicopter, match speed and direction, descend gently
 onto the container roof and lift off to leave it.
 
+In chase view, the floatplane and helicopter carry red left and green right
+position lights, a white tail light, a pulsing red beacon and white strobes.
+In low light or weather, the landing beam comes on automatically within
+40 m of the ground. Fixed-wing aircraft need the gear down and a shallow
+bank and pitch. Distant lights use a sample of mapped buildings and street
+lamps. Grid outages affect those lights while solar lamps stay on.
+
 The opt-in walk and ski games use one player's device as host. Use a
 trusted local network. UDP packets contain game state and a plaintext
 join code. The sandbox, console, saves and local edits are single-player.

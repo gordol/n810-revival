@@ -39,6 +39,22 @@ TRAINER=Aircraft(32.,150.,25.,48./118.,95.,32.,1.,4.)
 RESEARCH_JET=Aircraft(65.,420.,50.,.60,135.,46.,4.,8.)
 AIRCRAFT={'seaplane':TRAINER,'plane':TRAINER,'thun':TRAINER,'jet':RESEARCH_JET,'hangar-jet':RESEARCH_JET}
 
+
+def landing_beam(kind,flight,origin):
+    """Use the existing headlight pass for taxi, takeoff and final approach."""
+    rotor=kind=='helicopter'
+    if not rotor and (kind not in AIRCRAFT or not flight.gear_down):return ()
+    if flight.clearance>40:return ()
+    pitch=0. if rotor else flight.elevation
+    if not rotor and (abs(flight.roll_angle)>.45 or abs(pitch)>.5):return ()
+    height,forward,spacing=(.78,1.73,0.) if rotor else (2.9,1.41,2.15)
+    sn,cs=math.sin(flight.heading),math.cos(flight.heading)
+    reach=forward*math.cos(pitch)-height*math.sin(pitch)
+    y=flight.altitude+height*math.cos(pitch)+forward*math.sin(pitch)
+    return (flight.x-origin.x+sn*reach,y-origin.y,flight.z-origin.z+cs*reach,
+            spacing,sn,cs,math.tan(pitch-(.25 if rotor else .065)),.14)
+
+
 HANGAR=location('sound',PLACES[0][1],PLACES[0][2])
 HANGAR=(HANGAR[0]+70.,HANGAR[1])
 BAYS={'thun':(-8.,'Trainer'),'hangar-jet':(8.,'Research jet')}

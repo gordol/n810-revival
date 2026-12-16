@@ -218,15 +218,20 @@ def venue(x,z,name,category,brand,ground,face,lamps=None):
     return ((x-width*.29,z),(x+width*.29,z)),delivery_pad(x,z+3.25,ground,face)
 
 
-def lamp(x,z,mount,kind,height,ground,face,solar=False):
+def lamp_profile(mount,height):
     try:h=float(str(height).removesuffix(' m'))
     except ValueError:h=0.
     pedestrian=mount in ('bollard','low','post_top') or 0<h<4.5
     h=max(.8,min(30.,h)) if math.isfinite(h) and h>0 else (3.4 if pedestrian else 7.8)
+    return h,0 if pedestrian else 1.15
+
+
+def lamp(x,z,mount,kind,height,ground,face,solar=False):
+    h,arm=lamp_profile(mount,height)
+    pedestrian=not arm
     box=furniture(x,z,ground,face)
     steel=(.29,.32,.33)
     box(0,0,.16,.16,0,h,steel)
-    arm=0 if pedestrian else 1.15
     if arm:box(arm/2,0,arm,.12,h-.08,h+.05,steel)
     glow=(.98,.62,.24) if 'sodium' in kind else (.91,.93,.84)
     box(arm,0,.45 if pedestrian else .64,.38,h-.25,h-.06,glow,.2475 if solar else .247)
