@@ -1,0 +1,77 @@
+"""Connected ways, parallel walks and an unrelated lower freeway."""
+import math
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
+from pnw.shared_decks import crossings, lower_roads
+from pnw.seattle_places import BridgeRoads
+
+
+def way(kind,width,*points):
+    return '',kind,width,list(points),[],[]
+
+
+class CrossingTests(unittest.TestCase):
+    def setUp(self):
+        self.ways=[way('secondary',9.,(0,0),(30,0)),way('secondary',7.,(80,0),(30,0)),
+                   way('footway',1.5,(0,-10),(80,-10)),way('footway',1.5,(80,10),(0,10))]
+
+    def test_one_level_for_sidewalks_and_lane_change_in_both_directions(self):
+        deck,=crossings(self.ways,dict.fromkeys(range(4),1))
+        def surface(x,z):return 11.-x/100 if x in (0,80) else 4.
+        for i,(a,b) in enumerate(((0,30),(80,30),(0,80),(80,0))):
+            _,kind,width,points,*_=self.ways[i]
+            span=(i,kind,width,*points,abs(a-b),0,0)
+            fitted=BridgeRoads.shared_span(span,(deck,i>=2,True),surface)
+            self.assertEqual(fitted[2],1.5 if i>=2 else 9.)
+            self.assertAlmostEqual(fitted[6],11.055-a/100+.15*(i>=2))
+            self.assertAlmostEqual(fitted[7],math.copysign(.01,a-b))
+
+    def test_turn_lane_closes_at_shared_centerline(self):
+        deck,=crossings(self.ways,dict.fromkeys(range(4),1))
+        rows={i:[(i,kind,width,*points)] for i,(_,kind,width,points,*_) in enumerate(self.ways)}
+        for back in (2,3):
+            styles={0:(5,back,False),1:(4,2,False)}
+            def at(lane):
+                return (2*deck.width-1.1)*(lane/5-.5)+deck.stripe_shift(0,lane,styles,rows,30.,30.)
+            self.assertAlmostEqual(at(2),0.)
+            self.assertAlmostEqual(at(3),0.)
+            self.assertAlmostEqual(at(1),-at(4))
+
+    def test_fit_only_missing_clearance_and_retain_fork(self):
+        deck,=crossings(self.ways,dict.fromkeys(range(4),1))
+        line=[(35,z,0,40,1600,6) for z in range(-140,140,40)]
+        self.assertFalse(lower_roads(deck,line[1:]))
+        line.extend([(35,-20,15,-40,1825,3),(50,-60,0,-90,8100,3)])
+        cuts=lower_roads(deck,line)
+        self.assertEqual(len(cuts),3)
+        path=cuts[0][3]
+        self.assertAlmostEqual(path.floor((35,0),lambda x,z:10),3.805)
+        self.assertAlmostEqual(path.floor((35,0),lambda x,z:2 if x==35 else 10),2.055)
+        self.assertAlmostEqual(path.floor((35,140),lambda x,z:10),10.055)
+        self.assertFalse(lower_roads(deck,line+[(35,-20,20,0,400,4)]))
+
+    def test_long_traffic_edge_and_continuous_driving_through_cut(self):
+        from unittest.mock import patch
+        deck,=crossings(self.ways,dict.fromkeys(range(4),1))
+        cuts=lower_roads(deck,[(35,z,0,40,1600,6) for z in range(-140,140,40)])
+        ground=lambda x,z:10.
+        with patch('pnw.seattle_places.overpasses',side_effect=lambda region=True:self.ways+cuts if region else []):
+            roads=BridgeRoads(ground)
+        previous=10.
+        for z in range(-145,146):
+            y=roads.sample(35,z,10.,True)
+            self.assertLess(abs(y-previous),.1)
+            self.assertAlmostEqual(roads.lane_height(35,z,0.,10.,-1),y,delta=.08)
+            previous=y
+        road=roads.lane_height(35,0,math.pi/2,10.,1)
+        self.assertGreater(road-roads.lane_height(35,0,0.,10.,-1),6.)
+        self.assertEqual(roads.lane_height(35,0,math.pi/2,10.,-1),10.)
+
+    def test_no_join_across_layers_forks_detached_or_single_walks(self):
+        for ways,layers in ((self.ways,[1,1,2,1]),(self.ways[:-1],[1]*3),
+                            (self.ways+[way('primary',6,(30,0),(50,55))],[1]*5),
+                            (self.ways[:-1]+[way('footway',1,(80,17),(0,17))],[1]*4)):
+            self.assertFalse(list(crossings(ways,dict(enumerate(layers)))))
