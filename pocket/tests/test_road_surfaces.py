@@ -129,6 +129,37 @@ class RoadSurfaceTests(unittest.TestCase):
                 finally:
                     neighborhood.close()
 
+    def test_flight_filter_preserves_cut_and_bridge_stripe_centres(self):
+        from array import array
+        from pnw.native_geometry import FLIGHT_PAINT
+        from pnw.regional_scenery import bridge_faces,mesh_writer
+        ground=lambda *_:0.
+        for kind in ('cut','motorway'):
+            span=(0,kind,5.,(0.,0.),(0.,40.),40.,6.,.025)
+            with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
+                roads=BridgeRoads(ground)
+            def paint(detail):
+                mesh=array('f')
+                with patch('pnw.seattle_places.passage_stripes',return_value=(2,0,False)), \
+                     patch('pnw.seattle_places.bridge_stripes',return_value={0:(2,0,False)}):
+                    bridge_faces(roads,[span],ground,mesh_writer(mesh),detail)
+                return [mesh[i:i+7] for i in range(0,len(mesh),7)
+                        if mesh[i+4]>.7 and mesh[i+1]>5. and mesh[i+1]<7.1]
+            street=paint(None)
+            flight=paint({(0,0)})
+            self.assertEqual(len(street),len(flight))
+            self.assertGreater(len(flight),12)
+            for i in range(0,len(flight),6):
+                a,b,c,_,_,d=flight[i:i+6]
+                self.assertAlmostEqual(a[6],FLIGHT_PAINT)
+                self.assertAlmostEqual(a[3],.275)
+                self.assertAlmostEqual(c[3],.725)
+                self.assertEqual(street[i][6],0.)
+                for left,right,j,k in ((a,d,i,i+5),(b,c,i+1,i+2)):
+                    for axis in range(3):
+                        self.assertAlmostEqual(left[axis]+right[axis],street[j][axis]+street[k][axis],places=5)
+                    self.assertAlmostEqual(abs(left[0]-right[0]),3*abs(street[j][0]-street[k][0]),places=5)
+
     def test_highway_crossing_uses_existing_cut_and_clears_lower_street(self):
         from pnw.seattle_places import highway_abutment_profile
         stations=range(0,121,10)

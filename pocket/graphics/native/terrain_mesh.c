@@ -86,6 +86,7 @@ typedef struct {
     float *out;
     int used, capacity;
     const double *style;
+    Point center, normal;
 } Writer;
 
 static int append(Polygon *poly, Point point) {
@@ -134,6 +135,8 @@ static int emit(Writer *w, const Polygon *poly) {
         corner[i][1] = height(w->grid, p) + w->style[4];
         corner[i][2] = p.z;
         for (int c = 0; c < 4; ++c) corner[i][3+c] = w->style[c];
+        if (w->style[3] == .013)
+            corner[i][3] = .5 + (p.x-w->center.x)*w->normal.x + (p.z-w->center.z)*w->normal.z;
         if (i < 2) continue;
         memcpy(w->out+w->used, corner[0], sizeof corner[0]);
         memcpy(w->out+w->used+7, corner[i-1], sizeof corner[0]);
@@ -206,7 +209,7 @@ int pocket_road_mesh(const Grid *g, int adaptive, const double *data, size_t len
                      const double *styles, float *out, int capacity) {
     if (!valid(g) || !data || !styles || !out || capacity < 0 ||
         length > SIZE_MAX/sizeof(double) || (size_t)capacity > SIZE_MAX/sizeof(float)) return -1;
-    Writer w = {g, out, 0, capacity, NULL};
+    Writer w = {.grid=g, .out=out, .capacity=capacity};
     size_t k = 0;
     while (k < length) {
         if (length-k < 2) return -1;
@@ -224,6 +227,16 @@ int pocket_road_mesh(const Grid *g, int adaptive, const double *data, size_t len
             if (v < z) z = v;
             if (u > r) r = u;
             if (v > t) t = v;
+        }
+        /* Flight paint quads run along one edge and back along the other.
+         * Keep the original centre line through every DEM subdivision. */
+        if (w.style[3] == .013) {
+            if (poly.n != 4) return -1;
+            const Point *p = poly.p;
+            w.center = (Point){(p[0].x+p[3].x)*.5, (p[0].z+p[3].z)*.5};
+            double dx = (p[1].x+p[2].x)*.5-w.center.x, dz = (p[1].z+p[2].z)*.5-w.center.z;
+            double length = fmax(1.e-8, sqrt(dx*dx+dz*dz));
+            w.normal = (Point){-dz/length, dx/length};
         }
         x = floor((x-g->x)/g->dx);
         z = floor((z-g->z)/g->dz);

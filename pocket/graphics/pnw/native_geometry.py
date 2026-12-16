@@ -2,6 +2,7 @@
 """Pack regular terrain and pavement on the scenery worker without GL calls."""
 from array import array
 import ctypes as C
+import math
 import os
 
 from pnw.elevation import Elevation
@@ -55,7 +56,12 @@ def terrain(field, raw, palette, indexed, buffer_type):
 
 # RGB, shader material and vertical separation above the ground, in metres.
 _STYLES = ((.27, .28, .28, .249, .031), (.85, .85, .8, 0., .064), (.85, .70, .36, 0., .064))
-_COLORS = (C.c_double * 15)(*(v for row in _STYLES for v in row))
+# Flight paint carries signed metres from the stripe centre in red, biased
+# by .5. Compute it after clipping, before conversion to world-space floats.
+FLIGHT_PAINT = .013
+_FLIGHT_STYLES = (_STYLES[0], *((r,g,b,FLIGHT_PAINT,y) for r,g,b,_,y in _STYLES[1:]))
+_COLORS = tuple((C.c_double * 15)(*(v for row in styles for v in row))
+                for styles in (_STYLES, _FLIGHT_STYLES))
 
 
 def _cover(regions, base, left, right, bottom, top):
@@ -70,7 +76,8 @@ def _cover(regions, base, left, right, bottom, top):
 
 class Pavement:
     """Batch consecutive faces on the same DEM, preserving draw order and budgets."""
-    def __init__(self, mesh, face, field, elevation, ground):
+    def __init__(self, mesh, face, field, elevation, ground, *, airborne=False):
+        self.airborne = bool(airborne)
         self.mesh, self.face, self.field, self.ground = mesh, face, field, ground
         self.lib = _library if field is not None and type(elevation) is Elevation and elevation.base is field else None
         self.regions = elevation.regions if self.lib else ()
@@ -112,11 +119,22 @@ class Pavement:
 
     def scalar(self, corners, style, patches):
         from pnw.seattle_places import pavement_faces
-        r, g, b, material, lift = _STYLES[style]
+        r, g, b, material, lift = (_FLIGHT_STYLES if self.airborne else _STYLES)[style]
+        if material == FLIGHT_PAINT:
+            p0, p1, p2, p3 = corners
+            x, z = (p0[0]+p3[0])*.5, (p0[1]+p3[1])*.5
+            dx, dz = (p1[0]+p2[0])*.5-x, (p1[1]+p2[1])*.5-z
+            length = max(1.e-8, math.sqrt(dx*dx+dz*dz))
+            nx, nz = -dz/length, dx/length
         for polygon in pavement_faces(corners, self.field, patches):
             vertices = [(u, self.ground(u, v)+lift, v) for u, v in polygon]
             for i in range(1, len(vertices)-1):
-                self.face((vertices[0], vertices[i], vertices[i+1]), (r, g, b), material)
+                triangle = vertices[0], vertices[i], vertices[i+1]
+                if material == FLIGHT_PAINT:
+                    for u, y, v in triangle:
+                        self.mesh.extend((u, y, v, .5+(u-x)*nx+(v-z)*nz, g, b, material))
+                else:
+                    self.face(triangle, (r, g, b), material)
 
     def add(self, corners, style, patches):
         target = self.select(corners, patches) if self.lib and len(corners) in (3, 4) else None
@@ -140,7 +158,7 @@ class Pavement:
                 data.append(z)
         if self.scratch is None:
             self.scratch = array('f', [0.]) * (21 * 4096)
-        count = self.lib.pocket_road_mesh(*self.current, *data.buffer_info(), _COLORS,
+        count = self.lib.pocket_road_mesh(*self.current, *data.buffer_info(), _COLORS[self.airborne],
                                           *self.scratch.buffer_info())
         if count < 0:
             for args in self.pending:

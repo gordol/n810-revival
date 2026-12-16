@@ -2077,6 +2077,8 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
         after=index+len(spans)
         if after<len(whole):edges[-1]=joint(normals[-1],normal(whole[after]))
     kind, half = spans[0][1:3]
+    from pnw.native_geometry import FLIGHT_PAINT
+    paint_material=FLIGHT_PAINT if detail_cells is not None else 0.
     deck_id=spans[0][0]
     passage=kind in ('tunnel','cut')
     @lru_cache(maxsize=128)
@@ -2203,14 +2205,14 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     change=end-start
                 if lane==backward:
                     quad([edge_point(f,stripe+w+change*f,.025) for f,w in
-                          ((0,-.075),(1,-.075),(1,.075),(0,.075))],stripe_color,0.)
+                          ((0,-.075),(1,-.075),(1,.075),(0,.075))],stripe_color,paint_material)
                 else:
                     at=-(chain%12.)
                     while at<length:
                         first,last=max(0.,at)/length,min(length,at+4.)/length
                         if last>first:
                             quad([edge_point(f,stripe+w+change*f,.025) for f,w in
-                                  ((first,-.075),(last,-.075),(last,.075),(first,.075))],(.85,.85,.82),0.)
+                                  ((first,-.075),(last,-.075),(last,.075),(first,.075))],(.85,.85,.82),paint_material)
                         at+=12.
         if passage:
             def band_at(first,last,left,right,rise,color,material=0.,end_shift=0.,right_rise=None):
@@ -2263,7 +2265,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     change=shifts[1]-shifts[0]
                     if j in (0,lanes):
                         color=yellow if backward==0 and j==(lanes if reverse else 0) else white
-                        band_at(0.,length,offset-.065,offset+.065,.018,color,end_shift=change)
+                        band_at(0.,length,offset-.065,offset+.065,.018,color,paint_material,end_shift=change)
                         # Flush shoulder drains follow the taper across span boundaries.
                         drain=math.floor(chain/24)*24
                         while drain<chain+length:
@@ -2276,12 +2278,12 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     elif j==backward:
                         for side in (-1,1):
                             center=offset+side*.14
-                            strip(center-.065,.018,center+.065,.018,yellow)
+                            strip(center-.065,.018,center+.065,.018,yellow,paint_material)
                     else:
                         at=-(chain%12.)
                         while at<length:
                             start,end=max(0.,at),min(length,at+4.)
-                            if start<end:band_at(start,end,offset-.065,offset+.065,.018,white,end_shift=change)
+                            if start<end:band_at(start,end,offset-.065,offset+.065,.018,white,paint_material,end_shift=change)
                             at+=12.
         else:strip(-half,-.8,half,-.8,(.27,.28,.27))
         if open_sides:
@@ -2390,7 +2392,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 white=(.86,.86,.83)
                 color=stripe_color if state=='edge' and not backward and side==(1 if reverse else -1) else white
                 def paint(lo,hi):
-                    quad([edge_point(lo,u,.018),edge_point(hi,u,.018),edge_point(hi,v,.018),edge_point(lo,v,.018)],color,0.)
+                    quad([edge_point(lo,u,.018),edge_point(hi,u,.018),edge_point(hi,v,.018),edge_point(lo,v,.018)],color,paint_material)
                 if state=='edge':paint(left,right)
                 else:
                     # Dotted white lane extension, phased across mesh subdivisions.

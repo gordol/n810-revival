@@ -63,10 +63,10 @@ class NativeGeometryTests(unittest.TestCase):
                 self.assertIsInstance(actual, RegionalMesh)
                 self.assertEqual(actual.tobytes(), expected.tobytes())
 
-    def compare(self, field, polygons, tiles=None, *, scratch=None):
+    def compare(self, field, polygons, tiles=None, *, scratch=None, airborne=False):
         elevation = Elevation(field, tiles)
         mesh = array('f')
-        batch = native.Pavement(mesh, mesh_writer(mesh), field, elevation, elevation)
+        batch = native.Pavement(mesh, mesh_writer(mesh), field, elevation, elevation, airborne=airborne)
         if scratch is not None:
             batch.scratch = scratch
         with patch.object(batch, 'scalar', wraps=batch.scalar) as fallback:
@@ -74,7 +74,7 @@ class NativeGeometryTests(unittest.TestCase):
                 batch.add(points, i % 3, elevation.regions)
             batch.flush()
         expected = array('f')
-        scalar = native.Pavement(expected, mesh_writer(expected), field, elevation, elevation)
+        scalar = native.Pavement(expected, mesh_writer(expected), field, elevation, elevation, airborne=airborne)
         for i, points in enumerate(polygons):
             scalar.scalar(points, i % 3, elevation.regions)
         self.assertGreater(len(mesh), 0)
@@ -92,6 +92,27 @@ class NativeGeometryTests(unittest.TestCase):
         for kind in (HeightField, SurveyWindow):
             field = kind(23, 17, self.origin, 7.3, 4.1, self.samples)
             self.assertEqual(self.compare(field, polygons), 0)
+
+    def test_flight_stripe_coordinates_survive_grid_and_diagonal_cuts(self):
+        x, z = self.origin.x+15, self.origin.z+12
+        strips = []
+        for dx,dz in ((60,0),(0,37),(31,22)):
+            a,b,c,d = rectangle(x,z,dx,dz,.23)
+            strips.append((a,d,c,b))
+        for kind in (HeightField, SurveyWindow):
+            field = kind(23, 17, self.origin, 7.3, 4.1, self.samples)
+            self.assertEqual(self.compare(field, strips*3, airborne=True), 0)
+        mesh = array('f')
+        elevation = Elevation(self.field)
+        batch = native.Pavement(mesh, mesh_writer(mesh), self.field, elevation, elevation, airborne=True)
+        batch.add(strips[0], 1, ())
+        batch.flush()
+        # Mid-stripe vertices cut by the terrain must use their actual
+        # transverse positions, even far from the projection origin.
+        self.assertGreater(len(mesh), 6*7)
+        self.assertAlmostEqual(min(mesh[3::7]), .27, places=5)
+        self.assertAlmostEqual(max(mesh[3::7]), .73, places=5)
+        self.assertTrue(any(.28 < v < .72 for v in mesh[3::7]))
 
     def test_priority_seams_and_flat_survey(self):
         field = HeightField(9, 9, Vec(-32, 0, -32), 8, 8, tuple(range(81)))

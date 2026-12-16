@@ -16,6 +16,7 @@ from typing import NamedTuple
 import time
 import zlib
 from pnw.terrain import location
+from pnw.native_geometry import FLIGHT_PAINT
 from pnw import front_street,building_styles
 from pnw.roof_form import mapped_roof,roof_cap,PITCHED
 from pnw.building_profile import floors
@@ -775,7 +776,13 @@ def mesh_writer(mesh):
             mesh.frombytes(pack_triangle(*a,*tint,*b,*tint,*c,*tint))
         elif isinstance(vertices,(tuple,list)) and len(vertices)==6:
             a,b,c,d,e,f=vertices
-            mesh.frombytes(pack_quad(*a,*tint,*b,*tint,*c,*tint,*d,*tint,*e,*tint,*f,*tint))
+            if material==FLIGHT_PAINT:
+                # Deck quads run down the left edge and back on the right.
+                # The central third is painted, even as the deck tapers.
+                left,right=(.5-3*.075,*tint[1:]),(.5+3*.075,*tint[1:])
+                mesh.frombytes(pack_quad(*a,*left,*b,*left,*c,*right,*d,*left,*e,*right,*f,*right))
+            else:
+                mesh.frombytes(pack_quad(*a,*tint,*b,*tint,*c,*tint,*d,*tint,*e,*tint,*f,*tint))
         else:
             mesh.frombytes(b''.join(pack_vertex(*point,*tint) for point in vertices))
     return face
@@ -797,6 +804,11 @@ def regional_landmarks(x,z,cell,field,ground,face,mesh,bridges):
 def bridge_faces(bridges,spans,ground,face,detail_cells=None):
     from pnw.seattle_places import bridge_mesh
     def deck_quad(points,color,material=0.):
+        if material==FLIGHT_PAINT:
+            # Expand across each end independently so banked, tapering
+            # stripes keep their centre and grade. Three times the original
+            # width gives the filter room on either side of the paint.
+            points=[tuple(2*u-v for u,v in zip(p,q)) for p,q in zip(points,reversed(points))]
         a,b,c,d=points
         face((a,b,c,a,c,d),color,material)
     def pier(x,z,y,w,d,h,color,rotation):
@@ -1403,7 +1415,10 @@ class Neighborhood:
         detail_limit=12000 if flight_local is not None else (180000 if airborne else 219000)
         path=self.scenery_path
         from pnw.native_geometry import Pavement
-        pavement=Pavement(mesh,face,field,elevation,ground)
+        pavement=Pavement(mesh,face,field,elevation,ground,airborne=airborne)
+        # Give the flight shader room to filter a 15 cm stripe at subpixel
+        # widths. Keep the ribbon inside the 24 cm motorway edge inset.
+        half_paint=.23 if airborne else .075
         # Give every nearby street priority over buildings and distant pavement.
         revision=path.stat().st_mtime_ns
         drawn_junctions=set()
@@ -1457,7 +1472,7 @@ class Neighborhood:
                             end=min(length-trim_b,end)
                             if end<=start:continue
                             corners=[]
-                            for d,edge in ((start,-.075),(end,-.075),(end,.075),(start,.075)):
+                            for d,edge in ((start,-half_paint),(end,-half_paint),(end,half_paint),(start,half_paint)):
                                 f=(d-trim_a)/(length-trim_a-trim_b)
                                 cross=offset+edge/w
                                 corners.append((sx+(ex-sx)*f+(snx+(enx-snx)*f)*cross,

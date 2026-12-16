@@ -88,6 +88,9 @@ static GLuint rainier_program(void){
   "relativePos.xz+=vec2(1.,.35)*bend;}"
   "vec4 eye=animal!=0?gl_ModelViewMatrix*vec4(pos,1.):vec4(mat3(gl_ModelViewMatrix)*relativePos,1.);"
   "distanceToEye=length(eye.xyz);gl_Position=gl_ProjectionMatrix*eye;"
+  // Keep coplanar paint ahead of its asphalt through depth quantization.
+  "if(regional==2 && animal==0 && abs(tint.a-.013)<.0001)"
+  "gl_Position.z-=2.4e-7*min(450.,gl_Position.w);"
   "if(regional==2 && animal==0 && abs(tint.a-.3515)<.0006){"
   "float size=mix(4.7,2.9,smoothstep(650.,3100.,distanceToEye));"
   // Resolve the bulb at street level and a wider pool from above. Reuse
@@ -532,13 +535,21 @@ static GLuint rainier_program(void){
   "if(regional==2 && tint.a>.2839 && tint.a<.2861){float boards=tint.a<.2845?pos.y*5.5:(tint.a<.2855?pos.x:pos.z)*3.8;"
   "float aa=fwidth(boards);float edge=1.-smoothstep(.03,.19+aa,fract(boards));"
   "col*=1.+(.06-.30*edge)*(1.-smoothstep(.18,.9,aa));}"
-  "if(regional==2 && abs(tint.a-.249)<.0001){vec2 p=pavingUV;"
+  // Integrate the 15 cm stripe across the projected pixel. The wider
+  // carrier is clipped to the same terrain triangles as the pavement.
+  "bool stripe=regional==2 && animal==0 && abs(tint.a-.013)<.0001;"
+  "if(regional==2 && (stripe || abs(tint.a-.249)<.0001)){vec2 p=pavingUV;"
+  "if(stripe)col=vec3(.27,.28,.28);"
   "float grit=(noise(p*15.)-.5)*(1.-smoothstep(.025,.11,length(fwidth(p))));"
   "float aggregate=texture2D(marketMaterials,p*.8).a;"
   "col*=.64+.34*aggregate+.20*noise(p*.24)+.18*grit;"
   // Weathered crack seal. Filter the edge before it becomes subpixel.
   "if(richLight!=0 && distanceToEye<32.){float seam=abs(noise(p*.33)+.04*noise(p*4.)-.51);"
-  "col*=1.-.32*(1.-smoothstep(.001,.008,seam))*(1.-smoothstep(6.,32.,distanceToEye));}}"
+  "col*=1.-.32*(1.-smoothstep(.001,.008,seam))*(1.-smoothstep(6.,32.,distanceToEye));}"
+  "if(stripe){float d=tint.r-.5;float footprint=max(.0001,fwidth(d));"
+  "float overlap=min(.075,d+.5*footprint)-max(-.075,d-.5*footprint);"
+  "float coverage=clamp(overlap/footprint,0.,1.)*(1.-smoothstep(.4,1.55,footprint));"
+  "if(coverage<=0.)discard;col=mix(col,vec3(.85,tint.gb),coverage);}}"
   "float wet=0.;vec3 roadMirror=vec3(0.),emission=vec3(0.);"
   "if(regional==2 && (abs(tint.a-.249)<.0001 || abs(tint.a-.260)<.0001)){"
   "if(weatherKind==2 || weatherKind==5){"
