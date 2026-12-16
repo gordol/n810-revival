@@ -952,6 +952,14 @@ for a smaller installation around the Quad. Interrupted downloads resume at
 tile boundaries. Completed tiles stay on disk and are shared between areas.
 The installer also prepares the regional overview in Pocket's user data.
 
+High sets rendering quality. Local photo detail depends on coverage. In
+Aerial mode, a missing survey photo can use nearby cached 8 km photos,
+including across tile boundaries. A missing local photo can use the
+regional overview where it covers the tile. Drawn terrain remains available
+when photos are missing. In a terrain profile trace, look for **Resolve
+survey backdrop**, **Sample regional overview** and **Paint drawn terrain**
+to see when workers fall back.
+
 Ordinary desktop launches also select the last successfully installed pack.
 The offline launcher reads nearby raster windows from the pack as you travel.
 Terrain and aerial imagery need no network during play. Outside fine survey

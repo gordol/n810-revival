@@ -55,6 +55,16 @@ class FlightTrace:
                                     dur=(now-self.collection_start)/1000,args=dict(collected=info['collected'])))
             self.collection_start=0
 
+    def instrument_terrain(self):
+        # Aerial is the requested mode. Show which fallbacks the imagery
+        # workers actually used, even when a texture upload succeeded.
+        from pnw import terrain,stream_ground
+        for owner,name,label in ((terrain,'overview_image','Sample regional overview'),
+                                 (terrain,'draw_map_patch','Paint drawn terrain'),
+                                 (stream_ground,'survey_backdrop','Resolve survey backdrop'),
+                                 (terrain,'installed_aerial','Read installed aerial raster')):
+            setattr(owner,name,self.timed(getattr(owner,name),label))
+
     def instrument_renderer(self,ctx):
         native=ctx.lib.pocket_scene_rainier
         timed=self.timed(native,'Native scene draw')
@@ -74,6 +84,7 @@ def trace_drive(args,run,RainierView,Neighborhood):
     from pnw.road_autopilot import RouteDriver
     from pnw.vehicle_impact import StreetObstacles
     trace=FlightTrace()
+    trace.instrument_terrain()
     for owner,name,label in ((RainierView,'poll','Update outing'),(Traffic,'update','Update traffic'),
             (Traffic,'driving_speed_limit','Autopilot clearance'),
             (RainierView,'prepare_flight_elevation','Request terrain'),(RainierView,'stage_relief','Stage terrain textures'),
@@ -274,6 +285,7 @@ def replay(args):
     trace=FlightTrace() if args.trace else None
     draw_scene = RainierView.draw_rainier
     if trace:
+        trace.instrument_terrain()
         from gpu_scene import Context
         Platform=run.shared.Platform
         draw_scene=trace.timed(draw_scene,'Scene frame')

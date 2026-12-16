@@ -76,6 +76,50 @@ class TerrainPackTests(unittest.TestCase):
                 self.assertEqual(rgb[:3],bytes((71,99,61)))
                 self.assertEqual(rgb[-24:-21],bytes((160,170,180)))
 
+    def test_aerial_miss_preserves_regional_photo_and_drawn_mode(self):
+        from geometry import HeightField,Vec
+        field=HeightField(2,2,Vec(-8192,0,-8192),16384,16384,(32,)*4,'meters')
+        with tempfile.TemporaryDirectory() as tmp, patch('data_paths.rainier_cache',return_value=Path(tmp)), \
+             patch.dict(os.environ,POCKET_TERRAIN_OFFLINE='1',TERRAIN_AERIAL='',TERRAIN_MEDIUM_DEM=''), \
+             patch.object(terrain,'urlopen',side_effect=AssertionError('network')):
+            w,h=terrain.IMAGE_SIZE
+            overview=Image.new('RGB',(w,h),(90,80,70))
+            overview.paste((30,20,10),(0,h//2,w,h))
+            (Path(tmp)/'sound-usgs-1280x1536-v1.rgb').write_bytes(overview.tobytes())
+            with patch.object(terrain,'draw_map_patch',side_effect=AssertionError('painted over imagery')):
+                rgb,(grid,_)=terrain.load_surface((0,0),field,'Aerial',2048)
+            self.assertEqual(len(rgb),512*512*3)
+            self.assertEqual(rgb[:3],bytes((90,80,70)))
+            self.assertEqual(rgb[-3:],bytes((30,20,10)))
+            self.assertEqual(grid.height(0,0),32)
+            self.assertIsNone(terrain.overview_image((1000,1000),512,8192))
+            with patch.object(terrain,'overview_image',side_effect=AssertionError('unexpected imagery')):
+                drawn,_=terrain.load_surface((0,0),field,'Drawn terrain')
+            self.assertNotEqual(rgb,drawn)
+
+    def test_survey_reuses_cached_photos_across_both_axes(self):
+        from pnw import stream_ground
+        with tempfile.TemporaryDirectory() as tmp, patch('data_paths.rainier_cache',return_value=Path(tmp)), \
+             patch.dict(os.environ,POCKET_TERRAIN_OFFLINE='1',TERRAIN_AERIAL=''), \
+             patch.object(terrain,'urlopen',side_effect=AssertionError('network')), \
+             patch('pnw.seattle_places.survey_pavement',side_effect=lambda rgb,*args:rgb):
+            folder=Path(tmp)/'flight-imagery-v1'
+            folder.mkdir()
+            # The window crosses a tile corner west of the origin.
+            for x,z,value in [(-2,0,40),(0,0,100),(-2,2,160)]:
+                Image.new('RGB',(512,512),(value,)*3).save(folder/f'{x}_{z}-512.jpg')
+            (folder/'-2_0-2048.jpg').write_bytes(b'incomplete')
+            rgb=stream_ground.survey_image((-1,1),1280)
+            photo=Image.frombytes('RGB',(512,512),rgb)
+            self.assertEqual([photo.getpixel((x,z))[0] for z in (255,256) for x in (255,256)],
+                             [40,100,160,83])
+            # A JPEG is north first. Texture memory is south first.
+            tile=Image.new('RGB',(1024,1024),(52,)*3)
+            tile.paste((192,)*3,(0,512,1024,1024))
+            tile.save(folder/'0_0.jpg')
+            rgb=stream_ground.survey_image((0,0),1280)
+            self.assertEqual((rgb[0],rgb[-1]),(192,52))
+
     def test_offline_misses_never_request_tiles(self):
         from pnw import stream_ground
         with tempfile.TemporaryDirectory() as tmp, patch('data_paths.rainier_cache',return_value=Path(tmp)), \

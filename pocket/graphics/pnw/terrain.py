@@ -175,7 +175,7 @@ def offline():
     return os.environ.get('POCKET_TERRAIN_OFFLINE')=='1' or os.environ.get('POCKET_TERRAIN_ON_DEMAND')=='1'
 
 
-def sound_aerial():
+def sound_aerial(*,local_only=False):
     from data_paths import rainier_cache
     dest=rainier_cache()/'sound-usgs-1280x1536-v1.rgb'
     expected=math.prod(IMAGE_SIZE)*3
@@ -184,7 +184,7 @@ def sound_aerial():
         return bytearray(path.read_bytes())
     try:return read(dest)
     except (FileNotFoundError,ValueError):pass
-    if offline():return None
+    if local_only or offline():return None
     # A cached heightfield remains playable when the imagery server is offline.
     try:
         with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
@@ -404,6 +404,58 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
                 last=pair
     return HeightField(cells+1,cells+1,Vec(x0,0,z0),step,step,tuple(heights),'meters'),mesh
 
+def overview_image(key,pixels,width,*,fill=None):
+    """Sample the south-first regional photo without starting a download."""
+    from PIL import Image
+    nx,nz=GRIDS['sound'][-2:]
+    spacing=layout('sound')[2]
+    x,z=(v*PATCH_STEP for v in key)
+    w,h=IMAGE_SIZE
+    box=tuple((.5+v/span)*size for v,span,size in (
+        (x-width/2,(nx-1)*spacing,w),(z-width/2,(nz-1)*spacing,h),
+        (x+width/2,(nx-1)*spacing,w),(z+width/2,(nz-1)*spacing,h)))
+    if fill is None and (min(box[:2])<0 or box[2]>w or box[3]>h):return None
+    overview=sound_aerial(local_only=True)
+    if overview is None:return Image.new('RGB',(pixels,pixels),fill) if fill else None
+    return Image.frombytes('RGB',IMAGE_SIZE,bytes(overview)).transform(
+        (pixels,pixels),Image.Transform.EXTENT,box,Image.Resampling.BILINEAR,fillcolor=fill)
+
+
+def survey_backdrop(key,pixels,width):
+    """A moving survey can straddle four cached 8 km photographs."""
+    from PIL import Image
+    from data_paths import rainier_cache
+    cache=rainier_cache()/'flight-imagery-v1'
+    def spans(v):
+        start=v*PATCH_STEP-width/2
+        for i in range(math.floor((start+PATCH_STEP)/PATCH_WIDTH),
+                       math.ceil((start+width+PATCH_STEP)/PATCH_WIDTH)):
+            origin=i*PATCH_WIDTH-PATCH_STEP
+            lo=max(0,round((origin-start)*pixels/width))
+            hi=min(pixels,round((origin+PATCH_WIDTH-start)*pixels/width))
+            if hi>lo:yield 2*i,lo,hi,start-origin
+    base=None
+    for ix,left,right,dx in spans(key[0]):
+        for iz,bottom,top,dz in spans(key[1]):
+            for size,suffix in ((2048,'-2048'),(1024,''),(512,'-512')):
+                try:
+                    with Image.open(cache/f'{ix}_{iz}{suffix}.jpg') as photo:
+                        if photo.size!=(size,size):continue
+                        # Source JPEG rows run north to south, unlike GPU textures.
+                        scale=size/PATCH_WIDTH
+                        box=((dx+left*width/pixels)*scale,size-(dz+top*width/pixels)*scale,
+                             (dx+right*width/pixels)*scale,size-(dz+bottom*width/pixels)*scale)
+                        crop=photo.transform((right-left,top-bottom),Image.Transform.EXTENT,
+                                             box,Image.Resampling.BILINEAR).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+                except (OSError,ValueError):continue
+                if crop.size==(pixels,pixels):return crop.convert('RGB').tobytes()
+                if base is None:base=overview_image(key,pixels,width,fill=(83,99,67))
+                base.paste(crop,(left,bottom))
+                break
+    if base is None:base=overview_image(key,pixels,width,fill=(83,99,67))
+    return base.tobytes()
+
+
 def installed_aerial(source,key,pixels,width,folder):
     from PIL import Image
     from urllib.parse import parse_qs,urlsplit
@@ -417,22 +469,7 @@ def installed_aerial(source,key,pixels,width,folder):
     alpha=rgba.getchannel('A')
     if alpha.getextrema()==(255,255):
         return rgba.convert('RGB').tobytes()
-    overview=sound_aerial()
-    nx,nz=GRIDS['sound'][-2:]
-    spacing=layout('sound')[2]
-    x,z=(v*PATCH_STEP for v in key)
-    w,h=IMAGE_SIZE
-    box=tuple((.5+v/span)*size for v,span,size in (
-        (x-width/2,(nx-1)*spacing,w),(z-width/2,(nz-1)*spacing,h),
-        (x+width/2,(nx-1)*spacing,w),(z+width/2,(nz-1)*spacing,h)))
-    # Keep the ground visible beyond both the local raster and the overview.
-    ground_color=(71,99,61)
-    if overview is None:
-        base=Image.new('RGB',(pixels,pixels),ground_color)
-    else:
-        base=Image.frombytes('RGB',IMAGE_SIZE,bytes(overview))
-        base=base.transform((pixels,pixels),Image.Transform.EXTENT,box,
-                            Image.Resampling.BILINEAR,fillcolor=ground_color)
+    base=overview_image(key,pixels,width,fill=(71,99,61))
     base.paste(rgba.convert('RGB'),mask=alpha)
     return base.tobytes()
 
@@ -549,6 +586,8 @@ def horizon_patch(key,field,pixels,width):
         if relief is None:raise
         from PIL import Image
         x0,z0=(v*PATCH_STEP-width/2 for v in key)
+        overview=overview_image(key,512,width)
+        if overview is not None:return overview.tobytes(),relief
         colors=relief_colors(relief[0],x0,z0,width)
         image=Image.frombytes('RGB',(129,129),bytes(colors))
         return image.resize((512,512),Image.Resampling.BILINEAR).tobytes(),relief
@@ -568,6 +607,9 @@ def map_patch(key,field,*,fetch_missing=False):
             if not fetch_missing:raise
             relief=flight_relief(key,field)
             if relief is None:raise ValueError('Outside installed terrain')
+    if fetch_missing:
+        overview=overview_image(key,512,PATCH_WIDTH)
+        if overview is not None:return overview.tobytes(),relief
     heights=relief[0]
     base=relief_colors(heights,x0,z0,PATCH_WIDTH)
     def points(coords):
