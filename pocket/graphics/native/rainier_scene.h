@@ -88,14 +88,14 @@ static GLuint rainier_program(void){
   "relativePos.xz+=vec2(1.,.35)*bend;}"
   "vec4 eye=animal!=0?gl_ModelViewMatrix*vec4(pos,1.):vec4(mat3(gl_ModelViewMatrix)*relativePos,1.);"
   "distanceToEye=length(eye.xyz);gl_Position=gl_ProjectionMatrix*eye;"
-  "if(regional==2 && animal==0 && abs(tint.a-.351)<.0001){"
+  "if(regional==2 && animal==0 && abs(tint.a-.3515)<.0006){"
   "float size=mix(4.7,2.9,smoothstep(650.,3100.,distanceToEye));"
   // Resolve the bulb at street level and a wider pool from above. Reuse
   // the unused storey varying to keep the bulb core at its original size.
   "wallLevel=1.;if(tint.b>.7){float down=smoothstep(25.,250.,-relativePos.y);"
   "float radius=min(22.,.5*gl_ProjectionMatrix[1][1]*28./(lightPixel.y*max(1.,distanceToEye)));"
   "wallLevel=max(1.,mix(2.,radius/size,down));}"
-  "tint.rg=tint.rg*4.-1.;gl_Position.xy+=tint.rg*size*wallLevel*lightPixel*gl_Position.w;}}";
+  "tint.rg=max(tint.rg,vec2(0.))*4.-1.;gl_Position.xy+=tint.rg*size*wallLevel*lightPixel*gl_Position.w;}}";
  const char *fs="#version 120\n"
   "uniform vec3 roadbedArea;uniform int roadbedPass;"
   "varying vec3 pos,relativePos;varying vec4 tint;varying float distanceToEye,wallLevel;"
@@ -105,6 +105,7 @@ static GLuint rainier_program(void){
   "return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}"
   "uniform sampler2D soundWater;uniform vec4 wakeFrame;uniform float wakeGain;"
   "uniform vec3 waterEye;uniform vec2 shadeCenter;uniform vec2 shadowStep;uniform int regional;uniform int skyPass;uniform vec4 skyCamera;uniform vec2 bankCS;uniform vec3 sunWorld;uniform int richLight;uniform float daylight;uniform float overcast;uniform int weatherKind;"
+  "uniform vec4 poolFrame;uniform sampler2D pools;"
   "vec3 horizon(){return mix(vec3(.095,.13,.20),mix(vec3(.87,.58,.43),vec3(.68,.80,.86),smoothstep(.35,.9,daylight)),daylight);}"
   "vec3 skyDirection(){vec2 uv=vec2(pos.x*skyCamera.z,-pos.y)*skyCamera.w;"
   "uv=vec2(dot(uv,bankCS),dot(uv,vec2(-bankCS.y,bankCS.x)));"
@@ -123,7 +124,9 @@ static GLuint rainier_program(void){
   "float alignment=max(0.,dot(dir,sunWorld));float sunUp=smoothstep(.06,.42,daylight)*(1.-overcast);"
   "vec3 sunlight=mix(vec3(1.,.57,.29),vec3(1.,.91,.72),smoothstep(.38,.94,daylight));"
   "col+=sunlight*sunUp*(.19*pow(alignment,16.)+.78*smoothstep(.99990,.99998,alignment));"
-  "col=mix(col,mix(vec3(.13,.16,.22),vec3(.87,.88,.86),daylight),cloud);return mix(col,horizon()*(.77+.14*n),.85*overcast*overcast);}"
+  "col=mix(col,mix(vec3(.13,.16,.22),vec3(.87,.88,.86),daylight),cloud);col=mix(col,horizon()*(.77+.14*n),.85*overcast*overcast);"
+  "float glow=poolFrame.w*(1.-smoothstep(.08,.64,daylight))*exp(-6.*alt);"
+  "return col+vec3(.16,.078,.032)*glow*(.75+cloud*.7+.48*overcast);}"
   /* The occupied shop has its own ceiling, daylight from the entrance,
      and up to twelve fixture and pedestrian footprints in door-local metres. */
   "uniform vec4 roomFrame,roomAxis,roomBlocks[12];uniform int roomCount;"
@@ -375,12 +378,7 @@ static GLuint rainier_program(void){
   " && texture2D(circuit,vec2(cell.x,(cell.y+float(i))/float(faultCount))).r>.5)return true;}return false;}"
   "void main(){if(cityFade!=0.){float rank=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));"
   "if(cityFade>0.?rank>=cityFade:rank< -cityFade)discard;}"
-  "if(skyPass==0 && regional==2 && animal==0 && abs(tint.a-.352)<.0001){"
-  "vec2 p=tint.rg*2.-1.;float r2=dot(p,p);if(r2>1. || (tint.b<.99 && unpowered()))discard;"
-  "float fade=smoothstep(22.,65.,distanceToEye)*(1.-smoothstep(.13,.66,daylight))*exp(-distanceToEye*hazeDensity);"
-  "vec3 pool=abs(tint.b-.9)<.01?vec3(.90,.49,.15):vec3(.69,.75,.83);"
-  "gl_FragColor=vec4(pool,.35*fade*(1.-smoothstep(900.,1500.,distanceToEye))*(1.-r2)*(1.-r2));return;}"
-  "if(skyPass==0 && regional==2 && animal==0 && abs(tint.a-.351)<.0001){"
+  "if(skyPass==0 && regional==2 && animal==0 && abs(tint.a-.3515)<.0006){"
   "float r2=dot(tint.rg,tint.rg);if(r2>1. || (tint.b<.99 && unpowered()))discard;"
   "bool fixture=tint.b>.7;float nearFade=fixture?smoothstep(5.,35.,distanceToEye):smoothstep(170.,480.,distanceToEye);"
   "float power=(1.-smoothstep(.13,.66,daylight))*nearFade"
@@ -549,13 +547,14 @@ static GLuint rainier_program(void){
   "float rain=weatherKind==5?1.:.55;col*=1.-rain*(.25+.16*film);"
   "float grazing=pow(1.-abs(dot(incident,n)),3.);"
   "roadMirror=reflect(incident,n);vec3 sky=horizon();"
+  "wet=rain*(.35+.65*film)*(.38+.47*grazing);"
   "if(richLight!=0 && distanceToEye<125.){"
   "float ripple=noise(pavingUV*4.+vec2(waterTime*.63,0.))-.5;"
   "vec2 grain=fract(pavingUV*1.7)-.5;float phase=fract(waterTime*1.9+film*7.);"
   "float ring=(1.-phase)*(1.-smoothstep(.015,.056,abs(length(grain)-phase*.48)));"
   "float nearFilm=film*(1.-smoothstep(5.,24.,distanceToEye));"
   "roadMirror.xz+=grain*(.11*ring*nearFilm);roadMirror.y+=ripple*.075+ring*.06*nearFilm;"
-  "wet=rain*(.35+.65*film)*(.85+.55*ripple);"
+  "wet=mix(rain*(.35+.65*film)*(.85+.55*ripple),wet,smoothstep(85.,125.,distanceToEye));"
   "sky+=vec3(.14,.16,.19)*nearFilm*ring;"
   "sky=mix(sky,vec3(.13,.17,.24)+daylight*.48,smoothstep(.01,.52,roadMirror.y));}"
   // Reflected skylight is already lit. Do not attenuate it a second time at night.
@@ -673,19 +672,29 @@ static GLuint rainier_program(void){
   "else if(regional==2 && tint.a>.2001 && tint.a<=.2191){vec3 photo=texture2D(forestShade,pos.xz/shadeCenter+.5).rgb;"
   "col=photo*(.93+.28*(tint.g-.30));}"
   "bool waterSurface=regional!=0 && (abs(tint.a-.20)<.0001 || abs(tint.a-.192)<.0001);"
-  "bool ocean=coastPass!=0;"
+  "bool ocean=coastPass!=0;float shoreline=0.;"
   "vec3 groundNormal=cross(dFdx(relativePos),dFdy(relativePos));"
   "if(ocean || (regional==2 && tint.a>=.1969 && tint.a<=.2191)){"
   "vec2 grid=(pos.xz+vec2(65536.,49152.))/8.;"
   "bool inMask=all(greaterThanEqual(grid,vec2(0.))) && all(lessThan(grid,vec2(16384.)));"
   "grid=max(grid-.5,vec2(0.));float code=inMask?waterCase(floor(grid)):0.;"
   "bool tidal=insideWater(floor(code/16.),fract(grid));"
-  "if(ocean){if(!tidal)discard;waterSurface=true;}"
+  "if(ocean){if(!tidal)discard;waterSurface=true;"
+  "if(richLight!=0 && code<240.){vec4 corners=mod(floor(floor(code/16.)/vec4(1.,2.,4.,8.)),2.);"
+  "vec2 uv=fract(grid);vec2 edge=mix(corners.xz,corners.yw,uv.x);"
+  "shoreline=1.-smoothstep(.43,.87,mix(edge.x,edge.y,uv.y));}}"
   "else if(inMask){if(tidal && animal==0)discard;waterSurface=abs(groundNormal.y)>.96*length(groundNormal) && insideWater(mod(code,16.),fract(grid));}}"
   "if(regional==2 && tint.a>=.1929 && tint.a<=.1941){vec3 bank=texture2D(forestShade,pos.xz/shadeCenter+.5).rgb;"
   "vec2 rock=vec2(pos.x+pos.z,pos.y)+pos.zx*.41;float grains=noise(rock*6.);"
   "float tide=smoothstep(.18,1.45,pos.y+.46*noise(rock*.62));"
   "col=mix(vec3(.19,.18,.15),mix(col,bank,.34),tide)*(.64+.43*noise(rock*1.6)+.28*grains);}"
+  /* Break up untextured roof planes with staggered courses and weathering. */
+  "if(regional==2 && animal==0 && richLight!=0 && abs(tint.a-.292)<.0001 && distanceToEye<230.){"
+  "vec3 normal=normalize(groundNormal);vec2 q=abs(normal.x)>abs(normal.z)?pos.zx:pos.xz;"
+  "vec2 tile=q*vec2(2.2,4.6);float aa=max(fwidth(tile.x),fwidth(tile.y));"
+  "tile.x+=.5*mod(floor(tile.y),2.);float lap=1.-smoothstep(.02,.15+aa,fract(tile.y));"
+  "float wear=noise(q*.56);col*=1.+(.21*(hash(floor(tile))-.5)-.25*lap)*(1.-smoothstep(.25,1.,aa));"
+  "col=mix(col,vec3(.18,.22,.104),.37*smoothstep(.56,.87,wear)*(1.-smoothstep(85.,230.,distanceToEye)));}"
   /* Snow belongs to the landscape. Apply it to both base and photo terrain
    * after resolving water and before painting runways or drawing streets. */
   "if(regional==2 && animal==0 && season==2 && !waterSurface && (abs(tint.a-.292)<.0001 || "
@@ -703,6 +712,9 @@ static GLuint rainier_program(void){
   "float facing=abs(normalize(waterEye-pos).y);"
   "vec3 n=normalize(vec3(.18*wave,1.,.12*(drift-.5)));vec3 ray=reflect(normalize(pos-waterEye),n);"
   "col=mix(vec3(.059,.21,.24),skyColor(vec3(ray.x,max(.015,ray.y),ray.z)),.13+.56*pow(1.-facing,4.));"
+  "if(shoreline>0.){col=mix(col,vec3(.15,.35,.32),shoreline*.52);"
+  "float wash=smoothstep(.57,.96,shoreline+.18*wave+.16*sin(waterTime*1.3+drift*6.));"
+  "col=mix(col,vec3(.78,.84,.79),wash*(.12+.38*noise(pos.xz*2.+waterTime*.5)));}"
   "vec3 sun=sunWorld;"
   "float glint=pow(max(0.,dot(ray,sun)),90.);col+=vec3(.70,.58,.39)*glint*daylight*(1.-overcast);"
   "col+=vec3(.045,.055,.055)*wave*(1.-smoothstep(12.,70.,length(fwidth(pos.xz))));"
@@ -877,6 +889,13 @@ static GLuint rainier_program(void){
   "float falloff=1.-smoothstep(.5,9.,length(d*vec3(1.,1.75,1.)));"
   "vec3 flash=beacon.w>0.?vec3(1.,.035,.018):vec3(.035,.19,1.);"
   "lit+=flash*abs(beacon.w)*(col*falloff+.82*wet*streak(d,roadMirror));}"
+  "if(regional==2 && animal==0 && !inRoom && !waterSurface && poolFrame.z>0. && surfaceDistance<1400."
+  " && (earth || abs(tint.a-.249)<.0001 || abs(tint.a-.260)<.0001)){"
+  "vec2 uv=(pos.xz-poolFrame.xy)*poolFrame.z+.5;vec3 field=texture2D(pools,uv).rgb;"
+  "if(darkBlock)field.rg=vec2(0.);"
+  "float fade=smoothstep(22.,65.,surfaceDistance)*(1.-smoothstep(940.,1400.,surfaceDistance))*(1.-smoothstep(.13,.66,daylight));"
+  "vec3 spill=field.r*vec3(.38,.205,.07)+(field.g+field.b)*vec3(.27,.30,.35);"
+  "lit+=spill*fade*(earth?.52:1.)*(.56+col*1.25+wet*.52);}"
   "if(!inRoom && streetLampCount>0 && distanceToEye<140.)lit+=streetLight(col,roadMirror,wet);"
   "if(headlampCount>0 && distanceToEye<220.){vec3 beam=roadLight(col,roadMirror,wet);"
   "if(waterSurface){float ripple=noise(pos.xz*vec2(.95,5.2)+vec2(.6,-1.4)*waterTime);"
@@ -1477,6 +1496,63 @@ static void draw_crowns(struct gpu_scene *s,const struct river_frustum *view){
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
 }
 
+/* A world-aligned light field samples the actual rendered pavement, including
+ * raised decks. No second approximation of the terrain to clip at crests.
+ * Channels store warm, cool and independently powered fixtures respectively. */
+#define POOL_SIZE 768
+#define POOL_STEP 4.f
+static void pavement_lighting(struct gpu_scene *s,float east,float north,float day){
+ float x=floorf(east/256.f+.5f)*256.f,z=floorf(north/256.f+.5f)*256.f;
+ GLuint program=s->rainier_program;
+ glActiveTexture(GL_TEXTURE9);
+ int active=day<.66f && s->city_draw_count;
+ if(active && (s->pool_dirty || x!=s->pool_x || z!=s->pool_z || !s->pool_map)){
+  if(!s->pool_pixels)s->pool_pixels=calloc(POOL_SIZE*POOL_SIZE,3);
+  if(!s->pool_pixels)active=0;
+  else{
+   memset(s->pool_pixels,0,POOL_SIZE*POOL_SIZE*3);
+   float density=0;
+   for(unsigned i=0;i<s->city_draw_count;i++){
+    struct city_tile *tile=&s->city_tiles[s->city_draw_slots[i]];
+    if(!tile->pool_visible)continue;
+    for(unsigned j=0;j<tile->pool_count;j++){
+     const struct road_pool *p=&tile->pools[j];
+     float u=(p->x-x)/POOL_STEP,v=(p->z-z)/POOL_STEP,r=p->radius/POOL_STEP;
+     if(fabsf(u)>POOL_SIZE/2+r || fabsf(v)>POOL_SIZE/2+r)continue;
+     density+=fmaxf(0.f,1.f-(u*u+v*v)/(320.f*320.f));
+     u+=POOL_SIZE/2-.5f;v+=POOL_SIZE/2-.5f;
+     int left=(int)fmaxf(0,u-r),right=(int)fminf(POOL_SIZE-1,u+r);
+     int bottom=(int)fmaxf(0,v-r),top=(int)fminf(POOL_SIZE-1,v+r);
+     for(int b=bottom;b<=top;b++)for(int a=left;a<=right;a++){
+      float fall=1.f-((u-a)*(u-a)+(v-b)*(v-b))/(r*r);
+      if(fall<=0)continue;
+      unsigned char *out=s->pool_pixels+3*(b*POOL_SIZE+a)+p->channel;
+      *out=(unsigned char)fminf(255.f,*out+185.f*fall*fall);
+     }
+    }
+   }
+   glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+   glPixelStorei(GL_UNPACK_ROW_LENGTH,0);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+   glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
+   if(!s->pool_map){
+    glGenTextures(1,&s->pool_map);glBindTexture(GL_TEXTURE_2D,s->pool_map);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,POOL_SIZE,POOL_SIZE,0,GL_RGB,GL_UNSIGNED_BYTE,s->pool_pixels);
+   }else{
+    glBindTexture(GL_TEXTURE_2D,s->pool_map);
+    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,POOL_SIZE,POOL_SIZE,GL_RGB,GL_UNSIGNED_BYTE,s->pool_pixels);
+   }
+   glPopClientAttrib();
+   s->pool_dirty=0;s->pool_x=x;s->pool_z=z;s->skyglow=fminf(1.f,density/620.f);
+  }
+ }
+ glBindTexture(GL_TEXTURE_2D,active?s->pool_map:s->empty_map);
+ glUniform1i(glGetUniformLocation(program,"pools"),9);
+ glUniform4f(glGetUniformLocation(program,"poolFrame"),x,z,active?1.f/(POOL_SIZE*POOL_STEP):0.f,active?s->skyglow:0.f);
+ glActiveTexture(GL_TEXTURE0);
+}
+
 /* Publish the changed slots once per neighborhood swap. All other VBOs and
  * their culling bounds remain resident. A zero count evicts a slot. */
 /* Coverage is complementary so coincident walls never fight over depth.
@@ -1502,6 +1578,8 @@ int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,con
   if(slot>=capacity || count%3 || count>INT_MAX/(7*sizeof(float)) || (count && !mesh))
    return SDL_SetError("Invalid regional tile buffer");
   struct city_tile *tile=&s->city_tiles[slot];
+  if(tile->pool_visible)s->pool_dirty=1;
+  free(tile->pools);tile->pools=NULL;tile->pool_count=0;tile->pool_visible=0;
   if(!count){
    glDeleteBuffers(1,&tile->buffer);free(tile->bounds);memset(tile,0,sizeof *tile);continue;
   }
@@ -1513,7 +1591,19 @@ int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,con
   if(allocated!=bytes){glBindBuffer(GL_ARRAY_BUFFER,0);return SDL_SetError("Could not allocate regional tile buffer");}
   /* Glass and distant light sprites share the transparent tail of the tile. */
   tile->fade=0;tile->panes=0;tile->lights=0;
-  while(count && (mesh[(count-1)*7+6]==.351f || mesh[(count-1)*7+6]==.352f)){count-=3;tile->lights+=3;}
+  unsigned pools=0;
+  while(count && (mesh[(count-1)*7+6]==.351f || mesh[(count-1)*7+6]==.352f)){
+   count-=3;tile->lights+=3;pools+=mesh[count*7+6]==.352f;
+  }
+  if(pools){
+   tile->pools=malloc(pools*sizeof(*tile->pools));
+   if(!tile->pools){glBindBuffer(GL_ARRAY_BUFFER,0);return SDL_OutOfMemory();}
+   for(unsigned j=count;j<count+tile->lights;j+=3){
+    const float *p=mesh+j*7;
+    if(p[6]!=.352f || !(p[3]<0 && p[3]>=-29.f))continue;
+    tile->pools[tile->pool_count++]=(struct road_pool){p[0],p[2],-p[3],p[5]>.99f?2:p[5]>.85f?0:1};
+   }
+  }
   while(count && mesh[(count-1)*7+6]==.298f){count-=3;tile->panes+=3;}
   river_bounds_build(&tile->bounds,mesh,count);
   tile->extent=river_mesh_bounds(tile->bounds,mesh,count,tile->panes+tile->lights);tile->count=count;
@@ -1523,6 +1613,8 @@ int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,con
  for(unsigned slot=0;slot<capacity;slot++){
   struct city_tile *tile=&s->city_tiles[slot];
   unsigned state=visible[slot];
+  int lit=tile->pool_count && (state==1 || state==2);
+  if(lit!=tile->pool_visible){s->pool_dirty=1;tile->pool_visible=lit;}
   if(!state){tile->fade=0;continue;}
   if(state==4 && (tile->fade>=0 || now-tile->fade_start>=CITY_FADE_MS))continue;
   if(state==2 || state==3){
@@ -2666,6 +2758,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  glActiveTexture(GL_TEXTURE8);glBindTexture(GL_TEXTURE_2D,s->circuit?s->circuit:s->empty_map);
  glUniform1i(glGetUniformLocation(s->rainier_program,"circuit"),8);
+ pavement_lighting(s,east,north,daylight);
  glActiveTexture(GL_TEXTURE0);
  glUniform1i(glGetUniformLocation(s->rainier_program,"faultCount"),s->fault_count);
  if(s->fault_count)glUniform2fv(glGetUniformLocation(s->rainier_program,"faults[0]"),s->fault_count,s->faults[0]);

@@ -305,19 +305,12 @@ def flight_lights(mesh,path,revision,tx,tz,ground,*,pavement=False):
 def light_points(mesh,lights,ground,street=False):
     for x,z,h,tone in lights:
         y=ground(x,z)+h
-        if street and tone>.7:
-            # Anchor the brightest point to the local grade. A single
-            # triangle spanning a crest can bury the entire pool.
-            radius=min(29.,h*2.25 if h>=10 else h*1.85)
-            center=(x,y-h+.22,z,.5,.5,tone,.352)
-            corners=[]
-            for u,v in ((0,0),(0,1),(1,1),(1,0)):
-                a,b=x+(2*u-1)*radius,z+(2*v-1)*radius
-                corners.append((a,ground(a,b)+.22,b,u,v,tone,.352))
-            for i in range(4):
-                mesh.extend(center+corners[i-1]+corners[i])
-        for u,v in ((0.,0.),(1.,0.),(0.,1.)):
-            mesh.extend((x,y,z,u,v,tone,.351))
+        # One sprite per source. A negative first U carries the footprint
+        # radius to the native tile cache and decodes to zero in the shader.
+        pool=street and tone>.7
+        radius=min(29.,h*2.25 if h>=10 else h*1.85) if pool else 0.
+        for u,v in ((-radius,0.),(1.,0.),(0.,1.)):
+            mesh.extend((x,y,z,u,v,tone,.352 if pool else .351))
 
 
 def flight_silhouettes(path,revision,tx,tz,near=False):

@@ -41,10 +41,11 @@ class LightingTests(unittest.TestCase):
             p,q=fixtures[:2]
             mesh=array('f')
             light_points(mesh,[p.light(),(100,5,4,.45)],lambda x,z:12.-abs(x)*.1,street=True)
-            self.assertEqual(len(mesh),7*(12+3+3))
-            self.assertAlmostEqual(mesh[1],12.22,places=5)
-            self.assertEqual(tuple(mesh[3:5]),(.5,.5))
-            radius=abs(mesh[7]-mesh[0])
+            self.assertEqual(len(mesh),7*6)
+            self.assertAlmostEqual(mesh[1],12.+p.height,places=5)
+            self.assertAlmostEqual(mesh[6],.352)
+            self.assertAlmostEqual(mesh[-1],.351)
+            radius=-mesh[3]
             # At the midpoint, even the opposite pavement edge gets light.
             self.assertGreater(radius**2,((q.x-p.x)/2)**2+(2*line[-1]+.25)**2)
 
@@ -95,7 +96,7 @@ class LightingTests(unittest.TestCase):
             tile,=mesh.split_buildings(None)
             self.assertEqual(tile,points)
             self.assertAlmostEqual(tile[6],.352)
-            self.assertAlmostEqual(tile[-1],.351)
+            self.assertAlmostEqual(tile[-1],.352)
             self.assertEqual(set(tile[5::7]),{1.})
 
     def test_port_rim_and_unlit_lots(self):

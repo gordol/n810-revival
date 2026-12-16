@@ -70,7 +70,10 @@ struct gpu_scene {
  float winch_line[6];int winch_visible;
  float marine_fog;float headlamps[4][8];int headlamp_count;
  float room_frame[8],room_blocks[12][4];unsigned room_count;
- GLuint circuit;
+ GLuint circuit,pool_map;
+ unsigned char *pool_pixels;
+ int pool_dirty;
+ float pool_x,pool_z,skyglow;
  unsigned fault_count;float faults[8][2],street_lamps[8][4];unsigned street_lamp_count;
  GLuint ball_program;int ball_fallback;
  GLuint cart_buffer;unsigned cart_solid,cart_count,cart_seed;
@@ -93,7 +96,10 @@ struct gpu_scene {
  Uint32 last_exposure;
  GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed,bloom_shader_failed;
  GLuint land_indices,survey_anchors;unsigned land_saved;
- struct city_tile {Uint32 fade_start;int fade;GLuint buffer;unsigned count,panes,lights;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
+ struct city_tile {
+  struct road_pool {float x,z,radius;unsigned channel;} *pools;
+  unsigned pool_count;int pool_visible;
+  Uint32 fade_start;int fade;GLuint buffer;unsigned count,panes,lights;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
  Uint32 city_clock,city_tick;
  unsigned short city_draw_slots[CITY_TILE_CAPACITY];unsigned city_draw_count;
  struct crown_batch {GLuint buffer;unsigned vertices,count;struct river_bounds *bounds;} crowns[2];
@@ -638,6 +644,7 @@ void pocket_scene_rainier_release(void *ptr){
  memset(s->crowns,0,sizeof s->crowns);
  glDeleteBuffers(FLIGHT_GRID_MAX+1,s->grid_indices);memset(s->grid_indices,0,sizeof s->grid_indices);
  glDeleteTextures(1,&s->empty_photo);s->empty_photo=0;
+ glDeleteTextures(1,&s->pool_map);s->pool_map=0;free(s->pool_pixels);s->pool_pixels=NULL;
  glDeleteTextures(1,&s->circuit);s->circuit=0;
  glDeleteTextures(1,&s->empty_map);s->empty_map=0;
  glDeleteTextures(2,s->survey_delta);memset(s->survey_delta,0,sizeof s->survey_delta);
@@ -679,7 +686,7 @@ void pocket_scene_rainier_release(void *ptr){
  s->city_draw_count=0;
  for(unsigned i=0;i<CITY_TILE_CAPACITY;i++){
   if(s->city_tiles[i].buffer)glDeleteBuffers(1,&s->city_tiles[i].buffer);
-  free(s->city_tiles[i].bounds);
+  free(s->city_tiles[i].bounds);free(s->city_tiles[i].pools);
  }
  memset(s->city_tiles,0,sizeof s->city_tiles);
  free(s->grove_blocks);s->grove_blocks=NULL;
