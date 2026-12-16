@@ -13,6 +13,54 @@ from pnw.regional_scenery import mapped_tree_shape
 
 
 class VegetationTests(unittest.TestCase):
+    def test_flight_refreshes_cached_empty_cells_only_in_published_block(self):
+        from pnw import canopy
+        from pnw.regional_scenery import Neighborhood,FlightCell,FlightTileCache
+        from array import array
+        from types import SimpleNamespace
+        cell=(0,0,True)
+        far=(50,50,True)
+        cache=FlightTileCache()
+        for tx,tz,_ in (cell,far):
+            key=('map',0,tx,tz,True)
+            entry=FlightCell(array('f',[0.]*21),512,(),{},{})
+            cache.remember(key,entry)
+            cache.resident[key]=entry
+        hood=SimpleNamespace(cell=cell,flight_tile_meshes=cache,air_snapshots={(cell,()):1,(far,()):2})
+        with TemporaryDirectory() as temp, patch.object(canopy,'directory',return_value=Path(temp)), \
+             patch.object(canopy,'offline',return_value=False),patch.object(canopy.shutil,'which',return_value='gdal_translate'):
+            folder=Path(temp)
+            self.assertFalse(worldcover.trees(folder,0,0))
+            def plant(folder,i,j):
+                (folder/worldcover.filename(i,j)).write_bytes(bytes([10])*worldcover.PIXELS**2)
+            stream=canopy.FlightCanopy()
+            with patch.object(canopy,'download_block',side_effect=plant):
+                try:
+                    self.assertIsNone(stream.update(256,256))
+                    stream.pending.result(timeout=2)
+                    changed=stream.update(256,256)
+                    self.assertEqual(changed,canopy.block(256,256))
+                finally:
+                    stream.pool.shutdown(wait=True,cancel_futures=True)
+            Neighborhood.refresh_canopy(hood,changed)
+            self.assertTrue(worldcover.trees(folder,0,0))
+            self.assertTrue(hood.canopy_dirty)
+            self.assertEqual(list(hood.air_snapshots),[(far,())])
+            self.assertEqual(list(cache),[key])
+            self.assertEqual(list(cache.resident),[key])
+            self.assertEqual(cache.bytes,84)
+
+    def test_canopy_respects_offline_and_cached_tiles(self):
+        from pnw import canopy
+        with TemporaryDirectory() as temp, patch.object(canopy,'directory',return_value=Path(temp)), \
+             patch.object(canopy,'download_block') as download:
+            with patch.object(canopy,'offline',return_value=True):
+                self.assertFalse(canopy.ensure_block((0,0)))
+            (Path(temp)/worldcover.filename(0,0)).write_bytes(bytes(worldcover.PIXELS**2))
+            with patch.object(canopy,'offline',return_value=False):
+                self.assertFalse(canopy.ensure_block((0,0)))
+            download.assert_not_called()
+
     def test_bank_across_negative_longitude_tile_edge(self):
         pixels = worldcover.PIXELS
         with TemporaryDirectory() as temp:

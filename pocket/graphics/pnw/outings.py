@@ -2091,7 +2091,7 @@ class SoundVehicle(HangGlider):
             return
         lines=(name,f'{distance:.1f} NM  BRG {bearing:03d}',
                f'HDG {round(math.degrees(self.heading))%360:03d}  {power}',
-               f'{feet(self.clearance)} AGL')
+               f'{feet(self.clearance)} AGL  {self.speed/.514444:.0f} kt')
         status='STALL: nose down + power' if self.stalled else f'Flaps {self.flaps*10} deg'
         lines+=(status,)
         lines+=('Start: pause   View: wheel',)

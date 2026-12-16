@@ -17,6 +17,17 @@ from pnw import terrain
 
 
 class TerrainPackTests(unittest.TestCase):
+    def test_full_install_prepares_cover_only_for_requested_extent(self):
+        from pnw.canopy import block
+        with patch.object(pack,'build'), patch('pnw.canopy.prepare_blocks') as prepare:
+            with patch.object(sys,'argv',['installer','folder','--area','uw','--base-only']):
+                pack.main()
+                prepare.assert_not_called()
+            with patch.object(sys,'argv',['installer','folder','--area','uw']):
+                pack.main()
+                left,bottom,right,top=pack.region_bounds('uw')
+                self.assertEqual(set(prepare.call_args.args[0]),{block(left,bottom),block(right,top)})
+
     @unittest.skipUnless(shutil.which('gdal_translate'), 'requires GDAL')
     def test_medium_install_with_deflate_only_driver(self):
         report = ('Format Details:\n<CreationOptionList><Option name="COMPRESS">'

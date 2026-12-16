@@ -840,6 +840,8 @@ class Neighborhood:
         self.downstairs=False
         self.air_lead=3.
         self.air_snapshots=OrderedDict()
+        self.canopy=None
+        self.canopy_dirty=False
         self.flight_tile_meshes=FlightTileCache()
         self.flight_tile_base=None
         self.air_cache_limit=2 if os.environ.get("POCKET_TERMUX")=="1" else 4
@@ -875,6 +877,7 @@ class Neighborhood:
     def close(self):
         if self.pending:self.obsolete.set()
         if self.bore_job:self.bore_job.cancel()
+        if self.canopy:self.canopy.close()
         if self.optic_job:self.optic_job.cancel()
         if self.loader:
             self.loader.shutdown(wait=False,cancel_futures=True)
@@ -1017,7 +1020,25 @@ class Neighborhood:
             if key!=self.loaded_key:return self.air_snapshots[key][2]['render_tiles']
         return ()
 
-    def drive(self,x,z,heading,speed,ground,field,bridges,airborne=False):
+    def refresh_canopy(self,key):
+        from pnw import habitats,worldcover
+        from pnw.canopy import overlaps
+        # Missing samples are cached too. Invalidate only meshes that can
+        # see the new block, leaving the current GPU tiles up until replaced.
+        worldcover.raster.cache_clear()
+        worldcover.trees.cache_clear()
+        habitats.sample_tile.cache_clear()
+        cache=self.flight_tile_meshes
+        for item in cache.keys() | cache.resident.keys():
+            if overlaps(item[2:4],key,0):
+                cache.resident.pop(item,None)
+                old=cache.pop(item,None)
+                if old:cache.bytes-=len(old.mesh)*old.mesh.itemsize
+        for snapshot in list(self.air_snapshots):
+            if overlaps(snapshot[0],key,3*512):del self.air_snapshots[snapshot]
+        if self.cell and overlaps(self.cell,key,3*512):self.canopy_dirty=True
+
+    def drive(self,x,z,heading,speed,ground,field,bridges,airborne=False,*,stream_canopy=False):
         from concurrent.futures import ThreadPoolExecutor
         if self.pending_walk:self.cancel_pending()
         # Publish a complete visual and collision snapshot together. Keep the
@@ -1085,6 +1106,11 @@ class Neighborhood:
                     return result
             self.pending=None
             self.building_tiles=[]
+        if airborne and stream_canopy and not self.pending:
+            from pnw.canopy import FlightCanopy
+            if self.canopy is None:self.canopy=FlightCanopy()
+            changed=self.canopy.update(x,z)
+            if changed:self.refresh_canopy(changed)
         current_key=mesh_key(here)
         if airborne and current_key not in self.air_snapshots:
             # The plane can pass the requested cell before its mesh is ready.
@@ -1100,11 +1126,12 @@ class Neighborhood:
                 if delta<reach and (cached_cell,signature)==mesh_key(cached_cell):
                     current_key=(cached_cell,signature)
                     reach=delta
-        if airborne and current_key in self.air_snapshots and (self.loaded_key!=current_key or self.flight_radius==1):
+        if airborne and current_key in self.air_snapshots and (self.loaded_key!=current_key or self.flight_radius==1 or self.canopy_dirty):
             mesh,walls,state=self.air_snapshots[current_key]
             self.air_snapshots.move_to_end(current_key)
             self.__dict__.update(state)
             self.loaded_key=current_key
+            self.canopy_dirty=False
             # A cached view from the first lap can predate a nearby street's
             # promotion. Keep the current detail on the return leg as well.
             for saved,(_,_,other) in list(self.air_snapshots.items()):
@@ -1114,7 +1141,7 @@ class Neighborhood:
         if airborne:aim=ahead(self.air_lead)
         else:aim=upcoming
         key=tile_at(aim)
-        expand=airborne and self.flight_radius==1
+        expand=airborne and (self.flight_radius==1 or self.canopy_dirty)
         # Preserve the resident survey key until the paired geometry and
         # collision data arrive, even when boarding in the same cell.
         replace=expand or self.walking_detail
@@ -1490,7 +1517,7 @@ class Neighborhood:
             rows=self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='woodland'",(tx,tz))
             points=[point for (blob,) in rows for point in json.loads(zlib.decompress(blob))]
             if not points:
-                if packed:
+                if packed and any(tile[1::2]):
                     points=[(tx*512+(i%8)*64+32,tz*512+(i//8)*64+32) for i in range(64) if tile[2*i+1]==10]
                 else:
                     points=worldcover.trees(canopy_folder,tx,tz)

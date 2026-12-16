@@ -82,11 +82,11 @@ class TripRegionTests(unittest.TestCase):
             payload=header+data[:-1]
             def translate(args,**kwargs):
                 Path(args[-1]).write_bytes(payload)
-            with (patch('trip_canopy.directory',return_value=folder),
+            with (patch('pnw.canopy.directory',return_value=folder),
                   patch('trip_canopy.route_blocks',return_value={(1,-2)}),
                   patch('trip_canopy.offline',return_value=False),
-                  patch('trip_canopy.shutil.which',return_value='gdal_translate'),
-                  patch('trip_canopy.subprocess.run',side_effect=translate) as fetch):
+                  patch('pnw.canopy.shutil.which',return_value='gdal_translate'),
+                  patch('pnw.canopy.subprocess.run',side_effect=translate) as fetch):
                 prepare_canopy([])
                 self.assertFalse(path.exists())
                 payload=header+data

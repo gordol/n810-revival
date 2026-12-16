@@ -219,3 +219,9 @@ def main():
         parser.error('Worker counts must be positive')
     build(args.directory.expanduser().resolve(),args.area,base_only=args.base_only,
           aerial_jobs=args.aerial_jobs,elevation_jobs=args.elevation_jobs)
+    if not args.base_only:
+        from pnw.canopy import block, prepare_blocks
+        left, bottom, right, top = region_bounds(args.area)
+        west, south = block(left, bottom)
+        east, north = block(right, top)
+        prepare_blocks((i,j) for i in range(west,east+1) for j in range(south,north+1))

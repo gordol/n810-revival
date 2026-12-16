@@ -205,6 +205,25 @@ class OutingTests(unittest.TestCase):
             self.assertEqual(view.walk_height(13000.,0),620.)
             sample.assert_called_once_with(13000.,0)
 
+    def test_floatplane_speed_tracks_motion_in_cockpit_and_external_view(self):
+        from unittest.mock import Mock
+        ground=lambda x,z:0.
+        plane=SoundVehicle('seaplane',SimpleNamespace(height=ground))
+        ink=Mock()
+        plane.draw(ink,96,27)
+        self.assertTrue(any(call.args[2].endswith('AGL  0 kt') for call in ink.label.call_args_list))
+        plane.roll_state=None
+        plane.altitude=150.
+        plane.speed=42.
+        for plane.external in (False,True):
+            start=plane.x,plane.z
+            plane.advance(.05,ground,(-1e6,1e6,-1e6,1e6))
+            knots=math.dist(start,(plane.x,plane.z))/.05*3600/1852
+            self.assertGreater(knots,80)
+            ink.reset_mock()
+            plane.draw(ink,96,27)
+            self.assertTrue(any(call.args[2].endswith(f'AGL  {knots:.0f} kt') for call in ink.label.call_args_list))
+
     def test_jet_instruments_leave_the_canopy_free_of_touch_targets(self):
         from pnw.scene import RainierView
         for kind in ('jet','hangar-jet'):
@@ -1564,6 +1583,21 @@ class OutingTests(unittest.TestCase):
         self.assertGreaterEqual(height,5.8)
         self.assertAlmostEqual(height,roads.lane_height(x,z,math.atan2(deck[-1][0]-deck[0][0],deck[-1][1]-deck[0][1]),0.,roads.deck),places=1)
         self.assertEqual(roads.sample(0,0,0.,True),0.)
+
+    def test_online_low_flight_covers_upcoming_photo_seam(self):
+        from unittest.mock import patch
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        with patch('pnw.terrain.offline',return_value=False), patch('pnw.terrain.flight_patch',return_value=(b'image',None)):
+            for _ in range(3):
+                horizon.update(-511,510,None,'Local',near_ground=True,aircraft=True,
+                               velocity=(0.,42.),allow_survey=False)
+                if horizon.job:horizon.job.result()
+            key,width=horizon.resident[109]
+            cx,cz=(v*pnw_terrain.PATCH_STEP for v in key)
+            self.assertLess(abs(cx+511),width/2)
+            self.assertLess(abs(cz-510),width/2)
+            self.assertGreater(cz+width/2-510,400)
 
     def test_driving_requests_detail_at_two_scales(self):
         from unittest.mock import patch

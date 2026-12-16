@@ -920,6 +920,18 @@ On Termux the profile and live survey launcher use the same Termux:X11 display
 and graphics driver selection as the mobile launcher. Check the reported renderer
 and viewport before comparing results.
 
+Low flights with online Aerial terrain overlap the 1 km photos in the
+direction of travel. Free flight can also fill gaps between mapped woodlands
+with [ESA WorldCover tree cover](../README.md). A background worker uses
+GDAL to cache the current block and nearby blocks. The full
+`make terrain-download` installer prepares this cover for offline use.
+Offline playback reads existing blocks and makes no tree-cover requests.
+
+The aerial photograph supplies ground color. The USGS 3DEP elevation
+grids supply terrain heights. The 1 m bare-earth layer is used for close
+survey detail where available. Tree crowns and heights are generated
+separately from mapped attributes and regional vegetation profiles.
+
 ### Downloading a region for offline play
 
 For 1 m terrain as you explore, run `make terrain-on-demand` from the repo

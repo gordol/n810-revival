@@ -4249,7 +4249,9 @@ class RainierView:
                 if mover is self.glider and self.outing=='helicopter':
                     heading+=math.atan2(mover.side_speed,speed)
                     speed=math.hypot(mover.side_speed,speed)
-                stand,prepared_walls=self.neighborhood.drive(x,z,heading,speed,terrain,field,self.traffic_bridges,airborne=airborne)
+                from pnw.terrain import offline
+                stand,prepared_walls=self.neighborhood.drive(x,z,heading,speed,terrain,field,self.traffic_bridges,
+                    airborne=airborne,stream_canopy=airborne and self.ground_source=='Aerial' and not offline())
             elif self.on_city_foot():
                 stand,prepared_walls=self.neighborhood.walk(x,z,terrain,field,self.traffic_bridges)
             else:

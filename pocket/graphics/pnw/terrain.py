@@ -861,12 +861,21 @@ class FlightHorizon:
         # changing transport. Installed live surveys retain precedence.
         from pnw import valley_link
         valley=not stream and max(abs(x-valley_link.X),abs(z-valley_link.Z))<1850
-        neighborhood=(west,east,south,north,radius,valley,local_landmarks,(medium,medium_width,fine,prediction) if stream else None,street_key,tuple(round(v/1024) for v in (x,z)) if street_key else None)
+        photo_key=None
+        if street_key and not stream:
+            if aircraft and not offline():
+                # Overlap a low flyover's 1 km photos. Even at a seam, keep
+                # the plane inside the frame and detail ahead of its nose.
+                lead=min(4.,192./max(1.,math.hypot(*velocity)))
+                photo_key=tuple(round((v+speed*lead)/512)/8 for v,speed in zip((x,z),velocity))
+            else:
+                photo_key=tuple(round(v/1024)/4 for v in (x,z))
+        neighborhood=(west,east,south,north,radius,valley,local_landmarks,(medium,medium_width,fine,prediction) if stream else None,street_key,photo_key)
         if self.settled==neighborhood:return [],None
         self.settled=None
         wanted={} if street_key is None else {
             110:(street_key,512),
-            109:(tuple(round(v/1024)/4 for v in (x,z)),1024),
+            109:(photo_key,1024),
         }
         if valley:
             wanted={109:((valley_link.X/PATCH_STEP,valley_link.Z/PATCH_STEP),valley_link.WIDTH)}
