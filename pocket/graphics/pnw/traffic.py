@@ -838,6 +838,7 @@ class Traffic:
         self.lanes={}
         self.last=None
         self.center=None
+        self.air_frame=None
         self.air_radius=None
         self.horn=False
         self.courtesy={}
@@ -876,6 +877,15 @@ class Traffic:
         """
         lead=min(900.,max(0.,altitude-100.)*1.2)
         return x+lead*math.sin(heading),z+lead*math.cos(heading)
+
+    def flight_frame(self,x,z,age,terrain):
+        """Reuse only a recent distant observer sample on the same survey."""
+        if self.air_frame:
+            tick,survey,cx,cz,frame=self.air_frame
+            if (tick==self.last and survey is terrain and 0<=age-tick<1/15
+                    and math.hypot(cx-x,cz-z)<24):
+                return frame,age-tick
+        return None,0.
 
     def flight_radius(self,x,z,altitude,limit):
         """Keep a moving reserve beyond the last displayable vehicle."""

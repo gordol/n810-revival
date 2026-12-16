@@ -856,6 +856,18 @@ class OutingTests(unittest.TestCase):
         self.assertAlmostEqual(x,910)
         self.assertAlmostEqual(z,20)
 
+    def test_airborne_sample_expires_on_move_time_survey_or_new_tick(self):
+        from pnw.traffic import Traffic
+        traffic=Traffic()
+        ground=object()
+        traffic.last=2.
+        traffic.air_frame=2.,ground,10,20,'frame'
+        self.assertEqual(traffic.flight_frame(12,20,2.05,ground)[0],'frame')
+        for args in ((10,20,1.9,ground),(10,20,2.08,ground),(10,20,2.05,object()),(90,20,2.05,ground)):
+            self.assertIsNone(traffic.flight_frame(*args)[0])
+        traffic.last=2.04
+        self.assertIsNone(traffic.flight_frame(12,20,2.05,ground)[0])
+
     def test_flight_traffic_keeps_a_reserve_and_expands_into_sparse_areas(self):
         from pnw.traffic import Traffic
         traffic=Traffic()

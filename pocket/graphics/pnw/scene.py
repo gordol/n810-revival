@@ -4483,10 +4483,15 @@ class RainierView:
                 if self.glider and self.outing in (*AIRCRAFT,'helicopter'):
                     focus_x,focus_z=self.traffic.flight_focus(x,z,self.glider.heading,altitude)
                     radius=self.traffic.flight_radius(focus_x,focus_z,altitude,actor_limit)
-                if self.trip_traffic:
-                    frame=self.trip_traffic
-                else:
+                frame=self.trip_traffic
+                predict=0.
+                distant_flight=self.glider and altitude>150. and not (deep or self.road)
+                if distant_flight and not frame:
+                    frame,predict=self.traffic.flight_frame(focus_x,focus_z,self.age,terrain)
+                if not frame:
                     frame=self.step_traffic(focus_x,focus_z,yaw,self.age,radius,terrain,altitude,deep,viewer_deck)
+                    if distant_flight:self.traffic.air_frame=self.age,terrain,focus_x,focus_z,frame
+                if not distant_flight:self.traffic.air_frame=None
                 cars,lane_height,signals_and_tows,recovery_decks,recovery_wheels,crossing_walkers=frame
                 vehicle_decks.update(recovery_decks)
                 poses.extend(signals_and_tows)
@@ -4518,9 +4523,13 @@ class RainierView:
                 if self.road and self.road.has_cabin and not self.road.overhead:
                     alerts=mirror_alerts(self.road,ground(x,z),cars)
                 rendered_cars=0
+                forward_x,forward_z=math.sin(yaw),math.cos(yaw)
                 for distance,px,pz,angle,index,braking,turn,road_y,curve,speed in cars:
                     deck=vehicle_decks.get((px,pz))
                     if deep and deck!=viewer_deck:continue
+                    # Reserve the actor budget for the visible corridor.
+                    # Keep the ground below us when looking straight down.
+                    if distant_flight and (px-x)*forward_x+(pz-z)*forward_z < -altitude:continue
                     if rendered_cars>=actor_limit:break
                     rendered_cars+=1
                     if focus_x!=x or focus_z!=z:distance=math.hypot(px-x,pz-z)
@@ -4552,6 +4561,11 @@ class RainierView:
                             return deck if mapped is not None else min((bed,deck),key=lambda h:abs(h-road_y))
                         grade=(axle_height(px+sn,pz+cs)-axle_height(px-sn,pz-cs))*.5
                         headlights(kind,px,road_y,pz,angle,grade,curve)
+                    if predict:
+                        # Display-only motion, at most a few metres between
+                        # simulation ticks. Never advance the collision body.
+                        px+=speed*predict*math.sin(angle)
+                        pz+=speed*predict*math.cos(angle)
                     poses.append((kind,px,road_y+.06,pz,
                                   math.degrees(angle),-1. if kind==9 else float(lamps+32*(kind==19)),vehicle_paint(index)+32*int(distance>100)))
         rail_gain=air_gain=air_pitch=0.
