@@ -295,6 +295,16 @@ class NeighborTests(unittest.TestCase):
             self.assertTrue(route.work(m,v))
             self.assertIsNone(v.career.mission)
 
+    def test_commute_changes_paths_only_at_a_shared_vertex(self):
+        from pnw.routines import sidewalk
+        walks=[(7,[(0,0),(30,0)],[0,30]),(8,[(30,32),(30,0)],[0,32]),
+               (9,[(30,32),(65,32)],[0,35])]
+        line,ends,start,end=sidewalk(walks,(2,1),(60,34))
+        self.assertEqual(line,[(2,0),(30,0),(30,32),(60,32)])
+        self.assertEqual((start,end),(0,90))
+        walks[1]=8,[(30,32),(30,1)],[0,31]
+        self.assertIsNone(sidewalk(walks,(2,1),(60,34)))
+
     def test_resident_walks_mapped_bend_in_both_directions(self):
         from pnw import routines
         v,e=self.v,self.e

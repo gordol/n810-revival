@@ -22,16 +22,69 @@ def sidewalk(routes,home,work):
     """Keep both ends on a public path. Don't shortcut across an unmapped block."""
     best=None
     if hasattr(routes,'nearby'):routes=routes.nearby(*home)
+    starts=[]
     for way,line,ends,*_ in routes:
         if way<0:continue
         left,a=project(home,line,ends)
         if left>16:continue
+        starts.append((left,line,ends,a))
         right,b=project(work,line,ends)
         distance=abs(a-b)
         if right>16 or not 6<=distance<=150:continue
         score=left+right+.12*distance
         if not best or score<best[0]:best=score,(line,ends,a,b)
-    return best and best[1]
+    if best:return best[1]
+    if starts:return connected_walk(routes,starts,home,work)
+
+
+def connected_walk(routes,starts,home,work):
+    """Join split walks only at shared map vertices. Called once per commute."""
+    from heapq import heappop,heappush
+    from collections import defaultdict
+    links=defaultdict(dict)
+    targets={}
+    def joins(line,ends,d):
+        i=min(len(line)-2,bisect_right(ends,d)-1)
+        a,b=map(tuple,line[i:i+2])
+        t=(d-ends[i])/max(.001,ends[i+1]-ends[i])
+        p=tuple(x+(y-x)*t for x,y in zip(a,b))
+        for node in (a,b):yield node,p,math.dist(node,p)
+    for way,line,ends,*_ in routes:
+        if way<0 or len(line)<2:continue
+        for a,b in zip(line,line[1:]):
+            if math.dist(a,home)>166 and math.dist(b,home)>166:continue
+            a,b=tuple(a),tuple(b)
+            links[a][b]=links[b][a]=math.dist(a,b)
+        right,d=project(work,line,ends)
+        if right<=16:
+            for node,p,run in joins(line,ends,d):
+                targets[node]=min(targets.get(node,(math.inf,)),(right+.12*run,run,p))
+    if not targets:return
+    todo=[]
+    for left,line,ends,d in starts:
+        for node,p,run in joins(line,ends,d):
+            heappush(todo,(left+.12*run,run,node,(p,)))
+    visited=set()
+    best=None
+    while todo and len(visited)<256:
+        score,run,node,path=heappop(todo)
+        if node in visited or run>150:continue
+        visited.add(node)
+        path=path+(node,)
+        if node in targets:
+            cost,last,p=targets[node]
+            if 6<=run+last<=150 and (not best or score+cost<best[0]):
+                best=score+cost,path+(p,)
+        for other,length in links[node].items():
+            if other not in visited:heappush(todo,(score+.12*length,run+length,other,path))
+    if best:
+        line=[best[1][0]]
+        ends=[0.]
+        for p in best[1][1:]:
+            if p!=line[-1]:
+                ends.append(ends[-1]+math.dist(line[-1],p))
+                line.append(p)
+        return line,ends,0.,ends[-1]
 
 
 def links(v):
