@@ -22,7 +22,7 @@ from bake_traffic import bake_traffic
 
 from washington_source import cached_state,SOURCE
 from seattle_curbs import cached_inventory
-SCENERY_VERSION = 32
+SCENERY_VERSION = 33
 BOUNDS = '-123.30,46.70,-121.50,48.15'
 
 
@@ -57,6 +57,7 @@ def add_airport_roads(state, folder, database):
 
 def add_regional_roads(region,folder,database):
     from pnw.regional_roads import SEGMENT,WIDTHS
+    from pnw.district_lighting import road_code
     from pnw.terrain import location
     from collections import defaultdict
     assets=Path(__file__).resolve().parents[1]/'graphics/assets/seattle'
@@ -72,11 +73,13 @@ def add_regional_roads(region,folder,database):
     with sqlite3.connect(database) as db:
         # Replace only the road index when upgrading an installed pack.
         db.execute('BEGIN IMMEDIATE')
-        for table in ('traffic_paths','traffic_cells','road_tiles','road_styles','regional_bridges','bridge_layers'):
+        for table in ('traffic_paths','traffic_cells','road_tiles','road_styles','road_lighting','regional_bridges','bridge_layers'):
             db.execute('DROP TABLE IF EXISTS '+table)
         db.execute('CREATE TABLE bridge_layers(ax INTEGER,az INTEGER,bx INTEGER,bz INTEGER,layer INTEGER,PRIMARY KEY(ax,az,bx,bz)) WITHOUT ROWID')
         db.execute('CREATE TABLE regional_bridges(way INTEGER PRIMARY KEY,name TEXT,kind TEXT,width REAL,points TEXT)')
         db.execute('CREATE TABLE road_styles(tx INTEGER,tz INTEGER,data BLOB,PRIMARY KEY(tx,tz)) WITHOUT ROWID')
+        db.execute('CREATE TABLE road_lighting(tx INTEGER,tz INTEGER,data BLOB,PRIMARY KEY(tx,tz)) WITHOUT ROWID')
+        lighting=defaultdict(bytearray)
         styles=defaultdict(bytearray)
         known.update(r[0] for r in db.execute('SELECT way FROM airport_roads'))
         tiles=defaultdict(bytearray)
@@ -121,6 +124,7 @@ def add_regional_roads(region,folder,database):
                                (int(row['id'][1:]),props.get('name',''),kind,width,json.dumps(points)))
                 ways+=1
                 if bridge:continue
+                light=road_code(kind,props.get('lit'))
                 for (x,z),(u,v) in zip(points,points[1:]):
                     steps=max(1,math.ceil(math.hypot(u-x,v-z)/48))
                     ax,az=round(10*x),round(10*z)
@@ -128,6 +132,7 @@ def add_regional_roads(region,folder,database):
                         bx,bz=round(10*(x+(u-x)*i/steps)),round(10*(z+(v-z)*i/steps))
                         if (ax,az)!=(bx,bz):
                             cell=(ax+bx)//10240,(az+bz)//10240
+                            lighting[cell].append(light)
                             styles[cell].append(((lanes | (split<<5)) if major else 0) | (16 if directed else 0))
                             tiles[cell].extend(SEGMENT.pack(ax,az,bx,bz,round(width*10)))
                         ax,az=bx,bz
@@ -136,6 +141,7 @@ def add_regional_roads(region,folder,database):
         db.execute('CREATE TABLE road_tiles(tx INTEGER,tz INTEGER,data BLOB,PRIMARY KEY(tx,tz)) WITHOUT ROWID')
         db.executemany('INSERT INTO road_tiles VALUES (?,?,?)',((x,z,zlib.compress(data,3)) for (x,z),data in tiles.items()))
         db.executemany('INSERT INTO road_styles VALUES (?,?,?)',((x,z,zlib.compress(data,3)) for (x,z),data in styles.items()))
+        db.executemany('INSERT INTO road_lighting VALUES (?,?,?)',((x,z,zlib.compress(data,3)) for (x,z),data in lighting.items()))
         db.execute('PRAGMA user_version=10')
         print(f'Indexed {ways:,} additional mapped road ways in {len(tiles):,} tiles',flush=True)
 
@@ -184,7 +190,7 @@ def prepare(launch=False):
             if version<SCENERY_VERSION:
                 action=('Rebuild the custom pack with --region and --output' if os.environ.get('POCKET_REGION_SCENERY')
                         else 'Run make regional-scenery once')
-                print(f'Scenery v{version} · {action} for building parts, hours and utility coverage.')
+                print(f'Scenery v{version} · {action} for building parts, hours, utilities and mapped lighting.')
             print(f'Using installed regional scenery from {target}')
             return True
         return False
@@ -221,7 +227,9 @@ def install(target, region=None, *, road_region=None):
                         'w/footway=sidewalk', 'w/sidewalk', 'w/sidewalk:left', 'w/sidewalk:right', 'w/sidewalk:both', 'n/highway=traffic_signals,street_lamp', 'nwr/highway=services', 'w/parking=multi-storey',
                         'w/highway=residential,living_street,primary,secondary,tertiary,unclassified','w/parking:left','w/parking:right','w/parking:both','w/parking:lane:left','w/parking:lane:right',
                         'w/parking:lane:both','w/highway=service','w/footway=crossing','n/highway=bus_stop,crossing',
-                        'n/emergency=fire_hydrant','nwr/public_transport=station,platform','-o',features], check=True)
+                        'n/emergency=fire_hydrant','nwr/public_transport=station,platform','nwr/railway=station',
+                        'nwr/aeroway=terminal','wr/landuse=port,railway','wr/industrial=port,terminal',
+                        'wr/harbour','wr/man_made=pier','-o',features], check=True)
         curbs = None if trip_region else cached_inventory()
         with subprocess.Popen(['osmium', 'export', features, '-a', 'type,id', '-f', 'geojsonseq'],
                               stdout=subprocess.PIPE) as export:

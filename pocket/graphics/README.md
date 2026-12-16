@@ -259,8 +259,15 @@ In chase view, the floatplane and helicopter carry red left and green right
 position lights, a white tail light, a pulsing red beacon and white strobes.
 In low light or weather, the landing beam comes on automatically within
 40 m of the ground. Fixed-wing aircraft need the gear down and a shallow
-bank and pitch. Distant lights use a sample of mapped buildings and street
-lamps. Grid outages affect those lights while solar lamps stay on.
+bank and pitch.
+
+Night views use mapped lamps, lit windows and a sample of lights along
+urban highways, shopping streets, parking lots and freight yards. Where
+fixtures are missing, the game estimates positions from nearby roads and
+venues. Park lights stay near the street. Grid outages affect these lights
+while solar lamps stay on. For Puget Sound, run `make regional-scenery`
+once to include road lighting tags and port outlines in a pre-v33 pack.
+Older packs still work using road widths and nearby development.
 
 The opt-in walk and ski games use one player's device as host. Use a
 trusted local network. UDP packets contain game state and a plaintext

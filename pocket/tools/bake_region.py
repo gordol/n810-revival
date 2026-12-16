@@ -41,6 +41,8 @@ def place_type(props,facility=None):
     for key in ('office','craft','leisure','public_transport'):
         if props.get(key):
             return key+'='+str(props[key])
+    if props.get('railway')=='station':return 'railway=station'
+    if props.get('aeroway')=='terminal':return 'aeroway=terminal'
     if props.get('healthcare'):return 'healthcare='+props['healthcare']
     primary=(props.get('categories') or {}).get('primary','')
     return 'category='+primary if primary else ''
@@ -151,8 +153,16 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                                 and polygon and 4<=len(polygon[0]) and sum(map(len,polygon))<=256):
                             rings=[[project(*pt[:2]) for pt in ring] for ring in polygon]
                             xs,zs=zip(*rings[0])
-                            store((min(xs)+max(xs))//2,(min(zs)+max(zs))//2,'parking_lot',rings)
+                            lot='unlit_parking_lot' if props.get('lit')=='no' else 'parking_lot'
+                            store((min(xs)+max(xs))//2,(min(zs)+max(zs))//2,lot,rings)
                         cover=props.get('landuse')
+                        if props.get('lit')!='no' and (cover=='port' or props.get('industrial') in ('port','terminal')
+                                or props.get('harbour') in ('yes','industrial','container','cargo')
+                                or (props.get('lit')=='yes' and (cover in ('industrial','railway','retail')
+                                    or props.get('man_made')=='pier' or props.get('leisure')=='pitch'))):
+                            from pnw.district_lighting import rim
+                            for u,v in rim([project(*pt[:2]) for pt in polygon[0]],850):
+                                store(round(u),round(v),'yard_light',[round(u),round(v)])
                         species=props.get('animal_keeping') or props.get('animal','')
                         farm={'chicken':'chickens','chickens':'chickens','cattle':'cattle','sheep':'sheep'}.get(species)
                         if props.get('building') or (not props.get('animal_keeping') and
@@ -222,6 +232,8 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                             info=[cuisine,brand,source_id] if source_id else [cuisine,brand] if brand else [cuisine] if cuisine else []
                             if props.get('opening_hours'):
                                 info=[cuisine,brand,source_id or '',str(props['opening_hours'])[:256]]
+                            if props.get('lit')=='no':
+                                info=[cuisine,brand,source_id or '',str(props.get('opening_hours',''))[:256],'no']
                             store(x,z,'place',[x,z,label,category]+info)
                 if kind=='Point':
                     if props.get('highway')=='traffic_signals':model='signal'

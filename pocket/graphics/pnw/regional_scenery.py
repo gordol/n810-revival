@@ -198,21 +198,13 @@ def silhouette_sets(path,revision,tx,tz):
     from contextlib import closing
     buildings=[]
     trees=[]
-    lamps=[]
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
-        rows=db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','garage','house','tree','street_lamp') ORDER BY rowid",(tx,tz))
+        rows=db.execute("SELECT rowid,model,data FROM features WHERE tx=? AND tz=? AND model IN ('building','garage','house','tree') ORDER BY rowid",(tx,tz))
         for rowid,kind,blob in rows:
             if kind=='tree':
                 trees.append((rowid,blob))
                 continue
             row=json.loads(zlib.decompress(blob))
-            if kind=='street_lamp':
-                x,z,mount,bulb,height=row[:5]
-                from pnw.roadside_places import lamp_profile
-                h,arm=lamp_profile(mount,height)
-                solar=len(row)>5 and row[5]
-                lamps.append((x/10+arm,z/10,h,1. if solar else .9 if 'sodium' in bulb else .78))
-                continue
             h,ring,cx,cz=row[:4]
             tags=overhead_tags(row,path,revision)
             if tags.get('clearance'):row=[h,ring,cx,cz,row[4] if len(row)>4 else True,tags]
@@ -297,8 +289,11 @@ def silhouette_sets(path,revision,tx,tz):
         sites[cell]=(seed,(u,v,h*.78,.12+.45*((seed>>8)&255)/255))
     # At most 480 extra vertices per tile. Tones below .7 are windows,
     # .78 and .9 are LED and sodium streetlights, 1 is independent solar.
+    from pnw.district_lighting import district
+    mapped,extra=district(path,revision,tx,tz)
+    lamps=mapped+extra
     count=min(80,len(lamps))
-    lights=tuple(lamps[i*len(lamps)//count] for i in range(count))
+    lights=tuple(lamps[i*len(lamps)//count].light() for i in range(count))
     lights+=tuple(site for _,site in sorted(sites.values())[:80])
     return base+tuple(row for row in selected if row[1]=='tree'),tuple(selected),lights
 
@@ -306,8 +301,19 @@ def silhouette_sets(path,revision,tx,tz):
 def flight_lights(mesh,path,revision,tx,tz,ground):
     # One camera-facing triangle per light at the end of the cached tile.
     # The shader expands these in screen space only after sunset.
-    for x,z,h,tone in silhouette_sets(path,revision,tx,tz)[2]:
+    light_points(mesh,silhouette_sets(path,revision,tx,tz)[2],ground)
+
+
+def light_points(mesh,lights,ground,street=False):
+    for x,z,h,tone in lights:
         y=ground(x,z)+h
+        if street:
+            # A sloped footprint fills the range beyond the eight nearby
+            # dynamic sources. Use small triangles to keep overdraw bounded.
+            radius=min(17.,h*1.55)
+            for u,v in ((0.,0.),(0.,1.),(1.,0.)):
+                a,b=x+(u*3.5-1)*radius,z+(v*3.5-1)*radius
+                mesh.extend((a,ground(a,b)+.22,b,u,v,tone,.352))
         for u,v in ((0.,0.),(1.,0.),(0.,1.)):
             mesh.extend((x,y,z,u,v,tone,.351))
 
@@ -522,6 +528,7 @@ class StreetMesh(array):
         mesh.crowns=array('f'),array('f')
         mesh.crown_vertices=0
         mesh.facades=[]
+        mesh.lights={}
         return mesh
 
     def building_rows(self,rows):
@@ -532,9 +539,25 @@ class StreetMesh(array):
             if len(self)>start and row[3] in ('building','garage','house'):
                 self.facades.append((start,len(self),row[:2]))
 
-    def split_buildings(self,cache):
+    def split_buildings(self,cache,lights_only=False):
         """After collision indexing, move facades into swappable GPU cells."""
-        if not self.facades:return []
+        if lights_only or not self.facades:
+            # A synchronous spawn keeps the full collision mesh in place.
+            # Only the transparent light tails need separate GPU buffers.
+            groups=self.lights
+            self.lights={}
+        else:
+            groups=self.facade_groups()
+        tiles=[]
+        for key,vertices in groups.items():
+            if not vertices:continue
+            mesh=memoryview(vertices)
+            tile=cache.intern(mesh) if cache is not None else FlightTile(mesh)
+            tile.district=key
+            tiles.append(tile)
+        return tiles
+
+    def facade_groups(self):
         groups={}
         rest=array('f')
         src=memoryview(self)
@@ -548,13 +571,10 @@ class StreetMesh(array):
         src.release()
         self[:]=rest
         self.facades.clear()
-        tiles=[]
-        for key,vertices in groups.items():
-            mesh=memoryview(vertices)
-            tile=cache.intern(mesh) if cache is not None else FlightTile(mesh)
-            tile.district=key
-            tiles.append(tile)
-        return tiles
+        for key,points in self.lights.items():
+            if points:groups.setdefault(key,array('f')).extend(points)
+        self.lights.clear()
+        return groups
 
     def add_crown(self,site,seed,x,y,z,shape,face):
         from pnw import habitats
@@ -664,7 +684,7 @@ def district_features(path,revision,tx,tz):
     from contextlib import closing
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
         rows=db.execute("""SELECT rowid,model,data FROM features WHERE tx=? AND tz=?
-            AND model IN ('tree','building','garage','house','signal','garden','street_lamp','farm_site')
+            AND model IN ('tree','building','garage','house','signal','garden','farm_site')
             ORDER BY rowid""",(tx,tz))
         def decode(kind,blob):
             row=json.loads(zlib.decompress(blob))
@@ -967,7 +987,9 @@ class Neighborhood:
             self.__dict__.update(state)
             return mesh,walls
         if not self.cell:
-            return self.update(x,z,ground,field=field,on_foot=True,bridges=bridges),None
+            mesh=self.update(x,z,ground,field=field,on_foot=True,bridges=bridges)
+            self.render_tiles=mesh.split_buildings(None,lights_only=True)
+            return mesh,None
         if self.pending and self.pending_walk!=(key,room):
             self.cancel_pending()
         if self.walking_detail and self.current_walk(x,z,key,room):
@@ -1031,7 +1053,9 @@ class Neighborhood:
         elif not airborne and not self.cell:
             # Only the initial spawn can lack a complete snapshot. After a jump
             # cancel the obsolete prefetch and build the new cell off-thread.
-            result=self.update(x,z,ground,field=field,bridges=bridges),None
+            mesh=self.update(x,z,ground,field=field,bridges=bridges)
+            self.render_tiles=mesh.split_buildings(None,lights_only=True)
+            result=mesh,None
         if self.pending and not airborne and self.pending_cell!=here and self.cell!=here:
             self.obsolete.set()
             if self.pending.cancel():self.pending=None
@@ -1173,7 +1197,7 @@ class Neighborhood:
         def signature(tx,tz,radius):
             return ground.cell_detail(tx,tz,radius)[1] if hasattr(ground,'cell_detail') else ()
         tiles=[]
-        names=('places','signals','lamps','doors','wildlife')
+        names=('places','signals','lamps','doors','wildlife','solar_lamps')
         combined={name:[] for name in names}
         parking={}
         cells=[(cx+i,cz+j) for i in range(-rings,rings+1) for j in range(-rings,rings+1)]
@@ -1221,6 +1245,7 @@ class Neighborhood:
         nearby=self.flight_detail
         regional_bridges(bridges,cells,nearby,ground,face,True)
         self.render_tiles=tiles
+        combined["solar_lamps"]=set(combined["solar_lamps"])
         self.__dict__.update(combined)
         self.parking=parking
         self.cell=(cx,cz,True)
@@ -1511,7 +1536,7 @@ class Neighborhood:
             # Draw whole mapped lots under the individual stall markings. Keep
             # the work bounded in city centres and prefer the closest surfaces.
             for tx,tz in nearby:
-                for model,blob in self.db.execute("SELECT model,data FROM features WHERE tx=? AND tz=? AND model IN ('entrance','parking_lot')",(tx,tz)):
+                for model,blob in self.db.execute("SELECT model,data FROM features WHERE tx=? AND tz=? AND model IN ('entrance','parking_lot','unlit_parking_lot')",(tx,tz)):
                     data=json.loads(zlib.decompress(blob))
                     if model=='entrance':
                         frontages.entrances.append((data[0]/10,data[1]/10))
@@ -1642,16 +1667,6 @@ class Neighborhood:
             drawn.add(rowid)
             if kind=='farm_site':
                 farm_sites.append((row[0]/10,row[1]/10,row[2]))
-                continue
-            if kind=='street_lamp':
-                from pnw.roadside_places import lamp
-                solar=len(row)>5 and row[5]
-                self.lamps.append(lamp(row[0]/10,row[1]/10,*row[2:5],ground,face,solar=solar))
-                if solar:
-                    u,_,v,_=self.lamps[-1]
-                    self.solar_lamps.add((u,v))
-                elif not airborne and abs(self.lamps[-1][3])>5.5:
-                    self.utility_sites.append((row[0]/10,row[1]/10))
                 continue
             if kind=='garden':
                 points=[(u/10,v/10) for u,v in row]
@@ -2034,6 +2049,34 @@ class Neighborhood:
         if airborne:
             from pnw.street_furniture import flight_yard
             for tx,tz in cells:flight_yard(tx,tz,ground,face)
+        # Poles have their own small budget. Dense facades previously
+        # exhausted the detail budget before some streets got any light.
+        from pnw.district_lighting import district
+        from pnw.roadside_places import lamp
+        close=[]
+        for tx,tz in nearby:
+            mapped,extra=district(path,revision,tx,tz)
+            for sources,surveyed in ((mapped,True),(extra,False)):
+                for p in sources:
+                    d=math.hypot(p.x-x,p.z-z)
+                    if airborne or d<470:close.append((d,p,surveyed))
+            if not airborne:
+                points=array('f')
+                sources=mapped+extra
+                count=min(160,len(sources))
+                light_points(points,(sources[i*len(sources)//count].light() for i in range(count)),ground,street=True)
+                mesh.lights[tx,tz]=points
+        remaining=10 if airborne else 68
+        for _,p,surveyed in sorted(close):
+            if not surveyed and blocked(p.x,p.z,.35):continue
+            solar=p.tone==1.
+            light=lamp(p.x,p.z,'post_top' if not (p.dx or p.dz) else '',
+                       'sodium' if p.tone==.90 else '',p.height,ground,face,solar,p.dx,p.dz)
+            self.lamps.append(light)
+            if solar:self.solar_lamps.add((light[0],light[2]))
+            elif surveyed and not airborne and p.height>5.5:self.utility_sites.append((p.x,p.z))
+            remaining-=1
+            if remaining==0:break
         from pnw.park_wildlife import habitat_sites
         from pnw.roadside_places import farm_detail
         for px,pz,kind in farm_sites:

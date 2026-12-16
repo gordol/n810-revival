@@ -226,17 +226,18 @@ def lamp_profile(mount,height):
     return h,0 if pedestrian else 1.15
 
 
-def lamp(x,z,mount,kind,height,ground,face,solar=False):
+def lamp(x,z,mount,kind,height,ground,face,solar=False,dx=1.,dz=0.):
     h,arm=lamp_profile(mount,height)
     pedestrian=not arm
-    box=furniture(x,z,ground,face)
+    if pedestrian:dx,dz=1.,0.
+    box=furniture(x,z,ground,face,dx,dz)
     steel=(.29,.32,.33)
     box(0,0,.16,.16,0,h,steel)
     if arm:box(arm/2,0,arm,.12,h-.08,h+.05,steel)
     glow=(.98,.62,.24) if 'sodium' in kind else (.91,.93,.84)
     box(arm,0,.45 if pedestrian else .64,.38,h-.25,h-.06,glow,.2475 if solar else .247)
     box(arm,0,.62 if pedestrian else .72,.46,h-.06,h+.08,steel)
-    return x+arm,ground(x,z)+h-.25,z,h if 'sodium' in kind else -h
+    return x+arm*dx,ground(x,z)+h-.25,z+arm*dz,h if 'sodium' in kind else -h
 
 
 def farm_detail(x,z,kind,ground,face):

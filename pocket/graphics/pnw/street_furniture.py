@@ -169,16 +169,12 @@ def mesh(x,z,ground,face,field=None):
                                             (.25,.024,steel),(.86,.024,steel)):
                             panel([vertex(at,side+offset,h) for offset,h in
                                    ((-w,1.07),(w,1.07),(w,3.38),(-w,3.38))],tone)
-        elif kind in ('pole','street_lamp','switch','bollard'):
+        elif kind in ('pole','switch','bollard'):
             if math.hypot(u-x,v-z)>380:continue
             if kind=='pole':
                 box(u,v,.30,.30,0,10.2,(.34,.28,.22))
                 box(u,v,2.15,.15,9.3,.16,(.36,.30,.25))
                 for du in (-.84,0,.84):box(u+du,v,.12,.12,9.46,.23,(.54,.59,.58))
-            elif kind=='street_lamp':
-                box(u,v,.16,.16,0,7.8,steel)
-                box(u+.49,v,1.12,.12,7.72,.12,steel)
-                box(u+1.02,v,.56,.28,7.60,.15,(.62,.65,.58))
             elif kind=='bollard':
                 box(u,v,.19,.19,0,.88,(.77,.59,.19))
                 box(u,v,.20,.20,.63,.10,(.89,.85,.66))

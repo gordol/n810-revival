@@ -90,7 +90,12 @@ static GLuint rainier_program(void){
   "distanceToEye=length(eye.xyz);gl_Position=gl_ProjectionMatrix*eye;"
   "if(regional==2 && animal==0 && abs(tint.a-.351)<.0001){"
   "float size=mix(4.7,2.9,smoothstep(650.,3100.,distanceToEye));"
-  "tint.rg=tint.rg*4.-1.;gl_Position.xy+=tint.rg*size*lightPixel*gl_Position.w;}}";
+  // Resolve the bulb at street level and a wider pool from above. Reuse
+  // the unused storey varying to keep the bulb core at its original size.
+  "wallLevel=1.;if(tint.b>.7){float down=smoothstep(25.,250.,-relativePos.y);"
+  "float radius=min(22.,.5*gl_ProjectionMatrix[1][1]*28./(lightPixel.y*max(1.,distanceToEye)));"
+  "wallLevel=max(1.,mix(1.4,radius/size,down));}"
+  "tint.rg=tint.rg*4.-1.;gl_Position.xy+=tint.rg*size*wallLevel*lightPixel*gl_Position.w;}}";
  const char *fs="#version 120\n"
   "uniform vec3 roadbedArea;uniform int roadbedPass;"
   "varying vec3 pos,relativePos;varying vec4 tint;varying float distanceToEye,wallLevel;"
@@ -370,13 +375,20 @@ static GLuint rainier_program(void){
   " && texture2D(circuit,vec2(cell.x,(cell.y+float(i))/float(faultCount))).r>.5)return true;}return false;}"
   "void main(){if(cityFade!=0.){float rank=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));"
   "if(cityFade>0.?rank>=cityFade:rank< -cityFade)discard;}"
+  "if(skyPass==0 && regional==2 && animal==0 && abs(tint.a-.352)<.0001){"
+  "vec2 p=tint.rg*3.5-1.;float r2=dot(p,p);if(r2>1. || (tint.b<.99 && unpowered()))discard;"
+  "float fade=smoothstep(22.,65.,distanceToEye)*(1.-smoothstep(.13,.66,daylight))*exp(-distanceToEye*hazeDensity);"
+  "vec3 pool=abs(tint.b-.9)<.01?vec3(.90,.49,.15):vec3(.69,.75,.83);"
+  "gl_FragColor=vec4(pool,.29*fade*(1.-r2)*(1.-r2));return;}"
   "if(skyPass==0 && regional==2 && animal==0 && abs(tint.a-.351)<.0001){"
   "float r2=dot(tint.rg,tint.rg);if(r2>1. || (tint.b<.99 && unpowered()))discard;"
-  "float power=(1.-smoothstep(.13,.66,daylight))*smoothstep(170.,480.,distanceToEye)"
+  "bool fixture=tint.b>.7;float nearFade=fixture?smoothstep(5.,35.,distanceToEye):smoothstep(170.,480.,distanceToEye);"
+  "float power=(1.-smoothstep(.13,.66,daylight))*nearFade"
   "*exp(-distanceToEye*hazeDensity)*(1.-smoothstep(2900.,4800.,distanceToEye));"
-  "vec3 hue=tint.b>.7?(abs(tint.b-.9)<.01?vec3(1.,.52,.15):vec3(.94,.90,.74)):"
+  "vec3 hue=fixture?(abs(tint.b-.9)<.01?vec3(1.,.52,.15):tint.b<.76?vec3(.81,.91,1.):vec3(1.,.90,.74)):"
   "mix(vec3(1.,.54,.21),vec3(1.,.83,.59),tint.b);"
-  "float glow=exp(-22.*r2)+.21*exp(-4.*r2);"
+  "float core=r2*wallLevel*wallLevel;float glow=exp(-22.*core)+.21*exp(-4.*core);"
+  "if(fixture)glow+=.19*exp(-3.6*r2)*(1.-r2);"
   "gl_FragColor=vec4(hue,power*glow*(tint.b>.7?1.:.55+tint.b*.50));return;}"
   "if(skyPass==0 && regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
   "if(roadbedPass==0 && roadbedArea.z>0. && all(lessThanEqual(abs(pos.xz-roadbedArea.xy),vec2(roadbedArea.z))))discard;"
@@ -1501,7 +1513,7 @@ int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,con
   if(allocated!=bytes){glBindBuffer(GL_ARRAY_BUFFER,0);return SDL_SetError("Could not allocate regional tile buffer");}
   /* Glass and distant light sprites share the transparent tail of the tile. */
   tile->fade=0;tile->panes=0;tile->lights=0;
-  while(count && mesh[(count-1)*7+6]==.351f){count-=3;tile->lights+=3;}
+  while(count && (mesh[(count-1)*7+6]==.351f || mesh[(count-1)*7+6]==.352f)){count-=3;tile->lights+=3;}
   while(count && mesh[(count-1)*7+6]==.298f){count-=3;tile->panes+=3;}
   river_bounds_build(&tile->bounds,mesh,count);
   tile->extent=river_mesh_bounds(tile->bounds,mesh,count,tile->panes+tile->lights);tile->count=count;
