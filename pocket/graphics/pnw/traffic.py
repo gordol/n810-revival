@@ -1809,6 +1809,9 @@ class Traffic:
                         body=previous[key]
                         body.lane_pose=None
                         px,pz,angle=body.x,body.z,body.heading
+                        # The obstruction preserves position, but its survey
+                        # might have changed while the queue was stationary.
+                        if lane_height:body.elevation=lane_height(px,pz,angle,body.deck)
                         last=self.cars[key][0]
                         active[key]=(last,0.,True)
                         offsets[key]=initial_offset

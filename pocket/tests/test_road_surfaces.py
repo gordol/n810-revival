@@ -14,6 +14,27 @@ from pnw.vehicle_impact import Body,StreetObstacles,walk_past_obstacles
 
 
 class RoadSurfaceTests(unittest.TestCase):
+    def test_lamps_clear_widened_highway_and_skip_occupied_verges(self):
+        from pnw.seattle_places import lamp_verge
+        lanes=[(0.,0.,0.,30.,900.,9.6)]
+        with patch('pnw.seattle_places.driving_lanes',return_value={(0,0):lanes}):
+            x,z=lamp_verge(0.,15.,0.,1.,6.)
+            self.assertGreater(x,9.6+.45)
+            self.assertEqual(z,15.)
+            lanes.append((0.,15.,30.,0.,900.,3.))
+            self.assertIsNone(lamp_verge(0.,15.,0.,1.,6.))
+
+    def test_vehicle_support_is_resampled_on_survey_handoff(self):
+        from pnw.scene import RainierView
+        view=RainierView(None)
+        view.traffic_bridges=SimpleNamespace(lane_height=lambda x,z,h,ground,deck,survey:survey(x,z)+deck)
+        old=view.traffic_sampler(lambda x,z:42.)
+        self.assertEqual(old(3.,5.,0.,2),44.)
+        survey=lambda x,z:21.
+        new=view.traffic_sampler(survey)
+        self.assertIs(new,view.traffic_sampler(survey))
+        self.assertEqual(new(3.,5.,0.,2),23.)
+
     def test_active_bridge_pack_is_shared_across_lookup_forms(self):
         from pnw.regional_scenery import database_path
         from pnw.seattle_places import overpasses

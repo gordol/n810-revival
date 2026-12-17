@@ -31,6 +31,58 @@ class TripTests(unittest.TestCase):
         self.assertEqual(result['longest_frame_present_ms'],30.)
         self.assertEqual(result['longest_frame_poll_ms'],25.)
         self.assertEqual(result['present_ms']['max'],39.)
+        self.assertEqual(result['longest_frame_outside_scene_ms'],5.)
+
+    def test_only_marked_ferry_legs_carry_the_car_and_resume_on_land(self):
+        from plan_road_trip import route_data
+        turns=[dict(begin_shape_index=i,end_shape_index=i+1,time=t,ferry=i==1)
+               for i,t in enumerate((5,20,4))]
+        decoder=SimpleNamespace(decode_polyline=lambda shape:shape)
+        shape=[(-122.,47.),(-122.,47.0003),(-122.,47.01),(-122.,47.0103)]
+        with patch.dict(sys.modules,{'valhalla._valhalla':decoder}):
+            data=route_data(dict(legs=[dict(shape=shape,maneuvers=turns)]))
+        self.assertEqual(data['crossings'],[(1,2)])
+        for direction in (1,-1):
+            # Include a duplicate point at boarding and a sharp landward turn.
+            points=[(0,-45,0),(4,0,0),(7,0,30),(7,0,30),(27,0,330),(30,0,360)]
+            trip=PlannedTrip('Dock',[(t,x,direction*z) for t,x,z in points],10,[(3,4)])
+            self.assertEqual(trip.crossings,{2:(3,20)})
+            self.assertEqual(set(trip.slips),{1,3})
+            slip=trip.loading_bridge(1,lambda x,z:5.)
+            self.assertAlmostEqual(slip.floor(0,direction*30),2.3)
+            self.assertIsNone(slip.floor(6,direction*15))
+            view=RainierView(None)
+            view.road=road=StreetRide('sports-car',planned=True)
+            road.start_trip(trip)
+            view.terrain_height=lambda x,z:3.
+            road.autopilot.leg=2
+            owner=SimpleNamespace()
+            view.advance_driver=lambda *args:self.fail('car physics during ferry crossing')
+            view.advance_trip(owner,.005,0.)
+            self.assertEqual(road.speed,0.)
+            self.assertAlmostEqual(road.streaming_speed,150.)
+            self.assertEqual(view.walk_height(road.x,road.z),2.3)
+            road.toggle_autopilot()
+            for _ in range(10):
+                if not road.crossing:break
+                view.advance_trip(owner,.3,0.)
+            self.assertIsNone(road.crossing)
+            self.assertEqual(road.autopilot.leg,3)
+            self.assertTrue(road.trip_slip.unloading)
+            self.assertAlmostEqual(road.z,direction*330)
+            self.assertEqual(road.damage,0.)
+        with self.assertRaises(ValueError):PlannedTrip('Dock',points,1,[(0,6)])
+        self.assertFalse(PlannedTrip('Dock',points,1).crossings)
+
+    def test_streaming_uses_achieved_rate_and_stops_accelerating_after_takeover(self):
+        car=StreetRide('sports-car',planned=True)
+        car.start_trip(PlannedTrip('Town',[(0,0,0),(10,0,100)],13.))
+        car.speed=10.
+        self.assertEqual(car.streaming_speed,130.)
+        car.measure_rate(1.,5.)
+        self.assertEqual(car.streaming_speed,50.)
+        car.toggle_autopilot()
+        self.assertEqual(car.streaming_speed,10.)
 
 
     def test_sports_car_rounds_long_road_junction_in_its_receiving_lane(self):

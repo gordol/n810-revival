@@ -648,9 +648,17 @@ includes scenery streaming. The report gives the median, p95, p99 and maximum
 in milliseconds, the number of intervals over 50 ms, and the longest observed
 garbage collection in each generation. For the slowest interval, compare
 `longest_frame_poll_ms` (scene updates) with `longest_frame_present_ms`
-(drawing and presentation). Other shell work and waiting can also contribute.
+(drawing and presentation). The remainder appears in
+`longest_frame_outside_scene_ms` and includes other shell work and waiting.
 GC can overlap either measurement. Use `POCKET_FRAME_STATS=1` for the live
 frame log. The verification options apply only to the temporary session.
+
+Reports include the last eight damaging impacts from traffic and scenery,
+with coordinates, speed in metres per second, route leg, deck and added damage.
+Manual driving input ends an unattended run with `manual takeover` and a
+nonzero exit status. Omit `VERIFY` and the verification flags to take over
+and keep playing. Routes with a ferry carry the car across the water on the
+planned sailing schedule, then resume driving on the arrival side.
 
 For a quick offline check of underpass joins, lane tapers and retaining walls,
 run this from the repository root with Python 3.11 or newer.

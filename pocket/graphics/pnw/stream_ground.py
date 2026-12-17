@@ -380,6 +380,13 @@ def streamed_patch(key,parent,width,base=None):
     from pnw.regional_scenery import database_path
     path=database_path().resolve()
     fit_culverts(path,values,size,step,left,bottom)
+    if width in (MEDIUM_WIDTH, DRIVE_WIDTH):
+        # The ten-metre survey remains active at highway speed. Fit the
+        # carriageway here too, so slowing into a finer window does not
+        # suddenly remove a hillside's cross slope from the road.
+        from pnw.portal_terrain import surface_streets,fit_approaches
+        streets=surface_streets(path if path.is_file() else None,left,bottom,width)
+        fit_approaches(values,size,step,left,bottom,(),streets=(s for s in streets if s[2]>=5.))
     if fine:
         from pnw.portal_terrain import approaches,fit_approaches,local_mouths,surface_streets
         segments,mouths=(),()

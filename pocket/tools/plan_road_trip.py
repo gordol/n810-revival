@@ -67,7 +67,7 @@ def point(query, origin, pack):
     return {'lat':lat,'lon':lon},(x,z),name
 
 
-def itinerary(trip):
+def itinerary(trip, crossings=None):
     from valhalla._valhalla import decode_polyline
     points = []
     elapsed = 0.
@@ -81,15 +81,24 @@ def itinerary(trip):
             if total:
                 if not points:
                     points.append([0.,*world[0]])
+                first = len(points)-1
                 walked = 0.
                 for length,(x,z) in zip(lengths,world[1:]):
                     walked += length
                     if length:
                         points.append([elapsed+turn['time']*walked/total,x,z])
+                if crossings is not None and turn.get('ferry') and turn['time']>0:
+                    crossings.append((first,len(points)-1))
             elapsed += turn['time']
     if len(points)<2 or elapsed<=0:
         raise ValueError('The route is too short to drive')
     return points
+
+
+def route_data(trip):
+    crossings=[]
+    points=itinerary(trip,crossings)
+    return dict(points=points,crossings=crossings)
 
 
 def routes(pack,request):
@@ -151,11 +160,11 @@ def plan(args,root):
     if not 1<=args.route<=len(trips):
         raise ValueError('Choose one of the route numbers listed above')
     trip = trips[args.route-1]
-    geometry = itinerary(trip)
+    data = route_data(trip)
     if getattr(args, 'scenery_output', None):
         from trip_scenery import for_trip
         from trip_canopy import prepare_canopy
-        points = [p[1:] for p in geometry]
+        points = [p[1:] for p in data['points']]
         alternates = [[p[1:] for p in itinerary(other)] for other in trips if other is not trip]
         scenery = for_trip(points, pack, args.source, alternates=alternates)
         from prepare_ecoregions import prepare as prepare_ecoregions
@@ -164,7 +173,7 @@ def plan(args,root):
         args.scenery_output.write_text(str(scenery))
     if args.routing_output:
         args.routing_output.write_text(str(pack))
-    args.output.write_text(json.dumps(dict(destination=name,points=geometry),
+    args.output.write_text(json.dumps(dict(destination=name,**data),
                                       separators=(',',':')))
 
 
@@ -195,7 +204,7 @@ if __name__=='__main__':
             a,b,c,d = args.coords
             stops = [dict(lat=a,lon=b,heading=round(args.heading)%360),dict(lat=c,lon=d)]
             trips = routes(routing_pack(),dict(locations=stops,costing='auto',alternates=2))
-            print(json.dumps([dict(label=route_label(t),points=itinerary(t)) for t in trips]))
+            print(json.dumps([dict(label=route_label(t),**route_data(t)) for t in trips]))
         else:
             plan(args,root)
     except (OSError,ValueError,RuntimeError) as error:

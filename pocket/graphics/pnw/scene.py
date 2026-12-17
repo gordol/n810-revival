@@ -1625,6 +1625,10 @@ class RainierView:
         if self.door_transition and self.age-self.door_transition[0]<.85:return True
         if self.road:
             road=self.road
+            if road.crossing:
+                self.photo_hint='Stay aboard until the ferry docks'
+                self.hint_until=self.age+3.
+                return True
             if road.has_car_camera or road.kind in ('motorcycle','bicycle','scooter'):
                 from copy import copy
                 sn,cs=math.sin(road.heading),math.cos(road.heading)
@@ -2977,7 +2981,8 @@ class RainierView:
         from pnw.vehicle_impact import strike_scenery
         # The terminal apron is a raised drivable surface. Its mapped
         # quay walls lie below vehicles already on the loading bridge.
-        on_slip=self.vehicle_slip and self.vehicle_slip.floor(road.x,road.z) is not None
+        slip=self.vehicle_slip or road.trip_slip
+        on_slip=slip and slip.floor(road.x,road.z) is not None
         if walls and not road.assist and not on_slip:
             hit=strike_scenery(road,old,self.walk_height,walls)
             if hit and self.vehicle_damage and not self.god_mode and getattr(road.bridge_roads,'deck',None) in (None,-1):
@@ -2996,7 +3001,7 @@ class RainierView:
         pilot=road.autopilot
         preferred=pilot.mapped_deck(deck) if pilot else None
         def supported(u,v):
-            if self.vehicle_slip and self.vehicle_slip.floor(u,v) is not None:return True
+            if slip and slip.floor(u,v) is not None:return True
             bed=self.terrain_height(u,v)
             if deck.reachable_deck(u,v,bed,preferred) is not None:return True
             # The 32 m shoreline mask can overlap mapped quay roads and bridge approaches.
@@ -3026,11 +3031,7 @@ class RainierView:
         road.suspension_rate=(road.suspension_rate-spring*rate*dt)*decay
         owner.pitch-=road.suspension
 
-    def step_traffic(self,x,z,yaw,age,radius,terrain,altitude,deep,viewer_deck):
-        poses=[]
-        vehicle_decks={}
-        wheel_owners={}
-        crossing_walkers=[]
+    def traffic_sampler(self,terrain):
         # The previous tick's final lane pose is this tick's first sample.
         # Keep exact positions and deck IDs, and expire with either survey.
         bridges=self.traffic_bridges
@@ -3038,7 +3039,15 @@ class RainierView:
             self.lane_surface,self.lane_bridges=terrain,bridges
             self.lane_sample=lru_cache(maxsize=512)(
                 lambda u,v,heading,deck=None:bridges.lane_height(u,v,heading,None,deck,survey=terrain))
-        lane_height=self.lane_sample
+        return self.lane_sample
+
+    def step_traffic(self,x,z,yaw,age,radius,terrain,altitude,deep,viewer_deck):
+        poses=[]
+        vehicle_decks={}
+        wheel_owners={}
+        crossing_walkers=[]
+        lane_height=self.traffic_sampler(terrain)
+        bridges=self.traffic_bridges
         from pnw.vehicle_impact import Body
         # Traffic and pavement must use the same loaded survey snapshot.
         stationary=list(self.foot_contacts.people.values())
@@ -3145,6 +3154,20 @@ class RainierView:
                 car.parked_motion=None
         if self.winch:self.winch.advance(self,dt)
 
+    def advance_ferry(self,owner,seconds):
+        road=self.road
+        crossing=road.crossing
+        dt=min(seconds,crossing.duration-crossing.elapsed)
+        owner.x,owner.z,owner.yaw,owner.pitch=crossing.advance(road,dt)
+        if not road.crossing:
+            if crossing.last==len(road.trip.route)-1:
+                road.autopilot=None
+                self.photo_hint='Arrived · '+road.trip.name
+                self.hint_until=self.age+4.
+            elif crossing.last in road.trip.slips:
+                road.trip_slip=road.trip.loading_bridge(crossing.last,self.terrain_height)
+        return dt
+
     def advance_trip(self,owner,elapsed,start_age):
         # Advance the whole driving simulation before presenting one frame.
         # Bound work after a hitch and keep every collision sweep short.
@@ -3156,6 +3179,11 @@ class RainierView:
         if self.trip_backlog and self.trip_backlog[0]==clock and elapsed>0.:
             owed=self.trip_backlog[1]
         requested=min(MAX_TRIP_FRAME_SECONDS,elapsed*road.simulation_rate)
+        # A parked car is carried by the ship. Do not spend the road physics
+        # budget checking the sea floor or sweeping traffic across open water.
+        if road.crossing:
+            self.trip_backlog=None
+            return self.advance_ferry(owner,requested)
         # Repay a hitch one collision step at a time as spare capacity returns.
         duration=min(MAX_TRIP_FRAME_SECONDS,requested+min(owed,requested,TRIP_COLLISION_STEP))
         # Under load yield accelerated playback to rendering and input
@@ -3171,6 +3199,18 @@ class RainierView:
             driven+=dt
             self.age=start_age+driven
             x,z=road.x,road.z
+            if road.trip and road.trip.crossings and road.autopilot.route is road.trip.route:
+                leg=road.autopilot.leg
+                if leg not in road.trip.slips:
+                    road.trip_slip=None
+                elif not road.trip_slip or road.trip_slip.shore!=road.trip.slips[leg][0]:
+                    road.trip_slip=road.trip.loading_bridge(leg,self.terrain_height)
+                if leg in road.trip.crossings:
+                    from pnw.planned_trip import CarFerry
+                    road.crossing=CarFerry(road.trip,leg)
+                    self.trip_traffic=None
+                    driven+=self.advance_ferry(owner,dt)-dt
+                    break
             deck=getattr(road.bridge_roads,'deck',None)
             bridges=self.traffic_bridges
             if bridges:
@@ -3424,7 +3464,8 @@ class RainierView:
         self.trip_traffic=None
         if road and not self.notebook:
             manual=road.keys or any(abs(v)>.12 for v in (*road.drag,*self.pad_sticks[:2]))
-            if self.radio_ride:
+            if not road.autopilot or not road.trip:road.trip_slip=None
+            if self.radio_ride or road.crossing:
                 road.keys.clear()
                 road.drag=0.,0.
             elif manual:road.autopilot=None
@@ -3687,7 +3728,7 @@ class RainierView:
         if self.flight_imagery is None:self.flight_imagery=FlightImagery()
         mover=self.road or self.glider
         heading=getattr(mover,'heading',0.)
-        forward=getattr(mover,'speed',0.)
+        forward=self.road.streaming_speed if self.road else getattr(mover,'speed',0.)
         side=getattr(mover,'side_speed',0.)
         velocity=(forward*math.sin(heading)+side*math.cos(heading),
                   forward*math.cos(heading)-side*math.sin(heading))
@@ -3927,8 +3968,10 @@ class RainierView:
         return x,z
 
     def walk_height(self,x,z):
-        if self.vehicle_slip:
-            deck=self.vehicle_slip.floor(x,z)
+        if self.road and self.road.crossing and math.hypot(x-self.road.x,z-self.road.z)<12.:return 2.3
+        slip=self.vehicle_slip or (self.road and self.road.trip_slip)
+        if slip:
+            deck=slip.floor(x,z)
             if deck is not None:return deck
         if self.outing in market_visit.FLOORS:return market_visit.stairs(self.outing,x,z)
         if self.outing=='needle' and self.needle_deck:
@@ -4245,7 +4288,7 @@ class RainierView:
                 stand,prepared_walls=interior
                 deep=True
             elif mover:
-                heading,speed=mover.heading,mover.speed
+                heading,speed=mover.heading,self.road.streaming_speed if self.road else mover.speed
                 if mover is self.glider and self.outing=='helicopter':
                     heading+=math.atan2(mover.side_speed,speed)
                     speed=math.hypot(mover.side_speed,speed)
@@ -4412,7 +4455,12 @@ class RainierView:
             for i,lane in enumerate((-4.4,-1.55,1.55,4.4)):
                 dx,dz,heading,gait,identity=stroll(self.outing,i,self.age,8.)
                 poses.append((0,lane+dx,0.,dz,math.degrees(heading),gait,identity))
-        if self.outing in ferries.SERVICES:
+        if self.road and self.road.trip_slip:
+            slip=self.road.trip_slip
+            poses.append((21,slip.shore[0],slip.height,slip.shore[1],math.degrees(slip.heading),slip.length,2.3-slip.height))
+        if self.road and self.road.crossing:
+            poses.append(self.road.crossing.ship.actor(x,z,self.road.heading))
+        elif self.outing in ferries.SERVICES:
             sailing=ferries.SERVICES[self.outing]
             hx,hz,angle,_,deck=sailing.pose(self.ride_time)
             poses.append(sailing.actor(hx,hz,angle))
@@ -4495,6 +4543,10 @@ class RainierView:
                     if distant_flight:self.traffic.air_frame=self.age,terrain,focus_x,focus_z,frame
                 if not distant_flight:self.traffic.air_frame=None
                 cars,lane_height,signals_and_tows,recovery_decks,recovery_wheels,crossing_walkers=frame
+                # The road simulation preceded this frame's terrain handoff.
+                # Resample visible cars on the new deck without stepping twice.
+                regrade=frame is self.trip_traffic and lane_height is not self.traffic_sampler(terrain)
+                if regrade:lane_height=self.lane_sample
                 vehicle_decks.update(recovery_decks)
                 poses.extend(signals_and_tows)
                 for (sx,sz),cx,cz,sign_heading,deck,symbol in self.traffic.merge_signs:
@@ -4529,6 +4581,8 @@ class RainierView:
                 for distance,px,pz,angle,index,braking,turn,road_y,curve,speed in cars:
                     deck=vehicle_decks.get((px,pz))
                     if deep and deck!=viewer_deck:continue
+                    if regrade:
+                        road_y=lane_height(px,pz,angle,deck)
                     # Reserve the actor budget for the visible corridor.
                     # Keep the ground below us when looking straight down.
                     if distant_flight and (px-x)*forward_x+(pz-z)*forward_z < -altitude:continue
@@ -5099,11 +5153,13 @@ class RainierView:
                         packed.extend((*pose[:2],chassis,*pose[3:],*slopes))
                         continue
                     def wheel_height(u,v):
+                        if active and self.road and self.road.crossing:return 2.3
                         bed=self.terrain_height(u,v)
                         # Continue the surface under this axle only when it is
                         # close to the vehicle's actual elevation.
                         deck=self.traffic_bridges.lane_height(u,v,angle,bed,mapped,survey=self.elevation) if self.traffic_bridges else bed
-                        slip_floor=self.vehicle_slip.floor(u,v) if self.vehicle_slip else None
+                        slip=self.vehicle_slip or (active and self.road and self.road.trip_slip)
+                        slip_floor=slip.floor(u,v) if slip else None
                         height=(slip_floor if slip_floor is not None and abs(slip_floor-py)<4.
                                        else deck if mapped is not None else min((bed,deck),key=lambda h:abs(h-py)))
                         # A wheel outside its supporting deck cannot carry load

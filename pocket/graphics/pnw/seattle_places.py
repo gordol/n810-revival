@@ -182,11 +182,21 @@ def nearby_driving_segments(cx,cz,reach,corridor_only,path=None):
     return tuple(set(region)|{segment for i in range(cx-reach,cx+reach+1) for j in range(cz-reach,cz+reach+1)
                   for segment in cells.get((i,j),())})
 
-def on_road(x,z):
+def on_road(x,z,margin=0.):
     for ox,oz,dx,dz,length2,width in driving_lanes().get((math.floor(x/32),math.floor(z/32)),()):
         t=max(0.,min(1.,((x-ox)*dx+(z-oz)*dz)/length2))
-        if math.hypot(x-ox-t*dx,z-oz-t*dz)<=width:return True
+        if math.hypot(x-ox-t*dx,z-oz-t*dz)<=width+margin:return True
     return False
+
+def lamp_verge(x,z,dx,dz,width):
+    # A guidance line can predate a widened road. Look outward for the
+    # actual verge, leaving a gap when a junction occupies the shoulder.
+    for i in range(12):
+        offset=width+.65+i*.5
+        px,pz=x+dz*offset,z-dx*offset
+        if not on_road(px,pz,.45):return px,pz
+    return None
+
 
 @lru_cache(maxsize=1)
 def corridor_path():
@@ -1089,7 +1099,7 @@ def bridge_spans(height,include_region=True,*,crossing_supports=None):
                 point=b if i==steps else (a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]))
                 top=elevation(point,chain+length*f)
                 span=(bridge,kind,half,prev,point,length/steps,y,(top-y)/(length/steps))
-                if fit_abutments or (regional and kind!='footway'):abutment_spans.append(span)
+                if fit_abutments or kind in ('motorway','motorway_link') or (regional and kind!='footway'):abutment_spans.append(span)
                 elif include_region and kind=='footway':footbridges.append(span)
                 else:yield span
                 prev,y=point,top
@@ -1099,7 +1109,7 @@ def bridge_spans(height,include_region=True,*,crossing_supports=None):
             streets=crossing_streets(abutment_spans,database_path().resolve())
             if fit_abutments:
                 abutment_spans=list(highway_abutment_profile(abutment_spans,height,streets))
-            if regional:
+            if regional or kind in ('motorway','motorway_link'):
                 yield from clear_crossing_lanes(abutment_spans,streets,height,lead_len,lead_len+total,crossing_supports)
             else:yield from abutment_spans
 
@@ -2508,6 +2518,15 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     hits.append((other,w))
                 edge_cells[cell]=hits
                 return hits
+            # At grade a slip road can end on ordinary asphalt without a
+            # second bridge in the deck index. Test the actual wall footprint
+            # against ground lanes, retaining the rail on elevated crossings.
+            ground_merge=kind in ('motorway','motorway_link','trunk','trunk_link') and any(
+                abs(y-height(x,z))<1.6 for x,y,z in (start,end))
+            if ground_merge:
+                from pnw.carriageways import footprints,side as road_side
+                pavement=footprints([(start[0],start[2]),(end[0],end[2])],road_path) if road_path and road_path.is_file() else ()
+                ground_merge=bool(pavement)
             def in_merge(f):
                 mx=start[0]+(end[0]-start[0])*f
                 my=start[1]+(end[1]-start[1])*f
@@ -2517,6 +2536,12 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 mx+=ox
                 mz+=oz
                 state='edge'
+                if ground_merge:
+                    px,pz=mx-ox,mz-oz
+                    for poly in pavement:
+                        if (all(road_side(a,b,(mx,mz))>=0 for a,b in zip(poly,poly[1:]+poly[:1]))
+                                and abs(my-height(px,pz))<.9):
+                            return 'open'
                 for other,widest in edge_candidates((math.floor(mx/32),math.floor(mz/32))):
                     _,other_kind,w,(u,v),(bu,bv),dist,bottom,slope=other
                     t=((mx-u)*(bu-u)+(mz-v)*(bv-v))/dist
@@ -2543,7 +2568,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             # before doing a metre-by-metre search for an opening.
             ix,jx=math.floor(left/32),math.floor(right/32)
             iz,jz=math.floor(bottom/32),math.floor(top/32)
-            check=(jx-ix+1)*(jz-iz+1)>steps or any(edge_candidates((u,v))
+            check=ground_merge or (jx-ix+1)*(jz-iz+1)>steps or any(edge_candidates((u,v))
                     for u in range(ix,jx+1) for v in range(iz,jz+1))
             def draw_edge(left,right,state):
                 if state=='edge':
@@ -2718,6 +2743,22 @@ def mapped_skyline_finishes(db,tx,tz):
     return finishes
 
 
+def tower_scale(x,z,width,depth):
+    """Fit an approximate landmark to the available block, including sidewalk clearance."""
+    from pnw.carriageways import cells,streets,overlaps,footprints
+    from pnw.regional_scenery import database_path
+    path=database_path().resolve()
+    def ring(scale):
+        w,d=width*scale*.5+1.5,depth*scale*.5+1.5
+        return ((x-w,z-d),(x+w,z-d),(x+w,z+d),(x-w,z+d))
+    roads=(footprints(ring(1.),path) if path.is_file() else
+           {r for cell in cells(ring(1.)) for r in streets().get(cell,())})
+    for i in range(20,7,-1):
+        block=ring(i/20)
+        if not any(overlaps(block,r) for r in roads):return i/20
+    return 0.
+
+
 def sound_landmarks(height,quad,box):
     from pnw.terrain import location
     x,z=location('sound',47.2367,-122.4267)
@@ -2736,9 +2777,11 @@ def sound_landmarks(height,quad,box):
     for lat,lon,tiers in ((47.6048,-122.3305,((64,58,190),(52,52,58),(39,46,44))),
                           (47.6019,-122.3318,((38,39,86),(22,22,34),(13,13,14),(5,5,9)))):
         x,z=location('sound',lat,lon);y=height(x,z)
+        scale=tower_scale(x,z,*tiers[0][:2])
+        if not scale:continue
         for w,d,h in tiers:
             tone=(.16,.23,.27) if lat>47.603 else (.76,.73,.64)
-            box(x,z,y,w,d,h,tone,.229)
+            box(x,z,y,w*scale,d*scale,h,tone,.229)
             y+=h
     # Quayside gantries, moored container ships and stacks at working terminals.
     from pnw.port_work import BERTHS

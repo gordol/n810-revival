@@ -66,6 +66,16 @@ class StreamGroundTests(unittest.TestCase):
                 self.assertEqual(key,(sign*640/ground.PATCH_STEP,640/ground.PATCH_STEP))
                 self.assertEqual(key,ground.window_key(x+vx*t,z+vz*t,width,(key,width)))
 
+    def test_highway_support_vertices_do_not_inherit_the_hillside(self):
+        from pnw.portal_terrain import fit_approaches
+        heights=[10.+.5*x+.1*z for z in range(0,110,10) for x in range(0,110,10)]
+        fit_approaches(heights,11,10.,0.,0.,(),streets=[((50.,0.),(50.,100.),6.)])
+        for j in range(2,9):
+            i=11*j+5
+            self.assertAlmostEqual(heights[i],35.+j)
+            self.assertAlmostEqual(heights[i+1]-heights[i-1],.8)
+            self.assertEqual(heights[i+3],50.+j)
+
     def test_stopped_car_with_residual_speed_has_no_upcoming_survey(self):
         from pnw.terrain import FlightHorizon
         horizon=FlightHorizon()

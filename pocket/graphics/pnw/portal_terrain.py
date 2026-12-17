@@ -222,7 +222,9 @@ def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=()):
         # retaining wall or roof. Fit its outer support vertices as well, so
         # interpolation at the edge stripe still lands on the approach grade.
         mouth=directions.get((ax,az)) if station==0. else None
-        margin=math.sqrt(2.)*step if mouth else 0.
+        # A coarse triangle may span the entire lane. Its outer vertices
+        # must share the grade even when they are beyond the painted edge.
+        margin=math.sqrt(2.)*step if mouth else step if step>=5 and station is None else 0.
         reach=width+margin+2.
         i0=max(0,math.ceil((min(ax,bx)-reach-left)/step))
         i1=min(size-1,math.floor((max(ax,bx)+reach-left)/step))

@@ -358,19 +358,20 @@ def build_mesh(region,field,raw,aerial):
         def ground(x,z):return surface(field,x,z)
         pike_market.build(arcade_origin(),ground,quad,set_anchor)
         streets(ground,quad,field)
-        from pnw.seattle_places import corridor_path
+        from pnw.seattle_places import corridor_path,lamp_verge
         last_lamp=-100.
         for start,x,z,dx,dz,length,_,kind,width in corridor_path()[0]:
             spacing=95. if kind=='freeway' else 43.
             at=max(start,last_lamp+spacing)
             while at<start+length:
-                px=x+dx*(at-start)+dz*(width+.65)
-                pz=z+dz*(at-start)-dx*(width+.65)
+                verge=lamp_verge(x+dx*(at-start),z+dz*(at-start),dx,dz,width)
+                last_lamp=at;at+=spacing
+                if not verge:continue
+                px,pz=verge
                 py=ground(px,pz)
                 box(px,pz,py,.16,.16,7.2,(.38,.41,.42))
                 box(px-dz*.65,pz+dx*.65,py+7.15,.13,1.55,.13,(.40,.43,.44),rotation=(dx,-dz))
                 box(px-dz*1.35,pz+dx*1.35,py+7.04,.54,.42,.12,(.98,.84,.59),.247)
-                last_lamp=at;at+=spacing
         roadside_trees(ground,quad)
         buildings(ground,quad,set_anchor)
         space_needle(ground,quad)
@@ -478,6 +479,7 @@ def is_road_ride(kind):
 
 class StreetRide:
     """First-person street ride with an optional flower delivery at the market."""
+
     @property
     def door_station(self):
         """Longitudinal position of the front seat relative to the vehicle centre."""
@@ -575,6 +577,7 @@ class StreetRide:
         self.simulation_rate=1.
         self.rate_sample_key=None
         self.rate_wall=self.rate_world=0.
+        self.crossing=self.trip_slip=None
         self.effective_rate=None
         self.autopilot_max=False
         self.aggressive=False
@@ -788,6 +791,7 @@ class StreetRide:
         raise ValueError('No clear departure lane near this address. Choose a nearby street.')
 
     def toggle_autopilot(self):
+        if self.crossing:return self.hint()
         from pnw.road_autopilot import RouteDriver,highway_cruise
         if self.disabled:return 'Vehicle disabled · E to exit for a tow'
         if self.autopilot:
@@ -805,6 +809,7 @@ class StreetRide:
         return 'Autopilot on'
 
     def toggle_accelerator(self):
+        if self.crossing:return self.hint()
         if self.autopilot:self.autopilot=None
         else:self.cruise=not self.cruise
 
@@ -1110,6 +1115,16 @@ class StreetRide:
     def draw_minimap(self,ink,width,height,scenery_path=None):
         draw_vehicle_map(ink,width,height,self.x,self.z,self.heading,self.speed,self,scenery_path=scenery_path)
 
+    @property
+    def streaming_speed(self):
+        """Metres per wall second for scenery workers, independent of wheel speed."""
+        if not self.autopilot:return self.speed
+        speed=self.speed
+        if self.crossing:
+            ship=self.crossing.ship
+            speed=ship.crossing*ship.speed/self.crossing.duration
+        return speed*min(self.simulation_rate,self.effective_rate or self.simulation_rate)
+
     def measure_rate(self,wall,simulated):
         key=(self.autopilot,self.simulation_rate)
         if self.rate_sample_key!=key or wall<=0.:
@@ -1124,6 +1139,7 @@ class StreetRide:
 
     def hint(self):
         if self.disabled:return 'Vehicle disabled · E to exit for a tow'
+        if self.crossing:return f'Car ferry · {self.trip.name} · {100*self.crossing.elapsed/self.crossing.duration:.0f}%'
         if self.autopilot and self.simulation_rate!=1.:
             target=f'{self.simulation_rate:g}×'
             rate=f'{target} target' if self.effective_rate is None else f'{self.effective_rate:.1f}× of {target}'
@@ -1485,7 +1501,7 @@ class PauseMenu:
         elif self.page=='Choose route' and self.selected<len(self.choices):
             choice=self.choices[self.selected]
             from pnw.planned_trip import PlannedTrip
-            trip=PlannedTrip(self.requested_destination[2],choice['points'],self.view.road.simulation_rate)
+            trip=PlannedTrip(self.requested_destination[2],choice['points'],self.view.road.simulation_rate,choice.get('crossings',()))
             self.set_destination(self.requested_destination,trip.route,trip)
         elif self.page=='Planning route':
             self.route_job.cancel()
@@ -1651,6 +1667,10 @@ class PauseMenu:
     def set_destination(self,destination,route,trip=None):
         x,z,name=destination
         road=self.view.road
+        if road.crossing:
+            self.view.photo_hint=road.hint()
+            self.view.resume_game()
+            return
         if len(route)<2 and road.shop_route and road.poi_target==(name,(x,z)):
             self.view.photo_hint='Could not recalculate · current route kept'
             self.view.hint_until=self.view.age+4.

@@ -830,7 +830,11 @@ class FlightHorizon:
                 candidate=((window_key(x,z,FINE_WIDTH,self.resident.get(110)),FINE_WIDTH)
                            if aircraft else street_window(x,z,self.resident.get(110)))
                 key,width=candidate
-                approaching=flight_speed*3<width/2
+                # Rebuilding the paired street mesh for each 64 m survey
+                # cannot keep up at speed. Require extra headroom to resume
+                # fine updates after cruise, retaining coverage through a turn.
+                lead=3. if aircraft or 110 in self.resident else 4.
+                approaching=flight_speed*lead<width/2
                 if approaching and fine_available(key,width):
                     fine=candidate
                 elif not approaching and 110 in self.resident:

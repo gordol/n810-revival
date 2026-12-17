@@ -20,7 +20,7 @@ def wrong_road_level(road, terrain, wheel_height):
     from pnw.traffic import BODY_SIZE
 
     pilot, bridges = road.autopilot, road.bridge_roads
-    if pilot is None or bridges is None:
+    if pilot is None or bridges is None or getattr(road,'crossing',None):
         return None
     a, b = pilot.route[pilot.leg:pilot.leg+2]
     u, v, remaining = projection(a, b, road.x, road.z)
@@ -79,9 +79,12 @@ class FrameSample:
             return {name: round(data[math.ceil(len(data) * p) - 1], 2)
                     for name, p in (("p50", .5), ("p95", .95), ("p99", .99), ("max", 1.))}
         peak = self.frame.index(max(self.frame))
+        outside = [max(0., total - update - present)
+                   for total, update, present in zip(self.frame, self.update, self.present)]
         return dict(intervals=len(self.frame), seconds=round(sum(self.frame)/1000, 3),
                     last_canvas_px=self.size, interval_ms=summary(self.frame),
                     present_ms=summary(self.present), poll_ms=summary(self.update),
+                    outside_scene_ms=summary(outside), longest_frame_outside_scene_ms=round(outside[peak], 2),
                     longest_frame_poll_ms=round(self.update[peak], 2),
                     longest_frame_present_ms=round(self.present[peak], 2),
                     gc_max_ms=self.gc_max, over_50_ms=sum(ms>50 for ms in self.frame))
@@ -94,6 +97,8 @@ def main():
     import run
     from pnw.scene import RainierView
     from pnw.street_map import coordinates
+    from pnw import vehicle_impact
+    from pnw.traffic import Traffic
 
     options = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     options.add_argument("--verify-lighting", choices=("Low", "Auto", "High"))
@@ -106,6 +111,22 @@ def main():
     poll = RainierView.poll
     anchor = started = wall_started = last_progress = None
     longest_stop = 0.
+    impacts = []
+
+    def trace_contact(function, index, source):
+        # Capture the actual collision substep, before the pilot disengages.
+        def contact(*args, **kwargs):
+            road = args[index]
+            damage, speed = road.damage, road.speed
+            hit = function(*args, **kwargs)
+            if road.damage > damage:
+                impacts.append(dict(source=source, position=coordinates(road.x, road.z),
+                                    speed_mps=round(speed, 2), leg=getattr(road.autopilot, 'leg', None),
+                                    deck=getattr(road.bridge_roads, 'deck', None),
+                                    damage_added=round(road.damage - damage, 4)))
+                del impacts[:-8]
+            return hit
+        return contact
 
     def observe(view, owner):
         nonlocal anchor, started, wall_started, last_progress, longest_stop
@@ -113,6 +134,9 @@ def main():
             view.lighting_quality = settings.verify_lighting
         if settings.verify_night:
             view.time_mode = 2
+        driver = view.road
+        manual = driver and driver.autopilot and not driver.crossing and (
+            bool(driver.keys) or any(abs(v) > .12 for v in (*driver.drag, *view.pad_sticks[:2])))
         try:
             if frames:
                 before = time.monotonic()
@@ -141,6 +165,8 @@ def main():
             result = "disabled"
         elif level_error:
             result = "wrong road level"
+        elif road.autopilot is None and manual:
+            result = "manual takeover"
         elif road.autopilot is None:
             result = "arrived" if view.photo_hint.startswith("Arrived") else "disengaged"
         elif stopped >= 180.:
@@ -157,11 +183,14 @@ def main():
                               achieved_rate=round(simulated / elapsed, 2) if elapsed > 0 else None,
                               simulated_seconds=round(simulated, 1),
                               longest_stop_seconds=round(longest_stop, 1),
-                              damage=round(road.damage, 4), **(level_error or {}),
+                              damage=round(road.damage, 4), impacts=impacts, **(level_error or {}),
                               **({"frames": frames.report()} if frames else {}))), flush=True)
         raise SystemExit(0 if result == "arrived" else 1)
 
     with tempfile.TemporaryDirectory() as state, patch.object(RainierView, "poll", observe), ExitStack() as stack:
+        stack.enter_context(patch.object(Traffic, 'strike', trace_contact(Traffic.strike, 1, 'traffic')))
+        stack.enter_context(patch.object(vehicle_impact, 'strike_scenery',
+                                         trace_contact(vehicle_impact.strike_scenery, 0, 'scenery')))
         if frames:
             present = run.shared.Platform.present
             def timed_present(platform, complete):
