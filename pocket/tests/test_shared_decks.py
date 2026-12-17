@@ -70,6 +70,76 @@ class CrossingTests(unittest.TestCase):
         self.assertGreater(road-roads.lane_height(35,0,0.,10.,-1),6.)
         self.assertEqual(roads.lane_height(35,0,math.pi/2,10.,-1),10.)
 
+    def test_underpass_tapers_one_side_and_seals_both_approaches(self):
+        from unittest.mock import patch
+        from pnw.shared_decks import Underpass
+        from dataclasses import replace
+        from pnw.seattle_places import bridge_sections
+        deck,=crossings(self.ways,dict.fromkeys(range(4),1))
+        deck=replace(deck,roads=(),paths=())
+        ground=lambda x,z:5.+x*.01
+        for travel in (1,-1):
+            for increase in (False,True):
+                widths=(7.8,9.6) if increase else (9.6,7.8)
+                ways=[('', 'cut', w, Underpass([(35.,z),(35.,z+120.)],deck),[],[])
+                      for z,w in zip((-120.,0.),widths)]
+                def style(path,a,b):
+                    return (16+(5 if (a[1]==0)==increase else 4),travel)
+                with (patch('pnw.seattle_places.overpasses',side_effect=lambda region=True:ways if region else []),
+                      patch('pnw.regional_roads.mapped_style',side_effect=style)):
+                    roads=BridgeRoads(ground)
+                openings=sorted(roads.openings(1,0,ground),key=lambda row:row[1][1])
+                self.assertEqual(len(openings),2)
+                (_,a,run_a,width_a),(_,b,run_b,width_b)=openings
+                self.assertGreater(a[1],-120.)
+                self.assertAlmostEqual(a[1]+run_a[0],b[1])
+                self.assertLess(b[1]+run_b[0],120.)
+                self.assertEqual(width_a[2:],width_b[:2])
+                wide=int(increase)
+                for owner in (0,1):
+                    spans=roads.regional_spans[owner]
+                    at_join=spans[0] if owner else spans[-1]
+                    d=0. if owner else at_join[5]
+                    self.assertAlmostEqual(roads.driving_width(at_join,d,-travel),9.6)
+                    self.assertAlmostEqual(roads.driving_width(at_join,d,travel),6.)
+                    for span in spans:
+                        median,outside=(roads.driving_width(span,0,side) for side in (-travel,travel))
+                        if owner==wide:self.assertAlmostEqual(median,9.6)
+                        else:self.assertAlmostEqual(median+outside,15.6)
+                    faces=[]
+                    def emit(points,color,material=0.):faces.append((points,color,material))
+                    with patch('pnw.seattle_places.passage_stripes',side_effect=lambda _,n:(n,0,travel<0)):
+                        bridge_sections(spans,ground,emit,None,roads.cells.get,{(0,0),(0,-1)},roads)
+                    # Only the exposed end gets a sloping lap below the ground road.
+                    laps=[p for p,c,m in faces if m==.249 and abs(p[1][2]-p[0][2])<2.]
+                    self.assertEqual(len(laps),1)
+                    self.assertLess(laps[0][1][1],laps[0][0][1])
+                    # The solid median stripe meets the neighbouring road on both sides.
+                    paint=[p for p,c,m in faces if m==.013 and c[2]<.5]
+                    self.assertEqual(len(paint),len(spans))
+                    tip=paint[0] if owner else paint[-1]
+                    edge=[x for x,y,z in tip if abs(z)<.001]
+                    self.assertEqual(len(edge),2)
+                    self.assertAlmostEqual(sum(edge)/2,35.-travel*(9.6-.24))
+
+    def test_dash_phase_survives_arbitrary_subdivision(self):
+        from pnw.regional_roads import dash_intervals
+        for length in (31.8,41.,78.,243.):
+            whole=list(dash_intervals(length,0.,length))
+            self.assertGreater(whole[0][0],0.)
+            self.assertAlmostEqual(whole[0][0],length-whole[-1][1])
+            pieces=[]
+            for start in range(0,math.ceil(length),7):
+                for a,b in dash_intervals(length,start,min(7.,length-start)):
+                    a,b=a+start,b+start
+                    if pieces and abs(pieces[-1][1]-a)<1e-6:
+                        a=pieces.pop()[0]
+                    pieces.append((a,b))
+            self.assertEqual(len(pieces),len(whole))
+            for pair,original in zip(pieces,whole):
+                for actual,expected in zip(pair,original):
+                    self.assertAlmostEqual(actual,expected)
+
     def test_no_join_across_layers_forks_detached_or_single_walks(self):
         for ways,layers in ((self.ways,[1,1,2,1]),(self.ways[:-1],[1]*3),
                             (self.ways+[way('primary',6,(30,0),(50,55))],[1]*5),

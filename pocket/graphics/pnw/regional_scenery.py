@@ -1435,7 +1435,7 @@ class Neighborhood:
             if not segments and not road_quads and flight_local is None:continue
             style_row=self.db.execute('SELECT data FROM road_styles WHERE tx=? AND tz=?',(tx,tz)).fetchone() if self.road_styles and (local or flight_local is False) else None
             styles=zlib.decompress(style_row[0]) if style_row else ()
-            from pnw.regional_roads import center_dividers,motorway_edges,road_joints
+            from pnw.regional_roads import stripe_layout,dash_intervals,motorway_edges,road_joints
             edge_directions=motorway_edges(path,tx,tz) if styles else {}
             joints,mouths=road_joints(path,tx,tz)
             from pnw.seattle_places import cut_edges
@@ -1453,28 +1453,17 @@ class Neighborhood:
                 if trim_a:junctions[a]=True
                 if trim_b:junctions[b]=True
                 if index<len(styles) and (local or w>=4.5) and (len(mesh)-start_road)//7<9800:
-                    lanes=styles[index]&15
-                    directed=styles[index]&16
-                    direction=edge_directions.get(index) if directed else None
-                    dividers=range(lanes+1) if direction and lanes else range(1,lanes)
-                    centers=() if directed else center_dividers(lanes,styles[index]>>5)
-                    for divider in dividers:
-                        edge=divider in (0,lanes)
-                        offset=-1+2*divider/lanes
-                        if edge:offset*=1.-.24/w
-                        center=divider in centers
-                        yellow=center or (edge and divider==(0 if direction==1 else lanes))
-                        solid=center or edge
+                    code=styles[index]
+                    direction=edge_directions.get(index) if code&16 else None
+                    run=length-trim_a-trim_b
+                    for offset,edge,yellow in stripe_layout(code,direction,w):
+                        solid=edge or yellow
                         if not local and not solid:continue
-                        for start in range(0,math.ceil(length),64 if solid else 14):
-                            end=min(length,start+(64 if solid else 4))
-                            start=max(trim_a,start)
-                            end=min(length-trim_b,end)
-                            if end<=start:continue
+                        for start,end in (((0.,run),) if solid else dash_intervals(run,0.,run)):
                             corners=[]
-                            for d,edge in ((start,-half_paint),(end,-half_paint),(end,half_paint),(start,half_paint)):
-                                f=(d-trim_a)/(length-trim_a-trim_b)
-                                cross=offset+edge/w
+                            for d,margin in ((start,-half_paint),(end,-half_paint),(end,half_paint),(start,half_paint)):
+                                f=d/run
+                                cross=(offset+margin)/w
                                 corners.append((sx+(ex-sx)*f+(snx+(enx-snx)*f)*cross,
                                                 sz+(ez-sz)*f+(snz+(enz-snz)*f)*cross))
                             pavement.add(corners,2 if yellow else 1,road_patches)

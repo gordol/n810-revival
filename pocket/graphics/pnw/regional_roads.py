@@ -1,4 +1,5 @@
 """Tile-local access to the optional region's drivable OSM network."""
+from contextlib import closing
 from functools import lru_cache
 import math
 import sqlite3
@@ -153,3 +154,55 @@ def road_joints(path,tx,tz):
             edges[p,q]=(p[0]+inset*dx,p[1]+inset*dz,nx,nz,inset)
             if inset:mouths.setdefault(p,[]).append(edges[p,q])
     return edges,mouths
+
+
+@lru_cache(maxsize=48)
+def road_styles(path,tx,tz):
+    """Use the same packed lane metadata above and below a crossing."""
+    if not path.is_file():return b''
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='road_styles'").fetchone():return b''
+        row=db.execute('SELECT data FROM road_styles WHERE tx=? AND tz=?',(tx,tz)).fetchone()
+    return zlib.decompress(row[0]) if row else b''
+
+
+def mapped_style(path,a,b):
+    # The pack assigns edges to the midpoint tile in integer decimetres.
+    tx,tz=((round(u*10)+round(v*10))//10240 for u,v in zip(a,b))
+    styles=road_styles(path,tx,tz)
+    if not styles:return None
+    for i,(x,z,dx,dz,_,_) in enumerate(tile(path,tx,tz)):
+        if (x,z)==a and (round(x+dx,1),round(z+dz,1))==b and i<len(styles):
+            code=styles[i]
+            direction=motorway_edges(path,tx,tz).get(i) if code&16 else None
+            return code, direction
+    return None
+
+
+@lru_cache(maxsize=256)
+def stripe_layout(code,direction,half):
+    """One cross section for a mapped segment, even when lowered under a bridge."""
+    lanes=code&15
+    centers=() if code&16 else center_dividers(lanes,code>>5)
+    marks=[]
+    for j in (range(lanes+1) if direction and lanes else range(1,lanes)):
+        edge=j in (0,lanes)
+        offset=(-1+2*j/lanes)*(half-.24 if edge else half)
+        yellow=j in centers or (edge and j==(0 if direction==1 else lanes))
+        marks.append((offset,edge,yellow))
+    return tuple(marks)
+
+
+def dash_intervals(total,station,length):
+    """Fit whole repeats to the road, then clip to a mesh section.
+
+    Leave half a gap at each end so two independently meshed pieces
+    never join two partial dashes into a single long stripe.
+    """
+    period=total/max(1,round(total/12.))
+    if period<2.:return
+    at=period/3.-station%period
+    while at<length:
+        end=min(length,at+period/3.)
+        if end>max(0.,at):yield max(0.,at),end
+        at+=period

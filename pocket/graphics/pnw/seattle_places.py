@@ -1326,6 +1326,8 @@ class BridgeRoads:
         self.lining_limits={}
         self.passage_widths={}
         self.traffic_tapers={}
+        self.cut_tapers={}
+        self.cut_styles={}
         self.lane_survey=None
         self.lane_profiles={}
         for node,owners in self.joins.items():
@@ -1362,6 +1364,7 @@ class BridgeRoads:
                 owner,w,nx,nz,sign=current
                 self.passage_ends[owner,node]=(max(w,other[1]),
                     (sign*(nx-other[2])/divisor,sign*(nz-other[3])/divisor))
+        self.fit_cut_lanes(database_path().resolve())
         # Fork fitting above can extend a cell. Once complete the spatial
         # bins and endpoint lists are read-only across all deck trackers.
         for index in (self.cells,self.regional_spans,self.entries):
@@ -1397,6 +1400,51 @@ class BridgeRoads:
         self.deck=None
         self.last_height=None
         self.last_position=None
+
+    def fit_cut_lanes(self,path):
+        """An inferred underpass is still the original divided surface road."""
+        from pnw.regional_roads import mapped_style
+        for owner,points in self.underpasses.items():
+            style=mapped_style(path,*points[:2])
+            if style is not None:self.cut_styles[owner]=style
+        for owner,(code,direction) in self.cut_styles.items():
+            lanes=code&15
+            if not direction or lanes<2:continue
+            rows=self.regional_spans[owner]
+            for end,node in enumerate((rows[0][3],rows[-1][4])):
+                adjacent=self.joins[node]-{owner}
+                if len(adjacent)!=1 or (owner,node) not in self.passage_ends:continue
+                other=next(iter(adjacent))
+                narrow,travel=self.cut_styles.get(other,(0,None))
+                if not travel or (narrow&15)!=lanes-1:continue
+                peer=self.regional_spans[other]
+                tip=int(peer[-1][4]==node)
+                # Exactly one carriageway must carry traffic into the join.
+                if (end==(direction>0))==(tip==(travel>0)):continue
+                delta=rows[0][2]-peer[0][2]
+                if not 1.4<=delta<=2.1:continue
+                # Keep the median fixed while the outside lane closes. Ease
+                # the narrower carriageway back to its surveyed centreline
+                # beyond the taper, without changing its width.
+                for deck,at,side,wide in ((owner,end,direction,True),(other,tip,travel,False)):
+                    run=min(75.,self.lengths[deck])
+                    self.cut_tapers[deck,at]=(side,delta,run,wide)
+
+    def cut_offset(self,owner,station,side):
+        """Width change on either side, or through-lane shift for side zero."""
+        shift=0.
+        for end in (0,1):
+            taper=self.cut_tapers.get((owner,end))
+            if not taper:continue
+            outside,delta,run,wide=taper
+            if wide and side!=outside:continue
+            distance=self.lengths[owner]-station if end else station
+            if (owner,1-end) in self.cut_tapers:run=min(run,self.lengths[owner]*.5)
+            t=max(0.,min(1.,1.-distance/run))
+            weight=t*t*(3.-2.*t)
+            if wide:shift-=2*delta*weight
+            else:shift-=(side or 1)*outside*delta*weight
+        return shift
 
     def fit_fork_shoulders(self,node,owners):
         # Three one-way bridge centerlines meet at one map node. Keep the
@@ -1624,7 +1672,15 @@ class BridgeRoads:
                 dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
                 distance=math.hypot(cx-(a[0]+b[0])*.5,cz-(a[1]+b[1])*.5)
                 floor=min(path.floor(a,ground),path.floor(b,ground))
-                openings.append((distance,(*a,dx,dz),(length,math.inf,floor,0.),(w,)*4))
+                # The shader overlaps successive openings by 10 cm. Keep
+                # intact terrain under the two exposed asphalt joints.
+                inset=min(.5,length*.2)
+                first=inset if a==path[0] and len(self.joins[a])==1 else 0.
+                last=length-(inset if b==path[-1] and len(self.joins[b])==1 else 0.)
+                at=self.anchors[owner,a][-1]
+                sides=tuple(w+self.cut_offset(owner,d,side) for d in (at+first,at+last) for side in (-1,1))
+                frame=(a[0]+dx*first,a[1]+dz*first,dx,dz)
+                openings.append((distance,frame,(last-first,math.inf,floor,0.),sides))
         for span in candidates:
             if span[0] in self.underpasses:continue
             deck,kind,w,a,b,length,y,grade=self.fitted_span(span,ground)
@@ -1701,7 +1757,9 @@ class BridgeRoads:
             total=self.lengths[bridge]
             def width_at(d,node):
                 w=width
-                for terminal,distance in ((start,d),(end,total-d)):
+                if bridge in self.underpasses:w+=self.cut_offset(bridge,d,side)
+                for tip,(terminal,distance) in enumerate(((start,d),(end,total-d))):
+                    if (bridge,tip) in self.cut_tapers:continue
                     join=self.passage_ends.get((bridge,terminal))
                     if join and distance<18.:w=max(w,width+(join[0]-width)*(1.-distance/18.))
                 if kind=='tunnel':
@@ -2114,9 +2172,26 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
     if kind=='tunnel' and roads and not open_sides:
         from pnw.tunnel_signs import guide_boards,guide_sites
         guides=guide_sites().get((whole[0][3],whole[-1][4]),())
-    if kind in ('tunnel','cut'):
-        lanes,backward,reverse=passage_stripes(spans[0][0],max(1,round((half-PASSAGE_SHOULDER)/PASSAGE_HALF_LANE)))
-        tapers=passage_lane_tapers(roads,spans[0][0],lanes,backward,reverse)
+    inferred=roads is not None and deck_id in roads.underpasses
+    mapped=roads.cut_styles.get(deck_id) if inferred else None
+    if inferred and road_path:
+        # Use exactly the miter of the adjoining ground mesh, including
+        # bends just across a tile boundary.
+        from pnw.regional_roads import road_joints
+        path=roads.underpasses[deck_id]
+        for idx,node,adjacent in ((0,spans[0][3],path[1]),(-1,spans[-1][4],path[-2])):
+            if node not in (path[0],path[-1]) or len(roads.joins[node])!=1:continue
+            joints,_=road_joints(road_path,math.floor(node[0]/512),math.floor(node[1]/512))
+            joint_end=joints.get((node,adjacent))
+            if joint_end and not joint_end[4]:
+                sign=1 if idx==0 else -1
+                edges[idx]=tuple(sign*v/half for v in joint_end[2:4])
+    if mapped:
+        from pnw.regional_roads import stripe_layout,dash_intervals
+        markings=stripe_layout(*mapped,half)
+    elif kind in ('cut','tunnel'):
+        lanes,backward,reverse=passage_stripes(deck_id,max(1,round((half-PASSAGE_SHOULDER)/PASSAGE_HALF_LANE)))
+        tapers=passage_lane_tapers(roads,deck_id,lanes,backward,reverse)
     next_pier=16.+32.*max(0,math.ceil((chain-16.)/32.))
     for i,(bridge,kind,half,(x,z),(ex,ez),length,base,grade) in enumerate(spans):
         dx,dz=(ex-x)/length,(ez-z)/length
@@ -2145,10 +2220,11 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             continue
         banks=(0.,0.) if shared else (pavement_bank(kind,x,z,*edges[i],half,base,height,first_ground),
                pavement_bank(kind,ex,ez,*edges[i+1],half,base+length*grade,height,last_ground))
+        edge_band=.4 if inferred else .31 if passage else .56
         def section_point(end,lateral,rise):
             px,pz,py=(ex,ez,base+length*grade) if end else (x,z,base)
             nx,nz=edges[i+end]
-            if extended and abs(lateral)>=half-(.31 if passage else .56):
+            if extended and abs(lateral)>=half-edge_band:
                 side=1 if lateral>0 else -1
                 lateral+=side*extensions[side][end]
             u,v=px+nx*lateral,pz+nz*lateral
@@ -2166,7 +2242,20 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             strip(-half,0,half,0,(.57,.56,.53))
             chain+=length
             continue
-        strip(-half,0,half,0,(.30,.31,.31),.249)
+        asphalt=(.27,.28,.28) if inferred else (.30,.31,.31)
+        strip(-half,0,half,0,asphalt,.249)
+        if inferred:
+            # The adjacent road follows individual terrain triangles, while
+            # the slab has one crossfall. Close the underside of the joint
+            # below both surfaces, including the terrain clipping margin.
+            for end,node in enumerate(((x,z),(ex,ez))):
+                if node not in (whole[0][3],whole[-1][4]) or len(roads.joins[node])!=1:continue
+                sign=1 if end else -1
+                a,b=(section_point(end,side,0.) for side in (-half,half))
+                def lip(p):
+                    u,v=p[0]+sign*dx*1.5,p[2]+sign*dz*1.5
+                    return u,min(p[1],height(u,v))-.08,v
+                quad([a,lip(a),lip(b),b],asphalt,.249)
         if kind=='tunnel' and roads and not open_sides:
             # Close the visible thickness of the lining at a real portal. Tile
             # boundaries and joins inside the bore keep their through section.
@@ -2244,7 +2333,18 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                                 band_at(start,end,lip,lip,roof-.12,(.42,.43,.40),.248,right_rise=roof)
                                 band_at(start,end,rail-.115,rail+.115,roof-.15,(1.,.90,.68),.247)
                         at+=12.
-            if not coarse:
+            if mapped and not coarse:
+                # section_point already moves the outside edge. Through
+                # dividers translate together with the narrower road.
+                start_shift=roads.cut_offset(bridge,chain,0)
+                change=roads.cut_offset(bridge,chain+length,0)-start_shift
+                for offset,edge,yellow in markings:
+                    color=(.85,.70,.36) if yellow else (.85,.85,.8)
+                    if not edge:offset+=start_shift
+                    for lo,hi in (((0.,length),) if edge or yellow else dash_intervals(total,chain,length)):
+                        band_at(lo,hi,offset-.075,offset+.075,.033,color,paint_material,
+                                end_shift=0. if edge else change)
+            elif not mapped and not coarse:
                 paved=half-PASSAGE_SHOULDER
                 white=(.88,.88,.82)
                 yellow=(.94,.73,.27)
@@ -2305,7 +2405,9 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             # when neither the middle nor the ends of a span touch its lane.
             start=section_point(0,edge,0)
             end=section_point(1,edge,0)
-            if passage:
+            if inferred:
+                barrier=((edge,0.,edge,roof,(.36,.37,.36)),)
+            elif passage:
                 curb=edge-side*.30
                 barrier=((edge,.16,edge,roof,(.36,.37,.36)),
                          (curb,.16,edge,.16,(.63,.63,.59)),
@@ -2380,10 +2482,10 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 if state=='edge':
                     faces=barrier if not coarse or passage else ((edge,0.,edge,-.8,(.48,.48,.45)),)
                     for u,h,v,k,color in faces:
-                        if roads and bridge in roads.underpasses and h==.16 and k==roof:
+                        if inferred and k==roof:
                             def bank(at):
                                 px,py,pz=edge_point(at,v,0.)
-                                return px,max(py+.16,height(px,pz)),pz
+                                return px,max(py,height(px,pz)),pz
                             quad([edge_point(left,u,h),edge_point(right,u,h),bank(right),bank(left)],color,0.)
                             continue
                         quad([edge_point(left,u,h),edge_point(right,u,h),edge_point(right,v,k),edge_point(left,v,k)],color,.248 if kind=='tunnel' else 0.)
