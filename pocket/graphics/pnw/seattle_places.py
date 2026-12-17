@@ -1327,6 +1327,7 @@ class BridgeRoads:
         self.passage_widths={}
         self.traffic_tapers={}
         self.cut_tapers={}
+        self.cut_stations={}
         self.cut_styles={}
         self.lane_survey=None
         self.lane_profiles={}
@@ -1406,6 +1407,15 @@ class BridgeRoads:
         from pnw.regional_roads import mapped_style
         for owner,points in self.underpasses.items():
             style=mapped_style(path,*points[:2])
+            # A traffic path can cover only part of a long mapped way.
+            # Recover its orientation only from consistent directed edges.
+            if style and style[0]&16 and style[1] is None:
+                directions=set()
+                for a,b in zip(points[1:],points[2:]):
+                    candidate=mapped_style(path,a,b)
+                    if candidate and candidate[0]==style[0] and candidate[1]:
+                        directions.add(candidate[1])
+                if len(directions)==1:style=style[0],directions.pop()
             if style is not None:self.cut_styles[owner]=style
         for owner,(code,direction) in self.cut_styles.items():
             lanes=code&15
@@ -1426,24 +1436,81 @@ class BridgeRoads:
                 # Keep the median fixed while the outside lane closes. Ease
                 # the narrower carriageway back to its surveyed centreline
                 # beyond the taper, without changing its width.
-                for deck,at,side,wide in ((owner,end,direction,True),(other,tip,travel,False)):
-                    run=min(75.,self.lengths[deck])
-                    self.cut_tapers[deck,at]=(side,delta,run,wide)
+                self.cut_tapers[owner,end]=(min(75.,self.lengths[owner]),{direction:-2*delta})
+                self.set_cut_shift(other,tip,travel,delta)
+        for node,owners in self.joins.items():
+            if len(owners)==3 and all(k in self.underpasses for k in owners):
+                self.fit_cut_fork(node,owners)
+        # A shifted edge can cross a bin boundary. Index the same footprint
+        # used by the retaining wall, collision queries and terrain opening.
+        for owner in {k for k,_ in self.cut_tapers}:
+            path=self.underpasses[owner]
+            self.cut_stations[owner]=[self.anchors[owner,p][-1] for p in path[:-1]]+[self.lengths[owner]]
+            for span in self.regional_spans[owner]:
+                width=max(self.driving_width(span,d,s) for d in (0.,span[5]) for s in (-1,1))
+                if width<=span[2]:continue
+                for cell in crossing_cells(span[3],span[4],width):
+                    if span not in self.cells.setdefault(cell,[]):
+                        self.cells[cell].append(span)
+                        self.recessed_cells.setdefault(cell,[]).append(span)
+
+    def set_cut_shift(self,owner,end,outside,delta):
+        # Side zero is the translation applied to the interior lane stripes.
+        offsets={outside:-delta,-outside:delta,0:-outside*delta}
+        self.cut_tapers[owner,end]=(min(75.,self.lengths[owner]),offsets)
+
+    def fit_cut_fork(self,node,owners):
+        """Keep through lanes aligned where one outside lane becomes a ramp."""
+        main,through,ramp=sorted(owners,key=lambda k:self.regional_spans[k][0][2],reverse=True)
+        wide,narrow,branch=(self.regional_spans[k][0][2] for k in (main,through,ramp))
+        if not 1.4<=wide-narrow<=2.1 or branch>=narrow or branch>3.:return
+        if self.passage_ends.get((through,node),(None,))[0]!=wide:return
+        if not all(self.cut_styles.get(k,(0,))[0]&16 for k in owners):return
+        # A split and its reverse are valid. Reject a branch carrying
+        # traffic against the other outgoing arm.
+        flows=set()
+        for owner in owners:
+            travel=self.cut_styles[owner][1]
+            if travel:
+                arrives=(self.underpasses[owner][-1]==node)==(travel>0)
+                flows.add(arrives==(owner==main))
+        if len(flows)>1:return
+        def arm(owner):
+            points=self.underpasses[owner]
+            end=int(points[-1]==node)
+            far=points[-2] if end else points[1]
+            length=math.dist(node,far)
+            return end,(far[0]-node[0])/length,(far[1]-node[1])/length
+        tip,dx,dz=arm(through)
+        exit_tip,rx,rz=arm(ramp)
+        spread=rx*dz-rz*dx
+        if rx*dx+rz*dz<.90 or abs(spread)<.01:return
+        side=1 if spread>0 else -1
+        self.set_cut_shift(through,tip,-side if tip else side,wide-narrow)
+        run=min(self.lengths[ramp],75.,(wide-branch)/abs(spread))
+        self.cut_tapers[ramp,exit_tip]=(run,{(-side if exit_tip else side):wide-branch})
 
     def cut_offset(self,owner,station,side):
         """Width change on either side, or through-lane shift for side zero."""
+        from bisect import bisect_right
+        stations=self.cut_stations.get(owner)
+        if not stations:return 0.
+        # The terrain shader interpolates one opening per mapped edge.
+        # Use that same line even when the mesh subdivides the edge.
+        i=max(1,min(len(stations)-1,bisect_right(stations,station)))
+        a,b=stations[i-1],stations[i]
+        f=max(0.,min(1.,(station-a)/(b-a)))
         shift=0.
         for end in (0,1):
             taper=self.cut_tapers.get((owner,end))
             if not taper:continue
-            outside,delta,run,wide=taper
-            if wide and side!=outside:continue
-            distance=self.lengths[owner]-station if end else station
+            run,offsets=taper
             if (owner,1-end) in self.cut_tapers:run=min(run,self.lengths[owner]*.5)
-            t=max(0.,min(1.,1.-distance/run))
-            weight=t*t*(3.-2.*t)
-            if wide:shift-=2*delta*weight
-            else:shift-=(side or 1)*outside*delta*weight
+            def weight(at):
+                distance=self.lengths[owner]-at if end else at
+                t=max(0.,min(1.,1.-distance/run))
+                return t*t*(3.-2.*t)
+            shift+=offsets.get(side,0.)*((1.-f)*weight(a)+f*weight(b))
         return shift
 
     def fit_fork_shoulders(self,node,owners):
@@ -2483,10 +2550,17 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     faces=barrier if not coarse or passage else ((edge,0.,edge,-.8,(.48,.48,.45)),)
                     for u,h,v,k,color in faces:
                         if inferred and k==roof:
-                            def bank(at):
+                            # A low plinth and a darker coping follow the bank
+                            # independently. Collapse both into the verge at grade.
+                            def lining(at):
                                 px,py,pz=edge_point(at,v,0.)
-                                return px,max(py,height(px,pz)),pz
-                            quad([edge_point(left,u,h),edge_point(right,u,h),bank(right),bank(left)],color,0.)
+                                rise=max(0.,height(px,pz)-py)
+                                return [(px,py+y,pz) for y in (0.,min(.32,.25*rise),
+                                        rise-min(.16,.2*rise),rise)]
+                            a,b=lining(left),lining(right)
+                            if a[0]==a[-1] and b[0]==b[-1]:continue
+                            for j,tone in enumerate(((.21,.22,.21),(.34,.34,.31),(.25,.26,.23))):
+                                quad([a[j],b[j],b[j+1],a[j+1]],tone,0.)
                             continue
                         quad([edge_point(left,u,h),edge_point(right,u,h),edge_point(right,v,k),edge_point(left,v,k)],color,.248 if kind=='tunnel' else 0.)
                 if not edge_paint or state=='open':return

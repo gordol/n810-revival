@@ -4,7 +4,8 @@ from pathlib import Path
 import sys
 import unittest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
+pocket=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(pocket/'graphics'),str(pocket/'shell'),str(pocket/'shell/apps/landscape-lab')]
 from pnw.shared_decks import crossings, lower_roads
 from pnw.seattle_places import BridgeRoads
 
@@ -53,12 +54,25 @@ class CrossingTests(unittest.TestCase):
         self.assertAlmostEqual(path.floor((35,140),lambda x,z:10),10.055)
         self.assertFalse(lower_roads(deck,line+[(35,-20,20,0,400,4)]))
 
+    def test_wall_returns_to_grade_without_a_step_or_a_sharp_crest(self):
+        from pnw.shared_decks import Crossing,Underpass
+        path=Underpass([],Crossing((-40.,0.),(40.,0.),7.,2.,(),()))
+        ground=lambda x,z:10.
+        for sign in (-1,1):
+            heights=[path.floor((0.,sign*(17+d)),ground) for d in range(101)]
+            grades=[b-a for a,b in zip(heights,heights[1:])]
+            self.assertAlmostEqual(heights[0],3.805)
+            self.assertAlmostEqual(heights[-1],10.055)
+            self.assertGreaterEqual(min(grades),0.)
+            self.assertLess(max(grades),.07)
+            self.assertLess(max(grades[0],grades[-1]),.005)
+
     def test_long_traffic_edge_and_continuous_driving_through_cut(self):
         from unittest.mock import patch
         deck,=crossings(self.ways,dict.fromkeys(range(4),1))
         cuts=lower_roads(deck,[(35,z,0,40,1600,6) for z in range(-140,140,40)])
         ground=lambda x,z:10.
-        with patch('pnw.seattle_places.overpasses',side_effect=lambda region=True:self.ways+cuts if region else []):
+        with patch('pnw.seattle_places.overpasses',side_effect=lambda region=True,source_path=None:self.ways+cuts if region else []):
             roads=BridgeRoads(ground)
         previous=10.
         for z in range(-145,146):
@@ -85,7 +99,7 @@ class CrossingTests(unittest.TestCase):
                       for z,w in zip((-120.,0.),widths)]
                 def style(path,a,b):
                     return (16+(5 if (a[1]==0)==increase else 4),travel)
-                with (patch('pnw.seattle_places.overpasses',side_effect=lambda region=True:ways if region else []),
+                with (patch('pnw.seattle_places.overpasses',side_effect=lambda region=True,source_path=None:ways if region else []),
                       patch('pnw.regional_roads.mapped_style',side_effect=style)):
                     roads=BridgeRoads(ground)
                 openings=sorted(roads.openings(1,0,ground),key=lambda row:row[1][1])
@@ -121,6 +135,57 @@ class CrossingTests(unittest.TestCase):
                     edge=[x for x,y,z in tip if abs(z)<.001]
                     self.assertEqual(len(edge),2)
                     self.assertAlmostEqual(sum(edge)/2,35.-travel*(9.6-.24))
+
+    def test_ramp_fork_preserves_through_lanes_and_terrain_opening(self):
+        from unittest.mock import patch
+        from pnw.shared_decks import Crossing,Underpass
+        deck=Crossing((-40.,0.),(40.,0.),7.,2.,(),())
+        ground=lambda x,z:10.
+        for side in (-1,1):
+            for reverse in (False,True):
+                node=(0.,-60.)
+                ways=[]
+                styles={}
+                for width,code,points in (
+                        (7.8,20,[(0.,-140.),node]),
+                        (6.,19,[node,(0.,0.),(0.,140.)]),
+                        (2.9,16,[node,(side*20.,140.)])):
+                    if reverse:points.reverse()
+                    for j,pair in enumerate(zip(points,points[1:])):
+                        styles[pair]=(code,None if code==19 and j==0 else -1 if reverse else 1)
+                    ways.append(('', 'cut',width,Underpass(points,deck),[],[]))
+                with (patch('pnw.seattle_places.overpasses',side_effect=lambda region=True,source_path=None:ways if region else []),
+                      patch('pnw.regional_roads.mapped_style',side_effect=lambda path,a,b:styles[a,b])):
+                    roads=BridgeRoads(ground)
+                outside=-side if reverse else side
+                def width_at_node(owner,sign):
+                    row=roads.regional_spans[owner][-1 if reverse else 0]
+                    return roads.driving_width(row,row[5] if reverse else 0.,sign)
+                self.assertEqual(roads.cut_styles[1],(19,-1 if reverse else 1))
+                self.assertAlmostEqual(width_at_node(1,-outside),7.8)
+                self.assertAlmostEqual(width_at_node(1,outside),4.2)
+                self.assertAlmostEqual(width_at_node(2,outside),7.8)
+                self.assertAlmostEqual(roads.cut_offset(1,roads.lengths[1] if reverse else 0.,0),-outside*1.8)
+                # Terrain clipping uses one line per mapped edge. The
+                # tessellated asphalt must follow it at intermediate samples.
+                for owner in (1,2):
+                    length=roads.lengths[owner] if owner==2 else 60.
+                    for d in (0.,length*.25,length*.5,length):
+                        at=roads.lengths[owner]-d if reverse else d
+                        start=roads.lengths[owner] if reverse else 0.
+                        end=start-length if reverse else length
+                        delta=roads.cut_offset(owner,start,outside)
+                        expected=delta+(roads.cut_offset(owner,end,outside)-delta)*d/length
+                        self.assertAlmostEqual(roads.cut_offset(owner,at,outside),expected)
+                openings=roads.openings(0,0,ground)
+                exits=[w[2:] if reverse else w[:2] for _,frame,run,w in openings
+                       if abs(frame[1]+(run[0]*frame[3] if reverse else 0.)-node[1])<.01]
+                self.assertEqual(len(exits),2)
+                self.assertAlmostEqual(max(w[int(outside>0)] for w in exits),7.8)
+                styles[tuple(ways[2][3])]=(16,1 if reverse else -1)
+                with (patch('pnw.seattle_places.overpasses',side_effect=lambda region=True,source_path=None:ways if region else []),
+                      patch('pnw.regional_roads.mapped_style',side_effect=lambda path,a,b:styles[a,b])):
+                    self.assertFalse(BridgeRoads(ground).cut_tapers)
 
     def test_dash_phase_survives_arbitrary_subdivision(self):
         from pnw.regional_roads import dash_intervals

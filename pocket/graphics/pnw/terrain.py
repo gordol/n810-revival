@@ -632,17 +632,23 @@ def map_patch(key,field,*,fetch_missing=False):
         draw_map_patch(folder)
         return (folder/'rgb').read_bytes(),relief
 
-def load_surface(key,field,source,pixels=1024):
+def load_surface(key,field,source,pixels=1024,*,draw_fallback=True):
     if source!='Drawn terrain':
         try:return flight_patch(key,field,pixels)
         except (OSError,ValueError,ImportError,subprocess.SubprocessError):
             from data_paths import rainier_cache
             cache=rainier_cache()/'flight-imagery-v1'
-            for size in (1024,512,2048):
+            for size in (2048,1024,512):
                 suffix='' if size==1024 else f'-{size}'
                 if size!=pixels and (cache/f'{key[0]}_{key[1]}{suffix}.jpg').is_file():
                     try:return flight_patch(key,field,size)
                     except (OSError,ValueError,ImportError,subprocess.SubprocessError):pass
+            # A cold central tile has no cached alternative. Try one smaller
+            # image on this worker before falling back to cartography.
+            if pixels==2048 and not offline() and not os.getenv('TERRAIN_AERIAL'):
+                try:return flight_patch(key,field,1024)
+                except (OSError,ValueError,ImportError,subprocess.SubprocessError):pass
+            if not draw_fallback:raise
     return map_patch(key,field,fetch_missing=source!='Drawn terrain')
 
 
@@ -877,18 +883,24 @@ class FlightHorizon:
             110:(street_key,512),
             109:(photo_key,1024),
         }
+        if street_key and aircraft and not stream and not offline():
+            # Cover the approach before spending a request on the smaller
+            # square immediately beneath the aircraft.
+            wanted[110]=wanted.pop(110)
         if valley:
             wanted={109:((valley_link.X/PATCH_STEP,valley_link.Z/PATCH_STEP),valley_link.WIDTH)}
         if stream:
             wanted={109:(medium,medium_width)}
             if fine:wanted[110]=fine
         if radius:
-            # Slots 25..27 are always reserved for detailed landmark scenery.
-            for i,key in enumerate(LANDMARKS):
-                if key not in local_landmarks:wanted[25+i]=(key,PATCH_WIDTH)
             grid=sorted(((i,j) for i in range(west,east+1) for j in range(south,north+1)),
                         key=lambda ij:(ij[0]*HORIZON_WIDTH-x)**2+(ij[1]*HORIZON_WIDTH-z)**2)
-            for i,j in grid:wanted[28+i%9+9*(j%9)]=((8*i,8*j),HORIZON_WIDTH)
+            # Load the local backdrop before distant landmarks on a cold start.
+            for index,(i,j) in enumerate(grid):
+                wanted[28+i%9+9*(j%9)]=((8*i,8*j),HORIZON_WIDTH)
+                if index==0:
+                    for slot,key in enumerate(LANDMARKS,25):
+                        if key not in local_landmarks:wanted[slot]=(key,PATCH_WIDTH)
         removed=[slot for slot in self.resident if slot not in wanted]
         for slot in removed:del self.resident[slot]
         self.retry={item:t for item,t in self.retry.items() if t>now and (wanted.get(item[0])==item[1] or item==prediction)}
@@ -1022,6 +1034,18 @@ def photo_levels(rgb,relief):
     return rgb,relief
 
 
+def local_photo(key,field,source,pixels,refresh):
+    """Return the actual photo resolution. Zero denotes temporary map fill."""
+    try:
+        if refresh:rgb,relief=flight_patch(key,field,pixels)
+        else:rgb,relief=load_surface(key,field,source,pixels,draw_fallback=False)
+    except (OSError,ValueError,ImportError,subprocess.SubprocessError):
+        if refresh or source!='Aerial':raise
+        return photo_levels(*map_patch(key,field,fetch_missing=True)),0
+    size=math.isqrt(len(rgb)//3) if source=='Aerial' else pixels
+    return photo_levels(rgb,relief),size
+
+
 class FlightImagery:
     def __init__(self):
         self.pool=ThreadPoolExecutor(max_workers=2)
@@ -1064,10 +1088,15 @@ class FlightImagery:
             if key not in wanted or wanted[key][0]!=requested:continue
             slot=(key[0]//2)%5+5*((key[1]//2)%5)
             if loaded(key):continue
-            try:rgb,relief=job.result()
+            try:(rgb,relief),actual=job.result()
             except (OSError,ValueError,ImportError,subprocess.SubprocessError):
                 self.retry[item]=now+30.
                 continue
+            if actual<size and not offline():
+                self.retry[item]=now+10.
+                previous=self.resident.get(slot)
+                if previous and previous[:2]==item[:2] and previous[2]>=actual:continue
+                item=key,requested,actual
             self.resident[slot]=item
             result=slot,key,rgb,relief
             break  # Bound GL upload work to one patch per frame.
@@ -1079,7 +1108,9 @@ class FlightImagery:
             for key in sorted(wanted,key=lambda k:(k!=(cx,cz),(k[0]*PATCH_STEP-tx)**2+(k[1]*PATCH_STEP-tz)**2)):
                 item=(key,*wanted[key])
                 if loaded(key) or item in self.jobs or item in self.retry:continue
-                self.jobs[item]=self.pool.submit(layered_surface,load_surface,key,field,*wanted[key])
+                existing=self.resident.get((key[0]//2)%5+5*((key[1]//2)%5))
+                refresh=source=='Aerial' and existing is not None and existing[:2]==item[:2] and not offline()
+                self.jobs[item]=self.pool.submit(local_photo,key,field,*wanted[key],refresh)
                 if len(self.jobs)==workers:break
         if not self.jobs and not self.retry:self.complete=neighborhood
         return result

@@ -136,7 +136,12 @@ class Underpass(list):
         run=max(0.,offset-deck.width-deck.walk-8.)
         if run>=100:return y
         top=deck.level(point,ground)
-        return min(y,max(y-6.4,top-6.25)+run*.07)
+        # Ease onto and off the grade over eight metres at each end. The
+        # two half-ramps leave 92 m of effective run even for a full-depth
+        # cut, keeping the added slope below 7% on level terrain.
+        depth=max(0.,min(6.4,y-top+6.25))
+        rise=run*run/16 if run<8 else 92-(100-run)**2/16 if run>92 else run-4
+        return y-depth*(1.-rise/92.)
 
 
 def lower_roads(deck,segments):

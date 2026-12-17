@@ -652,6 +652,21 @@ garbage collection in each generation. For the slowest interval, compare
 GC can overlap either measurement. Use `POCKET_FRAME_STATS=1` for the live
 frame log. The verification options apply only to the temporary session.
 
+For a quick offline check of underpass joins, lane tapers and retaining walls,
+run this from the repository root with Python 3.11 or newer.
+
+```sh
+python3 -m unittest discover -s pocket/tests -p test_shared_decks.py
+```
+
+For a rendered check, use the following command from the same directory.
+Look at the printed route list. If the first route uses the ferry, select
+the listed I-5 alternative with `ROUTE=2` when it is second.
+
+```sh
+POCKET_RIVER_QUALITY=high make road-trip FROM=Seattle TO=Bremerton VEHICLE=sports-car RATE=13 VERIFY=1 EXTRA="--verify-lighting High --verify-frames"
+```
+
 The first trip needs network access for missing tools and extracts. Subsequent
 trips reuse the local graph. For international or multi-state routes, pass
 `OSM_PBF=/absolute/path/region.osm.pbf` covering the entire drive. To make a
@@ -1066,7 +1081,7 @@ reuses the cached extract and skips current packs. For custom packs, run
 from `pocket` and point `POCKET_REGION_SCENERY` at the new file.
 The default pack covers Puget Sound and the surrounding region. Road trips
 outside its bounds build versioned corridor packs from the routing extract.
-Use a PBF covering the drive. Version 32 uses the same importer for every
+Use a PBF covering the drive. Version 33 uses the same importer for every
 region. Launch still accepts older compatible packs. Building height
 includes the roof. Floor count excludes the roof. Without surveyed heights,
 floor spacing varies with use, and the footprint sets the roof span. The

@@ -386,7 +386,7 @@ class OutingTests(unittest.TestCase):
                 for job in imagery.jobs.values():job.result()
                 imagery.update(x,0,None,source,driving=driving)
             self.fail('Tile queue did not finish')
-        with patch('pnw.terrain.load_surface',return_value=(b'image',None)) as load:
+        with patch('pnw.terrain.local_photo',side_effect=lambda key,field,source,size,refresh:((b'image',None),size)) as load:
             settle(0,'Aerial',driving=True)
             self.assertEqual(list(imagery.resident.values()),[((0,0),'Aerial',2048)])
             settle(width*.45,'Aerial',driving=True)
@@ -402,6 +402,47 @@ class OutingTests(unittest.TestCase):
             settle(2*width,'Drawn terrain')
             self.assertEqual(load.call_count,5)
             self.assertEqual(len(imagery.resident),25)
+
+    def test_cold_photo_uses_smaller_download_before_map_fill(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        photo=bytes(1024**2*3)
+        with (TemporaryDirectory() as tmp,patch('data_paths.rainier_cache',return_value=Path(tmp)),
+              patch('pnw.terrain.offline',return_value=False),
+              patch.dict('os.environ',TERRAIN_AERIAL=''),
+              patch('pnw.terrain.flight_patch',side_effect=[OSError(),(photo,None)]) as fetch):
+            self.assertEqual(pnw_terrain.load_surface((2,2),None,'Aerial',2048),(photo,None))
+            self.assertEqual([call.args[2] for call in fetch.call_args_list],[2048,1024])
+
+    def test_aerial_retries_map_fill_and_keeps_the_best_photo(self):
+        from unittest.mock import patch
+        imagery=pnw_terrain.FlightImagery()
+        self.addCleanup(imagery.close)
+        def update():
+            return imagery.update(0,0,None,'Aerial',driving=True)
+        def finish():
+            self.assertIsNone(update())
+            job,=imagery.jobs.values()
+            job.exception(timeout=2)
+            return update()
+        with (patch('pnw.terrain.offline',return_value=False),
+              patch('pnw.terrain.time.monotonic',return_value=0.) as clock,
+              patch('pnw.terrain.load_surface',side_effect=OSError),
+              patch('pnw.terrain.map_patch',return_value=(b'map',None)),
+              patch('pnw.terrain.flight_patch',side_effect=[OSError(),(bytes(2048**2*3),None)]),
+              patch('pnw.terrain.photo_levels',side_effect=lambda rgb,relief:(rgb,relief))):
+            self.assertEqual(finish()[2],b'map')
+            self.assertEqual(imagery.resident[0],((0,0),'Aerial',0))
+            clock.return_value=5.
+            self.assertIsNone(update())
+            self.assertFalse(imagery.jobs)
+            clock.return_value=11.
+            self.assertIsNone(finish())
+            self.assertEqual(imagery.resident[0][2],0)
+            clock.return_value=42.
+            self.assertEqual(len(finish()[2]),2048**2*3)
+            self.assertEqual(imagery.resident[0][2],2048)
+            self.assertIsNotNone(imagery.complete)
 
     def test_survey_prefetch_is_staged_until_crossing_and_reused(self):
         import os
@@ -1583,6 +1624,16 @@ class OutingTests(unittest.TestCase):
         self.assertGreaterEqual(height,5.8)
         self.assertAlmostEqual(height,roads.lane_height(x,z,math.atan2(deck[-1][0]-deck[0][0],deck[-1][1]-deck[0][1]),0.,roads.deck),places=1)
         self.assertEqual(roads.sample(0,0,0.,True),0.)
+
+    def test_low_flight_prioritizes_approach_and_local_backdrop(self):
+        from unittest.mock import patch
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        with patch('pnw.terrain.offline',return_value=False), patch('pnw.terrain.flight_patch',return_value=(b'image',None)):
+            for width in (1024,512,pnw_terrain.HORIZON_WIDTH):
+                horizon.update(0,0,None,'50 km',near_ground=True,aircraft=True,allow_survey=False)
+                self.assertEqual(horizon.pending[1][1],width)
+                horizon.job.result()
 
     def test_online_low_flight_covers_upcoming_photo_seam(self):
         from unittest.mock import patch
