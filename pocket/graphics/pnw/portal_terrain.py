@@ -133,17 +133,21 @@ def surface_streets(path,left,bottom,width):
                   min(a[1],b[1])-w-2<=bottom+width and max(a[1],b[1])+w+2>=bottom)
 
 
-def street_profile(sample,ax,az,dx,dz,width,length,count):
+def street_profile(sample,ax,az,dx,dz,width,length,count,step=1.):
     """Filter short returns along the carriageway while retaining sustained grades."""
     heights=[]
     banks=[]
     span=width*.6
+    # Six metres can lie within one coarse DEM triangle. Use two symmetric
+    # pairs on wide roads so that an isolated ridge does not become a ramp.
+    coarse=step>=5. and width>=5.
+    shifts=(-32.,-16.,0.,16.,32.) if coarse else (-6.,0.,6.)
     for k in range(count+1):
         at=length*k/count
         x,z=ax+at*dx,az+at*dz
         levels=[]
         slopes=[]
-        for shift in (-6.,0.,6.):
+        for shift in shifts:
             u,v=x+shift*dx,z+shift*dz
             low=sample(u-span*dz,v+span*dx)
             high=sample(u+span*dz,v-span*dx)
@@ -154,8 +158,10 @@ def street_profile(sample,ax,az,dx,dz,width,length,count):
             levels.append(level)
             if -500<low<6000 and -500<high<6000:
                 slopes.append((high-low)/(2*span))
-        before,center,after=levels
-        if math.isfinite(before) and math.isfinite(after):
+        before,center,after=levels[1:4] if coarse else levels
+        if coarse and all(map(math.isfinite,levels)):
+            center=(levels[0]+2*before+3*center+2*after+levels[-1])/9
+        elif math.isfinite(before) and math.isfinite(after):
             baseline=(before+after)/2
             if min(before,after)<=center<=max(before,after):center=(center+baseline)/2
             else:center=baseline
@@ -208,8 +214,10 @@ def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=()):
         # Sample at the actual lane position so diagonal streets on a constant
         # grade do not inherit steps from rounding to the nearest DEM vertex.
         u,v=(x-left)/step,(z-bottom)/step
-        if not (0<=u<size-1 and 0<=v<size-1):return sample(x,z)
-        i,j=int(u),int(v)
+        # Never substitute a rounded edge vertex for the missing half of
+        # a symmetric smoothing pair. That bends even a constant grade.
+        if not (0<=u<=size-1 and 0<=v<=size-1):return math.nan
+        i,j=min(int(u),size-2),min(int(v),size-2)
         f,g=u-i,v-j
         k=j*size+i
         a,b,c,d=raw[k],raw[k+1],raw[k+size],raw[k+size+1]
@@ -235,7 +243,7 @@ def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=()):
         dx,dz=(bx-ax)/length,(bz-az)/length
         if station is None:
             n=max(1,math.ceil(length/8.))
-            heights,banks=street_profile(street_sample,ax,az,dx,dz,width,length,n)
+            heights,banks=street_profile(street_sample,ax,az,dx,dz,width,length,n,step)
         else:
             n=max(1,math.ceil(length/4.))
             heights=approach_profile(sample,ax,az,dx,dz,width,length,n,directions.get((ax,az)))

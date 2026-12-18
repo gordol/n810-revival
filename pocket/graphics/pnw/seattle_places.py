@@ -241,10 +241,10 @@ def corridor_sample(distance,lane):
     along=distance-start
     return x+dx*along+dz*lane,z+dz*along-dx*lane,math.atan2(dx,dz)
 
-def ground_ramp_cells(lines,elevated):
+def ground_ramp_cells(lines,elevated,kinds=('motorway_link','connector')):
     cells={}
     for _,kind,points,width,_ in lines:
-        if kind not in ('motorway_link','connector'):continue
+        if kind not in kinds:continue
         for a,b in zip(points,points[1:]):
             if a==b or frozenset((a,b)) in elevated:continue
             x,z=a
@@ -255,11 +255,10 @@ def ground_ramp_cells(lines,elevated):
                     cells.setdefault((i,j),[]).append(segment)
     return cells
 
-def median_sections(a,b,ramps):
+def median_sections(a,b,ramps,margin=1.):
     """Split the barrier run wherever its full base approaches ramp pavement."""
     # The profiled base is 0.63 m wide. Allow a little paved shy distance
     # beside it as well, including at the ends of the mapped ramp segments.
-    margin=1.
     openings=[]
     for segment in {s for i,j in crossing_cells(a,b,margin) for s in ramps.get((i,j),())}:
         x,z,dx,dz,length2,width=segment
@@ -432,10 +431,11 @@ def streets(height,quad,field=None):
     bed=getattr(field,'road_surface',None)
     def pavement(points,color,material,lift):
         faces=pavement_faces(points,field)
-        if at_mouth and not (bed and all(bed.contains(x,z) for x,z in points)):
-            # Give the shader short, grid-aligned faces on both the pavement
-            # and its stripes when fitting the live portal survey.
-            faces=grid_pavement(faces,0.,0.,2.,2.)
+        if highway and not (bed and all(bed.contains(x,z) for x,z in points)):
+            # The shader moves only vertices. Match the live survey's
+            # triangles so the road and its paint cannot chord through a hill.
+            step=2. if at_mouth else 10.
+            faces=grid_pavement(faces,0.,0.,step,step)
         for face in faces:
             vertices=[(x,height(x,z)+lift,z) for x,z in face]
             if len(vertices)==4:quad(vertices,color,material)
@@ -446,6 +446,7 @@ def streets(height,quad,field=None):
     lines=road_lines()
     markings={**_city_streets('seattle')[1],**_city_streets('tacoma')[1]}
     ramps=ground_ramp_cells(lines,elevated)
+    mainlines=ground_ramp_cells(lines,elevated,('motorway',))
     for name,kind,points,half,crossings in lines:
         style=markings.get(tuple(points))
         edges=street_edges(points)
@@ -467,6 +468,13 @@ def streets(height,quad,field=None):
                     corners.append((px,pz))
                 pieces=carriageways.sidewalk(corners,path) if material==.260 else [corners]
                 for piece in pieces:pavement(piece,color,.249 if left==-half and right==half else material,lift)
+            def edge_stripe(left,right,t,end,color):
+                # A ramp shares asphalt with the through lanes up to the gore.
+                # Clip both roads' edge paint against the other carriageway.
+                others=ramps if kind=='motorway' else mainlines
+                mid=(left+right)*.5
+                for lo,hi,overlap in median_sections(offset_point(t,mid),offset_point(end,mid),others,.15):
+                    if not overlap:band(left,right,t+lo*(end-t),t+hi*(end-t),.039,color)
             highway=kind in ('motorway','motorway_link','connector')
             # Paint dashes and median joints have a 16 m period. Continuous surfaces
             # span it and are still cut at bends, intersections and terrain faces.
@@ -474,8 +482,8 @@ def streets(height,quad,field=None):
                 end=min(t+64,length)
                 if highway:
                     band(-half,half,t,end,.032,(.25,.26,.265))
-                    band(-half,-half+.13,t,end,.039,(.86,.76,.45))
-                    band(half-.14,half,t,end,.039,(.85,.85,.80))
+                    edge_stripe(-half,-half+.13,t,end,(.86,.76,.45))
+                    edge_stripe(half-.14,half,t,end,(.85,.85,.80))
                 else:
                     band(-half,half,t,end,.045,(.25,.26,.255))
                     for side in (-1,1):
@@ -1274,6 +1282,36 @@ def approach_crossfall(deck,center_ground):
     return max(0.,1.-abs(deck-center_ground-.055)/2.)
 
 
+def vertical_curve(stations,levels,floors):
+    """Ease highway grades between fixed landings without lowering required clearance."""
+    length=stations[-1]
+    slope=max(.085,abs(levels[-1]-levels[0])/length)
+    if not floors and all(abs(a-b)<=slope*(v-u) for a,b,u,v in
+                          zip(levels,levels[1:],stations,stations[1:])):return
+    # One constrained approach must not steepen the entire span.
+    entry=exit_grade=slope
+    for i,floor in floors.items():
+        entry=max(entry,(floor-levels[0])/stations[i])
+        exit_grade=max(exit_grade,(floor-levels[-1])/(length-stations[i]))
+    for i,d in enumerate(stations[1:-1],1):
+        levels[i]=max(floors.get(i,-math.inf),min(levels[i],
+                      levels[0]+slope*d,levels[-1]+slope*(length-d)))
+    # Carry a high bearing into both approaches instead of dropping to the
+    # other branch's grade in one triangle when the fork separates.
+    for i in range(1,len(levels)-1):
+        levels[i]=max(levels[i],levels[i-1]-slope*(stations[i]-stations[i-1]))
+    for i in range(len(levels)-2,0,-1):
+        levels[i]=max(levels[i],levels[i+1]-slope*(stations[i+1]-stations[i]))
+    for i,d in enumerate(stations[1:-1],1):
+        levels[i]=min(levels[i],levels[0]+entry*d,levels[-1]+exit_grade*(length-d))
+    # A weighted chord preserves a straight grade on unevenly spaced spans.
+    for _ in range(3):
+        for i in range(1,len(levels)-1):
+            f=(stations[i]-stations[i-1])/(stations[i+1]-stations[i-1])
+            chord=levels[i-1]+f*(levels[i+1]-levels[i-1])
+            levels[i]=max(floors.get(i,-math.inf),.5*(levels[i]+chord))
+
+
 class BridgeRoads:
     """Track which road surface a car entered at a stacked crossing."""
     def __init__(self,height,live_height=None):
@@ -1408,6 +1446,12 @@ class BridgeRoads:
         self.fixed_passages={}
         self.passage_mouths={node for node in links if len(links[node])==1
                              or any(self.regional_spans[k][0][1] not in ('cut','tunnel') for k in self.joins[node])}
+        from threading import local
+        self.profiles=local()
+        layers=bridge_layers(database_path().resolve())
+        self.layers={k:way_layer(way[3],layers) for k,way in enumerate(overpasses())
+                     if k in self.regional_spans and way[1] in ('motorway','motorway_link')}
+        self.over_roads={k:self.lower_spans(k) for k,layer in self.layers.items() if layer>1}
         self.deck=None
         self.last_height=None
         self.last_position=None
@@ -1649,7 +1693,70 @@ class BridgeRoads:
                              for spans in self.regional_spans.values() if spans[0][1] in ('cut','tunnel')
                              for span in spans}
 
+    def lower_spans(self,owner):
+        """Locate transverse deck crossings, ordered strictly by mapped layer."""
+        hits={}
+        rows=self.regional_spans[owner]
+        for _,_,width,a,b,run,_,_ in rows:
+            dx,dz=(b[0]-a[0])/run,(b[1]-a[1])/run
+            for cell in crossing_cells(a,b):
+                for lower in self.cells.get(cell,()):
+                    k,_,half,p,q,length,_,_=lower
+                    if self.layers.get(k,math.inf)>=self.layers[owner] or k in self.connected_decks[owner]:continue
+                    u,v=(q[0]-p[0])/length,(q[1]-p[1])/length
+                    det=dx*v-dz*u
+                    if abs(det)<.3:continue
+                    x,z=p[0]-a[0],p[1]-a[1]
+                    at=(x*v-z*u)/det
+                    along=(x*dz-z*dx)/det
+                    if not (0<=at<=run and 0<=along<=length):continue
+                    center=self.anchors[owner,a][-1]+at
+                    reach=(half+width*abs(dx*u+dz*v))/abs(det)
+                    for i,row in enumerate(rows):
+                        start=self.anchors[owner,row[3]][-1]
+                        if start<=center+reach and start+row[5]>=center-reach:
+                            for j in (i,i+1):
+                                if 0<j<len(rows):hits.setdefault(j,set()).add((lower,along))
+        return hits
+
+    def highway_profile(self,owner,ground):
+        rows=self.regional_spans[owner]
+        stations=[0.]
+        levels=[]
+        floors={}
+        for i,row in enumerate(rows):
+            _,_,_,a,_,length,y,g=self.joined_span(row,ground)
+            levels.append(y)
+            stations.append(stations[-1]+length)
+            for weight,_,_,sites in self.crossing_supports.get(owner,{}).get(a,()):
+                # Only directly supported stations have unit bearing weight.
+                if weight==1.:floors[i]=max(ground(*site) for site in sites)+5.8
+        levels.append(y+length*g)
+        for i,sites in self.over_roads.get(owner,{}).items():
+            for lower,at in sites:
+                h,grade=self.fitted_span(lower,ground)[-2:]
+                floors[i]=max(floors.get(i,-math.inf),h+grade*at+5.8)
+        vertical_curve(stations,levels,floors)
+        return tuple((*row[:6],levels[i],(levels[i+1]-levels[i])/row[5])
+                     for i,row in enumerate(rows))
+
     def fitted_span(self,span,ground):
+        owner=span[0]
+        if (span[1] not in ('motorway','motorway_link') or (owner,span[3]) in self.shared
+                or (len(self.regional_spans[owner])<3 and not self.over_roads.get(owner))):
+            return self.joined_span(span,ground)
+        # Rendering workers and collision queries may use different survey
+        # generations at the same time. Cache only the current one per thread.
+        survey=getattr(getattr(ground,'__self__',None),'elevation',ground)
+        cache=self.profiles
+        if getattr(cache,'survey',None) is not survey:
+            cache.survey=survey
+            cache.rows={}
+        if owner not in cache.rows:
+            cache.rows[owner]=self.highway_profile(owner,ground)
+        return cache.rows[owner][self.anchors[owner,span[3]][-2]]
+
+    def joined_span(self,span,ground):
         fitted=self.unjoined_span(span,ground)
         peers=self.fork_levels.get(span[0])
         if not peers:return fitted

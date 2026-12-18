@@ -779,6 +779,70 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertEqual(view.walk_height(x,z),4.)
         self.assertEqual(car.bridge_roads.deck,1)
 
+    def test_fork_grade_eases_without_moving_landings_or_losing_clearance(self):
+        from pnw.seattle_places import vertical_curve
+        stations=list(range(0,201,10))
+        levels=[12.]*10+[6.]*11
+        vertical_curve(stations,levels,{10:11.8})
+        self.assertEqual((levels[0],levels[-1]),(12.,6.))
+        self.assertGreaterEqual(levels[10],11.8)
+        self.assertLessEqual(max(abs(a-b) for a,b in zip(levels,levels[1:])),.850001)
+
+    def test_layered_highway_decks_clear_each_other_after_resurvey(self):
+        ways=[]
+        spans=[]
+        for k,kind in enumerate(('motorway','motorway_link')):
+            points=[(x,0.) if k else (0.,x) for x in range(-160,161,10)]
+            ways.append(('Freeway',kind,4.,points,[],[]))
+            spans.extend((k,kind,4.,a,b,10.,6.,0.) for a,b in zip(points,points[1:]))
+        with patch('pnw.seattle_places.overpasses',return_value=ways), \
+             patch('pnw.seattle_places.bridge_spans',return_value=spans), \
+             patch('pnw.seattle_places.bridge_layers',return_value={(-160,0,160,0):2}):
+            roads=BridgeRoads(lambda *_:0.)
+        for ground in (lambda *_:0.,lambda x,z:abs(z)/80.):
+            lower=roads.lane_height(0.,0.,0.,0.,0,survey=ground)
+            self.assertAlmostEqual(lower,6.+ground(0.,160.))
+            upper=[roads.fitted_span(row,ground) for row in roads.regional_spans[1]]
+            for row in upper:
+                self.assertLessEqual(abs(row[7]),.085001)
+            for x in (-4.,0.,4.):
+                lane=roads.lane_height(x,0.,math.pi/2,0.,1,survey=ground)
+                self.assertGreaterEqual(lane,lower+5.8-1e-6)
+                row=upper[16+math.floor(x/10)]
+                self.assertAlmostEqual(lane,row[6]+(x-row[3][0])*row[7])
+            self.assertAlmostEqual(upper[0][6],6.)
+            self.assertAlmostEqual(upper[-1][6]+10*upper[-1][7],6.)
+
+    def test_highway_and_edge_stripes_follow_streamed_triangles_through_a_merge(self):
+        from pnw.seattle_places import streets
+        main=('Highway','motorway',[(0.,0.),(0.,100.)],7.8,(False,))
+        ramp=('Ramp','motorway_link',[(0.,0.),(18.,100.)],2.4,(False,))
+        faces=[]
+        with patch('pnw.seattle_places.road_lines',return_value=[main,ramp]), \
+             patch('pnw.seattle_places.bridge_spans',return_value=()):
+            streets(lambda *_:0.,lambda points,color,*_:faces.append((points,color)))
+        asphalt,white,yellow=(.25,.26,.265),(.85,.85,.80),(.86,.76,.45)
+        road=[(pts,color) for pts,color in faces if color in (asphalt,white,yellow)]
+        self.assertEqual({color for _,color in road},{asphalt,white,yellow})
+        for points,color in road:
+            # No triangle interpolates across the 10 m survey grid or its diagonal.
+            for axis in (lambda x,z:x,lambda x,z:z,lambda x,z:x+z):
+                values=[axis(x,z)/10 for x,_,z in points]
+                self.assertLessEqual(math.ceil(max(values)-1e-7)-math.floor(min(values)+1e-7),1)
+        ramp_yellow=[(x,z) for pts,color in road if color==yellow for x,_,z in pts if x> -5.]
+        self.assertTrue(ramp_yellow)
+        self.assertGreaterEqual(min(x for x,_ in ramp_yellow),7.8)
+        self.assertGreater(max(z for _,z in ramp_yellow),95.)
+
+    def test_coarse_road_grade_filters_a_short_survey_ridge(self):
+        from pnw.portal_terrain import street_profile
+        def sample(x,z):
+            return .04*z+(5. if abs(z-48.)<10. else 0.)
+        levels,_=street_profile(sample,0.,0.,0.,1.,7.,96.,12,10.)
+        self.assertAlmostEqual(levels[0],0.)
+        self.assertAlmostEqual(levels[-1],.04*96.)
+        self.assertLess(levels[6],.04*48.+2.)
+
     def test_ground_median_opens_only_on_ground_ramp(self):
         from pnw.seattle_places import ground_ramp_cells,median_sections
         points=[(0,0),(16,0),(32,0)]
