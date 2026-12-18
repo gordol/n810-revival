@@ -384,9 +384,12 @@ def streamed_patch(key,parent,width,base=None):
         # The ten-metre survey remains active at highway speed. Fit the
         # carriageway here too, so slowing into a finer window does not
         # suddenly remove a hillside's cross slope from the road.
-        from pnw.portal_terrain import surface_streets,fit_approaches
+        from pnw.portal_terrain import surface_streets,fit_approaches,highway_landings
         streets=surface_streets(path if path.is_file() else None,left,bottom,width)
-        fit_approaches(values,size,step,left,bottom,(),streets=(s for s in streets if s[2]>=5.))
+        # A divided freeway with two 3.6 m lanes and shoulders is only
+        # 4.2 m from centre to edge. Its bank matters as much as a wider road's.
+        fit_approaches(values,size,step,left,bottom,(),streets=(s for s in streets if s[2]>=4.2),
+                       landings=highway_landings(path) if path.is_file() else None)
     if fine:
         from pnw.portal_terrain import approaches,fit_approaches,local_mouths,surface_streets
         segments,mouths=(),()

@@ -140,7 +140,7 @@ def street_profile(sample,ax,az,dx,dz,width,length,count,step=1.):
     span=width*.6
     # Six metres can lie within one coarse DEM triangle. Use two symmetric
     # pairs on wide roads so that an isolated ridge does not become a ramp.
-    coarse=step>=5. and width>=5.
+    coarse=step>=5. and width>=4.2
     shifts=(-32.,-16.,0.,16.,32.) if coarse else (-6.,0.,6.)
     for k in range(count+1):
         at=length*k/count
@@ -169,6 +169,175 @@ def street_profile(sample,ax,az,dx,dz,width,length,count,step=1.):
         bank=sorted(slopes)[len(slopes)//2] if slopes else 0.
         banks.append(max(-.04,min(.04,bank)))
     return heights,banks
+
+
+@lru_cache(maxsize=2)
+def highway_landings(path):
+    """Outward directions at mapped freeway abutments, keyed like ground tiles."""
+    from pnw.seattle_places import overpasses
+    ends={}
+    for _,kind,_,points,lead,tail in overpasses(source_path=path):
+        if kind not in ('motorway','motorway_link'):continue
+        path_points=list(reversed(lead))+points+tail
+        for a,b in ((path_points[0],path_points[1]),(path_points[-1],path_points[-2])):
+            length=math.dist(a,b)
+            if length:
+                ends[round(a[0],1),round(a[1],1)]=((a[0]-b[0])/length,(a[1]-b[1])/length)
+    return ends
+
+
+def fit_divided_roads(profiles,step):
+    """Opposing carriageways sharing survey triangles need one transverse grade."""
+    cells=defaultdict(list)
+    for (a,b,width),(levels,_) in profiles.items():
+        length=math.dist(a,b)
+        dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+        # Index the swept width once per segment, not per terrain sample.
+        for i in range(math.floor((min(a[0],b[0])-24)/64),math.floor((max(a[0],b[0])+24)/64)+1):
+            for j in range(math.floor((min(a[1],b[1])-24)/64),math.floor((max(a[1],b[1])+24)/64)+1):
+                cells[i,j].append((*a,dx,dz,length,width,levels))
+    corrections=[]
+    for (a,b,width),(levels,banks) in profiles.items():
+        length=math.dist(a,b)
+        dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+        for k,h in enumerate(levels):
+            at=k*length/(len(levels)-1)
+            x,z=a[0]+dx*at,a[1]+dz*at
+            limit=24.
+            match=None
+            for u,v,sn,cs,run,half,other in cells[math.floor(x/64),math.floor(z/64)]:
+                if sn*dx+cs*dz>-.98:continue
+                gap=(x-u)*dz-(z-v)*dx
+                if not width+half-.5<gap<limit:continue
+                f=((x-u)*sn+(z-v)*cs)/run
+                if not 0.<=f<=1.:continue
+                t=f*(len(other)-1)
+                j=min(int(t),len(other)-2)
+                y=other[j]+(t-j)*(other[j+1]-other[j])
+                if not math.isfinite(y):continue
+                strength=min(1.,max(0.,(width+half+1.5*step-gap)/step))
+                bank=max(-.03,min(.03,(h-y)/gap))
+                match=(k,h+strength*.5*(y+bank*gap-h),banks[k]+strength*(bank-banks[k]))
+                limit=gap
+            if match:corrections.append((levels,banks,*match))
+    for heights,banks,i,h,slope in corrections:
+        heights[i],banks[i]=h,slope
+
+
+def limit_grade(stations,result):
+    # Bound both cuts and fills. Averaging the upper and lower grade
+    # envelopes shares the correction between sides of a short step.
+    if stations[-1]>=150.:
+        high,low=result[:],result[:]
+        for order,delta in ((range(1,len(result)),1),(range(len(result)-2,-1,-1),-1)):
+            for i in order:
+                j=i-delta
+                change=.075*abs(stations[i]-stations[j])
+                high[i]=max(high[i],high[j]-change)
+                low[i]=min(low[i],low[j]+change)
+        return [(a+b)*.5 for a,b in zip(high,low)]
+    return result
+
+
+def corridor_profiles(streets,sample,step,landings):
+    """Filter survey noise along the road, including across mapped way splits."""
+    from bisect import bisect_right
+    links=defaultdict(list)
+    profiles={}
+    for road in streets:
+        a,b,width=road
+        length=math.dist(a,b)
+        if length<.01:continue
+        dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+        count=math.ceil(length/8.)
+        heights,banks=street_profile(sample,*a,dx,dz,width,length,count,step)
+        profiles[road]=heights,banks
+        for p,sign in ((a,1),(b,-1)):
+            links[round(p[0],1),round(p[1],1)].append((road,sign,dx*sign,dz*sign))
+
+    # Only follow unambiguous continuations. A ramp or cross street must
+    # not propagate its elevation down an unrelated carriageway.
+    next_edge={}
+    for arms in links.values():
+        if len(arms)!=2:continue
+        (a,i,dx,dz),(b,j,ex,ez)=arms
+        if dx*ex+dz*ez<-.85:
+            next_edge[a,-i]=b,j
+            next_edge[b,-j]=a,i
+    seen=set()
+    corridors=[]
+    for road in profiles:
+        if road in seen:continue
+        if (road,-1) in next_edge and (road,1) in next_edge:continue
+        edge=(road,1 if (road,-1) not in next_edge else -1)
+        stations=[0.]
+        levels=[]
+        targets=[]
+        while edge and edge[0] not in seen:
+            part,sign=edge
+            seen.add(part)
+            heights=profiles[part][0]
+            targets.append((part,sign,len(stations)-1))
+            count=len(heights)-1
+            length=math.dist(*part[:2])
+            start=stations[-1]
+            stations.extend(start+length*i/count for i in range(1,count+1))
+            levels.extend(heights[::sign][1 if levels else 0:])
+            edge=next_edge.get(edge)
+        # Ignore incomplete samples at the survey boundary. Smooth in metres
+        # rather than point counts so a cluster of short ways has no extra weight.
+        def at(d):
+            i=min(len(levels)-2,bisect_right(stations,d)-1)
+            f=(d-stations[i])/(stations[i+1]-stations[i])
+            return levels[i]+f*(levels[i+1]-levels[i])
+        result=levels[:]
+        for i,d in enumerate(stations):
+            if not math.isfinite(levels[i]):continue
+            radius=min(72.,d,stations[-1]-d)
+            if radius<8.:continue
+            samples=[at(d+radius*j/3) for j in (-3,-2,-1,1,2,3)]
+            if all(map(math.isfinite,samples)):
+                result[i]=(sum(samples)+levels[i])/7
+        # DEM returns near a bridge include the valley below it. Continue
+        # the outside road grade to the joint instead of following the drop.
+        if landings and stations[-1]>=64.:
+            for sign in (1,-1):
+                part,direction,_=targets[0 if sign==1 else -1]
+                node,other=part[:2] if direction*sign==1 else part[1::-1]
+                outward=landings.get((round(node[0],1),round(node[1],1)))
+                if not outward:continue
+                length=math.dist(node,other)
+                dx,dz=(other[0]-node[0])/length,(other[1]-node[1])/length
+                if dx*outward[0]+dz*outward[1]<.9:continue
+                origin=0. if sign==1 else stations[-1]
+                # Sample outside the footprint of the low return. Reusing
+                # the smoothed centre here would include the hollow again.
+                near,far=(sample(node[0]+dx*d,node[1]+dz*d) for d in (36.,64.))
+                if not (math.isfinite(near) and math.isfinite(far)):continue
+                rise=max(-.06,min(.06,(far-near)/28.))
+                for i,d in enumerate(stations):
+                    along=abs(d-origin)
+                    if along<64.:
+                        blend=min(1.,(64.-along)/28.)
+                        target=near+rise*(along-36.)
+                        result[i]+=blend*max(0.,target-result[i])
+        result=limit_grade(stations,result)
+        if stations[-1]>=150.:corridors.append((stations,targets))
+        for part,sign,start in targets:
+            heights=profiles[part][0]
+            heights[:]=result[start:start+len(heights)][::sign]
+    fit_divided_roads(profiles,step)
+    # A parallel road may leave the ground earlier. Bound the change
+    # where its shared grade begins or ends, across way splits too.
+    for stations,targets in corridors:
+        levels=[]
+        for part,sign,_ in targets:
+            levels.extend(profiles[part][0][::sign][1 if levels else 0:])
+        result=limit_grade(stations,levels)
+        for part,sign,start in targets:
+            heights=profiles[part][0]
+            heights[:]=result[start:start+len(heights)][::sign]
+    return profiles
 
 
 def approach_profile(sample,ax,az,dx,dz,width,length,n,direction):
@@ -201,7 +370,7 @@ def approach_profile(sample,ax,az,dx,dz,width,length,n,direction):
     return heights
 
 
-def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=()):
+def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=(),landings=None):
     """Remove bank and overpass returns inside the pavement before building its mesh."""
     if not segments and not streets:return
     raw=values[:]
@@ -223,6 +392,10 @@ def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=()):
         a,b,c,d=raw[k],raw[k+1],raw[k+size],raw[k+size+1]
         if not all(-500<h<6000 for h in (a,b,c,d)):return sample(x,z)
         return (a+(b-a)*f)*(1-g)+(c+(d-c)*f)*g
+    profiles={}
+    if step>=5. and streets:
+        profiles=corridor_profiles(streets,street_sample,step,landings)
+        streets=profiles
     directions=dict(mouths)
     nearest={}  # In overlapping shoulders, fit each pixel to its nearest lane.
     for (ax,az),(bx,bz),width,station in chain(segments,((*road,None) for road in streets)):
@@ -232,7 +405,7 @@ def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=()):
         mouth=directions.get((ax,az)) if station==0. else None
         # A coarse triangle may span the entire lane. Its outer vertices
         # must share the grade even when they are beyond the painted edge.
-        margin=math.sqrt(2.)*step if mouth else step if step>=5 and station is None else 0.
+        margin=math.sqrt(2.)*step if mouth or (step>=5 and station is None) else 0.
         reach=width+margin+2.
         i0=max(0,math.ceil((min(ax,bx)-reach-left)/step))
         i1=min(size-1,math.floor((max(ax,bx)+reach-left)/step))
@@ -243,7 +416,8 @@ def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=()):
         dx,dz=(bx-ax)/length,(bz-az)/length
         if station is None:
             n=max(1,math.ceil(length/8.))
-            heights,banks=street_profile(street_sample,ax,az,dx,dz,width,length,n,step)
+            if profiles:heights,banks=profiles[(ax,az),(bx,bz),width]
+            else:heights,banks=street_profile(street_sample,ax,az,dx,dz,width,length,n,step)
         else:
             n=max(1,math.ceil(length/4.))
             heights=approach_profile(sample,ax,az,dx,dz,width,length,n,directions.get((ax,az)))

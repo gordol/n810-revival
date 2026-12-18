@@ -233,11 +233,12 @@ def build_mesh(region,field,raw,aerial):
         anchor,start=point,end
     if region=='sound':
         from pnw.elevation import surface
-        from pnw.seattle_places import ROAD_PAINT
+        from pnw.seattle_places import ROAD_PAINT,HIGHWAY_PAINT
         paint=array('f')
         def quad(points,color,material=0.):
             materials=material if isinstance(material,tuple) else (material,)*4
-            a,b,c,d = (_VERTEX.pack(*point,*color,m) for point,m in zip(points,materials))
+            colors=color if material==HIGHWAY_PAINT else (color,)*4
+            a,b,c,d = (_VERTEX.pack(*point,*rgb,m) for point,rgb,m in zip(points,colors,materials))
             target=paint if material==ROAD_PAINT else mesh
             target.frombytes(a+b+c if c==d else a+b+c+a+c+d)
         def box(x,z,y,width,depth,height,color,material=0.,rotation=None):

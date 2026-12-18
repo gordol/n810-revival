@@ -421,6 +421,8 @@ def survey_pavement(rgb,pixels,left,bottom,width):
 
 # Short lane dashes and crosswalks form an optional draw range in the regional mesh.
 ROAD_PAINT=.012
+# Remains within the .249 pavement tolerance for collision and light queries.
+HIGHWAY_PAINT=.2493
 
 def streets(height,quad,field=None):
     from pnw import carriageways
@@ -438,20 +440,26 @@ def streets(height,quad,field=None):
             faces=grid_pavement(faces,0.,0.,step,step)
         for face in faces:
             vertices=[(x,height(x,z)+lift,z) for x,z in face]
-            if len(vertices)==4:quad(vertices,color,material)
+            def emit(points):
+                colors=tuple(color(px,pz) for px,_,pz in points) if material==HIGHWAY_PAINT else color
+                quad(points,colors,material)
+            if len(vertices)==4:emit(vertices)
             else:
-                for i in range(1,len(vertices)-1):
-                    quad((vertices[0],vertices[i],vertices[i+1],vertices[i+1]),color,material)
+                for j in range(1,len(vertices)-1):
+                    emit((vertices[0],vertices[j],vertices[j+1],vertices[j+1]))
     elevated=elevated_street_segments()
     lines=road_lines()
     markings={**_city_streets('seattle')[1],**_city_streets('tacoma')[1]}
     ramps=ground_ramp_cells(lines,elevated)
     mainlines=ground_ramp_cells(lines,elevated,('motorway',))
     for name,kind,points,half,crossings in lines:
+        phase=0.
         style=markings.get(tuple(points))
         edges=street_edges(points)
         for i,((x,z),(ex,ez)) in enumerate(zip(points,points[1:])):
             length=math.hypot(ex-x,ez-z)
+            start_phase=phase
+            phase=(phase+length)%16.
             if length<.2 or frozenset(((x,z),(ex,ez))) in elevated:continue
             dx,dz=(ex-x)/length,(ez-z)/length
             at_mouth=kind in ('motorway','motorway_link','connector') and (
@@ -468,22 +476,34 @@ def streets(height,quad,field=None):
                     corners.append((px,pz))
                 pieces=carriageways.sidewalk(corners,path) if material==.260 else [corners]
                 for piece in pieces:pavement(piece,color,.249 if left==-half and right==half else material,lift)
-            def edge_stripe(left,right,t,end,color):
-                # A ramp shares asphalt with the through lanes up to the gore.
-                # Clip both roads' edge paint against the other carriageway.
+            def highway_surface(t,end):
+                # Clip both edges at a merge. Split the asphalt only where
+                # an edge changes visibility, never at individual dashes.
                 others=ramps if kind=='motorway' else mainlines
-                mid=(left+right)*.5
-                for lo,hi,overlap in median_sections(offset_point(t,mid),offset_point(end,mid),others,.15):
-                    if not overlap:band(left,right,t+lo*(end-t),t+hi*(end-t),.039,color)
+                sides=[median_sections(offset_point(t,w),offset_point(end,w),others,.15)
+                       for w in (-half+.065,half-.07)]
+                cuts=sorted({u for side in sides for _,u,_ in side})
+                lo=0.
+                for hi in cuts:
+                    mask=sum(bit for bit,side in zip((1,2),sides)
+                             if any(a<=lo<b and not hidden for a,b,hidden in side))
+                    # Store lateral coordinate, dash phase and width/edge
+                    # flags in the existing RGB channels on the road surface.
+                    def paint(px,pz):
+                        across=(px-x)*dz-(pz-z)*dx
+                        along=(px-x)*dx+(pz-z)*dz
+                        return (.5+across/(2*half),(along-t+start_phase+16.)/128.,(16*mask+half)/64.)
+                    first,last=t+lo*(end-t),t+hi*(end-t)
+                    corners=[offset_point(d,w) for d,w in ((first,-half),(last,-half),(last,half),(first,half))]
+                    pavement(corners,paint,HIGHWAY_PAINT,.035 if kind=='motorway' else .032)
+                    lo=hi
             highway=kind in ('motorway','motorway_link','connector')
             # Paint dashes and median joints have a 16 m period. Continuous surfaces
             # span it and are still cut at bends, intersections and terrain faces.
             for t in range(0,math.ceil(length),64):
                 end=min(t+64,length)
                 if highway:
-                    band(-half,half,t,end,.032,(.25,.26,.265))
-                    edge_stripe(-half,-half+.13,t,end,(.86,.76,.45))
-                    edge_stripe(half-.14,half,t,end,(.85,.85,.80))
+                    highway_surface(t,end)
                 else:
                     band(-half,half,t,end,.045,(.25,.26,.255))
                     for side in (-1,1):
@@ -509,10 +529,6 @@ def streets(height,quad,field=None):
                                     px,pz=offset_point(along,lateral)
                                     wall.append((px,height(px,pz)+rise,pz))
                                 quad(wall,(shade,shade*.99,shade*.95),0.)
-                    if kind.startswith('motorway'):
-                        for lane in range(1,round((half-.6)/1.8)):
-                            stripe=-half+.6+lane*3.6
-                            band(stripe,stripe+.14,t,min(t+4,end),.039,(.84,.84,.8))
                     continue
                 if style:
                     lanes,oneway=style
@@ -1736,6 +1752,22 @@ class BridgeRoads:
             for lower,at in sites:
                 h,grade=self.fitted_span(lower,ground)[-2:]
                 floors[i]=max(floors.get(i,-math.inf),h+grade*at+5.8)
+        # The ground can climb immediately past a descending deck. Ease
+        # into its tangent over the last few spans before applying clearance.
+        if stations[-1]>=80.:
+            for end,inside in ((0,1),(-1,-2)):
+                a=rows[0][3] if end==0 else rows[-1][4]
+                if not self.ground_edge(owner,a):continue
+                b=rows[0][4] if end==0 else rows[-1][3]
+                unit=20./math.dist(a,b)
+                outside=ground(a[0]+unit*(a[0]-b[0]),a[1]+unit*(a[1]-b[1]))
+                if levels[inside]<=levels[end] or outside<=ground(*a):continue
+                for i in range(1,len(stations)-1):
+                    d=abs(stations[i]-stations[end])
+                    # Integrate a linear grade change from level to the
+                    # highway limit, then continue along the same tangent.
+                    ease=min(d,40.)
+                    levels[i]=min(levels[i],levels[end]+.085*(d-ease+ease*ease/80.))
         vertical_curve(stations,levels,floors)
         return tuple((*row[:6],levels[i],(levels[i+1]-levels[i])/row[5])
                      for i,row in enumerate(rows))
