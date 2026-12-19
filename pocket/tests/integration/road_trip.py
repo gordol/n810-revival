@@ -50,6 +50,30 @@ class FrameSample:
         self.poll_time = 0.
         self.gc_max = {}
         self.size = None
+        self.scene_key = None
+        self.handoffs = array("d")
+        self.outside_detail = 0
+        self.max_overrun = 0.
+        self.overrun_leg = None
+
+    def scenery(self, view):
+        """Correlate presents with survey and street changes, excluding open water and bores."""
+        road, neighborhood = view.road, view.neighborhood
+        if not road or road.crossing or not neighborhood or neighborhood.bore_active or not neighborhood.cell:
+            self.scene_key = None
+            return
+        key = neighborhood.cell, id(view.elevation)
+        if self.scene_key is not None and key != self.scene_key and self.present:
+            self.handoffs.append(self.present[-1])
+        self.scene_key = key
+        i, j = neighborhood.cell[:2]
+        # The detailed street mesh covers the center cell and its eight neighbors.
+        overrun = max(abs(road.x - (i + .5)*512), abs(road.z - (j + .5)*512)) - 768.
+        if overrun > 0.:
+            self.outside_detail += 1
+            if overrun > self.max_overrun:
+                self.max_overrun = overrun
+                self.overrun_leg = getattr(road.autopilot, "leg", None)
 
     def collection(self, phase, info):
         if self.last is None:
@@ -87,6 +111,10 @@ class FrameSample:
                     outside_scene_ms=summary(outside), longest_frame_outside_scene_ms=round(outside[peak], 2),
                     longest_frame_poll_ms=round(self.update[peak], 2),
                     longest_frame_present_ms=round(self.present[peak], 2),
+                    scenery_handoffs=len(self.handoffs),
+                    handoff_present_ms=summary(self.handoffs) if self.handoffs else None,
+                    outside_detail_frames=self.outside_detail, max_overrun_m=round(self.max_overrun, 1),
+                    max_overrun_leg=self.overrun_leg,
                     gc_max_ms=self.gc_max, over_50_ms=sum(ms>50 for ms in self.frame))
 
 
@@ -112,6 +140,7 @@ def main():
     anchor = started = wall_started = last_progress = None
     longest_stop = 0.
     impacts = []
+    active_view = None
 
     def trace_contact(function, index, source):
         # Capture the actual collision substep, before the pilot disengages.
@@ -129,7 +158,8 @@ def main():
         return contact
 
     def observe(view, owner):
-        nonlocal anchor, started, wall_started, last_progress, longest_stop
+        nonlocal anchor, started, wall_started, last_progress, longest_stop, active_view
+        active_view = view
         if settings.verify_lighting:
             view.lighting_quality = settings.verify_lighting
         if settings.verify_night:
@@ -199,6 +229,7 @@ def main():
                 if rendered and started is not None:
                     columns, rows = platform.renderer.size
                     frames.record(before, time.monotonic(), (columns*8, rows*16))
+                    frames.scenery(active_view)
                 return rendered
             stack.enter_context(patch.object(run.shared.Platform, "present", timed_present))
             gc.callbacks.append(frames.collection)

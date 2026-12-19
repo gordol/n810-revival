@@ -669,7 +669,7 @@ def clip_traffic_approaches(db,approaches,records):
                     break
 
 
-def ramp_approach(path,tip,extension,half,footway=False):
+def ramp_approach(path,tip,extension,half,footway=False,*,parallel_cuts=None):
     """End generated approach rails before they enter parallel surface lanes."""
     from pnw.regional_roads import nearby
     a=tip
@@ -680,8 +680,11 @@ def ramp_approach(path,tip,extension,half,footway=False):
         samples=max(1,math.ceil(run/5.))
         for k in range(samples):
             x,z=a[0]+(k+.5)*(b[0]-a[0])/samples,a[1]+(k+.5)*(b[1]-a[1])/samples
-            for u,v,sx,sz,l2,width in nearby(x,z,half,path):
-                if width<half or abs(dx*sx+dz*sz)<.85*math.sqrt(l2):continue
+            candidates=(nearby(x,z,half,path) if parallel_cuts is None else
+                        parallel_cuts.get((math.floor(x/32),math.floor(z/32)),()))
+            for u,v,sx,sz,l2,width in candidates:
+                if parallel_cuts is None and width<half:continue
+                if abs(dx*sx+dz*sz)<.85*math.sqrt(l2):continue
                 t=((x-u)*sx+(z-v)*sz)/l2
                 if not 0<=t<=1:continue
                 lateral=math.hypot(x-u-t*sx,z-v-t*sz)
@@ -693,7 +696,8 @@ def ramp_approach(path,tip,extension,half,footway=False):
 
 def underpass_approaches(path,spans):
     """Begin the descent on the connecting street before a short covered crossing."""
-    from collections import Counter
+    from collections import Counter,defaultdict
+    from itertools import chain as combine
     from pnw.regional_roads import nearby,available
     if not available(path):return []
     node=lambda p:tuple(round(v,1) for v in p)
@@ -701,10 +705,44 @@ def underpass_approaches(path,spans):
     ends=Counter(map(node,endpoints))
     exact={node(p):p for p in endpoints}
     approach_length=PASSAGE_DEPTH/PASSAGE_GRADE
+    # Regional tiles omit the bundled highway network and raised decks.
+    # Index only the vicinity of short tunnels, before the full lane index
+    # (which itself depends on these approaches) is available.
+    cells={cell for _,kind,_,points,_,_ in spans if kind=='tunnel'
+           and sum(map(math.dist,points,points[1:]))<=2*approach_length
+           for a,b in zip(points,points[1:]) for cell in crossing_cells(a,b)}
+    if not cells:return []
+    widest_bore=max(half for _,kind,half,_,_,_ in spans if kind=='tunnel')
+    reach=math.ceil(approach_length/32.)
+    vicinity={(i+u,j+v) for i,j in cells for u in range(-reach,reach+1) for v in range(-reach,reach+1)}
+    crossings=defaultdict(list)
+    approaches=defaultdict(set)
+    parallel=defaultdict(list)
+    def index(points,surface,width):
+        for a,b in zip(points,points[1:]):
+            if surface:
+                for p,q in ((a,b),(b,a)):
+                    if (math.floor(p[0]/32),math.floor(p[1]/32)) in vicinity:
+                        approaches[node(p)].add(node(q))
+            dx,dz=b[0]-a[0],b[1]-a[1]
+            if not dx and not dz:continue
+            edge=(*a,dx,dz,dx*dx+dz*dz,width)
+            for cell in crossing_cells(a,b):
+                if cell in cells:crossings[cell].append(edge)
+            if surface:
+                for cell in crossing_cells(a,b,width+widest_bore):
+                    if cell in vicinity:parallel[cell].append(edge)
+    for road,line in zip(freeway_data()['roads'],freeway_lines()):
+        tags=road[2]
+        if all(tags.get(tag,'no')=='no' for tag in ('bridge','tunnel')):index(line[2],True,line[3])
+    for _,kind,width,points,_,_ in spans:
+        if kind in ('motorway','motorway_link'):index(points,False,width)
     def surface_crosses(a,b):
         dx,dz=b[0]-a[0],b[1]-a[1]
         run=math.hypot(dx,dz)
-        for u,v,sx,sz,l2,_ in nearby((a[0]+b[0])/2,(a[1]+b[1])/2,run/2,path):
+        region=nearby((a[0]+b[0])/2,(a[1]+b[1])/2,run/2,path)
+        extra=(s for cell in crossing_cells(a,b) for s in crossings.get(cell,()))
+        for u,v,sx,sz,l2,_ in combine(region,extra):
             det=dx*sz-dz*sx
             if abs(det)<=.3*run*math.sqrt(l2):continue
             t=((u-a[0])*sz-(v-a[1])*sx)/det
@@ -725,7 +763,7 @@ def underpass_approaches(path,spans):
             length=0.
             while length<approach_length:
                 a=node(chain[-1])
-                options=set()
+                options=set(approaches.get(a,()))-seen
                 for x,z,dx,dz,_,_ in nearby(*a,.1,path):
                     u,v=node((x,z)),node((x+dx,z+dz))
                     if a==u and v not in seen:options.add(v)
@@ -741,7 +779,19 @@ def underpass_approaches(path,spans):
                 seen.add(b)
             if length>1.:
                 cuts.append((name,'cut',half,chain,[],[]))
-    return cuts
+    # Adjacent portals can feed a common freeway. Stop both retaining
+    # walls before the approaches share pavement, regardless of lane count.
+    widest=max((cut[2] for cut in cuts),default=0.)
+    for _,_,half,points,_,_ in cuts:
+        for a,b in zip(points,points[1:]):
+            dx,dz=b[0]-a[0],b[1]-a[1]
+            edge=(*a,dx,dz,dx*dx+dz*dz,half)
+            for cell in crossing_cells(a,b,half+widest):parallel[cell].append(edge)
+    separated=[]
+    for name,kind,half,points,_,_ in cuts:
+        extension=ramp_approach(path,points[0],points[1:],half,parallel_cuts=parallel)
+        if extension:separated.append((name,kind,half,[points[0],*extension],[],[]))
+    return separated
 
 
 def overpasses(include_region=True,source_path=None):
@@ -1386,6 +1436,7 @@ class BridgeRoads:
                               for bridge,(start,end) in terminals.items()}
         self.fork_shoulders={}
         self.fork_levels={}
+        self.fork_joints={}
         self.passage_ends={}
         self.lining_limits={}
         self.passage_widths={}
@@ -1397,8 +1448,8 @@ class BridgeRoads:
         self.lane_profiles={}
         for node,owners in self.joins.items():
             if len(owners)<2:continue
-            if len(owners)==3:
-                self.fit_fork_shoulders(node,owners)
+            if len(owners) in (2,3):
+                self.fit_fork(node,owners)
             ends=[]
             for owner in owners:
                 rows=self.regional_spans[owner]
@@ -1465,9 +1516,25 @@ class BridgeRoads:
         from threading import local
         self.profiles=local()
         layers=bridge_layers(database_path().resolve())
-        self.layers={k:way_layer(way[3],layers) for k,way in enumerate(overpasses())
+        ways=overpasses()
+        self.layers={k:way_layer(way[3],layers) for k,way in enumerate(ways)
                      if k in self.regional_spans and way[1] in ('motorway','motorway_link')}
-        self.over_roads={k:self.lower_spans(k) for k,layer in self.layers.items() if layer>1}
+        # Even a layer-one bridge has to clear the lining of a transverse
+        # tunnel. Restrict the extra crossing search to cells with a bore.
+        above_bores={other[0] for rows in self.regional_spans.values() if rows[0][1]=='tunnel'
+                     for span in rows for cell in crossing_cells(span[3],span[4])
+                     for other in self.cells.get(cell,()) if other[0] in self.layers}
+        self.over_roads={k:self.lower_spans(k) for k,layer in self.layers.items()
+                         if layer>1 or k in above_bores}
+        # Sidewalks are sometimes separate ways without the street's layer.
+        # Borrow only its crossing order, never its footprint or endpoints.
+        for k,way in enumerate(ways):
+            if way[1]!='footway' or k not in self.regional_spans:continue
+            level=way_layer(way[3],layers)
+            if level==1:level=self.sidewalk_layer(k,ways,layers)
+            if level>1:
+                self.layers[k]=level
+                self.over_roads[k]=self.lower_spans(k)
         self.deck=None
         self.last_height=None
         self.last_position=None
@@ -1583,20 +1650,27 @@ class BridgeRoads:
             shift+=offsets.get(side,0.)*((1.-f)*weight(a)+f*weight(b))
         return shift
 
-    def fit_fork_shoulders(self,node,owners):
-        # Three one-way bridge centerlines meet at one map node. Keep the
-        # outside pavement of the wide deck until the two branches separate.
+    def fit_fork(self,node,owners):
+        # Treat arms of a shared tunnel separately from elevated forks.
+        tunnel=all(self.regional_spans[owner][0][1]=='tunnel' for owner in owners)
         arms=[]
         heights=[]
         for owner in owners:
             rows=self.regional_spans[owner]
             first=rows[0][3]==node
             span=rows[0] if first else rows[-1]
-            if span[1] not in ('motorway','motorway_link'):return
+            if not tunnel and span[1] not in ('motorway','motorway_link'):return
             heights.append(span[6] if first else span[6]+span[5]*span[7])
             other=span[4] if first else span[3]
             arms.append((span[2],owner,first,(other[0]-node[0])/span[5],(other[1]-node[1])/span[5]))
         if max(heights)-min(heights)>=.85:return
+        # A surface approach is absent from the bridge index. Two arms
+        # leaving the same node in the same direction still share pavement.
+        if len(arms)==2:
+            left,right=arms
+            if left[3]*right[3]+left[4]*right[4]>.90:
+                self.fit_fork_levels(left,right)
+            return
         # Find the common approach by direction. All three ways may have
         # the same lane count, or the branches may start tangent to each other.
         for i,main in enumerate(arms):
@@ -1605,7 +1679,7 @@ class BridgeRoads:
                     all(main[3]*arm[3]+main[4]*arm[4]<-.90 for arm in (left,right))):break
         else:return
         self.fit_fork_levels(left,right)
-        if main[0]<=max(left[0],right[0]):return
+        if tunnel or main[0]<=max(left[0],right[0]):return
         # At an option lane the two outgoing widths count one lane twice.
         excess=left[0]+right[0]-main[0]
         lanes=[max(1,round((arm[0]-.55)/1.8)) for arm in (main,left,right)]
@@ -1628,9 +1702,8 @@ class BridgeRoads:
                     if span not in self.cells.setdefault(cell,[]):self.cells[cell].append(span)
 
     def fit_fork_levels(self,left,right):
-        # The two arms share pavement until their inside edges separate. Fit
-        # both to the higher deck through that overlap so a climbing ramp's
-        # parapet cannot cross a lane on the descending arm.
+        # Pair stations by distance from the fork, even when one way is
+        # reversed or the two arms have different mesh subdivisions.
         for arm,peer in ((left,right),(right,left)):
             levels=self.fork_levels.setdefault(arm[1],{})
             rows=self.regional_spans[arm[1]]
@@ -1651,12 +1724,26 @@ class BridgeRoads:
                 if not peer[2]:t=1.-t
                 a,b=span[3:5]
                 gap=math.hypot(point[0]-a[0]-t*(b[0]-a[0]),point[1]-a[1]-t*(b[1]-a[1]))
+                # A map way may end inside the fork while the physical
+                # deck continues. The terrain there is *under* the road.
+                # Anchor both sides of that joint to the overlapping arm.
+                if (gap<shared_width and span[1]!='tunnel' and len(self.joins.get(point,()))==2
+                        and arm[1] in self.joins[point] and point not in self.entries[arm[1]]
+                        and all(self.regional_spans[k][0][1] in ('motorway','motorway_link')
+                                for k in self.joins[point])):
+                    self.fork_joints[point]=span,t
+                    # A wheel can still be supported by the other arm
+                    # as the route advances to the next through way.
+                    # Keep the ordinary footprint and height tests.
+                    for k in self.joins[point]:
+                        self.connected_decks[k].add(peer[1])
+                        self.connected_decks[peer[1]].add(k)
                 # Fade once the two pavement footprints separate. Keep the
                 # independently connected far endpoints at their surveyed grade.
                 blend=min(1.,2.-gap/shared_width,
                           (min(self.lengths[arm[1]],self.lengths[peer[1]])-station)/shared_width)
                 if blend<=0.:break
-                levels.setdefault(point,[]).append((span,t,blend))
+                levels.setdefault(point,[]).append((span,t,blend,peer[2],station))
 
     def is_tunnel(self,deck):
         spans=self.regional_spans.get(deck)
@@ -1705,9 +1792,55 @@ class BridgeRoads:
             point=(x,z)
             return levels[point] if point in levels else self.height(x,z)
         self.passage_reference={node:reference(*node) for node in self.grade_anchors}
-        self.fixed_passages={(span[0],span[3]):self.fitted_span(span,reference)
-                             for spans in self.regional_spans.values() if spans[0][1] in ('cut','tunnel')
-                             for span in spans}
+        profiles={}
+        for owner,rows in self.regional_spans.items():
+            if rows[0][1] not in ('cut','tunnel'):continue
+            fitted=[self.fitted_span(row,reference) for row in rows]
+            if rows[0][1]=='tunnel':
+                # Endpoint corrections alone can lift the bore through the
+                # terrain or a building. Leave cover for the roof and ease
+                # back to the independent grade beyond a shared lining.
+                # Do this before publishing any arm so fitting is order independent.
+                stations=[self.anchors[owner,row[3]][-1] for row in rows]+[self.lengths[owner]]
+                last=fitted[-1]
+                heights=[row[6] for row in fitted]+[last[6]+last[5]*last[7]]
+                # A short bore can cross a hillside steeper than the grade
+                # limit. A reachable portal is a hard constraint, not an
+                # interior station that can be lowered to meet that limit.
+                for index,node in ((0,rows[0][3]),(-1,rows[-1][4])):
+                    if node in self.entries[owner] and node in self.passage_mouths:
+                        heights[index]=reference(*node)
+                cover=self.tunnel_roofs.get(owner,DEFAULT_TUNNEL_ROOF)+1.
+                for i in range(1,len(rows)):
+                    height=levels.get(rows[i][3])
+                    if height is not None:heights[i]=min(heights[i],height-cover)
+                y=passage_profile(stations,heights)
+                fitted=[(*row[:6],y[i],(y[i+1]-y[i])/row[5]) for i,row in enumerate(fitted)]
+            for row in fitted:profiles[owner,row[3]]=row
+        self.fixed_passages=profiles
+
+    def sidewalk_layer(self,owner,ways,layers):
+        """Require the same elevated street edge along the length of a walk."""
+        rows=self.regional_spans[owner]
+        if len(rows)<3 or not layers:return 1
+        matches=None
+        for i in (len(rows)//4,len(rows)//2,3*len(rows)//4):
+            _,_,half,a,b,length,_,_=rows[i]
+            x,z=(a[0]+b[0])/2,(a[1]+b[1])/2
+            close=set()
+            for cell in crossing_cells((x,z),(x,z),half+1.):
+                for k,kind,w,u,v,run,_,_ in self.cells.get(cell,()):
+                    if kind in ('footway','cut','tunnel') or k>=len(ways):continue
+                    dx,dz=(v[0]-u[0])/run,(v[1]-u[1])/run
+                    if abs((b[0]-a[0])*dx+(b[1]-a[1])*dz)<.98*length:continue
+                    if not 0<=(x-u[0])*dx+(z-u[1])*dz<=run:continue
+                    side=(x-u[0])*dz-(z-u[1])*dx
+                    if w-1.<=abs(side)<=w+half+1.:close.add((k,side>0))
+            matches=close if matches is None else matches & close
+            if not matches:return 1
+        if len(matches)!=1:return 1
+        road,_=matches.pop()
+        return way_layer(ways[road][3],layers)
 
     def lower_spans(self,owner):
         """Locate transverse deck crossings, ordered strictly by mapped layer."""
@@ -1718,7 +1851,8 @@ class BridgeRoads:
             for cell in crossing_cells(a,b):
                 for lower in self.cells.get(cell,()):
                     k,_,half,p,q,length,_,_=lower
-                    if self.layers.get(k,math.inf)>=self.layers[owner] or k in self.connected_decks[owner]:continue
+                    if k in self.connected_decks[owner] or lower[1]=='footway':continue
+                    if lower[1]!='tunnel' and self.layers.get(k,math.inf)>=self.layers[owner]:continue
                     u,v=(q[0]-p[0])/length,(q[1]-p[1])/length
                     det=dx*v-dz*u
                     if abs(det)<.3:continue
@@ -1751,7 +1885,12 @@ class BridgeRoads:
         for i,sites in self.over_roads.get(owner,{}).items():
             for lower,at in sites:
                 h,grade=self.fitted_span(lower,ground)[-2:]
-                floors[i]=max(floors.get(i,-math.inf),h+grade*at+5.8)
+                clearance=5.8
+                if lower[1]=='tunnel':
+                    clearance=self.tunnel_roofs.get(lower[0],DEFAULT_TUNNEL_ROOF)+1.
+                    # Include the uphill edge of the overlying pavement.
+                    clearance+=abs(grade)*rows[i][2]
+                floors[i]=max(floors.get(i,-math.inf),h+grade*at+clearance)
         # The ground can climb immediately past a descending deck. Ease
         # into its tangent over the last few spans before applying clearance.
         if stations[-1]>=80.:
@@ -1774,8 +1913,8 @@ class BridgeRoads:
 
     def fitted_span(self,span,ground):
         owner=span[0]
-        if (span[1] not in ('motorway','motorway_link') or (owner,span[3]) in self.shared
-                or (len(self.regional_spans[owner])<3 and not self.over_roads.get(owner))):
+        highway=span[1] in ('motorway','motorway_link') and len(self.regional_spans[owner])>=3
+        if (owner,span[3]) in self.shared or not (highway or self.over_roads.get(owner)):
             return self.joined_span(span,ground)
         # Rendering workers and collision queries may use different survey
         # generations at the same time. Cache only the current one per thread.
@@ -1791,15 +1930,26 @@ class BridgeRoads:
     def joined_span(self,span,ground):
         fitted=self.unjoined_span(span,ground)
         peers=self.fork_levels.get(span[0])
-        if not peers:return fitted
+        if not peers or (span[0],span[3]) in self.fixed_passages:return fitted
         _,_,_,a,b,run,h,grade=fitted
         levels=[h,h+run*grade]
         for i,point in enumerate((a,b)):
             original=levels[i]
-            for peer,t,blend in peers.get(point,()):
+            for peer,t,blend,first,station in peers.get(point,()):
                 other=self.unjoined_span(peer,ground)
                 top=other[6]+t*other[5]*other[7]
-                levels[i]=max(levels[i],original+(top-original)*blend)
+                # Start with the higher bridge deck or the lower tunnel
+                # floor. Respect the other arm's grade budget as well as
+                # our own, or smoothing pulls the two profiles apart again.
+                far=self.regional_spans[peer[0]][-1 if first else 0]
+                *_,length,base,slope=self.unjoined_span(far,ground)
+                landing=base+length*slope if first else base
+                rise=.085*(self.lengths[peer[0]]-station)
+                if span[1]=='tunnel':
+                    shared=max(min(original,top),landing-rise)
+                else:
+                    shared=min(max(original,top),landing+rise)
+                levels[i]+=blend*(shared-levels[i])
         if levels[0]==h and levels[1]==h+run*grade:return fitted
         return (*fitted[:6],levels[0],(levels[1]-levels[0])/run)
 
@@ -1817,6 +1967,28 @@ class BridgeRoads:
         return (*span[:2],span[2] if path else deck.width,*span[3:6],a+(.15 if path else 0.),(b-a)/span[5])
 
     def unjoined_span(self,span,ground):
+        row=self.surveyed_span(span,ground)
+        if span[1] not in ('motorway','motorway_link'):return row
+        start,end,_,_,fraction,step,_,_=self.anchors[span[0],span[3]]
+        if start not in self.fork_joints and end not in self.fork_joints:return row
+        # Carry the joint into both approaches. Adjusting only the last
+        # vertex leaves a dip just before the way boundary.
+        rows=self.regional_spans[span[0]]
+        first=self.surveyed_span(rows[0],ground)
+        last=self.surveyed_span(rows[-1],ground)
+        levels=[first[6],last[6]+last[5]*last[7]]
+        for i,node in enumerate((start,end)):
+            if node in self.fork_joints:
+                peer,t=self.fork_joints[node]
+                other=self.surveyed_span(peer,ground)
+                levels[i]=max(levels[i],other[6]+t*other[5]*other[7])
+        delta=levels[1]-levels[0]
+        length,y,g=row[5:]
+        a=max(y,levels[0]+fraction*delta)
+        b=max(y+length*g,levels[0]+(fraction+step)*delta)
+        return (*row[:6],a,(b-a)/length)
+
+    def surveyed_span(self,span,ground):
         if ground is self.height and span[1] not in ('tunnel','cut'):return span
         bridge,kind,width,a,b,length,y,grade=span
         shared=self.shared.get((bridge,a))
@@ -2481,13 +2653,26 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 if any(roads.regional_spans[k][0][1]=='tunnel' for k in adjacent):continue
                 def rim(lateral,rise):
                     return section_point(end,lateral,rise)
-                outer=half+.42
-                for lo,hi,low,high in ((-outer,-half,-.65,roof),(half,outer,-.65,roof),
-                                       (-outer,outer,roof,roof+.45)):
+                # Parallel portals can be staggered. The decorative jamb
+                # must not project into the adjacent bore's exit lane.
+                def jamb(side):
+                    u,y,v=rim(side*(half+.42),0.)
+                    for k,other,w,p,q,run,h,g in neighbors((math.floor(u/32),math.floor(v/32))) or ():
+                        if k==bridge or other!='tunnel':continue
+                        tx,tz=(q[0]-p[0])/run,(q[1]-p[1])/run
+                        if abs(dx*tx+dz*tz)<.95:continue
+                        d=max(0.,min(run,(u-p[0])*tx+(v-p[1])*tz))
+                        if abs(y-h-g*d)<.85 and math.hypot(u-p[0]-tx*d,v-p[1]-tz*d)<w:
+                            return side*half
+                    return side*(half+.42)
+                left,right=jamb(-1),jamb(1)
+                for lo,hi,low,high in ((left,-half,-.65,roof),(half,right,-.65,roof),
+                                       (left,right,roof,roof+.45)):
+                    if lo==hi:continue
                     quad([rim(lo,low),rim(hi,low),rim(hi,high),rim(lo,high)],(.53,.54,.52),0.)
                 # Give the lintel a top surface where it emerges from a bank.
                 back=1. if not end else -1.
-                a,b=rim(-outer,roof+.45),rim(outer,roof+.45)
+                a,b=rim(left,roof+.45),rim(right,roof+.45)
                 quad([a,b,(b[0]+back*dx,b[1],b[2]+back*dz),
                           (a[0]+back*dx,a[1],a[2]+back*dz)],(.54,.55,.53),0.)
                 # Lap the threshold under the approach. A vertical skirt here
@@ -2621,7 +2806,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
             # when neither the middle nor the ends of a span touch its lane.
             start=section_point(0,edge,0)
             end=section_point(1,edge,0)
-            if inferred:
+            if kind=='cut':
                 barrier=((edge,0.,edge,roof,(.36,.37,.36)),)
             elif passage:
                 curb=edge-side*.30
@@ -2713,7 +2898,7 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                 if state=='edge':
                     faces=barrier if not coarse or passage else ((edge,0.,edge,-.8,(.48,.48,.45)),)
                     for u,h,v,k,color in faces:
-                        if inferred and k==roof:
+                        if kind=='cut' and k==roof:
                             # A low plinth and a darker coping follow the bank
                             # independently. Collapse both into the verge at grade.
                             def lining(at):

@@ -86,9 +86,13 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate
     bridges=BridgeRoads(ground)
     from pnw.stream_ground import passage_anchor_samples
     bed=getattr(field,'road_surface',None)
-    nodes=tuple(sorted(p for p in bridges.grade_anchors if bed is None or not bed.contains(*p)))
+    nodes={p for p in bridges.grade_anchors if bed is None or not bed.contains(*p)}
+    # Include cover inside long bores in the same offline survey query.
+    for spans in bridges.regional_spans.values():
+        if spans[0][1]=='tunnel':
+            nodes.update(row[3] for row in spans[1:] if row[3] not in bridges.grade_anchors)
     dem=os.environ.get('TERRAIN_FINE_DEM') or os.environ.get('TERRAIN_MEDIUM_DEM')
-    bridges.fix_passage_profiles(passage_anchor_samples(dem,nodes))
+    bridges.fix_passage_profiles(passage_anchor_samples(dem,tuple(sorted(nodes))))
     if street:
         from pnw.regional_scenery import Neighborhood
         survey=horizon.departure_surface(field) if horizon else Elevation(field)
@@ -4277,10 +4281,14 @@ class RainierView:
                 from pnw.seattle_places import BridgeRoads
                 self.traffic_bridges=BridgeRoads(lambda u,v:surface(field,u,v),self.terrain_height)
             end_distance=occupied_roads.end_distance(viewer_deck,x,z) if in_tunnel else 0.
-            enclosed=end_distance>=BORE_PORTAL_RANGE
+            # A short bore already fits in the street mesh. Replacing that
+            # mesh and invalidating its survey just to restore both before
+            # the next tile boundary causes two expensive scene changes.
+            long_bore=in_tunnel and occupied_roads.lengths[viewer_deck]>=2*BORE_PORTAL_RANGE+512
+            enclosed=long_bore and end_distance>=BORE_PORTAL_RANGE
             terrain=self.elevation if enclosed or town_walk.local_visit(self.outing) else self.prepare_flight_elevation(x,z,eye+origin.y,ctx)
             interior=None
-            if end_distance>=BORE_PORTAL_RANGE/2 and occupied_roads.lengths[viewer_deck]>2*BORE_PORTAL_RANGE:
+            if long_bore and end_distance>=BORE_PORTAL_RANGE/2:
                 interior=self.neighborhood.tunnel_interior(x,z,viewer_deck,self.elevation,self.traffic_bridges,enclosed)
             prepared_walls=None
             mover=self.road or (self.glider if airborne else None)

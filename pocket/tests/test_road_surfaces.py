@@ -72,6 +72,34 @@ class RoadSurfaceTests(unittest.TestCase):
             cuts=underpass_approaches(None,spans)
             self.assertEqual([cut[3] for cut in cuts],[[(0.,0.),(-20.,0.)],[(40.,0.),(70.,0.)]])
 
+    def test_short_bore_can_descend_along_bundled_lanes_before_a_bridge(self):
+        from pnw.seattle_places import underpass_approaches
+        spans=[('', 'tunnel',3.,[(0.,0.),(40.,0.)],[],[]),
+               ('', 'motorway',6.,[(20.,-30.),(20.,30.)],[],[])]
+        lines=[('', 'motorway_link',[(0.,0.),(-40.,0.)],3.,()),
+               ('', 'motorway_link',[(40.,0.),(80.,0.)],3.,())]
+        data={'roads':[(1,'motorway_link',{}),(2,'motorway_link',{'bridge':'yes'})]}
+        with (patch('pnw.regional_roads.available',return_value=True),
+              patch('pnw.regional_roads.nearby',return_value=[]),
+              patch('pnw.seattle_places.freeway_data',return_value=data),
+              patch('pnw.seattle_places.freeway_lines',return_value=lines)):
+            cuts=underpass_approaches(None,spans)
+        self.assertEqual([cut[3] for cut in cuts],[[(0.,0.),(-40.,0.)]])
+
+    def test_generated_retaining_walls_stop_before_a_parallel_lane_merges(self):
+        from pnw.seattle_places import underpass_approaches
+        spans=[('', 'tunnel',w,[(0.,z),(40.,z)],[],[]) for z,w in ((0.,7.),(14.,3.))]
+        spans.append(('', 'motorway',6.,[(20.,-30.),(20.,30.)],[],[]))
+        lines=[('', 'motorway_link',[(40.,z),(60.,z),(100.,v)],w,())
+               for z,v,w in ((0.,0.,7.),(14.,6.,3.))]
+        data={'roads':[(i,'motorway_link',{}) for i in range(2)]}
+        with (patch('pnw.regional_roads.available',return_value=True),
+              patch('pnw.regional_roads.nearby',return_value=[]),
+              patch('pnw.seattle_places.freeway_data',return_value=data),
+              patch('pnw.seattle_places.freeway_lines',return_value=lines)):
+            cuts=underpass_approaches(None,spans)
+        self.assertEqual([cut[3][-1] for cut in cuts],[(60.,0.),(60.,14.)])
+
     def test_woodland_crowns_clear_the_road_and_reachable_bridge_decks(self):
         from pnw.carriageways import canopy_over_road,rectangle
         ground=lambda x,z:0.
@@ -83,6 +111,10 @@ class RoadSurfaceTests(unittest.TestCase):
         with patch('pnw.carriageways.footprints',return_value=[]):
             self.assertTrue(canopy_over_road(6.,15.,3.,12.,None,ground,bridge))
             self.assertFalse(canopy_over_road(6.,15.,3.,7.,None,ground,bridge))
+            bridge.cells[0,0]=[(1,'tunnel',*span[2:])]
+            bridge.tunnel_roofs={1:4.5}
+            self.assertTrue(canopy_over_road(3.,15.,2.,8.,None,lambda *_:11.,bridge))
+            self.assertFalse(canopy_over_road(3.,15.,2.,8.,None,lambda *_:16.,bridge))
 
     def test_mapped_tree_crowns_clear_road_in_near_and_far_meshes(self):
         import json,sqlite3,tempfile,zlib
@@ -656,6 +688,36 @@ class RoadSurfaceTests(unittest.TestCase):
                     self.assertFalse(any(vehicle_wall_contacts(18,x,z,8.75,0.,1.,[walls])))
                 self.assertEqual(roads.deck,5+side)
 
+    def test_surface_split_keeps_a_climbing_ramps_rail_out_of_the_descending_lane(self):
+        from array import array
+        from pnw.regional_scenery import bridge_faces,mesh_writer
+        from pnw.vehicle_impact import vehicle_wall_contacts
+        ground=lambda *_:0.
+        for reverse in (False,True):
+            # Only the outgoing arms are elevated. A new survey puts their
+            # far landings on opposite sides of a hill.
+            rows=[]
+            for owner,half,side in ((1,2.7,1),(2,6.,0)):
+                path=[(side*min(.4*z,7.+.05*z),float(z)) for z in range(0,81,10)]
+                if reverse:path.reverse()
+                def level(z):return 10.+min(4.,.2*z,.2*(80.-z))
+                for a,b in zip(path,path[1:]):
+                    run=math.dist(a,b)
+                    rows.append((owner,'motorway_link',half,a,b,run,level(a[1]),(level(b[1])-level(a[1]))/run))
+            with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+                roads=BridgeRoads(ground)
+            survey=lambda x,z:(9.*x/11.-5.)*z/80.
+            mesh=array('f')
+            bridge_faces(roads,rows,survey,mesh_writer(mesh))
+            walls=StreetObstacles(mesh,len(mesh)//7)
+            for z in range(3,26):
+                y=roads.lane_height(1.5,z,0.,0.,2,survey=survey)
+                self.assertFalse(any(vehicle_wall_contacts(10,1.5,z,y+.75,0.,1.,[walls])),(reverse,z))
+            for owner,x in ((1,11.),(2,0.)):
+                self.assertAlmostEqual(roads.lane_height(x,80.,0.,0.,owner,survey=survey),10.+survey(x,80.))
+                for row in roads.regional_spans[owner]:
+                    self.assertLessEqual(abs(roads.fitted_span(row,survey)[7]),.085001)
+
     def test_diverging_bridge_grades_share_pavement_until_the_split(self):
         from array import array
         from pnw.regional_scenery import bridge_faces,mesh_writer
@@ -690,6 +752,35 @@ class RoadSurfaceTests(unittest.TestCase):
                 expected=12.+end*(.05 if deck==2 else -.045)+survey(side*end,end)
                 self.assertAlmostEqual(roads.lane_height(side*end,end,yaw,0.,deck,survey=survey),expected)
 
+    def test_staggered_portal_trim_stays_out_of_adjacent_lanes(self):
+        from array import array
+        from pnw.regional_scenery import bridge_faces,mesh_writer
+        ground=lambda *_:0.
+        bore=(0,'tunnel',3.,(0.,0.),(0.,40.),40.,0.,0.)
+        for height,blocked in ((0.,False),(8.,True)):
+            peer=(1,'tunnel',5.,(7.,0.),(7.,38.),38.,height,0.)
+            with patch('pnw.seattle_places.bridge_spans',return_value=[bore,peer]):
+                roads=BridgeRoads(ground)
+            mesh=array('f')
+            bridge_faces(roads,[bore],ground,mesh_writer(mesh))
+            walls=StreetObstacles(mesh,len(mesh)//7)
+            self.assertEqual(walls.contact(3.33,40.05,1.,.12) is not None,blocked)
+            self.assertIsNotNone(walls.contact(-3.33,40.05,1.,.12))
+
+    def test_open_cut_retaining_wall_ends_at_the_bank_height(self):
+        from array import array
+        from pnw.regional_scenery import bridge_faces,mesh_writer
+        ground=lambda x,z:z/10.
+        rows=[(0,'cut',4.,(0.,0.),(0.,40.),40.,0.,0.)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(ground)
+        mesh=array('f')
+        bridge_faces(roads,rows,ground,mesh_writer(mesh))
+        walls=StreetObstacles(mesh,len(mesh)//7)
+        self.assertIsNone(walls.contact(3.9,2.,1.,.3))
+        self.assertIsNotNone(walls.contact(3.9,30.,1.,.3))
+        self.assertIsNone(walls.contact(3.9,30.,4.,.3))
+
     def test_low_tunnel_lining_stays_below_crossing_and_blocks_cars_inside(self):
         from array import array
         from pnw.regional_scenery import bridge_faces, mesh_writer
@@ -707,6 +798,115 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertTrue(any(vehicle_wall_contacts(18,-3.8,20.,-3.25,0.,1.,[walls])))
         for x in range(-10,11):
             self.assertFalse(any(vehicle_wall_contacts(18,x,20.,.75,1.,0.,[walls])))
+
+    def test_first_layer_highway_clears_a_sloping_tunnel_and_keeps_its_landings(self):
+        ground=lambda *_:0.
+        highway=[(x,0.) for x in range(-100,101,10)]
+        bore=[(0.,-50.),(0.,50.)]
+        ways=[('', 'motorway',7.,highway,[],[]),('', 'tunnel',4.,bore,[],[])]
+        rows=[(0,'motorway',7.,a,b,10.,0.,0.) for a,b in zip(highway,highway[1:])]
+        rows.append((1,'tunnel',4.,*bore,100.,-5.,.04))
+        with patch('pnw.seattle_places.overpasses',return_value=ways), \
+                patch('pnw.seattle_places.bridge_spans',return_value=rows), \
+                patch('pnw.seattle_places.tunnel_ceilings',return_value={1:5.2}):
+            roads=BridgeRoads(ground)
+        for x in (-100.,-4.,0.,4.,100.):
+            top=roads.lane_height(x,0.,math.pi/2,0.,0,survey=ground)
+            if abs(x)==100.:self.assertAlmostEqual(top,0.)
+            else:self.assertGreaterEqual(top,-3.+7.*.04+5.2+.99)
+
+    def test_only_an_adjacent_walk_inherits_the_overpass_clearance(self):
+        ways=[]
+        spans=[]
+        for k,(kind,half,z) in enumerate((('motorway',8.,None),('tertiary',4.,0.),
+                                          ('footway',1.5,5.),('footway',1.5,-18.))):
+            points=[(0.,x) if z is None else (x,z) for x in range(-100,101,10)]
+            if k==2:points.reverse()
+            ways.append(('',kind,half,points,[],[]))
+            spans.extend((k,kind,half,a,b,10.,6.,0.) for a,b in zip(points,points[1:]))
+        with patch('pnw.seattle_places.overpasses',return_value=ways), \
+             patch('pnw.seattle_places.bridge_spans',return_value=spans), \
+             patch('pnw.seattle_places.bridge_layers',return_value={(-100,0,100,0):2}):
+            roads=BridgeRoads(lambda *_:0.)
+        for surface in (lambda *_:0.,lambda x,z:abs(z)/80.):
+            freeway=roads.fitted_span(spans[10],surface)[6]
+            for row in roads.regional_spans[2]:
+                if abs(row[3][0])<=8:
+                    self.assertGreaterEqual(roads.fitted_span(row,surface)[6],freeway+5.8)
+            self.assertNotIn(3,roads.over_roads)
+
+    def test_short_tunnel_exit_stays_connected_when_surveys_disagree(self):
+        rows=[(0,'tunnel',4.,(x,0.),(x+8,0.),8.,0.,0.) for x in range(0,48,8)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(lambda *_:0.)
+        roads.fix_passage_profiles({(0.,0.):0.,(48.,0.):10.})
+        for y in (10.,6.):
+            roads.live_height=lambda x,z:y*x/48.
+            last=roads.fitted_span(rows[-1],roads.live_height)
+            self.assertAlmostEqual(last[6]+last[5]*last[7],y)
+            roads.deck,roads.last_height,roads.last_position=0,y,(47.99,0.)
+            self.assertTrue(roads.move_supported(48.1,0.,y,1.))
+            self.assertIsNone(roads.deck)
+
+    def test_split_through_way_keeps_the_shared_fork_elevation_at_its_internal_joint(self):
+        rows=[]
+        for k,half,start,end,side in ((0,7.,0,100,0.),(1,7.,100,140,0.),(2,2.4,0,140,.06)):
+            for x in range(start,end,10):
+                a,b=(x,x*side),(x+10,(x+10)*side)
+                rows.append((k,'motorway_link' if k==2 else 'motorway',half,a,b,math.dist(a,b),10.,0.))
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(lambda *_:0.)
+        survey=lambda x,z:-6. if (x,z)==(100.,0.) else 0.
+        roads.live_height=survey
+        roads.deck,roads.last_height,roads.last_position=2,10.,(103.,5.)
+        self.assertTrue(roads.move_supported(104.,5.,0.,1.,preferred=1))
+        self.assertEqual(roads.deck,1)
+        self.assertIsNone(roads.reachable_deck(104.,15.,0.,preferred=2))
+        for k in (0,1,2):
+            for row in roads.regional_spans[k]:
+                *_,run,h,g=roads.fitted_span(row,survey)
+                self.assertAlmostEqual(h,10.)
+                self.assertAlmostEqual(h+g*run,10.)
+
+    def test_surveyed_tunnel_cover_limits_the_entire_lining(self):
+        rows=[(0,'tunnel',4.,(x,0.),(x+8,0.),8.,10.,0.) for x in range(0,400,8)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(lambda *_:0.)
+        roads.tunnel_roofs={0:5.}
+        roads.fix_passage_profiles({(200.,0.):12.})
+        fitted=[roads.fitted_span(row,lambda *_:0.) for row in rows]
+        self.assertLessEqual(fitted[25][6],6.)
+        self.assertAlmostEqual(fitted[0][6],10.)
+        self.assertAlmostEqual(fitted[-1][6]+8*fitted[-1][7],10.)
+        self.assertLessEqual(max(abs(row[7]) for row in fitted),.085001)
+
+    def test_shared_tunnel_lining_opens_until_the_two_bores_separate(self):
+        from array import array
+        from pnw.regional_scenery import bridge_faces,mesh_writer
+        ground=lambda *_:0.
+        rows=[(0,'tunnel',8.,(0.,-50.),(0.,0.),50.,0.,0.)]
+        for owner,side,grade in ((1,0.,.055),(2,.1,-.015)):
+            for z in range(0,240,8):
+                a,b=(side*z,z),(side*(z+8),z+8)
+                length=math.dist(a,b)
+                rows.append((owner,'tunnel',4.75,a,b,length,grade*z,grade*8/length))
+        with patch('pnw.seattle_places.bridge_spans',return_value=rows):
+            roads=BridgeRoads(ground)
+        roads.fix_passage_profiles({})
+        mesh=array('f')
+        bridge_faces(roads,rows,ground,mesh_writer(mesh))
+        walls=StreetObstacles(mesh,len(mesh)//7)
+        for z in range(20,76):
+            y=roads.lane_height(0.,z,0.,0.,1,survey=ground)
+            other=roads.lane_height(.1*z,z,math.atan(.1),0.,2,survey=ground)
+            self.assertAlmostEqual(y,other,delta=.06)
+            self.assertIsNone(walls.contact(0.,z,y+.75,.95))
+        for row in roads.regional_spans[1]:
+            self.assertLessEqual(abs(roads.fitted_span(row,ground)[7]),.085001)
+        # The outer lining and the divider beyond the split remain solid.
+        for x,z in ((-4.6,48.),(4.6,208.)):
+            y=roads.lane_height(0.,z,0.,0.,1,survey=ground)
+            self.assertIsNotNone(walls.contact(x,z,y+.75,.95))
 
     def test_streaming_keeps_a_connected_tunnel_fork_level(self):
         fork=(0.,0.)

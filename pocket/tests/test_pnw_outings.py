@@ -669,6 +669,38 @@ class OutingTests(unittest.TestCase):
         self.assertEqual(walk(),(None,None))
         self.assertIsNone(area.pending)
 
+    def test_drive_keeps_late_road_and_wall_snapshot_until_exact_cell_arrives(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock,patch
+        from pnw.regional_scenery import Neighborhood
+        with patch('pnw.regional_scenery.sqlite3.connect'):
+            area=Neighborhood()
+        area.cell=(0,0,False)
+        area.loaded_key=(area.cell,())
+        area.loader=Mock()
+        area.loader.submit.side_effect=lambda *args:Future()
+        ground=Mock()
+        ground.cell_detail.return_value=(),()
+        def drive(x):return area.drive(x,256,math.pi/2,350,ground,None,None)
+        drive(480)
+        late=area.pending
+        self.assertEqual(area.pending_cell,(1,0,False))
+        self.assertEqual(drive(1060),(None,None))
+        self.assertIs(late,area.pending)
+        self.assertFalse(area.obsolete.is_set())
+        late.set_result(('road','walls',{'cell':area.pending_cell}))
+        self.assertEqual(drive(1110),('road','walls'))
+        self.assertEqual(area.loaded_key,((1,0,False),()))
+        self.assertEqual(area.pending_cell,(2,0,False))
+        area.pending.set_result(('exact','new walls',{'cell':area.pending_cell}))
+        self.assertEqual(drive(1220),('exact','new walls'))
+        # A stale survey is never accepted, even if the next mesh is closer.
+        area.pending.set_result(('obsolete','old walls',{'cell':area.pending_cell}))
+        ground.cell_detail.return_value=(),('new survey',)
+        self.assertEqual(drive(2050),(None,None))
+        self.assertEqual(area.cell,(2,0,False))
+        self.assertEqual(area.pending_key,((4,0,False),('new survey',)))
+
     def test_drive_jump_replaces_obsolete_prefetch_off_thread(self):
         from concurrent.futures import Future
         from unittest.mock import Mock,patch

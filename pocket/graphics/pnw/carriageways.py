@@ -80,12 +80,18 @@ def canopy_over_road(x,z,radius,height,path,ground,bridges):
         for cell in cells(square):
             for span in bridges.cells.get(cell,()):
                 deck,kind,half,a,b,run,_,_=span
-                if kind=='tunnel':continue
                 dx,dz=(b[0]-a[0])/run,(b[1]-a[1])/run
                 along=(x-a[0])*dx+(z-a[1])*dz
                 if not -radius<=along<=run+radius or abs((x-a[0])*dz-(z-a[1])*dx)>half+radius:continue
                 y,slope=bridges.fitted_span(span,ground)[-2:]
-                if y+slope*max(0.,min(run,along))<=ground(x,z)+height:return True
+                road=y+slope*max(0.,min(run,along))
+                base=ground(x,z)
+                if kind=='tunnel':
+                    # Leave the hillside above a buried bore forested. At
+                    # shallow portals a surface trunk can pierce the lining.
+                    from pnw.seattle_places import DEFAULT_TUNNEL_ROOF
+                    if base>road+bridges.tunnel_roofs.get(deck,DEFAULT_TUNNEL_ROOF)+.45:continue
+                if road<=base+height:return True
     return False
 
 

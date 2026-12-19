@@ -1084,7 +1084,19 @@ class Neighborhood:
             mesh=self.update(x,z,ground,field=field,bridges=bridges)
             self.render_tiles=mesh.split_buildings(None,lights_only=True)
             result=mesh,None
-        if self.pending and not airborne and self.pending_cell!=here and self.cell!=here:
+        # The inner three by three cells contain the detailed roads and
+        # collision mesh. A fast driver can cross the requested cell before
+        # its worker finishes. Keep that work if it still covers the car
+        # and improves on the resident mesh. Otherwise a succession of
+        # cancellations can also pin the previous elevation survey.
+        def street_overlap():
+            if airborne or self.pending_cell[2] or self.cell==here:return False
+            def distance(cell):
+                return max(abs(x-(cell[0]+.5)*512),abs(z-(cell[1]+.5)*512))
+            gap=distance(self.pending_cell)
+            return gap<768. and (not self.cell or gap<distance(self.cell))
+        overlap=self.pending and self.pending_cell!=here and street_overlap()
+        if self.pending and not airborne and self.pending_cell!=here and self.cell!=here and not overlap:
             self.obsolete.set()
             if self.pending.cancel():self.pending=None
         if self.pending and self.pending_key!=mesh_key(self.pending_cell):
@@ -1109,7 +1121,7 @@ class Neighborhood:
                 if len(self.air_snapshots)>self.air_cache_limit:
                     self.air_snapshots.popitem(last=False)
             elif snapshot is not None and not self.pending_cell[2] and self.pending_key==mesh_key(self.pending_cell):
-                if self.pending_cell==here:
+                if self.pending_cell==here or overlap:
                     mesh,walls,state=snapshot
                     self.__dict__.update(state)
                     self.loaded_key=self.pending_key
@@ -2094,6 +2106,9 @@ class Neighborhood:
         remaining=10 if airborne else 68
         for _,p,surveyed in sorted(close):
             if not surveyed and blocked(p.x,p.z,.35):continue
+            # Even mapped surface lights can project into a tunnel mouth
+            # or open cut where the terrain survey lacks vertical clearance.
+            if bridges and bridges.on_passage_roadway(p.x,ground(p.x,p.z),p.z,ground):continue
             solar=p.tone==1.
             light=lamp(p.x,p.z,'post_top' if not (p.dx or p.dz) else '',
                        'sodium' if p.tone==.90 else '',p.height,ground,face,solar,p.dx,p.dz)

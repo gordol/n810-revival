@@ -33,6 +33,34 @@ class TripTests(unittest.TestCase):
         self.assertEqual(result['present_ms']['max'],39.)
         self.assertEqual(result['longest_frame_outside_scene_ms'],5.)
 
+    def test_frame_sample_distinguishes_scenery_handoffs_from_late_streets(self):
+        from integration.road_trip import FrameSample
+        frames=FrameSample()
+        car=SimpleNamespace(x=-1.,z=0.,crossing=None,autopilot=SimpleNamespace(leg=6))
+        hood=SimpleNamespace(cell=(-1,0,False),bore_active=None)
+        view=SimpleNamespace(road=car,neighborhood=hood,elevation=object())
+        def render(t):
+            frames.record(t,t+.02,(800,480))
+            frames.scenery(view)
+        render(0.)
+        car.x=511.
+        render(.1)
+        car.x=530.
+        render(.2)
+        hood.cell=(1,0,False)
+        render(.3)
+        view.elevation=object()
+        render(.4)
+        car.crossing=True
+        car.x=4000.
+        render(.5)
+        report=frames.report()
+        self.assertEqual(report['scenery_handoffs'],2)
+        self.assertEqual(report['handoff_present_ms']['max'],20.)
+        self.assertEqual(report['outside_detail_frames'],1)
+        self.assertEqual(report['max_overrun_m'],18.)
+        self.assertEqual(report['max_overrun_leg'],6)
+
     def test_only_marked_ferry_legs_carry_the_car_and_resume_on_land(self):
         from plan_road_trip import route_data
         turns=[dict(begin_shape_index=i,end_shape_index=i+1,time=t,ferry=i==1)

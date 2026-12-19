@@ -251,7 +251,7 @@ def prune(db,limit):
 
 @lru_cache(maxsize=2)
 def passage_anchor_samples(source,nodes):
-    """Read all covered road endpoints in one offline DEM query on the outing loader."""
+    """Read covered road endpoints and tunnel cover in one offline DEM query on the outing loader."""
     if not source or not nodes or not shutil.which('gdallocationinfo'):return {}
     coordinates=''.join('%s %s\n'%patch_corner(*node) for node in nodes)
     try:
