@@ -909,6 +909,11 @@ def regional_bridges(bridges,cells,nearby,ground,face,airborne):
                if (math.floor((span[3][0]+span[4][0])/1024),
                    math.floor((span[3][1]+span[4][1])/1024)) in footprint)
         bridge_faces(bridges,spans,ground,face,set(nearby) if airborne else None)
+        from pnw.seattle_places import highway_signs
+        def sign(points,color):
+            a,b,c,d=points
+            face((a,b,c,a,c,d),color,0.)
+        highway_signs(bridges,cells,ground,sign)
 
 
 # Leave both approaches resident while the daylight view can reach a way end.
@@ -1132,6 +1137,14 @@ class Neighborhood:
         for snapshot in list(self.air_snapshots):
             if overlaps(snapshot[0],key,3*512):del self.air_snapshots[snapshot]
         if self.cell and overlaps(self.cell,key,3*512):self.canopy_dirty=True
+
+    def street_rate(self,x,z,rate):
+        # The resident 3x3 detail square ends 768 m from its centre.
+        # Shed fast-forward before exhausting the last half cell, giving
+        # the worker time to finish instead of cancelling every snapshot.
+        if rate<=1. or not self.pending or not self.cell or self.cell[2] or self.bore_active:return rate
+        gap=max(abs(x-(self.cell[0]+.5)*512),abs(z-(self.cell[1]+.5)*512))
+        return min(rate,1.+(rate-1.)*max(0.,(672.-gap)/160.))
 
     def drive(self,x,z,heading,speed,ground,field,bridges,airborne=False,*,stream_canopy=False):
         from concurrent.futures import ThreadPoolExecutor

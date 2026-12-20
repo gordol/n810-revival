@@ -541,7 +541,11 @@ def streets(height,quad,field=None):
             if crossings[i]:
                 for n in range(-int(half),int(half)):
                     band(n+.12,n+.54,0.,min(2.8,length),.092,(.79,.78,.71),ROAD_PAINT)
-    from pnw.market_visit import lettering
+
+
+@lru_cache(maxsize=1)
+def highway_boards():
+    """Keep sign locations, never heights, between streamed surveys."""
     entrance,merge,exit_mark,*_=corridor_milestones()
     signs=[(entrance[0]-35,'I-5 SOUTH'),(merge[0]+65,'SOUTH  I-5'),
            (exit_mark[0]-300,'TACOMA  EXIT')]
@@ -587,29 +591,32 @@ def streets(height,quad,field=None):
     for along in range(9000,int(exit_mark[0])-1600,16000):
         miles=round((corridor_path()[1][-1]-along)/1609.344)
         boards.append(guide_board(along,['TACOMA',f'{miles} MILES']))
-    from collections import defaultdict
-    board_cells=defaultdict(list)
-    for index,(x,z,_,_,reach) in enumerate(boards):
-        if reach:board_cells[math.floor(x/128),math.floor(z/128)].append(index)
-    deck_sites={}
-    for _,kind,width,(ax,az),(bx,bz),length,y,grade in bridge_spans(height,False):
-        if kind not in ('motorway','motorway_link','trunk','trunk_link'):continue
-        dx,dz=(bx-ax)/length,(bz-az)/length
-        for i in range(math.floor((min(ax,bx)-width)/128),math.floor((max(ax,bx)+width)/128)+1):
-            for j in range(math.floor((min(az,bz)-width)/128),math.floor((max(az,bz)+width)/128)+1):
-                for index in board_cells.get((i,j),()):
-                    x,z,angle,*_=boards[index]
-                    if abs(dx*math.sin(angle)+dz*math.cos(angle))<.95:continue
-                    d=max(0.,min(length,(x-ax)*dx+(z-az)*dz))
-                    gap=math.hypot(x-ax-d*dx,z-az-d*dz)
-                    if gap<width and (index not in deck_sites or gap<deck_sites[index][0]):
-                        deck_sites[index]=(gap,y+grade*d,width+gap+1.5)
-    for index,(x,z,angle,lines,reach) in enumerate(boards):
+    tiles={}
+    for board in boards:
+        x,z=board[:2]
+        tiles.setdefault((math.floor(x/512),math.floor(z/512)),[]).append(board)
+    return tiles
+
+
+def highway_signs(bridges,cells,height,quad):
+    """Mount gantries on the same fitted decks as the rendered traffic lanes."""
+    from pnw.market_visit import lettering
+    tiles=highway_boards()
+    for x,z,angle,lines,reach in (board for key in cells for board in tiles.get(key,())):
         regulatory=not reach
         py=height(x,z)
-        if index in deck_sites:
-            _,py,deck_reach=deck_sites[index]
-            reach=max(reach,deck_reach)
+        if reach:
+            for span in bridges.cells.get((math.floor(x/32),math.floor(z/32)),()):
+                _,kind,width,(ax,az),(bx,bz),length,_,_=span
+                if kind not in ('motorway','motorway_link','trunk','trunk_link'):continue
+                dx,dz=(bx-ax)/length,(bz-az)/length
+                if abs(dx*math.sin(angle)+dz*math.cos(angle))<.95:continue
+                d=max(0.,min(length,(x-ax)*dx+(z-az)*dz))
+                gap=math.hypot(x-ax-d*dx,z-az-d*dz)
+                if gap>=width:continue
+                *_,base,grade=bridges.fitted_span(span,height)
+                py=max(py,base+grade*d)
+                reach=max(reach,width+gap+1.5)
         dx,dz=math.sin(angle),math.cos(angle)
         def sign_face(points,color):
             quad([(x+u*dz+offset*dx,py+h,z-u*dx+offset*dz) for u,h,offset in points],color)
@@ -1590,13 +1597,44 @@ class BridgeRoads:
                 for i,hits in self.over_roads.get(k,{}).items():
                     d=self.anchors[k,rows[i][3]][-1]
                     if not start:d=self.lengths[k]-d
-                    if walk and i==(1 if start else len(rows)-1):d=0.
+                    if i==(1 if start else len(rows)-1):d=0.
+                    elif not walk:d=max(0.,d-rows[i-1 if start else i][5])
                     if d<100.:sites.append((d,hits))
             if sites:self.bearings[node]=sites
         self.bearing_decks={k for node in self.bearings for k in self.joins[node]}
         self.deck=None
         self.last_height=None
         self.last_position=None
+
+    def portal_grades(self,ground,inside):
+        """Extra excavation needed where an upper road reaches a tunnel mouth."""
+        cuts={}
+        for owner,hits in self.over_roads.items():
+            for i,sites in hits.items():
+                rows=self.regional_spans[owner]
+                if not inside(*rows[i][3]):continue
+                for lower,at in sites:
+                    chain=self.passage_runs.get(lower[0])
+                    if lower[1]!='tunnel' or not chain:continue
+                    # Bound both triangles, including the lip at the exposed end.
+                    top=math.inf
+                    for row in rows[i-1:i+1]:
+                        *_,run,y,g=self.fitted_span(row,ground)
+                        top=min(top,y,y+run*g)
+                    *_,base,slope=self.fitted_span(lower,ground)
+                    cover=self.tunnel_roofs.get(lower[0],DEFAULT_TUNNEL_ROOF)+.6
+                    deficit=base+slope*at+cover-top
+                    if deficit<=0:continue
+                    u,v=lower[3]
+                    t=at/lower[5]
+                    site=u+(lower[4][0]-u)*t,v+(lower[4][1]-v)*t
+                    for end in (0,-1):
+                        row,forward,_=chain[end]
+                        a,b=row[3:5]
+                        if forward!=(end==0):a,b=b,a
+                        if math.dist(a,site)>40. or not inside(*a):continue
+                        if deficit>cuts.get(a,(0.,))[0]:cuts[a]=deficit,b,row[2]
+        return cuts
 
     def crossing_runs(self):
         """Keep the open approaches and short covered portion on one grade."""
@@ -2017,7 +2055,7 @@ class BridgeRoads:
         for lower,at in sites:
             # Joint estimates may span several layers. Use the original
             # grade here, then solve the interior in strict layer order.
-            road=self.joined_span if initial else self.fitted_span
+            road=self.joined_span if initial and (lower[0] in self.bearing_decks or self.over_roads.get(lower[0])) else self.fitted_span
             h,grade=road(lower,ground)[-2:]
             clearance=self.tunnel_roofs.get(lower[0],DEFAULT_TUNNEL_ROOF)+1. if lower[1]=='tunnel' else 5.8
             floor=max(floor,h+grade*at+clearance)
@@ -2045,7 +2083,10 @@ class BridgeRoads:
         # landing can use the final grade of the street below it.
         walk=all(self.regional_spans[k][0][1]=='footway' for k in self.joins[node])
         needed=max(self.crossing_floor(hits,ground,not walk)-.085*d for d,hits in self.bearings[node])
-        return needed if walk and not any(node in self.entries[k] for k in self.joins[node]) else min(limit,needed)
+        # Attached spans with their own supports can continue the lift
+        # through a map split. A bare approach still needs its landing.
+        supported=all(self.over_roads.get(k) or self.crossing_supports.get(k) for k in self.joins[node])
+        return needed if supported or (walk and not any(node in self.entries[k] for k in self.joins[node])) else min(limit,needed)
 
     def highway_profile(self,owner,ground):
         rows=self.regional_spans[owner]

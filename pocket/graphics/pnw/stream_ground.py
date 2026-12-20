@@ -270,6 +270,37 @@ def passage_anchor_samples(source,nodes):
     return levels
 
 
+def route_relief(source,route,field):
+    """A sparse DEM corridor for trips extending beyond the regional base."""
+    if not source or not route or (field.nx,field.nz)!=(241,289):return None
+    # Sample between instructions too. A straight freeway leg may span
+    # kilometres. Cap the query even for continent-scale itineraries.
+    width=256
+    while True:
+        cells=set()
+        for a,b in zip(route,route[1:]):
+            n=max(1,math.ceil(math.dist(a,b)/width))
+            for k in range(n+1):
+                x,z=(u+(v-u)*k/n for u,v in zip(a,b))
+                if abs(x)<120*field.dx-1024 and abs(z)<144*field.dz-1024:continue
+                cells.add((math.floor(x/width),math.floor(z/width)))
+        if not cells:return None
+        vertices={(i+x,j+z) for i,j in cells for x in range(-4,6) for z in range(-4,6)}
+        if len(vertices)<=65536:break
+        width*=2
+    levels=passage_anchor_samples(source,tuple(sorted((i*width,j*width) for i,j in vertices)))
+    if not levels:return None
+    def sample(x,z):
+        a,b=math.floor(x/width)*width,math.floor(z/width)*width
+        try:
+            l,r=levels[a,b],levels[a+width,b]
+            t,s=levels[a,b+width],levels[a+width,b+width]
+        except KeyError:return None
+        u,v=(x-a)/width,(z-b)/width
+        return l+(r-l)*u+(t-l)*v if u+v<=1 else s+(t-s)*(1-u)+(r-s)*(1-v)
+    return sample
+
+
 def window_raster(sources,key,width,size=GRID):
     # GDAL reads only intersecting blocks from a tiled GeoTIFF or VRT mosaic.
     url=relief_url(key,width,size)
@@ -349,7 +380,48 @@ def baked_flight_window(field,key):
             cz+half>inset.origin.z and cz-half<inset.origin.z+(inset.nz-1)*inset.dz)
 
 
-def streamed_patch(key,parent,width,base=None):
+def grade_crossings(roads,grid,values,parent):
+    """Extend portal cuts along the approach before creating mesh and height offsets."""
+    from pnw.elevation import surface,triangle_height
+    step=grid.dx
+    left,bottom=grid.origin.x,grid.origin.z
+    size=grid.nx
+    span=(size-1)*step
+    def inside(x,z):
+        return min(x-left,z-bottom,left+span-x,bottom+span-z)>8*step
+    # A coarse grid interpolates the mouth between vertices. Re-evaluate
+    # residual clearance once, retaining the larger cut at overlaps.
+    applied={}
+    for _ in range(2):
+        def ground(x,z):
+            if left<=x<=left+span and bottom<=z<=bottom+span:return triangle_height(grid,values,x,z)
+            return surface(parent,x,z)
+        cuts=roads.portal_grades(ground,inside)
+        if not cuts:break
+        changes={}
+        for (x,z),(drop,(bx,bz),width) in cuts.items():
+            drop=min(3.,drop)
+            length=math.hypot(bx-x,bz-z)
+            dx,dz=(bx-x)/length,(bz-z)/length
+            reach=max(18.,12.*drop)
+            u,v=(x-left)/step,(z-bottom)/step
+            cells=(reach+width+step)/step
+            for j in range(max(1,int(v-cells)),min(size-1,math.ceil(v+cells))):
+                for i in range(max(1,int(u-cells)),min(size-1,math.ceil(u+cells))):
+                    a,b=(i-u)*step,(j-v)*step
+                    along=a*dx+b*dz
+                    side=abs(a*dz-b*dx)
+                    t=min(1.,1.+along/reach,1.-along/max(step,10.),1.-(side-width*.6)/max(step,8.))
+                    if t<=0.:continue
+                    k=j*size+i
+                    changes[k]=max(changes.get(k,0.),t*t*(3.-2.*t)*drop)
+        for k,delta in changes.items():
+            delta=min(delta,4.5-applied.get(k,0.))
+            applied[k]=applied.get(k,0.)+delta
+            values[k]-=delta
+
+
+def streamed_patch(key,parent,width,base=None,*,roads=None):
     from pnw.outings import terrain_grid_mesh
     from pnw.elevation import surface
     # Cruise imagery over the baked lowlands uses the exact same triangles as
@@ -406,6 +478,9 @@ def streamed_patch(key,parent,width,base=None):
             segments,mouths=approaches(*cell),local_mouths(*cell)
         else:path=None
         fit_approaches(values,size,step,left,bottom,segments,mouths,surface_streets(path,left,bottom,width))
+    if roads and width!=FLIGHT_WIDTH:
+        grid=SurveyWindow(size,size,Vec(left,0.,bottom),step,step,values,'meters')
+        grade_crossings(roads,grid,values,parent)
     # Match both sides of the fixed footprint. A survey triangle crossing its
     # perimeter can have a vertex up to one grid step away on either axis.
     taper=max(8.,2*step)

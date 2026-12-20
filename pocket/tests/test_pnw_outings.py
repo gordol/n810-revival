@@ -501,7 +501,7 @@ class OutingTests(unittest.TestCase):
         self.addCleanup(horizon.close)
         base=object()
         with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium'}), patch(
-                'pnw.stream_ground.streamed_patch',side_effect=lambda *args:(b'image',(object(),object()))) as build, patch(
+                'pnw.stream_ground.streamed_patch',side_effect=lambda *args,roads=None:(b'image',(object(),object()))) as build, patch(
                 'pnw.stream_ground.survey_image',return_value=b'read image') as image:
             horizon.prime_departure(0,0,base,38.)
             _,tiles=horizon.visible_updates(0,0,base,'Local',aircraft=True,flight_speed=38.)
@@ -522,7 +522,7 @@ class OutingTests(unittest.TestCase):
         horizon=pnw_terrain.FlightHorizon()
         self.addCleanup(horizon.close)
         with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium','TERRAIN_FINE_DEM':'fine'}), patch(
-                'pnw.stream_ground.streamed_patch',side_effect=lambda *args:(b'image',(object(),object()))) as build:
+                'pnw.stream_ground.streamed_patch',side_effect=lambda *args,roads=None:(b'image',(object(),object()))) as build:
             horizon.prime_departure(0,0,base,0.)
             _,tiles=horizon.visible_updates(0,0,base,'Local',aircraft=True)
             self.assertEqual([t[0] for t in tiles],[109,110])
@@ -540,7 +540,7 @@ class OutingTests(unittest.TestCase):
         for kind in pnw.SR99_DRIVES:
             with self.subTest(kind=kind), patch('pnw.regional_scenery.Neighborhood.prepare_drive') as prepare, patch.dict('os.environ',pack), patch.object(
                     pnw,'build_world',return_value=world), patch('pnw.seattle_places.BridgeRoads'), patch(
-                    'pnw.stream_ground.streamed_patch',side_effect=lambda *args:(b'photo',(object(),object()))) as build:
+                    'pnw.stream_ground.streamed_patch',side_effect=lambda *args,roads=None:(b'photo',(object(),object()))) as build:
                 *_,first,(car,horizon)=prepare_outing(kind,'Aerial')
                 self.assertIs(first,prepare.return_value)
                 self.assertEqual(prepare.call_args.args[:2],(car.x,car.z))
@@ -564,7 +564,7 @@ class OutingTests(unittest.TestCase):
                 horizon.job.result()
             self.fail('survey window did not load')
         with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium'}), patch(
-                'pnw.stream_ground.streamed_patch',side_effect=lambda *args:(b'image',(object(),'mesh'))) as build:
+                'pnw.stream_ground.streamed_patch',side_effect=lambda *args,roads=None:(b'image',(object(),'mesh'))) as build:
             first=enter(0)
             enter(640)
             again=enter(0)
@@ -874,7 +874,7 @@ class OutingTests(unittest.TestCase):
             removed,tile=horizon.update(x,0,None,'Local',flight_speed=speed,velocity=(speed,0))
             if horizon.job:horizon.job.result()
             return removed,tile
-        def build(key,parent,width,field):
+        def build(key,parent,width,field,*,roads=None):
             return b'image',((key,width),'mesh')
         with patch.dict(os.environ,{'POCKET_TERRAIN_STREAM':'1','TERRAIN_MEDIUM_DEM':'medium'}), patch(
                 'pnw.stream_ground.fine_available',return_value=True), patch(
@@ -907,7 +907,7 @@ class OutingTests(unittest.TestCase):
             with self.subTest(fail_child=fail_child):
                 horizon=pnw_terrain.FlightHorizon()
                 self.addCleanup(horizon.close)
-                def build(key,parent,width,field):
+                def build(key,parent,width,field,*,roads=None):
                     if fail_child and width==FINE_WIDTH and parent[0]!=(0,0):
                         raise OSError('survey unavailable')
                     return b'image',((key,width),'mesh')

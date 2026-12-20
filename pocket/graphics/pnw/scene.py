@@ -52,6 +52,13 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate
     from pnw.seattle_places import BridgeRoads
     from pnw.vehicle_impact import StreetObstacles
     field,_,mesh=world[:3]
+    if trip and hasattr(field,'route_relief'):
+        from dataclasses import replace
+        from pnw.stream_ground import route_relief
+        relief=route_relief(os.environ.get('TERRAIN_MEDIUM_DEM'),trip.route,field)
+        if relief:
+            field=replace(field,route_relief=relief)
+            world=(field,*world[1:])
     solid_vertices=world[6]
     @lru_cache(maxsize=32768)
     def ground(x,z):return surface(field,x,z)
@@ -70,19 +77,6 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate
     if street:
         x,z=ferries.SERVICES[terminal[1]].road_exit(0)[:2] if terminal else (vehicle.x,vehicle.z)
         if trip:x,z=trip.route[0]
-    if ((outing in AIRCRAFT or street) and ground_source=='Aerial'
-            and os.environ.get('POCKET_TERRAIN_STREAM')=='1' and os.environ.get('TERRAIN_MEDIUM_DEM')
-            and not getattr(field,'survey',None)):
-        from pnw.terrain import FlightHorizon,offline
-        if offline() or os.environ.get('TERRAIN_AERIAL'):
-            horizon=FlightHorizon()
-            if outing in AIRCRAFT:
-                vehicle=regional_vehicle(outing,Elevation(field))
-                agl=vehicle.altitude-ground(vehicle.x,vehicle.z)
-                if agl<600:
-                    horizon.prime_departure(vehicle.x,vehicle.z,field,vehicle.speed,agl=agl,ground_roll=vehicle.roll_state in GROUND_ROLL)
-            else:
-                horizon.prime_departure(x,z,field,vehicle.speed,street=True)
     bridges=BridgeRoads(ground)
     from pnw.stream_ground import passage_anchor_samples
     bed=getattr(field,'road_surface',None)
@@ -93,6 +87,20 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate
             nodes.update(row[3] for row in spans[1:] if row[3] not in bridges.grade_anchors)
     dem=os.environ.get('TERRAIN_FINE_DEM') or os.environ.get('TERRAIN_MEDIUM_DEM')
     bridges.fix_passage_profiles(passage_anchor_samples(dem,tuple(sorted(nodes))))
+    if ((outing in AIRCRAFT or street) and ground_source=='Aerial'
+            and os.environ.get('POCKET_TERRAIN_STREAM')=='1' and os.environ.get('TERRAIN_MEDIUM_DEM')
+            and not getattr(field,'survey',None)):
+        from pnw.terrain import FlightHorizon,offline
+        if offline() or os.environ.get('TERRAIN_AERIAL'):
+            horizon=FlightHorizon()
+            horizon.bridges=bridges
+            if outing in AIRCRAFT:
+                vehicle=regional_vehicle(outing,Elevation(field))
+                agl=vehicle.altitude-ground(vehicle.x,vehicle.z)
+                if agl<600:
+                    horizon.prime_departure(vehicle.x,vehicle.z,field,vehicle.speed,agl=agl,ground_roll=vehicle.roll_state in GROUND_ROLL)
+            else:
+                horizon.prime_departure(x,z,field,vehicle.speed,street=True)
     if street:
         from pnw.regional_scenery import Neighborhood
         survey=horizon.departure_surface(field) if horizon else Elevation(field)
@@ -3017,7 +3025,13 @@ class RainierView:
             road.x,road.z=owner.x,owner.z=shore
             road.speed=road.slip=road.spin=0.
             road.cruise=False
-        if not deck.move_supported(owner.x,owner.z,self.terrain_height(owner.x,owner.z),1.,preferred):
+        if on_slip:
+            # The slip floor already supplies the car's height and support.
+            # An overlapping approach deck must release it at the apron.
+            deck.deck=None
+            deck.last_height=slip.floor(road.x,road.z)
+            deck.last_position=road.x,road.z
+        elif not deck.move_supported(owner.x,owner.z,self.terrain_height(owner.x,owner.z),1.,preferred):
             road.x,road.z=owner.x,owner.z=old
             road.speed=road.slip=road.spin=0.
             road.cruise=False
@@ -3188,6 +3202,11 @@ class RainierView:
         if road.crossing:
             self.trip_backlog=None
             return self.advance_ferry(owner,requested)
+        if road.simulation_rate>1. and self.neighborhood:
+            rate=self.neighborhood.street_rate(road.x,road.z,road.simulation_rate)
+            if rate<road.simulation_rate:
+                requested=min(requested,elapsed*rate)
+                owed=0.
         # Repay a hitch one collision step at a time as spare capacity returns.
         duration=min(MAX_TRIP_FRAME_SECONDS,requested+min(owed,requested,TRIP_COLLISION_STEP))
         # Under load yield accelerated playback to rendering and input
@@ -3738,7 +3757,9 @@ class RainierView:
                   forward*math.cos(heading)-side*math.sin(heading))
         if self.photo_transfer:return self.stage_relief(ctx,self.photo_transfer)
         patch=self.flight_imagery.update(x,z,field,self.ground_source,velocity,driving=bool(self.road))
-        if self.flight_horizon is None:self.flight_horizon=FlightHorizon()
+        if self.flight_horizon is None:
+            self.flight_horizon=FlightHorizon()
+            self.flight_horizon.bridges=self.traffic_bridges
         long_range=self.outing in AIRCRAFT or self.outing=='helicopter'
         airborne_flight=long_range or self.outing in ('skydive','balloon')
         setting=self.horizon_range if long_range and self.ground_source=='Aerial' else 'Local'
@@ -5319,11 +5340,15 @@ class RainierView:
         if self.lighting_quality=='High' and sound_region and not pixels:render_flags|=32
         if in_tunnel:render_flags|=64
         render_flags|=alerts<<7
+        start_draw=time.perf_counter()
         result=draw(ctx.handle,*rect,data.buffer_info()[0] if self.upload else None,self.counts[0],terrain_count if high or self.regional else base_count,
                        indices.buffer_info()[0] if self.upload else None,self.counts[1],commands,len(commands),
                        camera_x,eye,camera_z,yaw,pitch,self.age,mask,direction,self.trail.fed,render_flags,
                        C.addressof(C.c_ubyte.from_buffer(shadows)) if upload_shade and shadows is not None else None,hikers_buffer,len(hikers)//3,marker,ripple,-2 if sound_region else -1 if self.regional else int(self.lens or self.binoculars),pixels,photo_index,focal, ((1+int(self.story) if self.tent else 0)+4*self.supplies+32*int(self.camp_built)) if not self.regional else 0,self.season,self.weather+(8 if inside_shop or shelter else 0),origin.y,daylight,sun_angle,*center,stand_ptr,self.stand_count if self.regional else 0,0 if self.regional else 6*(len(channel().rows)-1),omit_first,omit_end,equipment,market,actor_count,
                        anchors.buffer_info()[0] if anchors else None,len(anchors)//4 if anchors else 0)
+        # CPU time inside the GL entry point, including driver waits.
+        # Forcing GPU completion here would change the pacing being measured.
+        self.native_draw_ms=1000.*(time.perf_counter()-start_draw)
         self.context=ctx
         if result==-2 and high and self.quality.auto:
             self.release()

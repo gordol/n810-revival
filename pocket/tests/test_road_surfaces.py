@@ -1205,6 +1205,21 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertAlmostEqual(upper[0][6],6.)
             self.assertAlmostEqual(upper[-1][6]+10*upper[-1][7],6.)
 
+    def test_overhead_boards_follow_the_fitted_deck_when_the_survey_changes(self):
+        from pnw.seattle_places import highway_signs
+        span=(10,'motorway',9.,(0.,0.),(0.,100.),100.,60.,0.)
+        sites={(0,0):[(0.,50.,0.,['EXIT'],9.)]}
+        for ground,deck in ((40.,59.),(4.,16.)):
+            mesh=[]
+            def capture(points,color):
+                for i in (0,1,2,0,2,3):mesh.extend((*points[i],*color,0.))
+            roads=SimpleNamespace(cells={(0,1):[span]},fitted_span=lambda row,h:(*row[:6],deck,.02))
+            with patch('pnw.seattle_places.highway_boards',return_value=sites):
+                highway_signs(roads,sites,lambda *_:ground,capture)
+            walls=StreetObstacles(mesh,len(mesh)//7)
+            self.assertIsNone(walls.contact(0.,50.,deck+1.75,.95))
+            self.assertIsNotNone(walls.contact(0.,50.,deck+7.,.95))
+
     def test_highway_and_edge_stripes_follow_streamed_triangles_through_a_merge(self):
         from pnw.seattle_places import streets,HIGHWAY_PAINT
         main=('Highway','motorway',[(0.,0.),(0.,100.)],7.8,(False,))

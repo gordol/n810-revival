@@ -15,6 +15,53 @@ from pnw import stream_ground as ground
 
 
 class StreamGroundTests(unittest.TestCase):
+    def test_trip_fallback_spans_long_legs_and_preserves_unmapped_ground(self):
+        from pnw.summit_detail import RegionalTerrain
+        from pnw.elevation import surface
+        field=RegionalTerrain(241,289,Vec(0.,0.,0.),10.,10.,[])
+        def sample(source,nodes):
+            self.assertLessEqual(len(nodes),65536)
+            return {(x,z):600.+.01*x+.02*z for x,z in nodes}
+        with patch.object(ground,'passage_anchor_samples',side_effect=sample):
+            relief=ground.route_relief('survey',[(2000.,0.),(18000.,0.)],field)
+        self.assertAlmostEqual(relief(10016.,-10.),699.96)
+        self.assertAlmostEqual(relief(10184.,-10.),701.64)
+        self.assertIsNone(relief(10000.,5000.))
+        from dataclasses import replace
+        with patch('pnw.scenic_highways.height',return_value=15.):
+            self.assertEqual(surface(field,10016.,-10.),15.)
+            self.assertAlmostEqual(surface(replace(field,route_relief=relief),10016.,-10.),699.96)
+
+    def test_overlapping_portal_gradients_bound_cut_and_leave_adjacent_road_alone(self):
+        from types import SimpleNamespace
+        def cuts(sample,inside):
+            self.assertTrue(inside(0.,0.))
+            return {(0.,0.):(3.,(15.,0.),4.),(2.,0.):(3.,(15.,0.),4.)}
+        values=[100.]*101**2
+        grid=HeightField(101,101,Vec(-100.,0.,-100.),2.,2.,values)
+        ground.grade_crossings(SimpleNamespace(portal_grades=cuts),grid,values,None)
+        origin=50*101+50
+        self.assertEqual(min(values),95.5)
+        self.assertEqual(values[origin],95.5)
+        self.assertLess(values[origin-9],100.)
+        self.assertGreater(values[origin-9],values[origin])
+        self.assertEqual(values[origin-20],100.)
+        self.assertEqual(values[origin+7*101],100.)
+
+    def test_street_backpressure_preserves_normal_driving_and_airborne_streams(self):
+        from pnw.regional_scenery import Neighborhood
+        from types import SimpleNamespace
+        n=SimpleNamespace(cell=(0,0,False),pending=True,bore_active=False)
+        self.assertEqual(Neighborhood.street_rate(n,768.,256.,13.),13.)
+        self.assertEqual(Neighborhood.street_rate(n,848.,256.,13.),7.)
+        self.assertEqual(Neighborhood.street_rate(n,256.,-450.,13.),1.)
+        self.assertEqual(Neighborhood.street_rate(n,256.,-450.,.5),.5)
+        n.pending=False
+        self.assertEqual(Neighborhood.street_rate(n,256.,-450.,13.),13.)
+        n.pending=True
+        n.cell=(0,0,True)
+        self.assertEqual(Neighborhood.street_rate(n,256.,-450.,13.),13.)
+
     def test_indexed_survey_keeps_scalar_vertex_bytes(self):
         from pnw.outings import terrain_grid_mesh
         try:import numpy

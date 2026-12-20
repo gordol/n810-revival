@@ -47,6 +47,8 @@ class FrameSample:
         self.frame = array("d")
         self.present = array("d")
         self.update = array("d")
+        self.native = array("d")
+        self.worst_draw = None
         self.poll_time = 0.
         self.gc_max = {}
         self.size = None
@@ -59,6 +61,13 @@ class FrameSample:
     def scenery(self, view):
         """Correlate presents with survey and street changes, excluding open water and bores."""
         road, neighborhood = view.road, view.neighborhood
+        draw = getattr(view, 'native_draw_ms', None)
+        if draw is not None and self.present:
+            self.native.append(draw)
+            if self.worst_draw is None or draw > self.worst_draw['ms']:
+                self.worst_draw = dict(ms=draw, leg=getattr(getattr(road, 'autopilot', None), 'leg', None),
+                                       frame=len(self.frame), present_ms=round(self.present[-1], 2),
+                                       crossing=bool(road and road.crossing))
         if not road or road.crossing or not neighborhood or neighborhood.bore_active or not neighborhood.cell:
             self.scene_key = None
             return
@@ -108,6 +117,8 @@ class FrameSample:
         return dict(intervals=len(self.frame), seconds=round(sum(self.frame)/1000, 3),
                     last_canvas_px=self.size, interval_ms=summary(self.frame),
                     present_ms=summary(self.present), poll_ms=summary(self.update),
+                    native_draw_ms=summary(self.native) if self.native else None,
+                    longest_native_draw=dict(self.worst_draw, ms=round(self.worst_draw['ms'], 2)) if self.worst_draw else None,
                     outside_scene_ms=summary(outside), longest_frame_outside_scene_ms=round(outside[peak], 2),
                     longest_frame_poll_ms=round(self.update[peak], 2),
                     longest_frame_present_ms=round(self.present[peak], 2),
@@ -225,6 +236,8 @@ def main():
             present = run.shared.Platform.present
             def timed_present(platform, complete):
                 before = time.monotonic()
+                if active_view is not None:
+                    active_view.native_draw_ms = None
                 rendered = present(platform, complete)
                 if rendered and started is not None:
                     columns, rows = platform.renderer.size

@@ -698,6 +698,7 @@ class FlightHorizon:
         self.survey_windows=OrderedDict()
         self.previous_flight_relief=OrderedDict()
         self.survey_base=None
+        self.bridges=None
 
     def select_flight_detail(self,agl,speed,ground_roll=False):
         # Use wider exit thresholds so small changes in speed or grade do not
@@ -754,7 +755,7 @@ class FlightHorizon:
             self.survey_windows.move_to_end(key)
             return self.survey_windows[key]
         relief=self.previous_flight_relief.pop(key,None)
-        if relief is None:result=streamed_patch(entry[0],parent,entry[1],field)
+        if relief is None:result=streamed_patch(entry[0],parent,entry[1],field,roads=self.bridges)
         else:result=survey_image(*entry),relief
         result=photo_levels(*result)
         self.survey_windows[key]=result

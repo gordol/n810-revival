@@ -21,6 +21,10 @@ def surface(field,x,z):
     road=getattr(field,'road_surface',None)
     if road is not None and road.contains(x,z):return road.sample(x,z)
     if field.nx==241 and field.nz==289 and (abs(x)>120*field.dx or abs(z)>144*field.dz):
+        relief=getattr(field,'route_relief',None)
+        if relief:
+            level=relief(x,z)
+            if level is not None:return level
         from pnw.scenic_highways import height
         return height(x,z)
     inset=getattr(field,'survey',None) or getattr(field,'inset',None)

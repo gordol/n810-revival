@@ -1,6 +1,6 @@
 """Registered USGS summit inset for the standard regional Rainier export."""
 from array import array
-from dataclasses import dataclass
+from dataclasses import dataclass,field
 import math
 from pathlib import Path
 import sys
@@ -17,6 +17,7 @@ SIZE=CELLS*DIVISIONS+1
 class RegionalTerrain(HeightField):
     inset: HeightField=None
     panorama: bool=False
+    route_relief: object=field(default=None,kw_only=True,repr=False)
 
 
 def attach(field,meta,*,approach=False):

@@ -40,6 +40,7 @@ class TripTests(unittest.TestCase):
         hood=SimpleNamespace(cell=(-1,0,False),bore_active=None)
         view=SimpleNamespace(road=car,neighborhood=hood,elevation=object())
         def render(t):
+            view.native_draw_ms=18. if car.crossing else 5.
             frames.record(t,t+.02,(800,480))
             frames.scenery(view)
         render(0.)
@@ -55,6 +56,8 @@ class TripTests(unittest.TestCase):
         car.x=4000.
         render(.5)
         report=frames.report()
+        self.assertEqual(report['native_draw_ms']['p50'],5.)
+        self.assertEqual(report['longest_native_draw'],dict(ms=18.,leg=6,frame=5,present_ms=20.,crossing=True))
         self.assertEqual(report['scenery_handoffs'],2)
         self.assertEqual(report['handoff_present_ms']['max'],20.)
         self.assertEqual(report['outside_detail_frames'],1)
