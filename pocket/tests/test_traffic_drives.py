@@ -175,6 +175,29 @@ class TrafficDriveTests(unittest.TestCase):
                     if not ride.autopilot:break
                 self.assertTrue(pilot.arrived)
 
+    def test_opposing_queue_creeps_only_when_both_bodies_fit(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        path=traffic.make_route([(0.,-150.),(0.,150.)])
+        key=(100,0,2)
+        with (patch.object(traffic,'traffic_tile',return_value=[(100,path)]),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=0)):
+            for separation in (1.85,2.):
+                with self.subTest(separation=separation):
+                    ride=StreetRide('sports-car',planned=True)
+                    ride.x,ride.z,ride.heading,ride.speed=1.8-separation,0.,math.pi,0.
+                    sim=traffic.Traffic()
+                    sim.update(0.,0.,0.,140.)
+                    sim.cars[key]=144.,0.,True
+                    sim.bodies[key]=Body(1.8,-6.,0.,0.,0.,0.,1500.,traffic.half_length(102),.95)
+                    player=Body(ride.x,0.,math.pi,0.,0.,0.,1500.,2.25,.95)
+                    for i in range(1,81):
+                        sim.update(0.,0.,i*.05,140.,ride,driver_height=0.)
+                        self.assertIsNone(contact(sim.bodies[key],player))
+                    if separation<1.9:self.assertEqual(sim.cars[key][0],144.)
+                    else:self.assertGreater(sim.cars[key][0],147.)
+
     def test_committed_turn_clears_when_stopped_driver_has_room_behind(self):
         from pnw.vehicle_impact import Body
         node=(0.,0.)
@@ -1175,6 +1198,27 @@ class TrafficDriveTests(unittest.TestCase):
         approaches=traffic.merge_approaches(network,cells)
         self.assertEqual(approaches[ramp.direction][:2],(joined.direction,0))
         self.assertEqual(approaches[main.direction][:2],(joined.direction,1))
+
+    def test_motorway_exit_does_not_reserve_parallel_through_lanes(self):
+        from pnw.vehicle_impact import Body
+        main=traffic.make_route([(0.,-168.),(0.,0.)],lane_count=6,motorway=True)
+        ramp=traffic.make_route([(0.,0.),(100.,200.)],lane_count=2)
+        straight=traffic.make_route([(0.,0.),(0.,240.)],lane_count=4,motorway=True)
+        sim=traffic.Traffic()
+        through=(100,1,6)
+        for key,lane,at in (((100,1,4),0,147.),(through,2,152.66)):
+            x,z,h=traffic.point(main,at,traffic.lane_offset(lane))
+            sim.cars[key]=at,0.,True
+            sim.lanes[key]=lane
+            sim.bodies[key]=Body(x,z,h,0.,0.,0.,1500.,traffic.half_length(key[0]+key[2]),.95)
+        roads=((100,main),(102,ramp),(104,straight))
+        with (patch.object(traffic,'traffic_tile',return_value=roads),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=0)):
+            for i in range(21):
+                sim.update(0.,0.,i*.05,300.)
+                self.assertFalse(sim.crossings)
+            self.assertGreater(sim.cars[through][1],2.)
 
     def test_freeway_fork_preserves_four_lanes_across_two_branches(self):
         from pnw.vehicle_impact import Body

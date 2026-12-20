@@ -1322,7 +1322,10 @@ class Traffic:
             body=previous.get(key)
             if not route or not body or route[1][-1]-at>215:continue
             station,turn,_=departure(key[0],route,self.lanes.get(key,key[1]))
-            if not turn:continue
+            # A mapped motorway fork assigns parallel lanes to each exit.
+            # Reserving it as one intersection lets a stopped ramp queue
+            # hold through lanes indefinitely, even after the ways diverge.
+            if not turn or self.turns[key[0]][2]:continue
             outgoing,entry=turn
             receiving=network[outgoing]
             length=turn_length(route,station,receiving,entry)
@@ -1619,6 +1622,14 @@ class Traffic:
                                 sn,cs=abs(math.sin(yaw)),abs(math.cos(yaw))
                                 width=1.2+player.radius*cs+player.length*sn
                                 reach=player.length*cs+player.radius*sn+.35
+                                # Opposing queues can meet as a curved connector
+                                # widens. Creep past a stationary player only when
+                                # the actual swept width clears their corners.
+                                # The new pose still gets its full contact test.
+                                if (abs(across)<width and math.cos(yaw)<-.9 and
+                                        abs(driver.speed)<.35 and speed<=1. and key in previous):
+                                    width=previous[key].radius+player.radius*cs+player.length*sn+.02
+                                    cruise=min(cruise,1.)
                             if abs(across)<width:clearance=min(clearance,along-length-reach)
                         player_ahead=(driver and abs(across)<2.1 and 10.<along<max(38.,speed*2.5)
                                       and getattr(driver,'speed',0.)+1.<cruise)
