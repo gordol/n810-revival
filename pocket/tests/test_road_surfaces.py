@@ -14,6 +14,28 @@ from pnw.vehicle_impact import Body,StreetObstacles,walk_past_obstacles
 
 
 class RoadSurfaceTests(unittest.TestCase):
+    def test_grass_strip_does_not_bridge_a_streamed_road_cut(self):
+        from geometry import HeightField,Vec
+        from pnw.elevation import Elevation
+        from pnw.regional_scenery import draw_ground_strip
+        from pnw.stream_ground import SurveyWindow
+        base=HeightField(2,2,Vec(0,0,0),40,40,(9.,)*4)
+        grid=SurveyWindow(5,5,base.origin,10,10,(9.,2.,1.,2.,9.)*5)
+        ground=Elevation(base).with_tile(109,(20,20,20,grid))
+        patches,_=ground.cell_detail(0,0)
+        triangles=[]
+        def collect(points,color,material):
+            triangles.append(points)
+        corners=[(4.,11.),(36.,11.),(35.,26.),(5.,26.)]
+        draw_ground_strip(corners,0,ground,collect,base,patches,18000)
+        self.assertGreater(len(triangles),2)
+        for tri in triangles:
+            x,y,z=(sum(axis)/3 for axis in zip(*tri))
+            self.assertAlmostEqual(y,ground(x,z)+.018,places=5)
+        triangles.clear()
+        draw_ground_strip(corners,1,ground,collect,base,patches,6)
+        self.assertEqual(len(triangles),2)
+
     def test_lamps_clear_widened_highway_and_skip_occupied_verges(self):
         from pnw.seattle_places import lamp_verge
         lanes=[(0.,0.,0.,30.,900.,9.6)]

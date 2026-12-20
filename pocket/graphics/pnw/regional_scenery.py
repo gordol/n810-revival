@@ -813,6 +813,19 @@ def mesh_writer(mesh):
     return face
 
 
+def draw_ground_strip(corners,crop,ground,face,field,patches,budget):
+    # Mapped grass can span an entire road cut. A quad joining its four
+    # corners would bridge the cut and bury the road below the grass.
+    from pnw.seattle_places import pavement_faces
+    color=(.26,.32,.15) if crop else (.27,.40,.17)
+    for polygon in pavement_faces(corners,field,patches):
+        verts=[(u,ground(u,v)+.018,v) for u,v in polygon]
+        for i in range(1,len(verts)-1):
+            if budget<3:return
+            face((verts[0],verts[i],verts[i+1]),color,.505)
+            budget-=3
+
+
 def regional_landmarks(x,z,cell,field,ground,face,mesh,bridges):
     if field is not None:
         from pnw import scenic_highways
@@ -1411,9 +1424,8 @@ class Neighborhood:
                         pts=[(u,ground(u,v)+.08,v) for u,v in ((a,lo),(b,lo),(d,hi),(c,hi))]
                         face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),(.12,.32,.39),.192)
                         continue
-                    pts=[(u,ground(u,v)+.018,v) for u,v in ((a,lo),(b,lo),(d,hi),(c,hi))]
-                    face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),
-                         (.26,.32,.15) if crop else (.27,.40,.17),.505)
+                    draw_ground_strip([(a,lo),(b,lo),(d,hi),(c,hi)],crop,ground,face,field,patches,
+                                      18000-len(mesh)//7)
             for blob, in self.db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model='berry_field'",(tx,tz)):
                 points=json.loads(zlib.decompress(blob))
                 stride=max(1,math.ceil(len(points)/320))
