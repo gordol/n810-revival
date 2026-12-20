@@ -736,7 +736,9 @@ def underpass_approaches(path,spans):
         tags=road[2]
         if all(tags.get(tag,'no')=='no' for tag in ('bridge','tunnel')):index(line[2],True,line[3])
     for _,kind,width,points,_,_ in spans:
-        if kind in ('motorway','motorway_link'):index(points,False,width)
+        # The street over a freeway can be a local street or a walking
+        # bridge. Its deck is absent from the surface road index.
+        if kind not in ('tunnel','cut'):index(points,False,width)
     def surface_crosses(a,b):
         dx,dz=b[0]-a[0],b[1]-a[1]
         run=math.hypot(dx,dz)
@@ -1319,6 +1321,8 @@ def clear_footbridges(spans, tunnels, ground, path):
 
 PASSAGE_DEPTH=6.
 PASSAGE_GRADE=.065
+# Maximum exceptional ramp grade when clearance cannot fit a normal curve.
+MAX_APPROACH_GRADE=.15
 DEFAULT_TUNNEL_ROOF=5.1
 PASSAGE_HALF_LANE=1.85
 PASSAGE_SHOULDER=1.05
@@ -1518,10 +1522,10 @@ class BridgeRoads:
         layers=bridge_layers(database_path().resolve())
         ways=overpasses()
         self.layers={k:way_layer(way[3],layers) for k,way in enumerate(ways)
-                     if k in self.regional_spans and way[1] in ('motorway','motorway_link')}
+                     if k in self.regional_spans and way[1] not in ('cut','tunnel','footway')}
         # Even a layer-one bridge has to clear the lining of a transverse
         # tunnel. Restrict the extra crossing search to cells with a bore.
-        above_bores={other[0] for rows in self.regional_spans.values() if rows[0][1]=='tunnel'
+        above_bores={other[0] for rows in self.regional_spans.values() if rows[0][1] in ('tunnel','cut')
                      for span in rows for cell in crossing_cells(span[3],span[4])
                      for other in self.cells.get(cell,()) if other[0] in self.layers}
         self.over_roads={k:self.lower_spans(k) for k,layer in self.layers.items()
@@ -1535,9 +1539,95 @@ class BridgeRoads:
             if level>1:
                 self.layers[k]=level
                 self.over_roads[k]=self.lower_spans(k)
+        self.passage_runs=self.crossing_runs()
+        # An internal map split is not an abutment. Propagate the same
+        # bearing to all attached raised ways so a short span can use the
+        # adjoining approach. Never move a surface landing or a shared deck.
+        self.bearings={}
+        for node,owners in self.joins.items():
+            if len(owners)<2 or not owners<=self.layers.keys():continue
+            if not any(self.over_roads.get(k) for k in owners):continue
+            if any((k,r[3]) in self.shared for k in owners for r in self.regional_spans[k]):continue
+            sites=[]
+            for k in owners:
+                rows=self.regional_spans[k]
+                start=rows[0][3]==node
+                for i,hits in self.over_roads.get(k,{}).items():
+                    d=self.anchors[k,rows[i][3]][-1]
+                    if not start:d=self.lengths[k]-d
+                    if d<100.:sites.append((d,hits))
+            if sites:self.bearings[node]=sites
+        self.bearing_decks={k for node in self.bearings for k in self.joins[node]}
         self.deck=None
         self.last_height=None
         self.last_position=None
+
+    def crossing_runs(self):
+        """Keep the open approaches and short covered portion on one grade."""
+        ceilings={}
+        for upper,hits in self.over_roads.items():
+            for i,sites in hits.items():
+                for lower,_ in sites:
+                    if lower[1]!='tunnel':continue
+                    for point in lower[3:5]:
+                        ceilings.setdefault(point,set()).add(self.regional_spans[upper][i])
+        runs={}
+        for start in sorted(self.passage_mouths):
+            # Stop at a junction. Branches need the common fixed fork elevation.
+            if len(self.joins[start])!=1:continue
+            node=start
+            chain=[]
+            owners=set()
+            while True:
+                ahead=self.joins[node]-owners
+                if len(ahead)!=1:break
+                owner=next(iter(ahead))
+                if owner not in self.covered or owner in runs or owner in self.underpasses:break
+                owners.add(owner)
+                rows=self.regional_spans[owner]
+                forward=rows[0][3]==node
+                for row in rows if forward else reversed(rows):
+                    point=row[3] if forward else row[4]
+                    chain.append((row,forward,ceilings.get(point,())))
+                node=rows[-1][4] if forward else rows[0][3]
+                if node in self.passage_mouths:
+                    if len(self.joins[node])==1 and any(sites for _,_,sites in chain):
+                        for k in owners:runs[k]=chain
+                    break
+        return runs
+
+    def fit_crossing_run(self,chain,ground,cache):
+        # No circular dependency: measure the upper road before applying
+        # any lift for the lower one. Never borrow an adjacent ramp's grade.
+        stations=[0.]
+        levels=[]
+        limits={}
+        for row,forward,sites in chain:
+            owner,_,_,a,b,run,_,_=row
+            h,g=self.surveyed_span(row,ground)[-2:]
+            first,last=(h,h+g*run) if forward else (h+g*run,h)
+            if sites:
+                roof=self.tunnel_roofs.get(owner,DEFAULT_TUNNEL_ROOF)
+                limits[len(levels)]=min(self.joined_span(upper,ground)[6] for upper in sites)-roof-1.
+            levels.append(first)
+            stations.append(stations[-1]+run)
+        levels.append(last)
+        # Independent shifts at a stream boundary can be larger than the
+        # available headroom. Preserve the actual surface at both landings.
+        first,forward,_=chain[0]
+        levels[0]=ground(*(first[3] if forward else first[4]))
+        levels[-1]=ground(*(b if chain[-1][1] else a))
+        # Invert the road profile to use the same clearance solver as a
+        # bridge. Bound short approaches where the ramp ends inside a fork.
+        levels=[-y for y in passage_profile(stations,levels)]
+        floors={i:min(-limit,levels[0]+MAX_APPROACH_GRADE*stations[i],
+                      levels[-1]+MAX_APPROACH_GRADE*(stations[-1]-stations[i]))
+                for i,limit in limits.items() if 0<i<len(chain)}
+        vertical_curve(stations,levels,floors)
+        levels=[-y for y in levels]
+        for (row,forward,_),h,y in zip(chain,levels,levels[1:]):
+            if not forward:h,y=y,h
+            cache[row[0],row[3]]=(*row[:6],h,(y-h)/row[5])
 
     def fit_cut_lanes(self,path):
         """An inferred underpass is still the original divided surface road."""
@@ -1788,6 +1878,7 @@ class BridgeRoads:
     def fix_passage_profiles(self,levels):
         """Fix each connected road's profile before terrain tiles start arriving."""
         self.fixed_passages.clear()
+        self.profiles.survey=None
         def reference(x,z):
             point=(x,z)
             return levels[point] if point in levels else self.height(x,z)
@@ -1852,7 +1943,7 @@ class BridgeRoads:
                 for lower in self.cells.get(cell,()):
                     k,_,half,p,q,length,_,_=lower
                     if k in self.connected_decks[owner] or lower[1]=='footway':continue
-                    if lower[1]!='tunnel' and self.layers.get(k,math.inf)>=self.layers[owner]:continue
+                    if lower[1] not in ('tunnel','cut') and self.layers.get(k,math.inf)>=self.layers[owner]:continue
                     u,v=(q[0]-p[0])/length,(q[1]-p[1])/length
                     det=dx*v-dz*u
                     if abs(det)<.3:continue
@@ -1861,13 +1952,57 @@ class BridgeRoads:
                     along=(x*dz-z*dx)/det
                     if not (0<=at<=run and 0<=along<=length):continue
                     center=self.anchors[owner,a][-1]+at
-                    reach=(half+width*abs(dx*u+dz*v))/abs(det)
+                    # A skew crossing can cover several *lower* spans.
+                    # Check both ends of each covered interval. The gradient
+                    # can change sign before the far edge of the upper deck.
+                    cosine=abs(dx*u+dz*v)
+                    reach=(half+width*cosine)/abs(det)
+                    across=(width+half*cosine)/abs(det)
+                    station=self.anchors[k,p][-1]+along
+                    sites=set()
+                    for segment in self.regional_spans[k]:
+                        lo=self.anchors[k,segment[3]][-1]
+                        if lo>station+across:break
+                        if lo+segment[5]<station-across:continue
+                        sites.add((segment,max(0.,station-across-lo)))
+                        sites.add((segment,min(segment[5],station+across-lo)))
                     for i,row in enumerate(rows):
                         start=self.anchors[owner,row[3]][-1]
                         if start<=center+reach and start+row[5]>=center-reach:
                             for j in (i,i+1):
-                                if 0<j<len(rows):hits.setdefault(j,set()).add((lower,along))
+                                if 0<j<len(rows):hits.setdefault(j,set()).update(sites)
         return hits
+
+    def crossing_floor(self,sites,ground,initial=False):
+        floor=-math.inf
+        for lower,at in sites:
+            # Joint estimates may span several layers. Use the original
+            # grade here, then solve the interior in strict layer order.
+            road=self.joined_span if initial else self.fitted_span
+            h,grade=road(lower,ground)[-2:]
+            clearance=self.tunnel_roofs.get(lower[0],DEFAULT_TUNNEL_ROOF)+1. if lower[1]=='tunnel' else 5.8
+            floor=max(floor,h+grade*at+clearance)
+        return floor
+
+    def bearing_height(self,node,ground):
+        limit=math.inf
+        for owner in self.joins[node]:
+            rows=self.regional_spans[owner]
+            start=rows[0][3]==node
+            other=self.joined_span(rows[-1] if start else rows[0],ground)
+            y=other[6]+(other[5]*other[7] if start else 0.)
+            # A surveyed bearing between here and the far landing already
+            # forces the road up. Do not dip back down at the map seam.
+            reachable=y+MAX_APPROACH_GRADE*self.lengths[owner]
+            for point,supports in self.crossing_supports.get(owner,{}).items():
+                anchor=self.anchors.get((owner,point))
+                if not anchor:continue
+                d=anchor[-1] if start else self.lengths[owner]-anchor[-1]
+                for weight,_,_,samples in supports:
+                    if weight==1.:
+                        reachable=max(reachable,max(ground(*p) for p in samples)+5.8+MAX_APPROACH_GRADE*d)
+            limit=min(limit,reachable)
+        return min(limit,max(self.crossing_floor(hits,ground,True)-.085*d for d,hits in self.bearings[node]))
 
     def highway_profile(self,owner,ground):
         rows=self.regional_spans[owner]
@@ -1882,15 +2017,16 @@ class BridgeRoads:
                 # Only directly supported stations have unit bearing weight.
                 if weight==1.:floors[i]=max(ground(*site) for site in sites)+5.8
         levels.append(y+length*g)
+        for i,node in ((0,rows[0][3]),(-1,rows[-1][4])):
+            if node in self.bearings:
+                levels[i]=max(levels[i],self.bearing_height(node,ground))
         for i,sites in self.over_roads.get(owner,{}).items():
-            for lower,at in sites:
-                h,grade=self.fitted_span(lower,ground)[-2:]
-                clearance=5.8
-                if lower[1]=='tunnel':
-                    clearance=self.tunnel_roofs.get(lower[0],DEFAULT_TUNNEL_ROOF)+1.
-                    # Include the uphill edge of the overlying pavement.
-                    clearance+=abs(grade)*rows[i][2]
-                floors[i]=max(floors.get(i,-math.inf),h+grade*at+clearance)
+            needed=self.crossing_floor(sites,ground)
+            # Keep the surveyed street bearings. A secondary constraint
+            # close to an abutment must not fold an approach vertically.
+            needed=min(needed,levels[0]+MAX_APPROACH_GRADE*stations[i],
+                       levels[-1]+MAX_APPROACH_GRADE*(stations[-1]-stations[i]))
+            floors[i]=max(floors.get(i,-math.inf),needed)
         # The ground can climb immediately past a descending deck. Ease
         # into its tangent over the last few spans before applying clearance.
         if stations[-1]>=80.:
@@ -1914,7 +2050,8 @@ class BridgeRoads:
     def fitted_span(self,span,ground):
         owner=span[0]
         highway=span[1] in ('motorway','motorway_link') and len(self.regional_spans[owner])>=3
-        if (owner,span[3]) in self.shared or not (highway or self.over_roads.get(owner)):
+        chain=self.passage_runs.get(owner) if self.fixed_passages else None
+        if (owner,span[3]) in self.shared or not (chain or highway or owner in self.bearing_decks or self.over_roads.get(owner)):
             return self.joined_span(span,ground)
         # Rendering workers and collision queries may use different survey
         # generations at the same time. Cache only the current one per thread.
@@ -1923,6 +2060,10 @@ class BridgeRoads:
         if getattr(cache,'survey',None) is not survey:
             cache.survey=survey
             cache.rows={}
+        if chain:
+            key=owner,span[3]
+            if key not in cache.rows:self.fit_crossing_run(chain,ground,cache.rows)
+            return cache.rows[key]
         if owner not in cache.rows:
             cache.rows[owner]=self.highway_profile(owner,ground)
         return cache.rows[owner][self.anchors[owner,span[3]][-2]]
@@ -2004,7 +2145,10 @@ class BridgeRoads:
             # Ease that correction out before the next internal way boundary.
             at=self.anchors[bridge,a][-1]
             total=self.lengths[bridge]
-            run=min(45.,total*.5)
+            # On a short crossing both portals can receive the same large
+            # change of datum. Blend across the whole bore so the midpoint
+            # cannot retain the old height between two corrected endpoints.
+            run=min(45.,total)
             start_y,end_y=fixed[6],fixed[6]+length*fixed[7]
             for node,d,e in ((start,at,at+length),(end,total-at,total-at-length)):
                 if node not in self.passage_mouths or min(d,e)>=run:continue
@@ -2499,6 +2643,36 @@ def passage_lane_tapers(roads, bridge, lanes, backward, reverse):
     return tapers
 
 
+def retaining_wall_ceiling(start,end,neighbors):
+    """Clip a road cut to the underside of any deck crossing the wall."""
+    x,y,z=start
+    dx,dz=end[0]-x,end[2]-z
+    ceiling=math.inf
+    for cell in crossing_cells((x,z),(end[0],end[2])):
+        for _,kind,width,(a,b),(c,d),length,h,grade in neighbors(cell) or ():
+            if kind in ('tunnel','cut'):continue
+            # Clip the whole wall against the deck rectangle. A narrow
+            # footbridge can pass between two widely spaced wall vertices.
+            u,v=(c-a)/length,(d-b)/length
+            lo,hi=0.,1.
+            for position,delta,left,right in (
+                    ((x-a)*u+(z-b)*v,dx*u+dz*v,0.,length),
+                    ((x-a)*v-(z-b)*u,dx*v-dz*u,-width,width)):
+                if abs(delta)<1.e-8:
+                    if not left<=position<=right:break
+                else:
+                    t,r=(left-position)/delta,(right-position)/delta
+                    lo,hi=max(lo,min(t,r)),min(hi,max(t,r))
+                    if hi<lo:break
+            else:
+                for f in (lo,hi):
+                    along=(x+f*dx-a)*u+(z+f*dz-b)*v
+                    top=h+grade*along
+                    if top>y+f*(end[1]-y):
+                        ceiling=min(ceiling,top-.8)
+    return ceiling
+
+
 def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None,road_path=None):
     def normal(span):
         a,b,length=span[3:6]
@@ -2901,9 +3075,10 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                         if kind=='cut' and k==roof:
                             # A low plinth and a darker coping follow the bank
                             # independently. Collapse both into the verge at grade.
+                            ceiling=retaining_wall_ceiling(start,end,neighbors)
                             def lining(at):
                                 px,py,pz=edge_point(at,v,0.)
-                                rise=max(0.,height(px,pz)-py)
+                                rise=max(0.,min(height(px,pz),ceiling)-py)
                                 return [(px,py+y,pz) for y in (0.,min(.32,.25*rise),
                                         rise-min(.16,.2*rise),rise)]
                             a,b=lining(left),lining(right)

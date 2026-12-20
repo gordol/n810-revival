@@ -319,29 +319,57 @@ def flight_silhouettes(path,revision,tx,tz,near=False):
 
 
 @lru_cache(maxsize=2)
-def passage_nodes(path,revision):
-    """Older packs lost building clearance but kept the covered road geometry."""
+def building_passages(path,revision):
+    """Index short, paired portals from older packs missing building clearance."""
     from contextlib import closing
-    nodes={}
+    cells={}
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone():
             for blob, in db.execute("SELECT points FROM passages WHERE kind='tunnel'"):
-                for x,z in json.loads(blob):
-                    nodes.setdefault((math.floor(x/512),math.floor(z/512)),set()).add((round(x*10),round(z*10)))
-    return nodes
+                points=json.loads(blob)
+                if len(points)<2 or sum(map(math.dist,points,points[1:]))>=120:continue
+                a,b=points[0],points[-1]
+                mid=(math.floor((a[0]+b[0])/128),math.floor((a[1]+b[1])/128))
+                cells.setdefault(mid,[]).append((a,b))
+    return cells
+
+
+def through_walls(points,start,end):
+    # The pack quantizes footprints to decimetres and simplifies straight
+    # walls. A portal can land between vertices, even across a tile seam.
+    if math.dist(start,end)<1:return False
+    x,z=(start[0]+end[0])/2,(start[1]+end[1])/2
+    inside=False
+    first=last=False
+    for (a,b),(c,d) in zip(points,points[1:]+points[:1]):
+        if (b>z)!=(d>z) and x<a+(c-a)*(z-b)/(d-b):inside=not inside
+        u,v=c-a,d-b
+        length=u*u+v*v
+        if not length:continue
+        def touches(p):
+            i,j=p[0]-a,p[1]-b
+            t=max(0.,min(1.,(u*i+v*j)/length))
+            return math.hypot(i-u*t,j-v*t)<=.3
+        lo,hi=touches(start),touches(end)
+        if lo and hi:return False  # Running along one wall.
+        first|=lo
+        last|=hi
+    return inside and first and last
 
 
 def overhead_tags(row,path,revision):
     tags=row[5] if len(row)>5 else {}
     if tags.get('clearance') or tags.get('use')=='roof':return tags
     _,ring,cx,cz=row[:4]
-    # Require separate shared map nodes. A portal merely touching one corner
-    # or a tunnel passing far below a block is not a drive-through.
-    cells=passage_nodes(path,revision)
-    if cells and any((cx//5120+i,cz//5120+j) in cells for i in (-1,0,1) for j in (-1,0,1)):
-        shared={(cx+a,cz+b) for a,b in ring if
-                (cx+a,cz+b) in cells.get(((cx+a)//5120,(cz+b)//5120),())}
-        if len(shared)>=2:return dict(tags,clearance=5.)
+    cells=building_passages(path,revision)
+    if not cells or not ring:return tags
+    xs,zs=zip(*ring)
+    points=None
+    for i in range(math.floor((cx+min(xs))/640),math.floor((cx+max(xs))/640)+1):
+        for j in range(math.floor((cz+min(zs))/640),math.floor((cz+max(zs))/640)+1):
+            for a,b in cells.get((i,j),()):
+                if points is None:points=[((cx+x)/10,(cz+z)/10) for x,z in ring]
+                if through_walls(points,a,b):return dict(tags,clearance=5.)
     return tags
 
 
@@ -719,14 +747,11 @@ def nearby_outlines(path,revision,i,j):
 
 @lru_cache(maxsize=512)
 def under_building(path,revision,start,end):
-    cells=passage_nodes(path,revision)
-    for x,z in (start,end):
-        node=(round(x*10),round(z*10))
-        if node not in cells.get((math.floor(x/512),math.floor(z/512)),()):continue
-        for l,r,b,t,points in nearby_outlines(path,revision,math.floor(x/64),math.floor(z/64)):
-            if (node[0]/10,node[1]/10) not in points:continue
-            if sum((round(u*10),round(v*10)) in cells.get((math.floor(u/512),math.floor(v/512)),())
-                   for u,v in points)>=2:return True
+    i,j=math.floor((start[0]+end[0])/128),math.floor((start[1]+end[1])/128)
+    for a,b in building_passages(path,revision).get((i,j),()):
+        if ((math.dist(a,start)<=.3 and math.dist(b,end)<=.3) or
+                (math.dist(a,end)<=.3 and math.dist(b,start)<=.3)):
+            return any(through_walls(points,a,b) for *_,points in nearby_outlines(path,revision,i,j))
     return False
 
 

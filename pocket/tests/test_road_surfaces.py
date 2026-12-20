@@ -815,6 +815,90 @@ class RoadSurfaceTests(unittest.TestCase):
             if abs(x)==100.:self.assertAlmostEqual(top,0.)
             else:self.assertGreaterEqual(top,-3.+7.*.04+5.2+.99)
 
+    def test_retaining_wall_clears_a_narrow_walkway_between_vertices(self):
+        from pnw.seattle_places import retaining_wall_ceiling
+        walk=(1,'footway',1.5,(0.,-5.),(0.,5.),10.,7.,.04)
+        neighbors=lambda cell:[walk]
+        self.assertAlmostEqual(retaining_wall_ceiling((-9.,1.,0.),(8.,1.,0.),neighbors),6.4)
+        self.assertTrue(math.isinf(retaining_wall_ceiling((-9.,1.,9.),(8.,1.,9.),neighbors)))
+        self.assertTrue(math.isinf(retaining_wall_ceiling((-9.,9.,0.),(8.,9.,0.),neighbors)))
+
+    def test_split_overpass_carries_the_approach_across_a_way_boundary(self):
+        ground=lambda *_:0.
+        ways=[]
+        rows=[]
+        for k,points in enumerate(([(x,0.) for x in range(-100,1,5)],
+                                   [(x,0.) for x in range(0,101,5)],
+                                   [(8.,z) for z in range(-40,41,5)])):
+            ways.append(('', 'secondary',3.,points,[],[]))
+            rows.extend((k,'secondary',3.,a,b,5.,0.,0.) for a,b in zip(points,points[1:]))
+        layers={(-100,0,0,0):2,(0,0,100,0):2}
+        with (patch('pnw.seattle_places.overpasses',return_value=ways),
+              patch('pnw.seattle_places.bridge_spans',return_value=rows),
+              patch('pnw.seattle_places.bridge_layers',return_value=layers)):
+            roads=BridgeRoads(ground)
+        left=roads.fitted_span(rows[19],ground)
+        right=roads.fitted_span(rows[20],ground)
+        self.assertAlmostEqual(left[6]+left[5]*left[7],right[6])
+        self.assertGreater(right[6],4.)
+        self.assertGreaterEqual(roads.fitted_span(rows[21],ground)[6],5.8-1.e-6)
+        self.assertAlmostEqual(roads.fitted_span(rows[0],ground)[6],0.)
+
+    def test_upper_street_clears_grade_change_beyond_bore_centerline(self):
+        ground=lambda *_:0.
+        street=[(x,0.) for x in range(-120,121,10)]
+        bore=[(0.,z) for z in range(-40,41,4)]
+        ways=[('', 'secondary',10.,street,[],[]),('', 'tunnel',4.,bore,[],[])]
+        rows=[(0,'secondary',10.,a,b,10.,0.,0.) for a,b in zip(street,street[1:])]
+        rows.extend((1,'tunnel',4.,a,b,4.,-4.+.06*max(0.,a[1]),.06 if a[1]>=0 else 0.)
+                    for a,b in zip(bore,bore[1:]))
+        with (patch('pnw.seattle_places.overpasses',return_value=ways),
+              patch('pnw.seattle_places.bridge_spans',return_value=rows),
+              patch('pnw.seattle_places.tunnel_ceilings',return_value={1:5.1})):
+            roads=BridgeRoads(ground)
+        for x in (-4.,0.,4.):
+            top=roads.lane_height(x,0.,math.pi/2,0.,0,survey=ground)
+            self.assertGreaterEqual(top,-4.+.06*10.+5.1+.999)
+
+    def test_short_bore_blends_both_portals_after_datum_change(self):
+        ground=lambda *_:0.
+        path=[(x,0.) for x in range(0,25,6)]
+        rows=[(0,'tunnel',3.,a,b,6.,0.,0.) for a,b in zip(path,path[1:])]
+        with (patch('pnw.seattle_places.overpasses',return_value=[('', 'tunnel',3.,path,[],[])]),
+              patch('pnw.seattle_places.bridge_spans',return_value=rows)):
+            roads=BridgeRoads(ground)
+        roads.fix_passage_profiles({path[0]:30.,path[-1]:30.})
+        for row in rows:
+            fitted=roads.fitted_span(row,ground)
+            self.assertAlmostEqual(fitted[6],0.)
+            self.assertAlmostEqual(fitted[7],0.)
+
+    def test_covered_road_borrows_reversed_open_approach_for_headroom(self):
+        ground=lambda *_:0.
+        ways=[]
+        rows=[]
+        for k,(kind,points) in enumerate((
+                ('secondary',[(x,0.) for x in range(-20,21,5)]),
+                ('tunnel',[(0.,z) for z in range(-10,11,5)]),
+                ('cut',[(0.,z) for z in range(-10,-111,-5)]),
+                ('cut',[(0.,z) for z in range(10,111,5)]))):
+            ways.append(('',kind,4.,points,[],[]))
+            rows.extend((k,kind,4.,a,b,5.,0.,0.) for a,b in zip(points,points[1:]))
+        with (patch('pnw.seattle_places.overpasses',return_value=ways),
+              patch('pnw.seattle_places.bridge_spans',return_value=rows),
+              patch('pnw.seattle_places.tunnel_ceilings',return_value={1:5.1})):
+            roads=BridgeRoads(ground)
+        roads.fix_passage_profiles({})
+        heights={}
+        for row in rows:
+            owner,_,_,a,b,length,y,g=roads.fitted_span(row,ground)
+            self.assertLessEqual(abs(g),.15001)
+            for node,h in ((a,y),(b,y+length*g)):
+                key=bool(owner),node
+                self.assertAlmostEqual(heights.setdefault(key,h),h)
+        for z in (-110.,110.):self.assertAlmostEqual(heights[True,(0.,z)],0.)
+        self.assertGreaterEqual(heights[False,(0.,0.)]-heights[True,(0.,0.)],6.09)
+
     def test_only_an_adjacent_walk_inherits_the_overpass_clearance(self):
         ways=[]
         spans=[]

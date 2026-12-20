@@ -48,3 +48,20 @@ class CoveredRoad(unittest.TestCase):
             walls=StreetObstacles(mesh,len(mesh)//7)
             self.assertFalse(walls.contact(1.,2.1,1.2,.5))
             self.assertTrue(walls.contact(1.,2.1,5.5,.5))
+
+    def test_simplified_wall_with_offset_portals_and_unrelated_tunnels(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'test.sqlite'
+            row=[9.,[[-60,-20],[60,-20],[60,20],[-60,20]],5120,0,True]
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE features(tx,tz,model,data)')
+                db.execute('INSERT INTO features VALUES(1,0,"building",?)',(zlib.compress(json.dumps(row).encode()),))
+                db.execute('CREATE TABLE passages(kind,points)')
+                db.executemany('INSERT INTO passages VALUES("tunnel",?)',
+                               [('[[506,-2],[506,-6]]',),('[[518,2],[518,6]]',),('[[509,2],[515,2]]',)])
+            self.assertFalse(scenery.overhead_tags(row,path,0))
+            with sqlite3.connect(path) as db:
+                db.execute('INSERT INTO passages VALUES("tunnel","[[512,-2.1],[512,1.9]]")')
+            self.assertTrue(scenery.under_building(path,1,(512,1.9),(512,-2.1)))
+            self.assertEqual(scenery.overhead_tags(row,path,1)['clearance'],5.)
+            self.assertEqual(scenery.overhead_tags(row+[{'clearance':6.}],path,1)['clearance'],6.)
