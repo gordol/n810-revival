@@ -988,7 +988,7 @@ class Traffic:
 
     @staticmethod
     def rejoining_lane(driver):
-        """Target lane normal and position when a slow driver is across the centerline."""
+        """Target lane when the driver is still moving out of opposing traffic."""
         pilot=getattr(driver,'autopilot',None)
         if not pilot or abs(driver.speed)>4. or pilot.leg is None or pilot.pickup:return None
         a,b=pilot.route[pilot.leg:pilot.leg+2]
@@ -996,7 +996,11 @@ class Traffic:
         if not span:return None
         nx,nz=(b[1]-a[1])/span,(a[0]-b[0])/span
         side=(driver.x-a[0])*nx+(driver.z-a[1])*nz
-        if side>=0. or pilot.lane_target<=0. or nx*math.cos(driver.heading)-nz*math.sin(driver.heading)<.7:return None
+        # At the start of a two-way turn lane the oncoming queue may
+        # still straddle the map line. A stopped car that crossed that
+        # line can still be more than a metre short of its through lane.
+        if side>=0. and (pilot.pass_section or abs(driver.speed)>1.5 or pilot.lane_target-side<1.):return None
+        if pilot.lane_target<=0. or nx*math.cos(driver.heading)-nz*math.sin(driver.heading)<.7:return None
         return nx,nz,a[0]+nx*pilot.lane_target,a[1]+nz*pilot.lane_target
 
     @staticmethod

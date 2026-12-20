@@ -268,6 +268,38 @@ class TrafficDriveTests(unittest.TestCase):
                     self.assertGreater(ride.z,20.)
                     self.assertGreater(ride.x,.8)
 
+    def test_opposing_queue_releases_car_partway_into_offset_through_lane(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        # A new center lane shifts the through path to the right. The
+        # opposite queue is still following the previous center stripe.
+        start,end=(0.,-120.),(0.,120.)
+        inbound=traffic.make_route([end,start])
+        outbound=traffic.make_route([start,end])
+        inbound.center_buffer=-1.8
+        outbound.center_buffer=1.8
+        key=(101,0,3)
+        with (patch.object(traffic,'traffic_tile',return_value=[(101,inbound),(102,outbound)]),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=0)):
+            ride=StreetRide('sports-car',planned=True)
+            ride.shop_route=(start,end)
+            ride.x,ride.z,ride.heading,ride.speed=1.65,0.,.32,0.
+            ride.toggle_autopilot()
+            pilot=ride.autopilot
+            pilot.lane_offset=pilot.lane_target=3.6
+            sim=traffic.Traffic()
+            sim.update(0.,0.,0.,120.)
+            sim.cars[key]=116.5,0.,True
+            sim.bodies[key]=Body(0.,3.5,math.pi+.1,0.,0.,0.,1500.,traffic.half_length(104),.95)
+            for tick in range(1,181):
+                sim.update(ride.x,ride.z,tick*.05,120.,ride,driver_height=0.)
+                ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,()))
+                player=Body(ride.x,ride.z,ride.heading,0.,0.,0.,1500.,2.25,.95)
+                self.assertIsNone(contact(player,sim.bodies[key]))
+            self.assertGreater(ride.z,20.)
+            self.assertGreater(ride.x,3.)
+
     def test_stopped_through_car_makes_room_inside_its_lane_at_a_ramp(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body
