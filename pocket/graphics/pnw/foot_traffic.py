@@ -371,16 +371,34 @@ def actors(x,z,age,ground,path=None,routes=None,sailing=None,activity=None,delay
 def draw_paths(path,cells,x,z,ground,face,limit):
     """Draw local mapped paths and ground-level tracks within the tile budget."""
     from pnw.carriageways import sidewalk
+    # Establish rail abutments before drawing either connecting track.
+    from pnw.freight import local_bridge
     used=set()
+    landings={}
+    cells=tuple(cells)
+    for tx,tz in cells:
+        for way,kind,line in tile(path,tx,tz):
+            if kind!='rail_bridge' or way in used:continue
+            used.add(way)
+            limit=local_bridge(line,ground,face,x,z,limit,path=path,landings=landings)
     for tx,tz in cells:
         for way,kind,line in tile(path,tx,tz):
             if way in used or kind=='crossing':continue
             used.add(way)
-            if kind=='rail_bridge':
-                from pnw.freight import local_bridge
-                limit=local_bridge(line,ground,face,x,z,limit)
-                continue
+            approach=kind=='rail' and (line[0] in landings or line[-1] in landings)
+            if approach:
+                length_along=sum(math.dist(a,b) for a,b in zip(line,line[1:]))
+                station=0.
+                room=length_along/2 if line[0] in landings and line[-1] in landings else length_along
+                ends=[]
+                for p,d in ((line[0],0.),(line[-1],length_along)):
+                    if p in landings:
+                        run=max(24.,25.*abs(landings[p]-ground(*p)))
+                        ends.append((d,landings[p],min(run,room)))
             for (ax,az),(bx,bz) in zip(line,line[1:]):
+                if approach:
+                    start=station
+                    station+=math.hypot(bx-ax,bz-az)
                 if x<min(ax,bx)-460 or x>max(ax,bx)+460 or z<min(az,bz)-460 or z>max(az,bz)+460:continue
                 dx,dz=bx-ax,bz-az
                 length=math.hypot(dx,dz)
@@ -391,12 +409,25 @@ def draw_paths(path,cells,x,z,ground,face,limit):
                         (.67,.76,.13,(.52,.50,.46))) if kind=='rail' else ((-.85,.85,.085,(.63,.60,.55)),)
                 if kind=='sidewalk':strips=((-1.0,1.0,.14,(.68,.66,.61)),)
                 if kind=='cycleway':strips=((-1.65,1.65,.088,(.29,.32,.31)),)
+                if approach:
+                    strips=((-1.75,1.75,.10,(.30,.29,.27)),(-.76,-.68,.18,(.54,.55,.54)),(.68,.76,.18,(.54,.55,.54)))
                 for step in range(steps):
+                    if approach:
+                        levels=[]
+                        for t in (step,step+1):
+                            d=start+length*t/steps
+                            level=ground(ax+dx*t/steps,az+dz*t/steps)
+                            for at,y,run in ends:
+                                w=max(0.,1.-abs(d-at)/run)
+                                level+=(y-level)*w*w*(3.-2.*w)
+                            levels.append(level)
                     for l,r,h,color in strips:
                         quad=[(ax+dx*t/steps+nx*w,az+dz*t/steps+nz*w)
                               for t,w in ((step,l),(step+1,l),(step+1,r),(step,r))]
                         for poly in ([quad] if kind=='rail' else sidewalk(quad,path)):
-                            vs=[(u,ground(u,v)+h,v) for u,v in poly]
+                            if approach:
+                                vs=[(u,levels[i]+h,v) for (u,v),i in zip(poly,(0,1,1,0))]
+                            else:vs=[(u,ground(u,v)+h,v) for u,v in poly]
                             for i in range(1,len(vs)-1):
                                 if limit<3:return
                                 face((vs[0],vs[i],vs[i+1]),color,.249 if kind=='rail' else .260)

@@ -129,7 +129,36 @@ def bundled_bridges():
                  for a,b,kind in zip(points,points[1:],kinds) if kind==2)
 
 
-def local_bridge(line,ground,face,x,z,limit):
+def rail_clearance(points,distances,ground,path):
+    """Keep the entire girder above the street, including oblique crossings."""
+    from pnw.seattle_places import crossing_cells,crossing_streets
+    spans=[(None,None,1.75,a,b) for a,b in zip(points,points[1:])]
+    streets=crossing_streets(spans,path)
+    lo,hi=deck_ends(points,ground)
+    rise=0.
+    for (_,_,_,a,b),start,end in zip(spans,distances,distances[1:]):
+        steps=math.ceil((end-start)/2.)
+        candidates={row for cell in crossing_cells(a,b) for row in streets[cell]}
+        if not candidates:continue
+        dx,dz=(b[0]-a[0])/(end-start),(b[1]-a[1])/(end-start)
+        for i in range(steps+1):
+            d=(end-start)*i/steps
+            x,z=a[0]+d*dx,a[1]+d*dz
+            for (u,v),(r,s),width in candidates:
+                ex,ez=r-u,s-v
+                length2=ex*ex+ez*ez
+                if not length2 or abs(dx*ez-dz*ex)<.15*math.sqrt(length2):continue
+                t=max(0.,min(1.,((x-u)*ex+(z-v)*ez)/length2))
+                if math.hypot(x-u-t*ex,z-v-t*ez)>width+2.75:continue
+                # Include both edges of the 3.5 m track, the 0.9 m beam
+                # and a small allowance above 4.8 m clear headroom.
+                street=max(ground(x+w*dz,z-w*dx) for w in (-1.75,0.,1.75))
+                rise=max(rise,street+5.95-(lo+(hi-lo)*(start+d)/distances[-1]))
+                break
+    return rise
+
+
+def local_bridge(line,ground,face,x,z,limit,*,path=None,landings=None):
     # Regional vertices are rounded to decimeters, corridor vertices to
     # microdegrees. Avoid a second, separately fitted slab on the same rails.
     points=[line[0]]
@@ -149,11 +178,15 @@ def local_bridge(line,ground,face,x,z,limit):
         if limit<6:return
         face((vs[0],vs[1],vs[2],vs[0],vs[2],vs[3]),color,material[0] if isinstance(material,tuple) else material)
         limit-=6
-    track_mesh(ground,draw,[(points,distances,[2]*(len(points)-1)+[0])],(x,z))
+    rise=rail_clearance(points,distances,ground,path) if path else 0.
+    if landings is not None:
+        for p,y in zip((points[0],points[-1]),deck_ends(points,ground)):
+            landings[p]=y+rise
+    track_mesh(ground,draw,[(points,distances,[2]*(len(points)-1)+[0])],(x,z),rise=rise)
     return limit
 
 
-def track_mesh(ground,quad,routes=None,viewer=None):
+def track_mesh(ground,quad,routes=None,viewer=None,*,rise=0.):
     from pnw.inland_water import wet
     for route in corridors() if routes is None else routes:
         points,distances,structure=route
@@ -169,6 +202,7 @@ def track_mesh(ground,quad,routes=None,viewer=None):
                 z=a[1]+(b[1]-a[1])*j/pieces
                 at=distances[i]+length*j/pieces if j<pieces else distances[i+1]
                 y=bridge_height(route,at,ground)
+                if y is not None:y+=rise
                 section=(x,ground(x,z) if y is None else y,z)
                 row=[]
                 for side,lift in ((-1.75,.10),(1.75,.10),(-.76,.18),(-.68,.18),(.68,.18),(.76,.18)):

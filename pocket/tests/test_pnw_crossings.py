@@ -55,6 +55,30 @@ class CrossingTests(unittest.TestCase):
             target=next_street(x,z,vx,vz)
             self.assertEqual(tuple(math.floor(u/512) for u in target),cell)
 
+    def test_rail_girders_clear_a_banked_road_and_join_both_approaches(self):
+        from pnw import foot_traffic
+        # Store the approaches first and reverse the second one. A rail
+        # bridge is one mapped feature even if two tiles contain it.
+        ways=[(1,'rail',((0.,-220.),(0.,-40.))),(2,'rail',((0.,220.),(0.,40.))),
+              (3,'rail_bridge',((0.,-40.),(0.,40.)))]
+        street=((-35.,-10.),(35.,10.),7.)
+        def ground(x,z):return 100.+x*.1+max(0.,1.-abs(z)/18.)
+        def streets(spans,path):
+            from pnw.seattle_places import crossing_cells
+            return {key:[street] for key in crossing_cells(*ways[-1][-1])}
+        mesh={}
+        def face(vertices,color,material):mesh.setdefault(material,[]).extend(vertices)
+        with patch.object(foot_traffic,'tile',return_value=ways), patch.object(
+                freight,'bundled_bridges',return_value=()),patch(
+                'pnw.seattle_places.crossing_streets',side_effect=streets),patch(
+                'pnw.inland_water.wet',return_value=False):
+            foot_traffic.draw_paths(Path('tile'),[(0,0),(0,-1)],0.,0.,ground,face,3000)
+        self.assertGreaterEqual(min(y for _,y,_ in mesh[.190]),ground(1.75,0.)+4.8)
+        for z in (-40.,40.):
+            self.assertEqual({round(y,3) for _,y,v in mesh[.191] if v==z},
+                             {round(y,3) for _,y,v in mesh[.249] if v==z})
+        self.assertAlmostEqual(max(y for _,y,v in mesh[.249] if v==220.),100.18)
+
     def test_local_rail_span_has_sides_and_does_not_duplicate_the_mainline(self):
         vs=[]
         def face(points,*args):vs.extend(points)
