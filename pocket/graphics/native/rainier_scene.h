@@ -1554,7 +1554,19 @@ static void pavement_lighting(struct gpu_scene *s,float east,float north,float d
  GLuint program=s->rainier_program;
  glActiveTexture(GL_TEXTURE9);
  int active=day<.66f && s->city_draw_count;
- if(active && (s->pool_dirty || x!=s->pool_x || z!=s->pool_z || !s->pool_map)){
+ /* Keep the same non-power-of-two RGB sampler through dusk and gaps
+  * between city tiles. A format or filter change can recompile every
+  * shader variant using this unit. Daytime needs only a tiny placeholder. */
+ if(!s->pool_map){
+  glGenTextures(1,&s->pool_map);glBindTexture(GL_TEXTURE_2D,s->pool_map);
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+  glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+  glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,3,3,0,GL_RGB,GL_UNSIGNED_BYTE,NULL);
+  glPopClientAttrib();
+ }else glBindTexture(GL_TEXTURE_2D,s->pool_map);
+ if(active && (s->pool_dirty || x!=s->pool_x || z!=s->pool_z || !s->pool_pixels)){
+  int first=!s->pool_pixels;
   if(!s->pool_pixels)s->pool_pixels=calloc(POOL_SIZE*POOL_SIZE,3);
   if(!s->pool_pixels)active=0;
   else{
@@ -1582,20 +1594,12 @@ static void pavement_lighting(struct gpu_scene *s,float east,float north,float d
    glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
    glPixelStorei(GL_UNPACK_ROW_LENGTH,0);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
    glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
-   if(!s->pool_map){
-    glGenTextures(1,&s->pool_map);glBindTexture(GL_TEXTURE_2D,s->pool_map);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,POOL_SIZE,POOL_SIZE,0,GL_RGB,GL_UNSIGNED_BYTE,s->pool_pixels);
-   }else{
-    glBindTexture(GL_TEXTURE_2D,s->pool_map);
-    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,POOL_SIZE,POOL_SIZE,GL_RGB,GL_UNSIGNED_BYTE,s->pool_pixels);
-   }
+   if(first)glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,POOL_SIZE,POOL_SIZE,0,GL_RGB,GL_UNSIGNED_BYTE,s->pool_pixels);
+   else glTexSubImage2D(GL_TEXTURE_2D,0,0,0,POOL_SIZE,POOL_SIZE,GL_RGB,GL_UNSIGNED_BYTE,s->pool_pixels);
    glPopClientAttrib();
    s->pool_dirty=0;s->pool_x=x;s->pool_z=z;s->skyglow=fminf(1.f,density/620.f);
   }
  }
- glBindTexture(GL_TEXTURE_2D,active?s->pool_map:s->empty_map);
  glUniform1i(glGetUniformLocation(program,"pools"),9);
  glUniform4f(glGetUniformLocation(program,"poolFrame"),x,z,active?1.f/(POOL_SIZE*POOL_STEP):0.f,active?s->skyglow:0.f);
  glActiveTexture(GL_TEXTURE0);
