@@ -418,6 +418,19 @@ class RoadSurfaceTests(unittest.TestCase):
                 h=sum(surface(field,*p) for p in tri)/3
                 self.assertAlmostEqual(h,surface(field,x,z),delta=.008)
 
+    def test_overlapping_approaches_share_one_curve_without_shortening_a_crossing_walk(self):
+        from pnw.seattle_places import divide_approaches
+        curve=[(16.,1.),(38.,9.),(55.,24.)]
+        west=('', 'motorway',6.,[(-10.,0.),(0.,0.)],[],curve.copy())
+        east=('', 'motorway',6.,[(72.,45.),(87.,60.)],curve[::-1],[])
+        walk=('', 'footway',1.5,[(73.,45.),(88.,60.)],curve[::-1],[])
+        sideways=('', 'secondary',3.,[(38.,-60.),(38.,-40.)],[],[(38.,-15.),curve[1],(38.,25.)])
+        divide_approaches([west,east,walk,sideways])
+        self.assertEqual(west[-1],curve[:2])
+        self.assertEqual(east[-2],curve[:0:-1])
+        self.assertEqual(walk[-2],curve[::-1])
+        self.assertEqual(len(sideways[-1]),3)
+
     def test_legacy_bridge_approach_leaves_the_last_surface_leg_into_a_junction_open(self):
         import json,sqlite3,zlib
         from pnw.seattle_places import clip_traffic_approaches

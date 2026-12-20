@@ -824,6 +824,33 @@ def underpass_approaches(path,spans):
     return separated
 
 
+def divide_approaches(spans):
+    """Opposing extensions along the same surface road need one shared landing."""
+    edges={}
+    pairs={}
+    for owner,(_,kind,_,_,before,after) in enumerate(spans):
+        for end,points in enumerate((before,after)):
+            for i,(a,b) in enumerate(zip(points,points[1:])):
+                if a==b:continue
+                key=(a,b,kind=='footway')
+                edges.setdefault(key,[]).append((owner,end,i))
+    for (a,b,walk),arms in edges.items():
+        reverse=edges.get((b,a,walk),())
+        if a>b or len(arms)!=1 or len(reverse)!=1:continue
+        u,v=arms[0],reverse[0]
+        if u[0]==v[0]:continue
+        pair=tuple(sorted((u[:2],v[:2])))
+        pairs.setdefault(pair,set()).update((a,b))
+    for ((i,e),(j,f)),common in pairs.items():
+        left,right=spans[i][4+e],spans[j][4+f]
+        if not common.issubset(left) or not common.issubset(right):continue
+        # Keep existing vertices so road, traffic and obstacle indices
+        # continue to use the exact same edge keys, even on curves.
+        node=min(common,key=lambda p:(abs(left.index(p)-right.index(p)),p))
+        del left[left.index(node)+1:]
+        del right[right.index(node)+1:]
+
+
 def overpasses(include_region=True,source_path=None):
     from pnw.regional_scenery import database_path
     # Traffic, surface fitting and minimap callers use different argument
@@ -886,6 +913,7 @@ def _overpasses(include_region,source_path):
              before if points[0] not in ground and counts[points[0],kind=='footway']==1 else [],
              after if points[-1] not in ground and counts[points[-1],kind=='footway']==1 else [])
             for name,kind,width,points,before,after in spans]
+    divide_approaches(result)
     if include_region:
         result.extend(underpass_approaches(source_path,result))
         from pnw.shared_decks import crossings,lower_roads
