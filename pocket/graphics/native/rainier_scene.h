@@ -415,9 +415,13 @@ static GLuint rainier_program(void){
   "c=mix(c,vec3(.86,.69,.44),1.-smoothstep(.026-aa,.026+aa,r));}"
   "return mix(c,paper,smoothstep(.025,.09,max(pixel.x,pixel.y)));}"
   CITY_POWER_AND_FADE
-  "if(skyPass==0 && regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
+  /* The mapped grass/crop skin sits just above the terrain. Cut both
+   * layers with the same passage footprint, leaving upright plants alone. */
+  "bool groundLayer=regional==2 && tint.a>=.1969 && tint.a<=.2191;"
+  "if(skyPass==0 && animal==0 && (groundLayer || abs(tint.a-.505)<.0001)){"
+  "if(insidePassage())discard;if(groundLayer){"
   "if(roadbedPass==0 && roadbedArea.z>0. && all(lessThanEqual(abs(pos.xz-roadbedArea.xy),vec2(roadbedArea.z))))discard;"
-  "if(insidePassage())discard;if(tint.a<.218){if(hiddenGround(-1))discard;}else if(checkPhotoCoverage!=0 && hiddenGround(photoSlot))discard;}"
+  "if(tint.a<.218){if(hiddenGround(-1))discard;}else if(checkPhotoCoverage!=0 && hiddenGround(photoSlot))discard;}}"
   "if(underwater!=0){vec3 fog=vec3(.035,.20,.21);"
   "if(skyPass!=0){vec3 ray=skyDirection();float glow=smoothstep(.25,1.,ray.y);"
   "gl_FragColor=vec4(mix(fog,vec3(.23,.56,.49),glow),1.);return;}"

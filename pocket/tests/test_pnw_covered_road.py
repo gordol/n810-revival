@@ -28,6 +28,17 @@ class CoveredRoad(unittest.TestCase):
         self.assertLess(max(mesh[::7]),6)
         self.assertLess(max(mesh[2::7]),0)
 
+    def test_road_crest_between_building_corners_keeps_headroom(self):
+        ring=[(-10.,-4.),(10.,-4.),(10.,4.),(-10.,4.)]
+        ground=lambda x,z:max(0.,2.-.2*abs(x))
+        for roof in (False,True):
+            mesh=array('f')
+            scenery.overhead_shell(ring,ground,scenery.mesh_writer(mesh),10.,5.,roof)
+            self.assertAlmostEqual(min(mesh[1::7]),7.)
+            walls=StreetObstacles(mesh,len(mesh)//7)
+            self.assertFalse(walls.contact(0.,4.1,6.5,.25))
+            self.assertTrue(walls.contact(0.,4.1,7.5,.25))
+
     def test_legacy_shared_nodes_and_unrelated_corner(self):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'test.sqlite'

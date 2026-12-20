@@ -94,11 +94,63 @@ class RoadSurfaceTests(unittest.TestCase):
             cuts=underpass_approaches(None,spans)
             self.assertEqual([cut[3] for cut in cuts],[[(0.,0.),(-20.,0.)],[(40.,0.),(70.,0.)]])
 
+    def test_parallel_open_cuts_fit_the_shader_budget_without_bridging_bends(self):
+        ways=[]
+        rows=[]
+        for k in range(4):
+            x=k*12.
+            nodes=[(x,z) for z in range(-80,81,8)]+[(x+4.,88.)]
+            ways.append(('', 'cut',4.,nodes,[],[]))
+            rows.extend((k,'cut',4.,a,b,math.dist(a,b),-3.,0.) for a,b in zip(nodes,nodes[1:]))
+        with (patch('pnw.seattle_places.overpasses',return_value=ways),
+              patch('pnw.seattle_places.bridge_spans',return_value=rows)):
+            roads=BridgeRoads(lambda *_:0.)
+        openings=roads.openings(0,0,lambda *_:0.)
+        self.assertEqual(len(openings),8)
+        self.assertEqual(sum(section[0]==160. for _,_,section,_ in openings),4)
+        self.assertTrue(all(math.isinf(section[1]) for _,_,section,_ in openings))
+
+    def test_only_a_nearby_crossing_extends_a_long_bore(self):
+        from pnw.seattle_places import underpass_approaches
+        spans=[('', 'tunnel',3.,[(0.,0.),(400.,0.)],[],[])]
+        rows=[(-35.,0.,35.,0.,1225.,3.),(400.,0.,35.,0.,1225.,3.),
+              (180.,-20.,0.,40.,1600.,6.)]
+        with (patch('pnw.regional_roads.available',return_value=True),
+              patch('pnw.regional_roads.nearby',return_value=rows),
+              patch('pnw.seattle_places.freeway_data',return_value={'roads':[]})):
+            self.assertFalse(underpass_approaches(None,spans))
+            rows.append((15.,-20.,0.,40.,1600.,6.))
+            cuts=underpass_approaches(None,spans)
+        self.assertEqual([cut[3] for cut in cuts],[[(0.,0.),(-35.,0.)]])
+
+    def test_divided_approaches_share_a_narrow_median_without_losing_the_cut(self):
+        from pnw.seattle_places import underpass_approaches
+        spans=[('', 'tunnel',4.75,[(0.,0.),(40.,0.)],[],[]),
+               ('', 'tunnel',4.75,[(40.,7.3),(0.,7.3)],[],[])]
+        rows=[(40.,z,40.,0.,1600.,4.2) for z in (0.,7.3)]
+        rows.append((15.,-20.,0.,40.,1600.,6.))
+        with (patch('pnw.regional_roads.available',return_value=True),
+              patch('pnw.regional_roads.nearby',return_value=rows),
+              patch('pnw.seattle_places.freeway_data',return_value={'roads':[]})):
+            cuts=underpass_approaches(None,spans)
+        self.assertEqual([cut[3][-1] for cut in cuts],[(80.,0.),(80.,7.3)])
+        ways=spans+cuts
+        decks=[(i,kind,w,a,b,40.,0.,0.) for i,(_,kind,w,(a,b),_,_) in enumerate(ways)]
+        with (patch('pnw.seattle_places.overpasses',return_value=ways),
+              patch('pnw.seattle_places.bridge_spans',return_value=decks)):
+            roads=BridgeRoads(lambda *_:0.)
+        for a,b in ((decks[0],decks[1]),(decks[2],decks[3])):
+            left=roads.driving_width(a,20.,-1)
+            right=roads.driving_width(b,20.,-1 if b[0]==1 else 1)
+            self.assertLessEqual(left+right,7.3)
+            self.assertGreaterEqual(min(left,right),3.55)
+            self.assertEqual(roads.driving_width(a,20.,1),4.75)
+
     def test_short_bore_can_descend_along_bundled_lanes_before_a_bridge(self):
         from pnw.seattle_places import underpass_approaches
         spans=[('', 'tunnel',3.,[(0.,0.),(40.,0.)],[],[]),
                ('', 'motorway',6.,[(20.,-30.),(20.,30.)],[],[])]
-        lines=[('', 'motorway_link',[(0.,0.),(-40.,0.)],3.,()),
+        lines=[('', 'motorway_link',[(0.,0.),(-19.983,0.),(-40.,0.)],3.,()),
                ('', 'motorway_link',[(40.,0.),(80.,0.)],3.,())]
         data={'roads':[(1,'motorway_link',{}),(2,'motorway_link',{'bridge':'yes'})]}
         with (patch('pnw.regional_roads.available',return_value=True),
@@ -106,7 +158,9 @@ class RoadSurfaceTests(unittest.TestCase):
               patch('pnw.seattle_places.freeway_data',return_value=data),
               patch('pnw.seattle_places.freeway_lines',return_value=lines)):
             cuts=underpass_approaches(None,spans)
-        self.assertEqual([cut[3] for cut in cuts],[[(0.,0.),(-40.,0.)]])
+        # Exact intermediate nodes make both original ground edges
+        # removable even though the connectivity index rounds to 10 cm.
+        self.assertEqual([cut[3] for cut in cuts],[lines[0][2]])
 
     def test_generated_retaining_walls_stop_before_a_parallel_lane_merges(self):
         from pnw.seattle_places import underpass_approaches
@@ -920,6 +974,22 @@ class RoadSurfaceTests(unittest.TestCase):
                 self.assertAlmostEqual(heights.setdefault(key,h),h)
         for z in (-110.,110.):self.assertAlmostEqual(heights[True,(0.,z)],0.)
         self.assertGreaterEqual(heights[False,(0.,0.)]-heights[True,(0.,0.)],6.09)
+
+    def test_elevated_walk_landing_and_join_clear_the_lower_road(self):
+        cases=[('motorway',[(0.,-20.),(0.,20.)],5.,3.),
+               ('footway',[(-40.,0.),(-20.,0.),(-10.,0.)],1.5,4.),
+               ('footway',[(-10.,0.),(0.,0.),(10.,0.)],1.5,4.)]
+        ways=[('',kind,w,points,[],[]) for kind,points,w,y in cases]
+        rows=[(i,kind,w,a,b,math.dist(a,b),y,0.)
+              for i,(kind,points,w,y) in enumerate(cases) for a,b in zip(points,points[1:])]
+        ground=lambda *_:0.
+        with (patch('pnw.seattle_places.overpasses',return_value=ways),
+              patch('pnw.seattle_places.bridge_spans',return_value=rows),
+              patch('pnw.seattle_places.bridge_layers',return_value={(-10,0,10,0):2})):
+            roads=BridgeRoads(ground)
+        approach,first,last=[roads.fitted_span(r,ground) for r in rows[-3:]]
+        self.assertAlmostEqual(approach[6]+approach[5]*approach[7],first[6])
+        self.assertGreaterEqual(min(first[6],last[6],last[6]+last[5]*last[7]),8.8)
 
     def test_only_an_adjacent_walk_inherits_the_overpass_clearance(self):
         ways=[]

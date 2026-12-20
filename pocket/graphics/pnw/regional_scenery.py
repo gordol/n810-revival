@@ -376,7 +376,17 @@ def overhead_tags(row,path,revision):
 def overhead_shell(points,ground,face,height,clearance,roof):
     # A common soffit clears the highest side of a sloping drive. Keep the
     # actual upper storeys and close both horizontal surfaces.
-    floor=max(ground(*p) for p in points)+clearance
+    # Simplified walls can span a road crest without a vertex on the
+    # drive. Sample the approaches and the interior roof diagonals too.
+    # Use the same footprint at both detail levels, even with the roof off.
+    high=max(ground(*p) for p in points)
+    for tri in roof_faces(points):
+        for a,b in zip(tri,tri[1:]+tri[:1]):
+            steps=min(16,math.ceil(math.dist(a,b)/5.))
+            for i in range(1,steps):
+                f=i/steps
+                high=max(high,ground(a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f))
+    floor=high+clearance
     top=floor+max(.55,height-clearance)
     for a,b in zip(points,points[1:]+points[:1]):
         lo,hi=(a[0],floor,a[1]),(b[0],floor,b[1])
