@@ -239,7 +239,70 @@ def limit_grade(stations,result):
     return result
 
 
-def corridor_profiles(streets,sample,step,landings):
+@lru_cache(maxsize=2)
+def short_bridges(path):
+    """Index short freeway crossings, retaining adjoining deck ends."""
+    from pnw.seattle_places import overpasses
+    cells=defaultdict(list)
+    bridges=[pts for _,kind,_,pts,lead,tail in overpasses(source_path=path)
+             if kind=='motorway' and not lead and not tail]
+    joins=defaultdict(int)
+    for pts in bridges:
+        for p in (pts[0],pts[-1]):joins[p]+=1
+    for points in bridges:
+        length=sum(map(math.dist,points,points[1:]))
+        if not 24.<=length<=150.:continue
+        for a,b in zip(points,points[1:]):
+            x,z=((p+q)*.5 for p,q in zip(a,b))
+            cells[math.floor(x/256),math.floor(z/256)].append((points[0],points[-1],a,b,joins[points[0]],joins[points[-1]]))
+    return cells
+
+
+def crossing_adjustments(profiles,links,crossings):
+    """Share missing relief between a lower street and both freeway approaches."""
+    # A coarse DEM cannot measure two road levels in one pixel. Recover
+    # separation along the connected streets before the deck clearance pass.
+    limits=defaultdict(dict)
+    def approach(p):
+        arms=links.get((round(p[0],1),round(p[1],1)))
+        if not arms or len(arms)!=1:return None
+        road,sign,*_=arms[0]
+        return road,0 if sign==1 else len(profiles[road][0])-1
+    for first,last,a,b,lead,tail in crossings:
+        # A way split on a continuous deck has no ground approach.
+        ends=[approach(p) for p,count in ((first,lead),(last,tail)) if count==1]
+        if lead>2 or tail>2 or not ends or not all(ends):continue
+        landings=[profiles[r][0][i] for r,i in ends]
+        if not all(map(math.isfinite,landings)):continue
+        low=min(landings)
+        dx,dz=b[0]-a[0],b[1]-a[1]
+        for road,(levels,_) in profiles.items():
+            p,q,_=road
+            if (max(p[0],q[0])<min(a[0],b[0]) or min(p[0],q[0])>max(a[0],b[0]) or
+                max(p[1],q[1])<min(a[1],b[1]) or min(p[1],q[1])>max(a[1],b[1])):continue
+            u,v=q[0]-p[0],q[1]-p[1]
+            det=dx*v-dz*u
+            if abs(det)<=.5*math.hypot(dx,dz)*math.hypot(u,v):continue
+            x,z=p[0]-a[0],p[1]-a[1]
+            t=(x*dz-z*dx)/det
+            if not (0<=t<=1 and 0<=(x*v-z*u)/det<=1):continue
+            pt=p[0]+u*t,p[1]+v*t
+            if min(math.dist(pt,first),math.dist(pt,last))<12.:continue
+            k=t*(len(levels)-1)
+            i=min(int(k),len(levels)-2)
+            lower=levels[i]+(k-i)*(levels[i+1]-levels[i])
+            # Allow a small crown and reject discrepancies larger than
+            # a storey. A missing intermediate layer needs its own deck.
+            delta=lower+5.8-low
+            if not .4<delta<=6.:continue
+            for r,j in ends:
+                limits[r][j]=max(limits[r].get(j,0.),.4*delta)
+            for j in (i,i+1):
+                limits[road][j]=min(limits[road].get(j,0.),-.6*delta)
+    return limits
+
+
+def corridor_profiles(streets,sample,step,landings,crossings=()):
     """Filter survey noise along the road, including across mapped way splits."""
     from bisect import bisect_right
     links=defaultdict(list)
@@ -322,17 +385,29 @@ def corridor_profiles(streets,sample,step,landings):
                         target=near+rise*(along-36.)
                         result[i]+=blend*max(0.,target-result[i])
         result=limit_grade(stations,result)
-        if stations[-1]>=150.:corridors.append((stations,targets))
+        if stations[-1]>=72.:corridors.append((stations,targets))
         for part,sign,start in targets:
             heights=profiles[part][0]
             heights[:]=result[start:start+len(heights)][::sign]
     fit_divided_roads(profiles,step)
+    limits=crossing_adjustments(profiles,links,crossings)
     # A parallel road may leave the ground earlier. Bound the change
     # where its shared grade begins or ends, across way splits too.
     for stations,targets in corridors:
         levels=[]
-        for part,sign,_ in targets:
-            levels.extend(profiles[part][0][::sign][1 if levels else 0:])
+        changes=[]
+        for part,sign,start in targets:
+            heights=profiles[part][0]
+            levels.extend(heights[::sign][1 if levels else 0:])
+            if part in limits:
+                for j,delta in limits[part].items():
+                    index=start+(j if sign==1 else len(heights)-1-j)
+                    changes.append((stations[index],delta))
+        # Taper through way splits. Two parallel decks can cover the same
+        # street, so use their envelope rather than excavating twice.
+        if changes:
+            for i,d in enumerate(stations):
+                levels[i]+=max((v*max(0.,1.-abs(d-at)/72.) for at,v in changes),key=abs)
         result=limit_grade(stations,levels)
         for part,sign,start in targets:
             heights=profiles[part][0]
@@ -370,7 +445,7 @@ def approach_profile(sample,ax,az,dx,dz,width,length,n,direction):
     return heights
 
 
-def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=(),landings=None):
+def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=(),landings=None,crossings=()):
     """Remove bank and overpass returns inside the pavement before building its mesh."""
     if not segments and not streets:return
     raw=values[:]
@@ -394,7 +469,7 @@ def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=(),la
         return (a+(b-a)*f)*(1-g)+(c+(d-c)*f)*g
     profiles={}
     if step>=5. and streets:
-        profiles=corridor_profiles(streets,street_sample,step,landings)
+        profiles=corridor_profiles(streets,street_sample,step,landings,crossings)
         streets=profiles
     directions=dict(mouths)
     nearest={}  # In overlapping shoulders, fit each pixel to its nearest lane.

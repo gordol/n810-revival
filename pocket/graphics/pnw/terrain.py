@@ -800,7 +800,7 @@ class FlightHorizon:
             stream=False
         prediction=None
         if stream:
-            from pnw.stream_ground import MEDIUM_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,window_key,street_width,next_window,fine_available,baked_flight_window,street_window
+            from pnw.stream_ground import MEDIUM_WIDTH,DRIVE_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,window_key,street_width,next_window,fine_available,baked_flight_window,street_window
             close_flight=self.close_terrain if aircraft else None
             medium_width=street_width() if setting=='Street' else MEDIUM_WIDTH
             if aircraft and not close_flight:
@@ -812,7 +812,16 @@ class FlightHorizon:
             if (setting=='Street' and resident_medium and resident_medium[1]==MEDIUM_WIDTH
                     and math.hypot(*velocity)<.1):
                 medium_width=MEDIUM_WIDTH
-            medium=window_key(x,z,medium_width,resident_medium)
+            # Exiting a car should not recenter and rebuild the same 10 m
+            # surface. Leave room to step out across a handoff boundary.
+            # Leave at least a quarter-width on each side. Fine detail
+            # still streams independently as the player slows down.
+            if (setting=='Local' and not aircraft and resident_medium and
+                    resident_medium[1]==DRIVE_WIDTH and street_width()==DRIVE_WIDTH and
+                    max(abs(p-v*PATCH_STEP) for p,v in zip((x,z),resident_medium[0]))<DRIVE_WIDTH/4):
+                medium,medium_width=resident_medium
+            else:
+                medium=window_key(x,z,medium_width,resident_medium)
             if medium_width==FLIGHT_WIDTH and (medium,medium_width)!=resident_medium:
                 # A plane may pass several 80 m anchors before the worker is
                 # ready. Accept the in-flight request while it covers us.

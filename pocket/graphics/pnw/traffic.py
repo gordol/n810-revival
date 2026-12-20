@@ -1988,18 +1988,23 @@ class Traffic:
                     if ahead<0 and gap<rear[i]:rear[i],rear_pace[i]=gap,speed
         return front,pace,rear,rear_pace
 
-    def merge_clear_of_walls(self,road,path,station,remaining,lane,target,length,walls,ground):
-        """Check the car's swept lane change against barriers at road height."""
-        if not walls:return True
+    def lane_obstruction(self,road,path,station,remaining,lane,target,length,walls,ground):
+        """Distance to a barrier in the lane change or the receiving lane."""
+        if not walls:return math.inf
         speed=max(3.,road.speed)
         lateral_speed=road.autopilot.lateral_speed(speed)
         change_distance=speed*abs(target-lane)/lateral_speed
-        reach=min(remaining,change_distance+length)
-        if reach<=0.:return False
-        samples=max(1,math.ceil(reach))
+        # A pass can clear the nose of a median, then hit its side a
+        # second later. Look through the braking distance as well. Once
+        # settled, consecutive vehicle footprints can overlap less.
+        reach=min(remaining,max(change_distance+length,min(150.,speed*speed/10.+speed*.5)))
+        if reach<=0.:return 0.
+        merge=min(reach,change_distance+length) if change_distance else 0.
+        samples=math.ceil(merge)
+        cruise=math.ceil((reach-merge)/2.)
         # point() takes a lane relative to the rightmost traffic lane.
-        for i in range(samples+1):
-            distance=reach*i/samples
+        for i in range(samples+cruise+1):
+            distance=merge*i/samples if i<samples else merge+(reach-merge)*(i-samples)/max(1,cruise)
             at=station+distance
             span=path[0][min(bisect_left(path[1],at),len(path[0])-1)]
             right=(span[5]-1)*1.8
@@ -2014,8 +2019,8 @@ class Traffic:
                 from pnw.vehicle_impact import vehicle_wall_contacts
                 if next(vehicle_wall_contacts(road.actor_kind,x,z,ground(x,z)+.75,
                                               math.sin(yaw),math.cos(yaw),walls),None):
-                    return False
-        return True
+                    return distance
+        return math.inf
 
     def through_lane(self,pilot):
         # A route leg can start halfway along a traffic span. Match its
@@ -2097,7 +2102,7 @@ class Traffic:
                 ahead=max(10.,road.speed*1.1+(road.speed-pace[i])*2.)
                 behind=max(9.,rear_pace[i]*1.1+(rear_pace[i]-road.speed)*3.)
             return (front[i]>ahead and rear[i]>behind and
-                    self.merge_clear_of_walls(road,path,station,remaining,lateral,centers[i],length,walls,ground))
+                    self.lane_obstruction(road,path,station,remaining,lateral,centers[i],length,walls,ground)==math.inf)
         target=min(range(count),key=lambda i:abs(centers[i]-pilot.lane_target))
         queued=road.speed<3. and pace[target]<1. and front[target]<horizon
         # A slow queue needs less pavement to change lanes than a highway pass.
@@ -2126,6 +2131,16 @@ class Traffic:
                   front[target]<horizon and pace[target]+advantage<desired and clear(target+1) and
                   (front[target+1]>horizon or pace[target+1]>pace[target]+advantage)):
                 target+=1
+        # Recheck a lane already occupied. The traffic graph and the
+        # pavement mesh can be from different surveys, especially at merges.
+        if walls and remaining>0 and abs(lateral-centers[target])<.9:
+            gap=self.lane_obstruction(road,path,station,remaining,centers[target],centers[target],length,walls,ground)
+            if gap<math.inf:
+                for adjacent in (target-1,target+1):
+                    if adjacent in lanes and not boxed_in and clear(adjacent):
+                        target=adjacent
+                        break
+                else:pilot.merge_speed=min(pilot.merge_speed,math.sqrt(8.*max(0.,gap-3.)))
         if transition:pilot.continuing_lane=(legs.stop,target+lane_change)
         pilot.passing=target>0
         pilot.lane_target=centers[target]

@@ -701,6 +701,30 @@ class OutingTests(unittest.TestCase):
         self.assertEqual(area.cell,(2,0,False))
         self.assertEqual(area.pending_key,((4,0,False),('new survey',)))
 
+    def test_drive_finishes_resident_survey_refresh_across_boundary(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock,patch
+        from pnw.regional_scenery import Neighborhood
+        with patch('pnw.regional_scenery.sqlite3.connect'):
+            area=Neighborhood()
+        area.cell=(0,0,False)
+        area.loaded_key=area.cell,('old',)
+        area.loader=Mock()
+        area.loader.submit.side_effect=lambda *args:Future()
+        ground=Mock()
+        ground.cell_detail.return_value=(),('new',)
+        def drive(x):return area.drive(x,256,math.pi/2,350,ground,None,None)
+        drive(480)
+        refresh=area.pending
+        self.assertEqual(area.pending_cell,area.cell)
+        self.assertEqual(drive(540),(None,None))
+        self.assertIs(area.pending,refresh)
+        self.assertFalse(area.obsolete.is_set())
+        refresh.set_result(('updated road','updated walls',{'cell':area.cell}))
+        self.assertEqual(drive(580),('updated road','updated walls'))
+        self.assertEqual(area.loaded_key,(area.cell,('new',)))
+        self.assertEqual(area.pending_cell,(1,0,False))
+
     def test_drive_jump_replaces_obsolete_prefetch_off_thread(self):
         from concurrent.futures import Future
         from unittest.mock import Mock,patch

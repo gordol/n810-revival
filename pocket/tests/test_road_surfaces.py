@@ -667,6 +667,22 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertAlmostEqual(roads.lane_height(0,z,0,surveyed(0,z),1),expected)
             self.assertEqual(roads.lane_height(0,z,0,surveyed(0,z),-1),surveyed(0,z))
 
+    def test_long_deck_does_not_move_when_a_distant_shore_streams_out(self):
+        spans=[(1,'motorway',7.,(0,z),(0,z+10),10.,16.,0.) for z in range(0,2200,10)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=spans):
+            roads=BridgeRoads(lambda x,z:0.)
+        for west,east in ((-8.,0.),(0.,3.),(0.,0.)):
+            def survey(x,z):return west if z==0 else east if z==2200 else 0.
+            mesh=[roads.fitted_span(span,survey) for span in spans]
+            self.assertAlmostEqual(mesh[0][6],16.+west)
+            self.assertAlmostEqual(mesh[-1][6]+10*mesh[-1][7],16.+east)
+            for a,b in zip(mesh,mesh[1:]):
+                self.assertAlmostEqual(a[6]+10*a[7],b[6])
+                self.assertLess(abs(a[7]),.05)
+            for i in (45,110,175):
+                self.assertAlmostEqual(mesh[i][6],16.)
+                self.assertAlmostEqual(roads.lane_height(0,i*10,0,0.,1,survey=survey),16.)
+
     def test_wheels_reuse_the_deck_fit_until_the_survey_changes(self):
         span=(5,'motorway_link',2.4,(0.,0.),(0.,10.),10.,.055,.06)
         with patch('pnw.seattle_places.bridge_spans',return_value=[span]):
@@ -1216,6 +1232,45 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertTrue(ramp_yellow)
         self.assertGreaterEqual(min(x for x,_ in ramp_yellow),7.8)
         self.assertGreater(max(z for _,z in ramp_yellow),95.)
+
+    def test_short_freeway_crossing_recovers_both_levels_on_flat_survey(self):
+        from pnw.portal_terrain import corridor_profiles
+        a,b=(-24.,0.),(24.,0.)
+        west=((-224.,0.),a,7.)
+        east=((224.,0.),b,7.)
+        north=((0.,200.),(0.,0.),4.5)
+        south=((0.,0.),(0.,-200.),4.5)
+        other=((-150.,110.),(150.,110.),5.)
+        roads=[west,east,north,south,other]
+        for order in (roads,roads[::-1]):
+            # Two adjacent spans can report the same intersection.
+            deck=[(a,b,a,(0.,0.),1,1),(a,b,(0.,0.),b,1,1)]
+            profiles=corridor_profiles(order,lambda x,z:20.,10.,{},deck)
+            top=profiles[west][0][-1]
+            bottom=profiles[south][0][0]
+            self.assertAlmostEqual(top,profiles[east][0][-1])
+            self.assertAlmostEqual(bottom,profiles[north][0][-1])
+            self.assertAlmostEqual(top-bottom,5.8)
+            self.assertEqual(set(profiles[other][0]),{20.})
+            for road,(heights,_) in profiles.items():
+                step=math.dist(*road[:2])/(len(heights)-1)
+                self.assertLessEqual(max(abs(x-y) for x,y in zip(heights,heights[1:])),.075*step+.0001)
+                self.assertEqual(heights[-1 if road==south else 0],20.)
+        # Neither a missing landing nor a parallel side road establishes
+        # a second level on its own.
+        for surfaces in ([west,north,south],[west,east,other]):
+            profiles=corridor_profiles(surfaces,lambda x,z:20.,10.,{},deck)
+            for heights,_ in profiles.values():self.assertEqual(set(heights),{20.})
+
+    def test_freeway_join_uses_only_the_ground_landing(self):
+        from pnw.portal_terrain import corridor_profiles
+        a,b=(-21.,0.),(21.,0.)
+        east=(b,(110.,0.),7.8)
+        lower=((0.,-55.),(0.,55.),3.5)
+        for joined,expected in ((1,0.),(2,5.8),(3,0.)):
+            deck=[(a,b,a,b,joined,1)]
+            profiles=corridor_profiles([east,lower],lambda x,z:20.,10.,{},deck)
+            self.assertAlmostEqual(profiles[east][0][0]-min(profiles[lower][0]),expected)
 
     def test_highway_landing_uses_the_grade_outside_a_survey_hollow(self):
         from pnw.portal_terrain import corridor_profiles

@@ -72,6 +72,9 @@ class FlightCell(NamedTuple):
     parking: dict
 
 
+POSITION_HEIGHT=Struct('=3d')
+
+
 class FlightTileCache(OrderedDict):
     def __init__(self):
         super().__init__()
@@ -81,6 +84,36 @@ class FlightTileCache(OrderedDict):
         limits=flight_cache_limits()
         self.limit=limits.cell_mib*1024**2
         self.cell_limit=limits.cells
+        self.shells=OrderedDict()
+        self.shell_bytes=0
+        self.shell_limit=min(self.limit//8,4*1024**2)
+
+    def append_shell(self,key,mesh,ground,build):
+        """Reuse an opaque shell only if every terrain sample still agrees."""
+        cached=self.shells.pop(key,None)
+        if cached:
+            samples,vertices=cached
+            if all(ground(x,z)==h for x,z,h in POSITION_HEIGHT.iter_unpack(samples)):
+                self.shells[key]=cached
+                mesh.frombytes(vertices)
+                return
+            self.shell_bytes-=len(samples)+len(vertices)
+        # Keep packed values, never a reference to a past elevation snapshot.
+        heights={}
+        def sample(x,z):
+            h=ground(x,z)
+            heights[x,z]=h
+            return h
+        start=len(mesh)
+        build(sample)
+        if len(mesh)==start:return
+        samples=array('d',(v for (x,z),h in heights.items() for v in (x,z,h))).tobytes()
+        vertices=memoryview(mesh)[start:].tobytes()
+        self.shells[key]=samples,vertices
+        self.shell_bytes+=len(samples)+len(vertices)
+        while self.shell_bytes>self.shell_limit or len(self.shells)>2048:
+            _,(samples,vertices)=self.shells.popitem(last=False)
+            self.shell_bytes-=len(samples)+len(vertices)
 
     def intern(self,vertices):
         # A survey revision may cover a tile without changing its geometry.
@@ -903,6 +936,7 @@ class Neighborhood:
         self.canopy=None
         self.canopy_dirty=False
         self.flight_tile_meshes=FlightTileCache()
+        self.shell_cache=None
         self.flight_tile_base=None
         self.air_cache_limit=2 if os.environ.get("POCKET_TERMUX")=="1" else 4
         self.loaded_key=None
@@ -1009,6 +1043,7 @@ class Neighborhood:
             if airborne and tile_meshes is not None:
                 mesh=staging.flight_cells(x,z,ground,field,bridges,obsolete,tile_meshes,flight_radius,retained_detail,ready=ready)
             else:
+                staging.shell_cache=tile_meshes
                 mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,
                                     obsolete=obsolete,on_foot=bool(walk),target=walk[1:] if walk else None)
             if mesh is None or (obsolete and obsolete.is_set()):return None
@@ -1142,7 +1177,11 @@ class Neighborhood:
             def distance(cell):
                 return max(abs(x-(cell[0]+.5)*512),abs(z-(cell[1]+.5)*512))
             gap=distance(self.pending_cell)
-            return gap<768. and (not self.cell or gap<distance(self.cell))
+            # A survey rebuild of the resident cell is also progress. If
+            # we cross the boundary before it finishes, cancelling that
+            # work pins both terrain and collisions to the old survey.
+            refresh=self.pending_cell==self.cell and self.pending_key!=self.loaded_key
+            return gap<768. and (refresh or not self.cell or gap<distance(self.cell))
         overlap=self.pending and self.pending_cell!=here and street_overlap()
         if self.pending and not airborne and self.pending_cell!=here and self.cell!=here and not overlap:
             self.obsolete.set()
@@ -1174,7 +1213,7 @@ class Neighborhood:
                     self.__dict__.update(state)
                     self.loaded_key=self.pending_key
                     result=mesh,walls
-                elif self.cell==here and self.pending_cell==tile_at(upcoming):
+                elif self.cell==here and self.loaded_key==mesh_key(here) and self.pending_cell==tile_at(upcoming):
                     return result
             self.pending=None
             self.building_tiles=[]
@@ -2120,7 +2159,14 @@ class Neighborhood:
                 from pnw.seattle_places import arcade_origin
                 if occupies_arcade(ring,arcade_origin()):continue
                 start=len(mesh)
-                building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4],previews(tx,tz),distant=not local)
+                entries=previews(tx,tz)
+                def build(sample):
+                    building_shell(kind,h,cx,cz,ring,sample,face,row[5] if len(row)>5 else None,
+                                   len(row)<5 or row[4],entries,distant=not local)
+                # Interactive frontage also emits entries into the new snapshot.
+                if self.shell_cache is not None and entries is None:
+                    self.shell_cache.append_shell((path,revision,rowid,local),mesh,ground,build)
+                else:build(ground)
                 if not airborne and len(mesh)>start:mesh.facades.append((start,len(mesh),(tx,tz)))
                 budget-=cost
         if approaches:

@@ -384,12 +384,20 @@ def streamed_patch(key,parent,width,base=None):
         # The ten-metre survey remains active at highway speed. Fit the
         # carriageway here too, so slowing into a finer window does not
         # suddenly remove a hillside's cross slope from the road.
-        from pnw.portal_terrain import surface_streets,fit_approaches,highway_landings
+        from pnw.portal_terrain import surface_streets,fit_approaches,highway_landings,short_bridges
+        bridges=short_bridges(path) if path.is_file() else {}
+        crossings=tuple(span for i in range(math.floor(left/256),math.floor((left+width)/256)+1)
+                   for j in range(math.floor(bottom/256),math.floor((bottom+width)/256)+1)
+                   for span in bridges.get((i,j),()))
         streets=surface_streets(path if path.is_file() else None,left,bottom,width)
-        # A divided freeway with two 3.6 m lanes and shoulders is only
-        # 4.2 m from centre to edge. Its bank matters as much as a wider road's.
-        fit_approaches(values,size,step,left,bottom,(),streets=(s for s in streets if s[2]>=4.2),
-                       landings=highway_landings(path) if path.is_file() else None)
+        # Include narrower streets around short overpasses. A 10 m grid
+        # cell on the lower road must not inherit the freeway approach.
+        def relevant(road):
+            a,b,half=road
+            if half>=4.2:return True
+            return half>=3.5 and any(math.dist(a,s[2])<90. or math.dist(b,s[2])<90. for s in crossings)
+        fit_approaches(values,size,step,left,bottom,(),streets=filter(relevant,streets),
+                       landings=highway_landings(path) if path.is_file() else None,crossings=crossings)
     if fine:
         from pnw.portal_terrain import approaches,fit_approaches,local_mouths,surface_streets
         segments,mouths=(),()

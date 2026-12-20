@@ -793,6 +793,28 @@ class TrafficDriveTests(unittest.TestCase):
             sim.choose_passing_lane(ride,elevation,(),2.3,walls=(wall,),ground=lambda x,z:elevation)
             self.assertEqual(ride.autopilot.lane_target,expected)
 
+    def test_driver_leaves_lane_before_a_protruding_median(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import StreetObstacles
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=((0.,0.),(0.,600.))
+        ride.x,ride.z,ride.heading,ride.speed=-1.8,200.,0.,30.
+        ride.toggle_autopilot()
+        ride.toggle_autopilot_speed()
+        path=traffic.make_route(ride.shop_route,lane_count=2,motorway=True)
+        sim=traffic.Traffic()
+        sim.network={7:path}
+        sim.by_cell={cell:[7] for cell in path[2]}
+        wall=StreetObstacles([],0)
+        wall.add_wall(-2.3,290.,-2.3,310.,0.,1.)
+        # A slower leader in the right lane would normally keep us passing.
+        from pnw.vehicle_impact import Body
+        leader=Body(1.8,265.,0.,0.,18.,0.,1500.,2.3,.95)
+        for elevation,expected in ((6.,-1.8),(0.,1.8)):
+            ride.autopilot.lane_target=-1.8
+            sim.choose_passing_lane(ride,0.,(leader,),2.3,walls=(wall,),ground=lambda x,z:elevation)
+            self.assertEqual(ride.autopilot.lane_target,expected)
+
     def test_occupied_right_lane_at_a_way_split_does_not_stop_the_through_lane(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

@@ -87,6 +87,22 @@ class StreamGroundTests(unittest.TestCase):
             self.assertEqual(horizon.update(0.,0.,object(),'Street',velocity=(1e-320,0.)),([],None))
             self.assertIsNone(horizon.job)
 
+    def test_exit_keeps_drive_survey_until_normal_walking_handoff(self):
+        from pnw.terrain import FlightHorizon
+        horizon=FlightHorizon()
+        self.addCleanup(horizon.close)
+        horizon.resident[109]=((0.,0.),ground.DRIVE_WIDTH)
+        with patch.dict(os.environ,POCKET_TERRAIN_STREAM='1',TERRAIN_MEDIUM_DEM='installed.vrt'), \
+             patch.object(ground,'street_window',return_value=((0.,0.),ground.FINE_WIDTH)), \
+             patch.object(ground,'fine_available',return_value=False) as available, \
+             patch.object(horizon.pool,'submit'):
+            # Step out on the far side of the driving handoff boundary.
+            self.assertEqual(horizon.update(401.,0.,object(),'Local'),([],None))
+            self.assertIsNone(horizon.job)
+            available.assert_called_once()
+            horizon.update(490.,0.,object(),'Local')
+            self.assertEqual(horizon.pending,(109,(ground.window_key(490.,0.,ground.MEDIUM_WIDTH),ground.MEDIUM_WIDTH)))
+
     def test_flight_orbit_keeps_10m_survey_and_predicts_departure(self):
         import math
         width=ground.FLIGHT_WIDTH

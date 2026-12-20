@@ -10,6 +10,28 @@ from pnw import river_scene_cache as cache
 
 
 class RegionalCacheTests(unittest.TestCase):
+    def test_street_shell_reuse_requires_matching_heights_and_detail(self):
+        from pnw.regional_scenery import FlightTileCache,StreetMesh
+        cache=FlightTileCache()
+        mesh=StreetMesh()
+        calls=[]
+        def build(sample):
+            calls.append(1)
+            mesh.extend((sample(2.,3.),sample(8.,3.)))
+        def draw(key,h):
+            cache.append_shell(key,mesh,lambda x,z:h if x==8 else 4.,build)
+        draw((1,False),6.)
+        draw((1,False),6.)
+        self.assertEqual(len(calls),1)
+        draw((1,False),7.)
+        draw((1,True),7.)
+        self.assertEqual(len(calls),3)
+        self.assertEqual(list(mesh),[4.,6.,4.,6.,4.,7.,4.,7.])
+        cache.shell_limit=1
+        draw((2,False),7.)
+        self.assertEqual(cache.shell_bytes,0)
+        self.assertFalse(cache.shells)
+
     def test_preparation_and_reload_accept_large_whole_triangles(self):
         with patch.object(zipfile,'ZipFile') as archive:
             reader=archive.return_value.__enter__.return_value

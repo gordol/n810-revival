@@ -1563,6 +1563,14 @@ class BridgeRoads:
             self.layers[k]=level
             if level>1 or k in above_bores:
                 self.over_roads[k]=self.lower_spans(k)
+        # Keep the joint solution for stacked interchanges. Both levels
+        # need the same reference, including a lower deck with no supports
+        # of its own. Only independent spans can use local end corrections.
+        stacked={k for k,hits in self.over_roads.items() if hits}
+        stacked.update(row[0] for hits in self.over_roads.values()
+                       for sites in hits.values() for row,_ in sites)
+        self.long_decks={k for k,length in self.lengths.items() if length>=512.
+                         and k not in stacked and k not in self.crossing_supports}
         self.passage_runs=self.crossing_runs()
         # An internal map split is not an abutment. Propagate the same
         # bearing to all attached raised ways so a short span can use the
@@ -2203,6 +2211,16 @@ class BridgeRoads:
             finish=min(top+rise,start_y+.085*(at+length),end_y+.085*(total-at-length))
             top=min(top,start_y+.085*at,end_y+.085*(total-at))
             rise=finish-top
+        elif bridge in self.long_decks:
+            # A distant abutment can leave the survey while we are still
+            # driving across the deck. Keep its correction local to the
+            # approach, with zero slope at both ends of the transition.
+            def correction(fraction):
+                t=min(1.,min(fraction,1.-fraction)*self.lengths[bridge]/256.)
+                return (da if fraction<.5 else db)*(1.-t*t*(3.-2.*t))
+            offset=correction(f)
+            top=y+offset
+            rise=length*grade+correction(f+df)-offset
         elif bridge in self.crossing_supports:
             bearings=self.crossing_supports[bridge]
             def lift(point):
