@@ -32,6 +32,24 @@ class StreamGroundTests(unittest.TestCase):
             self.assertEqual(surface(field,10016.,-10.),15.)
             self.assertAlmostEqual(surface(replace(field,route_relief=relief),10016.,-10.),699.96)
 
+    def test_late_photo_relief_cannot_fold_pavement_at_a_street_seam(self):
+        from pnw.elevation import Elevation
+        from pnw.summit_detail import RegionalTerrain
+        from pnw.terrain import relief_mesh
+        from dataclasses import replace
+        field=RegionalTerrain(241,289,Vec(-1200.,0.,-1440.),10.,10.,[])
+        def samples(source,nodes):
+            return {(x,z):900.+.01*(x-8192)-.02*z for x,z in nodes}
+        with patch.object(ground,'passage_anchor_samples',side_effect=samples):
+            field=replace(field,route_relief=ground.route_relief('survey',[(6000.,0.),(10000.,0.)],field))
+        photo,_=relief_mesh((2,0),field,[898.]*(129*129))
+        street=HeightField(2,2,Vec(8192.,0.,0.),10.,10.,[900.,900.1,899.8,899.9])
+        before=Elevation(field,{109:(8197.,5.,5.,street)})
+        after=before.with_tile(17,(8192.,0.,4096.,photo))
+        self.assertAlmostEqual(after(8195.,-.1),before(8195.,-.1))
+        self.assertAlmostEqual(after(8195.,-.1)-after(8195.,0.),.002)
+        self.assertEqual(after(8195.,2500.),898.)
+
     def test_overlapping_portal_gradients_bound_cut_and_leave_adjacent_road_alone(self):
         from types import SimpleNamespace
         def cuts(sample,inside):

@@ -371,6 +371,7 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
     vertex=Struct('=7f').pack
     step=width/cells
     mesh=FlightGrid(cells+1)
+    corridor=getattr(field,"route_relief",None)
     for j in range(cells+1):
         row=[]
         for i in range(cells+1):
@@ -382,7 +383,9 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
                     # Keep shoreline structures and runways seated on the base mesh.
                     weight=max(0.,min(1.,(y-400.)/250.,min(i,j,128-i,128-j)/5.))
                     y+=weight*(dem-y)
-                else:y=dem
+                else:
+                    level=corridor(x,z,backdrop=dem) if corridor else None
+                    y=dem if level is None else level
             heights.append(y)
             row.append(vertex(x,y,z,.28,.39,.24,.219))
         mesh.frombytes(b''.join(row))

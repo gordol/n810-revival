@@ -290,14 +290,24 @@ def route_relief(source,route,field):
         width*=2
     levels=passage_anchor_samples(source,tuple(sorted((i*width,j*width) for i,j in vertices)))
     if not levels:return None
-    def sample(x,z):
+    def sample(x,z,*,backdrop=None):
         a,b=math.floor(x/width)*width,math.floor(z/width)*width
         try:
             l,r=levels[a,b],levels[a+width,b]
             t,s=levels[a,b+width],levels[a+width,b+width]
         except KeyError:return None
         u,v=(x-a)/width,(z-b)/width
-        return l+(r-l)*u+(t-l)*v if u+v<=1 else s+(t-s)*(1-u)+(r-s)*(1-v)
+        y=l+(r-l)*u+(t-l)*v if u+v<=1 else s+(t-s)*(1-u)+(r-s)*(1-v)
+        if backdrop is None:return y
+        # Keep photo grids on the same triangles as the street window's
+        # parent. Blend back to independent photo relief at the outer cells.
+        weight=1.
+        for edge,i,j in ((u,-1,0),(1-u,1,0),(v,0,-1),(1-v,0,1)):
+            x0,z0=a+i*width,b+j*width
+            if ((x0,z0) not in levels or (x0+width,z0) not in levels or
+                (x0,z0+width) not in levels or (x0+width,z0+width) not in levels):
+                weight=min(weight,edge)
+        return backdrop+weight*(y-backdrop)
     return sample
 
 
