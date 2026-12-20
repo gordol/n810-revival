@@ -172,6 +172,17 @@ class Tow:
         self.next_winch_check=0.
         self.drop=None
         self.staging_delay=0.
+        self.load_position=wreck.x,wreck.z
+        self.idle=0.
+        self.cable_wait=0.
+
+    def stranded(self,wreck,dt):
+        """Measure actual load displacement across staging, hook and winch retries."""
+        if self.driver or math.dist(self.load_position,(wreck.x,wreck.z))>=1.:
+            self.load_position=wreck.x,wreck.z
+            self.idle=0.
+        else:self.idle+=dt
+        return self.idle>=60.
 
     def sample(self,at):
         from bisect import bisect_left
@@ -418,7 +429,17 @@ def roadside_winch(tow,wreck,age,dt,ground,walls,blocked,*,lane_height=None):
         probe.x+=(gx-wreck.x)*step/gap
         probe.z+=(gz-wreck.z)*step/gap
     probe.elevation=ground(probe.x,probe.z)
-    if not clear(probe,wreck):return False
+    if not clear(probe,wreck):
+        tow.cable_wait+=dt
+        if tow.cable_wait>=5.:
+            # Traffic moved into the original path. Release the entire
+            # corridor and survey both verges again from the current load.
+            tow.winch_anchor=tow.winch_goal=None
+            tow.pickup_space=[]
+            tow.loading=tow.cable_wait=0.
+            tow.next_winch_check=age+1.
+        return False
+    tow.cable_wait=0.
     wreck.x,wreck.z,wreck.elevation=probe.x,probe.z,probe.elevation
     wreck.vx=wreck.vz=wreck.spin=0.
     wreck.support_position=wreck.x,wreck.z

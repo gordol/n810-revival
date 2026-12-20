@@ -645,6 +645,27 @@ class TrafficDriveTests(unittest.TestCase):
                 if side==right and lane>1:adjacent-=1
                 self.assertAlmostEqual(ride.autopilot.lane_target,5.4-3.6*adjacent)
 
+    def test_stopped_queue_allows_a_mandatory_merge_ahead_of_a_waiting_car(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        a,node,through,ramp=(0.,0.),(0.,300.),(0.,550.),(83.,550.)
+        paths={7:traffic.make_route([a,node],lane_count=6,motorway=True),
+               8:traffic.make_route([node,through],lane_count=4,motorway=True),
+               9:traffic.make_route([node,ramp],lane_count=2)}
+        sim=traffic.Traffic()
+        sim.network=paths
+        sim.by_cell={cell:list(paths) for path in paths.values() for cell in path[2]}
+        sim.entrances=traffic.fork_entrances(paths,sim.by_cell)
+        for gap,speed,expected in ((4.3,0.,1.8),(2.,0.,5.4),(4.3,3.,5.4)):
+            with self.subTest(gap=gap,speed=speed):
+                ride=StreetRide('sports-car',planned=True)
+                ride.shop_route=(a,node,through)
+                ride.x,ride.z,ride.heading,ride.speed=5.4,292.,0.,0.
+                ride.toggle_autopilot()
+                rear=Body(1.8,292.-4.5-gap,0.,0.,speed,0.,1500.,2.25,.95)
+                sim.choose_passing_lane(ride,0.,(rear,),2.25)
+                self.assertAlmostEqual(ride.autopilot.lane_target,expected)
+
     def test_shared_freeway_exit_lane_reaches_either_branch_with_a_car_alongside(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body
@@ -1651,6 +1672,44 @@ class TrafficDriveTests(unittest.TestCase):
             self.assertEqual(list(ride.nearby_route_segments(x,0.,radius)),expected)
         ride.shop_route=((11950.,0.),(11950.,45.))
         self.assertEqual(list(ride.nearby_route_segments(11950.,0.,400.)),[(0,*ride.shop_route)])
+
+    def test_turn_and_through_traffic_clear_a_nose_to_nose_queue(self):
+        from pnw.vehicle_impact import Body
+        # A short four-lane approach narrows across a skew intersection.
+        # The leading cars have stopped in each other's swept paths.
+        through,approach,exit_way=10000010,10000012,10000014
+        roads={
+            through:traffic.make_route([(30.,-10.2),(-150.,-10.2)],decks={}),
+            approach:traffic.make_route([(-7.9,15.1),(3.5,-2.8),(5.2,-5.7),(8.2,-10.2)],lane_count=4,decks={}),
+            exit_way:traffic.make_route([(8.2,-10.2),(14.2,-19.7),(90.,-140.)],lane_count=3,decks={})}
+        sim=traffic.Traffic()
+        for key,at in [((through,0,7),27.8),((approach,0,7),20.9),((through,0,9),16.5)]:
+            x,z,h=traffic.point(roads[key[0]],at,1.8)
+            sim.cars[key]=at,0.,True
+            sim.bodies[key]=Body(x,z,h,0.,0.,0.,1500.,traffic.half_length(key[0]+key[2]),.95)
+        with (patch.object(traffic,'traffic_tile',return_value=tuple(roads.items())),
+              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
+            for tick in range(301):
+                sim.update(0.,0.,tick*.05,400.)
+                self.assertEqual(len(sim.bodies),3)
+                for a,b in combinations(sim.bodies.values(),2):self.assertIsNone(contact(a,b))
+        self.assertEqual(sorted(k[0] for k in sim.cars),[through,through,exit_way])
+        self.assertTrue(all(at>45. for at,_,_ in sim.cars.values()))
+
+    def test_boxed_recovery_tracks_the_load_across_retries_and_protects_the_driver(self):
+        from pnw.road_recovery import Tow
+        from pnw.vehicle_impact import Body
+        route=traffic.make_route([(0.,0.),(0.,90.)],lane_count=1,decks={})
+        wreck=Body(0.,45.,0.,0.,0.,0.,1500.,2.,.95)
+        tow=Tow(route,45.,0,1,{1:route},{},wreck)
+        self.assertFalse(tow.stranded(wreck,59.))
+        wreck.z+=2.
+        self.assertFalse(tow.stranded(wreck,1.))
+        wreck.z+=.05
+        self.assertFalse(tow.stranded(wreck,59.))
+        self.assertTrue(tow.stranded(wreck,1.))
+        tow.driver=object()
+        self.assertFalse(tow.stranded(wreck,120.))
 
     def test_two_wrecks_after_merge_release_every_queued_vehicle(self):
         from types import SimpleNamespace

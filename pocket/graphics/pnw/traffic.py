@@ -295,6 +295,10 @@ class LaneTraffic:
         if target<pace:
             self.courtesy[key,lane]=min(target,self.courtesy.get((key,lane),pace))
 
+    def reverse_space(self,key,lane,station,length):
+        _,_,rear,speed=self.gaps(key,lane,station,length)
+        return min(station,rear-2.-max(0.,speed)*1.5-speed**2/10.)
+
     def reserve(self,key,lane,station,speed):
         entry=(station,key,speed,half_length(key[0]+key[2]))
         insort(self.lanes.setdefault((key[0],lane),[]),entry)
@@ -861,6 +865,8 @@ class Traffic:
         self.approaches={}
         self.crossings={}
         self.turn_blockers={}
+        self.blocked_pairs={}
+        self.backing={}
         self.circle_wait={}
         from pnw.incident_control import PoliceControl
         self.control=PoliceControl()
@@ -992,6 +998,28 @@ class Traffic:
         side=(driver.x-a[0])*nx+(driver.z-a[1])*nz
         if side>=0. or pilot.lane_target<=0. or nx*math.cos(driver.heading)-nz*math.sin(driver.heading)<.7:return None
         return nx,nz,a[0]+nx*pilot.lane_target,a[1]+nz*pilot.lane_target
+
+    @staticmethod
+    def committed_turn(driver):
+        """A driver already inside a turn has to clear the box before the queue can move."""
+        pilot=getattr(driver,'autopilot',None)
+        if not pilot or abs(driver.speed)>1.5 or not pilot.leg or pilot.pickup or pilot.leg+1>=len(pilot.route):return None
+        a,b=pilot.route[pilot.leg:pilot.leg+2]
+        run=math.dist(a,b)
+        if not run:return None
+        dx,dz=(b[0]-a[0])/run,(b[1]-a[1])/run
+        # Short map edges can end before a wide vehicle has straightened
+        # out. Look back by distance, rather than just one instruction.
+        distance=math.dist((driver.x,driver.z),a)
+        for i in range(pilot.leg,0,-1):
+            if distance>20.:return None
+            prev,node=pilot.route[i-1:i+1]
+            length=math.dist(prev,node)
+            if length and (node[0]-prev[0])*dx+(node[1]-prev[1])*dz<.75*length:break
+            distance+=length
+        else:return None
+        if dx*math.sin(driver.heading)+dz*math.cos(driver.heading)>.85 and (driver.x-a[0])*dz-(driver.z-a[1])*dx>=0.:return None
+        return dx,dz,a[0]+dz*pilot.lane_offset,a[1]-dx*pilot.lane_offset
 
     def update(self,x,z,age,radius,driver=None,lane_height=None,parked=(),pedestrian=None,signals=(),driver_height=None,hour=12.,recovery_roads=None,recovery_walls=(),*,scenery_path=None):
         parked=tuple(parked)
@@ -1237,6 +1265,12 @@ class Traffic:
                     finished=roadside_winch(tow,body,age,dt,recovery_roads.live_height,recovery_walls,blocked,lane_height=lane_height)
                 if not tow.winch_anchor and not occupied_pickup:
                     finished=tow.step(body,dt,lane_height,blocked)
+                # A boxed-in NPC wreck can have neither an accessible hook
+                # nor a usable shoulder (e.g. on a viaduct). Complete the
+                # impound off-scene after a full minute without load motion.
+                if not finished and hasattr(body,'crash_station') and tow.stranded(body,dt):
+                    self.take(key,body)
+                    continue
                 if staging and tow.truck and recovery_roads:
                     from pnw.road_recovery import drop_at_shoulder
                     drop_at_shoulder(tow,body,recovery_roads.live_height,recovery_roads,recovery_walls)
@@ -1339,6 +1373,11 @@ class Traffic:
         self.crossings=crossings
         owners=set(crossings.values())
         self.turn_blockers={k:who for k,who in self.turn_blockers.items() if k in previous and who in owners}
+        # A straight road can cross a short turn without a shared turn
+        # reservation. Track only actual, sustained contacts in those queues.
+        contacts={}
+        self.backing={k:(peer,until) for k,(peer,until) in self.backing.items()
+                      if k in previous and peer in previous and age<until}
         merging={}
         for key,(at,speed,_) in self.cars.items():
             route=network.get(key[0])
@@ -1431,6 +1470,7 @@ class Traffic:
             level=lane_height(u,v,h,deck) if lane_height else control.level
             self.signals=[*incident_signals,(u,v,h,'meter',level)]
         rejoining=self.rejoining_lane(driver)
+        turning=self.committed_turn(driver)
         max_density=demand(x,z,hour,radius+30.)
         # Odd arrivals only enter at demand above one. Existing trips still
         # move when rush hour ends or the view moves.
@@ -1749,12 +1789,29 @@ class Traffic:
                         if (tx-px)*nx+(tz-pz)*nz>2.5:
                             room=along-length-BODY_SIZE.get(driver.actor_kind,(2.2,1.45))[0]
                             room_needed=max(room_needed,7.-room)
+                    if (turning and player and obstacle_on_level and key in previous and self.cars[key][1]<.35
+                            and 0.<along<14. and abs(across)<5. and not pulling_over and not siren_near):
+                        dx,dz,u,v=turning
+                        forward=(px-driver.x)*dx+(pz-driver.z)*dz
+                        side=(px-u)*dz-(pz-v)*dx
+                        closing=math.sin(angle)*dx+math.cos(angle)*dz
+                        if 0.<forward<14. and abs(side)<length+2. and closing<.45:
+                            room_needed=max(room_needed,length+player.length+8.-along)
+                    yielding_to=self.backing.get(key)
+                    if yielding_to and not pulling_over and not siren_near:
+                        other=previous[yielding_to[0]]
+                        ahead=(other.x-px)*math.sin(angle)+(other.z-pz)*math.cos(angle)
+                        if 0.<ahead and math.hypot(other.x-px,other.z-pz)<length+other.length+5.:
+                            room_needed=max(room_needed,length+other.length+4.-ahead)
                     giving_room=room_needed>0.
                     if giving_room:
                         station=self.cars[key][0]
-                        _,_,rear,rear_speed=occupied.gaps(key,current_lane,station,length)
-                        rear_buffer=2.+max(0.,rear_speed)*1.5+rear_speed**2/10.
-                        retreat=max(0.,min(dt,room_needed,rear-rear_buffer,station-spans[span_index][4]))
+                        space_behind=occupied.reverse_space(key,current_lane,station,length)
+                        # Back along the same mapped way, including across
+                        # short shape segments. The space test below still
+                        # rejects contact with other lanes or the player.
+                        if not (yielding_to or turning):space_behind=min(space_behind,station-spans[span_index][4])
+                        retreat=max(0.,min(dt,room_needed,space_behind))
                         at=station-retreat
                         speed=-retreat/dt if dt else 0.
                         stopped=True
@@ -1806,6 +1863,26 @@ class Traffic:
                         who=n+direction,lane
                         if who in owners and peer in self.cars and peer[0]!=direction and abs(self.cars[peer][1])<.35:
                             self.turn_blockers[peer]=who
+                        elif (peer in previous and peer in self.cars and peer[0]!=direction
+                              and abs(self.cars[peer][1])<.35 and abs(self.cars[key][1])<.35
+                              and abs(math.sin(angle-other.heading))>.45
+                              and key not in self.backing and peer not in self.backing):
+                            pair=tuple(sorted((key,peer)))
+                            since=contacts[pair]=self.blocked_pairs.get(pair,age)
+                            if age-since>=3.:
+                                # Let one nose out. Prefer to back the driver
+                                # with more usable lane behind the bumper.
+                                best=0.
+                                for candidate in pair:
+                                    b=previous[candidate]
+                                    pos=self.cars[candidate][0]
+                                    current=self.lanes.get(candidate,candidate[1])
+                                    room=min(3.,occupied.reverse_space(candidate,current,pos,b.length))
+                                    if room>best:
+                                        best=room
+                                        give=candidate
+                                if best>0.:
+                                    self.backing[give]=(peer if give==key else key,age+6.)
                         body=previous[key]
                         body.lane_pose=None
                         px,pz,angle=body.x,body.z,body.heading
@@ -1829,6 +1906,7 @@ class Traffic:
                     body.brake_until=brake_lights(prior_speed,speed,dt,age,until)
                     visible.append((distance,px,pz,angle,identity,age<body.brake_until,
                                     (1 if lateral<home else -1) if abs(lateral-home)>.01 else 0,body.elevation,curve,speed))
+        self.blocked_pairs=contacts
         self.yielding=yielding
         self.lanes=lanes
         self.offsets=offsets
@@ -2101,6 +2179,11 @@ class Traffic:
             else:
                 ahead=max(10.,road.speed*1.1+(road.speed-pace[i])*2.)
                 behind=max(9.,rear_pace[i]*1.1+(rear_pace[i]-road.speed)*3.)
+            # A stopped queue can never open a highway-sized gap. Only
+            # accept a smaller bumper gap behind a mandatory merge when
+            # both vehicles are at rest. Keep full forward and wall checks.
+            if required_merge and abs(road.speed)<.5 and abs(rear_pace[i])<.5:
+                behind=3.+3.*max(0.,rear_pace[i]-road.speed)
             return (front[i]>ahead and rear[i]>behind and
                     self.lane_obstruction(road,path,station,remaining,lateral,centers[i],length,walls,ground)==math.inf)
         target=min(range(count),key=lambda i:abs(centers[i]-pilot.lane_target))
