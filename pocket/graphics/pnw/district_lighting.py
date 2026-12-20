@@ -40,6 +40,28 @@ class Fixture(NamedTuple):
         return self.x+arm*self.dx,self.z+arm*self.dz,self.height,self.tone
 
 
+def verge_fixture(p,segments):
+    """Fit a mapped post to the generated curb, keeping its arm over the road."""
+    move=0.
+    for ax,az,dx,dz,l2,half in segments:
+        if not l2:continue
+        u,v=p.x-ax,p.z-az
+        if abs(u)>abs(dx)+half+1 or abs(v)>abs(dz)+half+1:continue
+        t=max(0.,min(1.,(u*dx+v*dz)/l2))
+        u-=t*dx
+        v-=t*dz
+        d=math.hypot(u,v)
+        if half+.45-d>move:
+            if d<.01:return None
+            move=half+.45-d
+            nx,nz=u/d,v/d
+    if not move:return p
+    # A point in the middle of an interchange has no reliable verge.
+    if move>5.:return None
+    arm=bool(p.dx or p.dz)
+    return p._replace(x=p.x+nx*move,z=p.z+nz*move,dx=-nx if arm else 0.,dz=-nz if arm else 0.)
+
+
 def site_profile(category):
     """Mount height and lamp color for the public side of a venue."""
     if category in ('amenity=fuel','highway=services','shop=convenience'):return 7.,.74
@@ -195,6 +217,8 @@ def district(path,revision,tx,tz):
     if roads:
         codes=(*codes,*([0]*(len(segments)-len(codes))),*flags)
         segments=(*segments,*roads)
+    if segments and mapped:
+        mapped=[q for p in mapped if (q:=verge_fixture(p,segments)) is not None]
     additions=[]
     taken={(math.floor(p.x/20),math.floor(p.z/20)) for p in mapped}
     # OSM often lists carriageways consecutively. Reserve room for up

@@ -2211,7 +2211,9 @@ class Neighborhood:
                 mesh.lights[tx,tz]=points
         remaining=10 if airborne else 68
         for _,p,surveyed in sorted(close):
-            if not surveyed and blocked(p.x,p.z,.35):continue
+            # Also check adjacent tiles and crossing roads after fitting
+            # surveyed lamps to the verge in their home district.
+            if blocked(p.x,p.z,.35):continue
             # Even mapped surface lights can project into a tunnel mouth
             # or open cut where the terrain survey lacks vertical clearance.
             if bridges and bridges.on_passage_roadway(p.x,ground(p.x,p.z),p.z,ground):continue

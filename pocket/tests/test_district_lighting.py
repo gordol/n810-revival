@@ -18,6 +18,17 @@ from pnw.regional_scenery import light_points,StreetMesh
 
 
 class LightingTests(unittest.TestCase):
+    def test_widened_street_moves_the_post_and_its_light_together(self):
+        from pnw.district_lighting import Fixture,verge_fixture
+        segments=[(0.,0.,40.,0.,1600.,4.2)]
+        lamp=Fixture(7.,-2.3,7.8,.78)
+        fitted=verge_fixture(lamp,segments)
+        self.assertAlmostEqual(fitted.z,-4.65)
+        self.assertAlmostEqual(fitted.light()[1],-3.5)
+        self.assertIs(verge_fixture(lamp._replace(z=0.),segments),None)
+        clear=lamp._replace(z=6.)
+        self.assertIs(verge_fixture(clear,segments),clear)
+
     def test_no_inferred_rural_corridor_and_explicit_lighting_wins(self):
         line=(0.,10.,184.,0.,184.**2,8.)
         def highway(lit,city):
