@@ -106,6 +106,7 @@ struct gpu_scene {
  void (APIENTRY *draw_instances)(GLenum,GLint,GLsizei,GLsizei);
  void (APIENTRY *attribute_divisor)(GLuint,GLuint);
  uint64_t crown_draws;
+ Uint64 rainier_marks[10];
  GLuint rainier_grove,rainier_buffer,rainier_indices,rainier_depth,rainier_program,distant_ground,city_lights;unsigned rainier_w,rainier_h,rainier_grove_count;
 #endif
 };

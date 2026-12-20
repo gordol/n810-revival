@@ -2,6 +2,7 @@
 import argparse
 from array import array
 from contextlib import ExitStack
+import ctypes
 import gc
 import json
 import math
@@ -40,6 +41,22 @@ def wrong_road_level(road, terrain, wheel_height):
     return None
 
 
+def draw_stages(view):
+    """Query only a new worst frame, with no GL synchronization or pixel readback."""
+    ctx = getattr(view, 'context', None)
+    if ctx is None:
+        return None
+    stages = ('setup', 'mirrors', 'camera', 'terrain', 'neighborhood', 'roadbed_and_imagery',
+              'sky_and_lights', 'actors', 'weather_and_finish')
+    read = getattr(ctx.lib, 'pocket_scene_rainier_times', None)
+    if read is None:
+        return None
+    read.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_double), ctypes.c_uint]
+    times = (ctypes.c_double * len(stages))()
+    if read(ctx.handle, times, len(times)) == 0:
+        return {stage: round(ms, 2) for stage, ms in zip(stages, times)}
+
+
 class FrameSample:
     """Time completed presentations during a trip, including streaming stalls."""
     def __init__(self):
@@ -68,6 +85,9 @@ class FrameSample:
                 self.worst_draw = dict(ms=draw, leg=getattr(getattr(road, 'autopilot', None), 'leg', None),
                                        frame=len(self.frame), present_ms=round(self.present[-1], 2),
                                        crossing=bool(road and road.crossing))
+                stages = draw_stages(view)
+                if stages:
+                    self.worst_draw['stages_ms'] = stages
         if not road or road.crossing or not neighborhood or neighborhood.bore_active or not neighborhood.cell:
             self.scene_key = None
             return

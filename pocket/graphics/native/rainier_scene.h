@@ -2638,11 +2638,22 @@ static void headlight_scatter(const struct gpu_scene *s,int weather,float daylig
  glPopAttrib();
 }
 
+/* Submission times, including any driver waits. Never fence the GPU for
+ * verification. The mirror pass, when refreshed, precedes the main view. */
+int pocket_scene_rainier_times(void *ptr,double *ms,unsigned count){
+ const struct gpu_scene *s=ptr;
+ if(!s || !ms || count+1!=sizeof(s->rainier_marks)/sizeof(Uint64))return -1;
+ double scale=1000./SDL_GetPerformanceFrequency();
+ for(unsigned i=0;i<count;i++)ms[i]=(s->rainier_marks[i+1]-s->rainier_marks[i])*scale;
+ return 0;
+}
+
 int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices,unsigned count,
                          unsigned terrain_count,const unsigned *indices,unsigned ni,
                          const struct rainier_animal *animals,unsigned na,
                          float east,float eye,float north,float yaw,float pitch,float age,int picked,float direction,int fed,int high,const unsigned char *shadows,const float *hikers,unsigned nh,const float *marker,const float *ripple,int lens,unsigned char *photo,int photo_animal,float focal,int camp,int season,int weather,float originY,float daylight,float sun_angle,float center_x,float center_z,const float *grove,unsigned grove_count,unsigned water_count,unsigned omit_first,unsigned omit_end,const float *aircraft,const float *market,unsigned market_count,const float *anchors,unsigned ranges){
  struct gpu_scene *s=ptr;
+ if(s)s->rainier_marks[0]=SDL_GetPerformanceCounter();
  int advanced=s && (high&32) && !photo && lens<0 && focal<=1.f && !s->bloom_shader_failed;
  int tunnel=(high&64)!=0,mirror_alerts=(high>>7)&3;
  int resolution_step=(high>>3)&3;
@@ -2769,7 +2780,9 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
              (rich_light || ++s->mirror_frames>=3 || elapsed>=450u)));
  const int main_w=w,main_h=h,main_high=high,main_light=rich_light,main_weather=weather;
  const float main_yaw=yaw,main_pitch=pitch;
+ s->rainier_marks[1]=SDL_GetPerformanceCounter();
  for(int mirror=refresh;mirror>=0;mirror--){
+ if(!mirror)s->rainier_marks[2]=SDL_GetPerformanceCounter();
  /* High rotates one rear pass between the windscreen and two doors.
   * Move the eye to the glass before culling, including on a head turn. */
  int slot=mirror && advanced?s->mirror_next:0;
@@ -3037,6 +3050,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  glClientActiveTexture(GL_TEXTURE0);
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->land_indices);
+ if(!mirror)s->rainier_marks[3]=SDL_GetPerformanceCounter();
  if(exterior && lens==-2 && !mirror && !near_market && !(winter_snow_cover && season==2)
     && !(aircraft && aircraft[0]==15.f) && s->ground_blocks && s->river_blocks){
   GLuint p=s->distant_ground;
@@ -3061,6 +3075,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  if(omit_end)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,omit_first,0,&frustum,s->land_saved);
  if(omit_end<terrain_count)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,terrain_count,omit_end?omit_end:water_count,&frustum,s->land_saved);
+ if(!mirror)s->rainier_marks[4]=SDL_GetPerformanceCounter();
  frustum.ground=NULL;
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  glClientActiveTexture(GL_TEXTURE1);glDisableClientState(GL_TEXTURE_COORD_ARRAY);glClientActiveTexture(GL_TEXTURE0);
@@ -3093,6 +3108,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(last_fade!=0.f){glUniform1f(city_fade,0.f);last_fade=0.f;}
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  glDepthFunc(GL_LESS);
+ if(!mirror)s->rainier_marks[5]=SDL_GetPerformanceCounter();
  int roadbed_visible=exterior && lens==-2 && s->roadbed_count && !river_outside_view(&frustum,&s->roadbed_bounds,0);
  /* A photo enclosing the entire bake also owns its base-pass pixels. Draw
   * the roadbed only for that photo and any finer partial overlaps. */
@@ -3166,6 +3182,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
  }
  glDepthFunc(GL_LEQUAL);
+ if(!mirror)s->rainier_marks[6]=SDL_GetPerformanceCounter();
  /* Shade the visible sky after opaque scenery. The sky vertex branch
   * consumes clip coordinates directly, independent of the camera matrix. */
  glDepthRange(0.,1.);glUniform1i(sky_pass,1);
@@ -3226,6 +3243,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   }
   glDepthMask(GL_TRUE);glDisable(GL_BLEND);glUseProgram(s->rainier_program);
  }
+ if(!mirror)s->rainier_marks[7]=SDL_GetPerformanceCounter();
  glUniform1i(glGetUniformLocation(s->rainier_program,"animal"),1);
  glEnableClientState(GL_TEXTURE_COORD_ARRAY);
  GLuint photo_query=0;
@@ -3289,6 +3307,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   shadows=NULL; /* already uploaded for this frame */
   continue;
  }
+ s->rainier_marks[8]=SDL_GetPerformanceCounter();
  glPushMatrix();glTranslatef(-east,-eye,-north);
  if(s->winch_visible){
   glPushAttrib(GL_ENABLE_BIT|GL_CURRENT_BIT|GL_LINE_BIT);
@@ -3429,6 +3448,7 @@ done:
  glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,0);
  glUseProgram(previous_program);glBindRenderbuffer(GL_RENDERBUFFER,previous_depth);
  glPopClientAttrib();glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,previous_indices);glBindBuffer(GL_ARRAY_BUFFER,previous_buffer);glPopAttrib();
+ s->rainier_marks[9]=SDL_GetPerformanceCounter();
  return result;
 }
 
