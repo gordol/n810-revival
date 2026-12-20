@@ -41,6 +41,31 @@ def wrong_road_level(road, terrain, wheel_height):
     return None
 
 
+def stop_snapshot(view):
+    """Record the final approach once, without rerunning steering or physics."""
+    road, traffic = view.road, view.traffic
+    pilot = road.autopilot
+    sn, cs = math.sin(road.heading), math.cos(road.heading)
+    near = []
+    for kind, group in (("traffic", traffic.bodies), ("wreck", traffic.wrecks)):
+        for key, body in group.items():
+            x, z = body.x - road.x, body.z - road.z
+            distance = math.hypot(x, z)
+            if distance > 40.:
+                continue
+            car = dict(kind=kind, ahead_m=round(x*sn + z*cs, 2), right_m=round(x*cs - z*sn, 2),
+                       height_m=round(body.elevation, 2), speed_mps=round(math.hypot(body.vx, body.vz), 2))
+            if kind == "wreck" and key in traffic.tows:
+                tow = traffic.tows[key]
+                car.update(hauling=tow.hauling, tow_idle_s=round(tow.idle, 1))
+            near.append((distance, car))
+    near.sort(key=lambda pair: pair[0])
+    return dict(leg=pilot.leg, deck=road.bridge_roads.deck if road.bridge_roads else None,
+                lane_m=round(pilot.lane_offset, 2), target_m=round(pilot.lane_target, 2),
+                merge_limit_mps=round(pilot.merge_speed, 2) if math.isfinite(pilot.merge_speed) else None,
+                ferry=bool(road.crossing), nearby=[car for _, car in near[:8]])
+
+
 def draw_stages(view):
     """Query only a new worst frame, with no GL synchronization or pixel readback."""
     ctx = getattr(view, 'context', None)
@@ -245,6 +270,7 @@ def main():
                               simulated_seconds=round(simulated, 1),
                               longest_stop_seconds=round(longest_stop, 1),
                               damage=round(road.damage, 4), impacts=impacts, **(level_error or {}),
+                              **({"stop": stop_snapshot(view)} if result == "stalled" else {}),
                               **({"frames": frames.report()} if frames else {}))), flush=True)
         raise SystemExit(0 if result == "arrived" else 1)
 

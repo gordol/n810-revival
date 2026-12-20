@@ -17,6 +17,23 @@ from pnw.vehicle_impact import Body
 
 
 class TripTests(unittest.TestCase):
+    def test_stall_snapshot_separates_merge_limits_and_wreck_recovery(self):
+        from integration.road_trip import stop_snapshot
+        pilot=SimpleNamespace(leg=11,lane_offset=5.4,lane_target=1.8,merge_speed=0.)
+        road=SimpleNamespace(x=10.,z=10.,heading=0.,bridge_roads=None,crossing=None,autopilot=pilot)
+        wreck=Body(13.,12.,0.,0.,0.,0.,1500.,2.,1.)
+        traffic=SimpleNamespace(bodies={i:Body(10.,i,0.,0.,3.,0.,1500.,2.,1.) for i in range(15,60)},
+                                wrecks={1:wreck},tows={1:SimpleNamespace(hauling=False,idle=6.)})
+        view=SimpleNamespace(road=road,traffic=traffic)
+        stop=stop_snapshot(view)
+        self.assertEqual(stop["merge_limit_mps"],0.)
+        self.assertEqual(len(stop["nearby"]),8)
+        self.assertEqual(stop["nearby"][0]["tow_idle_s"],6.)
+        self.assertEqual(stop["nearby"][0]["right_m"],3.)
+        pilot.merge_speed=float("inf")
+        self.assertIsNone(stop_snapshot(view)["merge_limit_mps"])
+        json.dumps(stop_snapshot(view),allow_nan=False)
+
     def test_frame_sample_reports_the_work_in_the_longest_interval(self):
         from integration.road_trip import FrameSample
         frames=FrameSample()
