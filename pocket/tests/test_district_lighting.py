@@ -38,7 +38,10 @@ class LightingTests(unittest.TestCase):
         self.assertEqual(highway('yes',False),highway(None,True))
         full=highway('yes',False)
         self.assertEqual(len(full),6)
-        self.assertTrue(all(abs(p.z-10)>8 for p in full))
+        self.assertTrue(all(abs(p.z-10)>=10.6 for p in full))
+        from pnw.district_lighting import Fixture,verge_fixture
+        fitted=verge_fixture(Fixture(40.,.2,9.,.78),[line])
+        self.assertAlmostEqual(fitted.z,-.6)
         halves=[(x,10.,92.,0.,92.**2,8.) for x in (0,92)]
         self.assertEqual(roadside(halves,[],True,[])[0],full)
         self.assertEqual(roadside([line],[],True,[])[0],full)
@@ -98,7 +101,7 @@ class LightingTests(unittest.TestCase):
             selected=lamp_sample(mapped+added,80)
             self.assertEqual(len(selected),80)
             for z in (420,450,480):
-                lamps=[p for p in selected if p.freeway and abs(p.z-z)<10]
+                lamps=[p for p in selected if p.freeway and abs(p.z-z)<12]
                 self.assertGreaterEqual(len(lamps),14)
             points=array('f')
             light_points(points,[mapped[0].light()],lambda x,z:10.,street=True)

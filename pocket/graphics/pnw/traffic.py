@@ -2155,7 +2155,8 @@ class Traffic:
         # Short OSM ways can end in the middle of an ordinary freeway lane.
         # Include traffic and barrier clearance across those boundaries.
         shift,_=self.carriageway_shift(section[-1],station,path[1][-1]-station)
-        while not shift and end-station<max(180.,road.speed*8.):
+        merge_lookahead=max(180.,road.speed*8.)+35.*max(0,count-2)
+        while not shift and end-station<merge_lookahead:
             onward=self.continue_passing_section(pilot,road.bridge_roads,section,station)
             if onward is section:break
             section=pilot.pass_section=onward
@@ -2201,7 +2202,7 @@ class Traffic:
         queued=road.speed<3. and pace[target]<1. and front[target]<horizon
         # A slow queue needs less pavement to change lanes than a highway pass.
         finishing=remaining<max(35. if queued else 95.,road.speed*5.)
-        early_merge=remaining<max(180.,road.speed*8.)
+        early_merge=remaining<merge_lookahead
         transition=self.continuing_lanes(pilot,section) if early_merge else None
         # An itinerary that stops on a multilane road does not close the other
         # lanes. Finish in the occupied lane if there is no gap to the right.
@@ -2214,7 +2215,13 @@ class Traffic:
         # A vehicle already bumper-to-bumper cannot turn out of its lane
         # without sweeping its nose through the stopped leader.
         boxed_in=road.speed<1. and pace[target]<1. and front[target]<7.
-        if required_merge:pilot.merge_speed=math.sqrt(5.*max(0.,remaining-10.))
+        if required_merge:
+            # Reserve room to steer through each intermediate lane. Otherwise
+            # the car can wait 10 m from the split, gain a gap one lane over
+            # and still have zero permitted speed until it crosses two lanes.
+            changes=max(lanes.start-target,target-(lanes.stop-1))
+            reserve=10.+35.*(changes-1)
+            pilot.merge_speed=math.sqrt(5.*max(0.,remaining-reserve))
         if not boxed_in and abs(pilot.lane_offset-centers[target])<.3 and abs(lateral-centers[target])<.9:
             if required_merge:
                 adjacent=target+(1 if target<lanes.start else -1)

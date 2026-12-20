@@ -46,6 +46,13 @@ class RoadSurfaceTests(unittest.TestCase):
             lanes.append((0.,15.,30.,0.,900.,3.))
             self.assertIsNone(lamp_verge(0.,15.,0.,1.,6.))
 
+    def test_freeway_lamp_clears_fanning_lanes_across_index_boundary(self):
+        from pnw.seattle_places import lamp_verge
+        # The 7.8 m half-width ends just short of the cell edge.
+        with patch('pnw.seattle_places.driving_lanes',return_value={(0,0):[(24.,0.,0.,30.,900.,7.8)]}):
+            x,z=lamp_verge(24.,15.,0.,1.,6.2,freeway=True)
+            self.assertGreater(x,24.+5.4+3.6+1.35)
+
     def test_vehicle_support_is_resampled_on_survey_handoff(self):
         from pnw.scene import RainierView
         view=RainierView(None)

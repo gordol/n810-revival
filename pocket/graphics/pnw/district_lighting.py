@@ -26,6 +26,12 @@ def road_code(kind,lit):
 ROAD_PROFILE={FREEWAY:(13.,34),RAMP:(10.,30),ARTERIAL:(9.,39),LOCAL:(6.,34)}
 
 
+# A fork can move an outside lane one lane width from its mapped center.
+# Allow 3.6 m of shift plus a 1 m half-body and 40 cm margin, less
+# the 1.8 m half-lane and 60 cm already included in the road footprint.
+FREEWAY_SETBACK=2.6
+
+
 class Fixture(NamedTuple):
     x:float
     z:float
@@ -46,14 +52,15 @@ def verge_fixture(p,segments):
     for ax,az,dx,dz,l2,half in segments:
         if not l2:continue
         u,v=p.x-ax,p.z-az
-        if abs(u)>abs(dx)+half+1 or abs(v)>abs(dz)+half+1:continue
+        edge=half+(FREEWAY_SETBACK if half>=7.5 or p.freeway else .45)
+        if abs(u)>abs(dx)+edge or abs(v)>abs(dz)+edge:continue
         t=max(0.,min(1.,(u*dx+v*dz)/l2))
         u-=t*dx
         v-=t*dz
         d=math.hypot(u,v)
-        if half+.45-d>move:
+        if edge-d>move:
             if d<.01:return None
-            move=half+.45-d
+            move=edge-d
             nx,nz=u/d,v/d
     if not move:return p
     # A point in the middle of an interchange has no reliable verge.
@@ -110,7 +117,8 @@ def roadside(segments,codes,urban,sites):
             f=(j*spacing-a)/d
             sign=-1. if road==FREEWAY else math.copysign(1,d)*(1 if j%2 else -1)
             nx,nz=sign*dz/math.sqrt(l2),-sign*dx/math.sqrt(l2)
-            p=Fixture(x+dx*f-nx*(w+1.4),z+dz*f-nz*(w+1.4),h,.90 if road==FREEWAY else .78,nx,nz,road==FREEWAY)
+            offset=w+(FREEWAY_SETBACK if road==FREEWAY else 1.4)
+            p=Fixture(x+dx*f-nx*offset,z+dz*f-nz*offset,h,.90 if road==FREEWAY else .78,nx,nz,road==FREEWAY)
             roads[ARTERIAL if road==RAMP else road].append(p)
     # POI coordinates are often inside the building. Put lights on the
     # nearest verge on that side of the street, never at the centroid.

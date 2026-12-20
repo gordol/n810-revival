@@ -668,6 +668,31 @@ class TrafficDriveTests(unittest.TestCase):
                 if side==right and lane>1:adjacent-=1
                 self.assertAlmostEqual(ride.autopilot.lane_target,5.4-3.6*adjacent)
 
+    def test_two_lane_fork_leaves_steering_room_when_the_first_gap_opens(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        a,node,left,right=(0.,0.),(0.,300.),(-15.,430.),(17.,430.)
+        paths={7:traffic.make_route([a,node],lane_count=4,motorway=True),
+               8:traffic.make_route([node,left],lane_count=2,motorway=True),
+               9:traffic.make_route([node,right],lane_count=2,motorway=True)}
+        sim=traffic.Traffic()
+        sim.network=paths
+        sim.by_cell={cell:list(paths) for path in paths.values() for cell in path[2]}
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=(a,node,left)
+        ride.x,ride.z,ride.heading,ride.speed=5.4,255.,0.,0.
+        ride.toggle_autopilot()
+        beside=Body(1.8,255.,0.,0.,0.,0.,1500.,2.25,.95)
+        sim.choose_passing_lane(ride,0.,(beside,),2.25)
+        pilot=ride.autopilot
+        self.assertAlmostEqual(pilot.lane_target,5.4)
+        self.assertEqual(pilot.merge_speed,0.)
+        sim.choose_passing_lane(ride,0.,(),2.25)
+        self.assertAlmostEqual(pilot.lane_target,1.8)
+        sim.choose_passing_lane(ride,0.,(),2.25)
+        self.assertGreater(pilot.merge_speed,0.)
+        self.assertAlmostEqual(pilot.lane_target,1.8)
+
     def test_stopped_queue_allows_a_mandatory_merge_ahead_of_a_waiting_car(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

@@ -365,7 +365,7 @@ def build_mesh(region,field,raw,aerial):
             spacing=95. if kind=='freeway' else 43.
             at=max(start,last_lamp+spacing)
             while at<start+length:
-                verge=lamp_verge(x+dx*(at-start),z+dz*(at-start),dx,dz,width)
+                verge=lamp_verge(x+dx*(at-start),z+dz*(at-start),dx,dz,width,freeway=kind=='freeway')
                 last_lamp=at;at+=spacing
                 if not verge:continue
                 px,pz=verge

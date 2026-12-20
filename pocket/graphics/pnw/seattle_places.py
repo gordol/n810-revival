@@ -183,18 +183,28 @@ def nearby_driving_segments(cx,cz,reach,corridor_only,path=None):
                   for segment in cells.get((i,j),())})
 
 def on_road(x,z,margin=0.):
-    for ox,oz,dx,dz,length2,width in driving_lanes().get((math.floor(x/32),math.floor(z/32)),()):
+    lanes=driving_lanes()
+    rows=lanes.get((math.floor(x/32),math.floor(z/32)),())
+    if margin:
+        # The segment index only covers the asphalt. The shoulder can
+        # lie in an adjacent cell, including diagonally at a corner.
+        rows=(r for i in range(math.floor((x-margin)/32),math.floor((x+margin)/32)+1)
+              for j in range(math.floor((z-margin)/32),math.floor((z+margin)/32)+1)
+              for r in lanes.get((i,j),()))
+    for ox,oz,dx,dz,length2,width in rows:
         t=max(0.,min(1.,((x-ox)*dx+(z-oz)*dz)/length2))
         if math.hypot(x-ox-t*dx,z-oz-t*dz)<=width+margin:return True
     return False
 
-def lamp_verge(x,z,dx,dz,width):
+def lamp_verge(x,z,dx,dz,width,*,freeway=False):
     # A guidance line can predate a widened road. Look outward for the
     # actual verge, leaving a gap when a junction occupies the shoulder.
+    from pnw.district_lighting import FREEWAY_SETBACK
+    margin=FREEWAY_SETBACK if freeway else .45
     for i in range(12):
-        offset=width+.65+i*.5
+        offset=width+margin+.2+i*.5
         px,pz=x+dz*offset,z-dx*offset
-        if not on_road(px,pz,.45):return px,pz
+        if not on_road(px,pz,margin):return px,pz
     return None
 
 
