@@ -53,6 +53,52 @@ void pocket_scene_marine_fog(void *ptr,float amount){
  ((struct gpu_scene *)ptr)->marine_fog=amount;
 }
 
+/* Avoid specializing the entire terrain program for the first blended
+ * light draw, including when lights first become visible in a mirror.
+ * The transparent tail already separates lights from glass at upload. */
+#define CITY_POWER_AND_FADE \
+  "bool unpowered(){for(int i=0;i<8;i++){if(i>=faultCount)break;" \
+  "vec2 cell=(relativePos.xz-faults[i])/512.+.5;" \
+  "if(all(greaterThanEqual(cell,vec2(0.))) && all(lessThan(cell,vec2(1.)))" \
+  " && texture2D(circuit,vec2(cell.x,(cell.y+float(i))/float(faultCount))).r>.5)return true;}return false;}" \
+  "void main(){if(cityFade!=0.){float rank=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));" \
+  "if(cityFade>0.?rank>=cityFade:rank< -cityFade)discard;}"
+
+static GLuint city_light_program(void){
+ const char *vs="#version 120\n"
+  "uniform vec3 waterEye;uniform vec2 lightPixel;"
+  "varying vec3 relativePos;varying vec4 tint;varying float distanceToEye,haloScale;"
+  "void main(){relativePos=gl_Vertex.xyz-waterEye;tint=gl_Color;"
+  "vec4 eye=vec4(mat3(gl_ModelViewMatrix)*relativePos,1.);"
+  "distanceToEye=length(eye.xyz);gl_Position=gl_ProjectionMatrix*eye;"
+  "float size=mix(4.7,2.9,smoothstep(650.,3100.,distanceToEye));"
+  // Resolve the bulb at street level and a wider pool from above.
+  "haloScale=1.;if(tint.b>.7){float down=smoothstep(25.,250.,-relativePos.y);"
+  "float radius=min(22.,.5*gl_ProjectionMatrix[1][1]*28./(lightPixel.y*max(1.,distanceToEye)));"
+  "haloScale=max(1.,mix(2.,radius/size,down));}"
+  "tint.rg=max(tint.rg,vec2(0.))*4.-1.;gl_Position.xy+=tint.rg*size*haloScale*lightPixel*gl_Position.w;}";
+ const char *fs="#version 120\n"
+  "uniform float cityFade,daylight,hazeDensity;uniform int faultCount;uniform vec2 faults[8];uniform sampler2D circuit;"
+  "varying vec3 relativePos;varying vec4 tint;varying float distanceToEye,haloScale;"
+  CITY_POWER_AND_FADE
+  "float r2=dot(tint.rg,tint.rg);if(r2>1. || (tint.b<.99 && unpowered()))discard;"
+  "bool fixture=tint.b>.7;float nearFade=fixture?smoothstep(5.,35.,distanceToEye):smoothstep(170.,480.,distanceToEye);"
+  "float power=(1.-smoothstep(.13,.66,daylight))*nearFade"
+  "*exp(-distanceToEye*hazeDensity)*(1.-smoothstep(2900.,4800.,distanceToEye));"
+  "vec3 hue=fixture?(abs(tint.b-.9)<.01?vec3(1.,.52,.15):tint.b<.76?vec3(.81,.91,1.):vec3(1.,.90,.74)):"
+  "mix(vec3(1.,.54,.21),vec3(1.,.83,.59),tint.b);"
+  "float core=r2*haloScale*haloScale;float glow=exp(-22.*core)+.21*exp(-4.*core);"
+  "if(fixture)glow=.48*glow+.24*exp(-2.5*r2)*(1.-r2);"
+  "gl_FragColor=vec4(hue,power*glow*(tint.b>.7?1.:.55+tint.b*.50));return;}";
+ GLuint vert=wildlife_shader(GL_VERTEX_SHADER,vs);if(!vert)return 0;
+ GLuint frag=wildlife_shader(GL_FRAGMENT_SHADER,fs);if(!frag){glDeleteShader(vert);return 0;}
+ GLuint program=glCreateProgram();glAttachShader(program,vert);glAttachShader(program,frag);
+ glLinkProgram(program);glDeleteShader(frag);glDeleteShader(vert);
+ GLint ok;glGetProgramiv(program,GL_LINK_STATUS,&ok);
+ if(!ok){SDL_SetError("City light shader link failed");glDeleteProgram(program);return 0;}
+ return program;
+}
+
 static GLuint rainier_program(void){
  const char *vs="#version 120\n"
   "uniform vec3 roadbedArea;uniform int roadbedPass;"
@@ -67,7 +113,7 @@ static GLuint rainier_program(void){
   "uniform vec3 waterEye;uniform float poseBlend;uniform int skyPass;uniform int animal;"
   // building_styles.window_levels encodes a local storey ordinate in the
   // existing float material channel. Decode before raster interpolation.
-  "uniform int regional;uniform vec2 lightPixel;"
+  "uniform int regional;"
   "void main(){wallLevel=-64.;if(skyPass!=0){pos=gl_Vertex.xyz;relativePos=pos;distanceToEye=0.;tint=vec4(1.);gl_Position=gl_Vertex;return;}pos=mix(gl_Vertex.xyz,gl_MultiTexCoord0.xyz,poseBlend);tint=gl_Color;"
   "if(crownPass!=0){vec3 q=gl_Vertex.xyz;"
   "pos=treeBase.xyz+vec3(q.x*treeShape.x-q.z*treeShape.y,"
@@ -91,14 +137,7 @@ static GLuint rainier_program(void){
   // Keep coplanar paint ahead of its asphalt through depth quantization.
   "if(regional==2 && animal==0 && abs(tint.a-.013)<.0001)"
   "gl_Position.z-=2.4e-7*min(450.,gl_Position.w);"
-  "if(regional==2 && animal==0 && abs(tint.a-.3515)<.0006){"
-  "float size=mix(4.7,2.9,smoothstep(650.,3100.,distanceToEye));"
-  // Resolve the bulb at street level and a wider pool from above. Reuse
-  // the unused storey varying to keep the bulb core at its original size.
-  "wallLevel=1.;if(tint.b>.7){float down=smoothstep(25.,250.,-relativePos.y);"
-  "float radius=min(22.,.5*gl_ProjectionMatrix[1][1]*28./(lightPixel.y*max(1.,distanceToEye)));"
-  "wallLevel=max(1.,mix(2.,radius/size,down));}"
-  "tint.rg=max(tint.rg,vec2(0.))*4.-1.;gl_Position.xy+=tint.rg*size*wallLevel*lightPixel*gl_Position.w;}}";
+  "}";
  const char *fs="#version 120\n"
   "uniform vec3 roadbedArea;uniform int roadbedPass;"
   "varying vec3 pos,relativePos;varying vec4 tint;varying float distanceToEye,wallLevel;"
@@ -375,22 +414,7 @@ static GLuint rainier_program(void){
   "c=mix(c,vec3(.71,.47,.41),1.-smoothstep(edge-aa,edge+aa,r));"
   "c=mix(c,vec3(.86,.69,.44),1.-smoothstep(.026-aa,.026+aa,r));}"
   "return mix(c,paper,smoothstep(.025,.09,max(pixel.x,pixel.y)));}"
-  "bool unpowered(){for(int i=0;i<8;i++){if(i>=faultCount)break;"
-  "vec2 cell=(relativePos.xz-faults[i])/512.+.5;"
-  "if(all(greaterThanEqual(cell,vec2(0.))) && all(lessThan(cell,vec2(1.)))"
-  " && texture2D(circuit,vec2(cell.x,(cell.y+float(i))/float(faultCount))).r>.5)return true;}return false;}"
-  "void main(){if(cityFade!=0.){float rank=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));"
-  "if(cityFade>0.?rank>=cityFade:rank< -cityFade)discard;}"
-  "if(skyPass==0 && regional==2 && animal==0 && abs(tint.a-.3515)<.0006){"
-  "float r2=dot(tint.rg,tint.rg);if(r2>1. || (tint.b<.99 && unpowered()))discard;"
-  "bool fixture=tint.b>.7;float nearFade=fixture?smoothstep(5.,35.,distanceToEye):smoothstep(170.,480.,distanceToEye);"
-  "float power=(1.-smoothstep(.13,.66,daylight))*nearFade"
-  "*exp(-distanceToEye*hazeDensity)*(1.-smoothstep(2900.,4800.,distanceToEye));"
-  "vec3 hue=fixture?(abs(tint.b-.9)<.01?vec3(1.,.52,.15):tint.b<.76?vec3(.81,.91,1.):vec3(1.,.90,.74)):"
-  "mix(vec3(1.,.54,.21),vec3(1.,.83,.59),tint.b);"
-  "float core=r2*wallLevel*wallLevel;float glow=exp(-22.*core)+.21*exp(-4.*core);"
-  "if(fixture)glow=.48*glow+.24*exp(-2.5*r2)*(1.-r2);"
-  "gl_FragColor=vec4(hue,power*glow*(tint.b>.7?1.:.55+tint.b*.50));return;}"
+  CITY_POWER_AND_FADE
   "if(skyPass==0 && regional==2 && animal==0 && tint.a>=.1969 && tint.a<=.2191){"
   "if(roadbedPass==0 && roadbedArea.z>0. && all(lessThanEqual(abs(pos.xz-roadbedArea.xy),vec2(roadbedArea.z))))discard;"
   "if(insidePassage())discard;if(tint.a<.218){if(hiddenGround(-1))discard;}else if(checkPhotoCoverage!=0 && hiddenGround(photoSlot))discard;}"
@@ -933,6 +957,7 @@ static GLuint rainier_program(void){
  if(!ok){SDL_SetError("Rainier terrain shader link failed");glDeleteProgram(program);return 0;}
  return program;
 }
+#undef CITY_POWER_AND_FADE
 
 /* Sample a blurred copy of the scene before drawing the sharp trail controls. */
 static GLuint river_bloom_program(void){
@@ -2585,6 +2610,10 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  if(scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
  if(!s->rainier_program){s->rainier_program=rainier_program();if(!s->rainier_program)return -1;}
+ if(lens==-2 && daylight<.66f && !s->city_lights){
+  s->city_lights=city_light_program();
+  if(!s->city_lights)return -1;
+ }
  GLint previous_program,previous_buffer,previous_indices,previous_depth;
  glGetIntegerv(GL_CURRENT_PROGRAM,&previous_program);
  glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&previous_buffer);
@@ -2758,7 +2787,6 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(aircraft && (aircraft[0]==13.f || aircraft[0]==14.f || aircraft[0]==16.f))roll=.4f*s->bank_angle;
  float cb=cosf(roll*.017453293f),sb=sinf(roll*.017453293f);
  glUniform2f(glGetUniformLocation(s->rainier_program,"bankCS"),cb,sb);
- glUniform2f(glGetUniformLocation(s->rainier_program,"lightPixel"),2.f/rw,2.f/rh);
  glUniform1i(glGetUniformLocation(s->rainier_program,"underwater"),aircraft && aircraft[0]==15.f);
  /* Light from the nearest active police light bar. The pose also
   * drives the lens colour on the vehicle. Keep flashes on this level. */
@@ -2779,7 +2807,14 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glUniform1i(glGetUniformLocation(s->rainier_program,"roomCount"),s->room_count);
   if(s->room_count)glUniform4fv(glGetUniformLocation(s->rainier_program,"roomBlocks[0]"),s->room_count,&s->room_blocks[0][0]);
  }
- glActiveTexture(GL_TEXTURE8);glBindTexture(GL_TEXTURE_2D,s->circuit?s->circuit:s->empty_map);
+ /* The ordinary RGBA fallback changes both format and filtering when
+  * the first power fault arrives. Drivers can then recompile every
+  * terrain variant in the same frame. Start with one dark circuit. */
+ if(!s->circuit){
+  static const unsigned char clear[256*256]={0};
+  pocket_scene_circuit(s,clear,sizeof(clear));
+ }
+ glActiveTexture(GL_TEXTURE8);glBindTexture(GL_TEXTURE_2D,s->circuit);
  glUniform1i(glGetUniformLocation(s->rainier_program,"circuit"),8);
  pavement_lighting(s,east,north,daylight);
  glActiveTexture(GL_TEXTURE0);
@@ -3046,21 +3081,40 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glEnd();
  glDepthMask(GL_TRUE);
  glDepthRange(0.,.99998);glUniform1i(sky_pass,0);
- for(unsigned i=0;i<s->city_draw_count;i++){
-  struct city_tile *tile=&s->city_tiles[s->city_draw_slots[i]];
-  unsigned transparent=tile->panes+(daylight<.66f?tile->lights:0);
-  if(!transparent || river_outside_view(&frustum,&tile->extent,0))continue;
-  float fade=city_coverage(tile,city_now);
-  if(fade<=-1.f)continue;
-  if(fade!=last_fade){glUniform1f(city_fade,fade);last_fade=fade;}
-  glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
-  glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
-  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
-  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
-  glDrawArrays(GL_TRIANGLES,tile->count,transparent);
-  glDepthMask(GL_TRUE);glDisable(GL_BLEND);
+ /* Keep glass on the sky reflection shader. Switch once for all the
+  * lights and keep the existing fades, grid outages and solar fixtures. */
+ for(int lights=0;lights<=(lens==-2 && daylight<.66f);lights++){
+  GLint fade_uniform=city_fade;
+  if(lights){
+   GLuint p=s->city_lights;
+   glUseProgram(p);
+   glUniform3f(glGetUniformLocation(p,"waterEye"),east,eye,north);
+   glUniform2f(glGetUniformLocation(p,"lightPixel"),2.f/rw,2.f/rh);
+   glUniform1f(glGetUniformLocation(p,"daylight"),daylight);
+   glUniform1f(glGetUniformLocation(p,"hazeDensity"),density+.0016f*s->marine_fog);
+   glUniform1i(glGetUniformLocation(p,"circuit"),8);
+   glUniform1i(glGetUniformLocation(p,"faultCount"),s->fault_count);
+   if(s->fault_count)glUniform2fv(glGetUniformLocation(p,"faults[0]"),s->fault_count,s->faults[0]);
+   fade_uniform=glGetUniformLocation(p,"cityFade");
+  }
+  last_fade=0.f;
+  for(unsigned i=0;i<s->city_draw_count;i++){
+   struct city_tile *tile=&s->city_tiles[s->city_draw_slots[i]];
+   unsigned transparent=lights?tile->lights:tile->panes;
+   if(!transparent || river_outside_view(&frustum,&tile->extent,0))continue;
+   float fade=city_coverage(tile,city_now);
+   if(fade<=-1.f)continue;
+   if(fade!=last_fade){glUniform1f(fade_uniform,fade);last_fade=fade;}
+   glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
+   glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
+   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
+   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
+   glDrawArrays(GL_TRIANGLES,tile->count+(lights?tile->panes:0),transparent);
+   glDepthMask(GL_TRUE);glDisable(GL_BLEND);
+  }
+  if(last_fade!=0.f)glUniform1f(fade_uniform,0.f);
+  if(lights)glUseProgram(s->rainier_program);
  }
- if(last_fade!=0.f)glUniform1f(city_fade,0.f);
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  if(high){
   glUseProgram(0);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);

@@ -106,7 +106,7 @@ struct gpu_scene {
  void (APIENTRY *draw_instances)(GLenum,GLint,GLsizei,GLsizei);
  void (APIENTRY *attribute_divisor)(GLuint,GLuint);
  uint64_t crown_draws;
- GLuint rainier_grove,rainier_buffer,rainier_indices,rainier_depth,rainier_program;unsigned rainier_w,rainier_h,rainier_grove_count;
+ GLuint rainier_grove,rainier_buffer,rainier_indices,rainier_depth,rainier_program,city_lights;unsigned rainier_w,rainier_h,rainier_grove_count;
 #endif
 };
 static Scene_Color scene_rgb(uint32_t v){return (Scene_Color){(v>>16)&255,(v>>8)&255,v&255,255};}
@@ -696,6 +696,7 @@ void pocket_scene_rainier_release(void *ptr){
  glDeleteTextures(1,&s->rainier_shadow);glDeleteTextures(1,&s->rainier_color);glDeleteProgram(s->rainier_bloom);
  s->rainier_color=s->rainier_shadow=s->rainier_bloom=0;s->bloom_w=s->bloom_h=s->rainier_bloom_failed=s->bloom_shader_failed=0;
  glDeleteBuffers(1,&s->rainier_grove);s->rainier_grove=s->rainier_grove_count=0;
+ glDeleteProgram(s->city_lights);s->city_lights=0;
  glDeleteProgram(s->rainier_program);glDeleteBuffers(1,&s->rainier_buffer);glDeleteBuffers(1,&s->rainier_indices);glDeleteRenderbuffers(1,&s->rainier_depth);
  s->rainier_program=s->rainier_buffer=s->rainier_indices=s->rainier_depth=0;
  s->rainier_w=s->rainier_h=0;
