@@ -99,6 +99,67 @@ static GLuint city_light_program(void){
  return program;
 }
 
+#define REGIONAL_WATER_AND_COVERAGE \
+  "bool covers(vec3 area){vec2 d=abs(pos.xz-area.xy);return area.z>0. && max(d.x,d.y)<=area.z;}" \
+  "bool hiddenGround(int slot){if(slot==110)return false;if(covers(flightAreas[110]))return true;" \
+  "if(slot==109)return false;if(covers(flightAreas[109]))return true;" \
+  "if(slot>=0 && slot<25)return false;" \
+  "vec2 cell=mod(floor(pos.xz/8192.+.5),5.);if(covers(flightAreas[int(cell.x+5.*cell.y)]))return true;" \
+  "for(int i=25;i<28;i++){if(slot==i)return false;if(covers(flightAreas[i]))return true;}" \
+  "if(slot>=0)return false;cell=mod(floor(pos.xz/32768.+.5),9.);return covers(flightAreas[28+int(cell.x+9.*cell.y)]);}" \
+  "vec2 waterPair(float i){return floor(255.*texture2D(soundWater," \
+  "(vec2(mod(i,2048.),floor(i/2048.))+.5)/vec2(2048.,4096.)).ra+.5);}" \
+  "float waterCase(vec2 cell){vec2 tile=floor(cell/16.);vec2 id=waterPair(tile.y*1024.+tile.x);" \
+  "float n=id.x+256.*id.y;if(n<3.)return n==2.?255.:(n==1.?15.:0.);" \
+  "vec2 local=mod(cell,16.);vec2 pair=waterPair(1048576.+n*128.+local.y*8.+floor(local.x*.5));" \
+  "return mod(local.x,2.)==0.?pair.x:pair.y;}" \
+  "bool insideWater(float code,vec2 uv){" \
+  "if(code==0. || code==15.)return code==15.;" \
+  "if(code==3. || code==12. || code==5. || code==10. || dot(abs(uv-.5),vec2(1.))>=.5){" \
+  "float bit=(uv.x>=.5?2.:1.)*(uv.y>=.5?4.:1.);return mod(floor(code/bit),2.)==1.;}" \
+  "return code==7. || code==11. || code==13. || code==14.;}"
+#define REGIONAL_HORIZON \
+  "vec3 horizon(){return mix(vec3(.095,.13,.20),mix(vec3(.87,.58,.43),vec3(.68,.80,.86),smoothstep(.35,.9,daylight)),daylight);}"
+
+/* Distant base terrain can put tens of thousands of tiny triangles into
+ * a narrow strip at the horizon. Keep the city, vehicle and interior
+ * material branches out of this program. The same masks own every seam. */
+static GLuint distant_ground_program(void){
+ const char *vs="#version 120\n"
+  "uniform vec3 waterEye;varying vec3 pos,relativePos;varying vec4 tint;"
+  "void main(){pos=gl_Vertex.xyz;relativePos=pos-waterEye;tint=gl_Color;"
+  "gl_Position=gl_ProjectionMatrix*vec4(mat3(gl_ModelViewMatrix)*relativePos,1.);}";
+ const char *fs="#version 120\n"
+  "uniform float daylight,hazeDensity,overcast;uniform vec3 sunWorld,roadbedArea,flightAreas[111];"
+  "uniform sampler2D soundWater,forestShade;uniform vec2 shadeCenter;"
+  "varying vec3 pos,relativePos;varying vec4 tint;"
+  REGIONAL_HORIZON
+  REGIONAL_WATER_AND_COVERAGE
+  "void main(){vec3 n=normalize(cross(dFdx(relativePos),dFdy(relativePos)));"
+  "vec3 col=texture2D(forestShade,pos.xz/shadeCenter+.5).rgb*(.93+.28*(tint.g-.30));"
+  "if(covers(roadbedArea)||hiddenGround(-1))discard;"
+  "vec2 grid=(pos.xz+vec2(65536.,49152.))/8.;"
+  "bool water=tint.a<.2001;if(water)col=tint.rgb;"
+  "if(all(greaterThanEqual(grid,vec2(0.))) && all(lessThan(grid,vec2(16384.)))){"
+  "grid=max(grid-.5,vec2(0.));float code=waterCase(floor(grid));"
+  "if(insideWater(floor(code/16.),fract(grid)))discard;"
+  "water=abs(n.y)>.96 && insideWater(mod(code,16.),fract(grid));}"
+  "if(water)col=mix(vec3(.059,.21,.24),horizon(),.58);"
+  "float diffuse=max(0.,dot(n,sunWorld));float clear=1.-.82*overcast;"
+  "vec3 fill=mix(vec3(.57,.65,.77),vec3(.81,.85,.89),overcast);"
+  "vec3 key=mix(vec3(1.0,.60,.34),vec3(.99,.92,.80),smoothstep(.38,.92,daylight));"
+  "vec3 lit=col*mix(vec3(.24,.32,.47),vec3(1.),daylight);"
+  "lit*=mix(vec3(1.),fill+key*(.76*clear*diffuse),smoothstep(.04,.37,daylight));"
+  "gl_FragColor=vec4(mix(lit,horizon(),1.-exp(-length(relativePos)*hazeDensity)),1.);}";
+ GLuint vert=wildlife_shader(GL_VERTEX_SHADER,vs);if(!vert)return 0;
+ GLuint frag=wildlife_shader(GL_FRAGMENT_SHADER,fs);if(!frag){glDeleteShader(vert);return 0;}
+ GLuint program=glCreateProgram();glAttachShader(program,vert);glAttachShader(program,frag);
+ glLinkProgram(program);glDeleteShader(frag);glDeleteShader(vert);
+ GLint ok;glGetProgramiv(program,GL_LINK_STATUS,&ok);
+ if(!ok){glDeleteProgram(program);SDL_SetError("Distant terrain shader link failed");return 0;}
+ return program;
+}
+
 static GLuint rainier_program(void){
  const char *vs="#version 120\n"
   "uniform vec3 roadbedArea;uniform int roadbedPass;"
@@ -148,7 +209,7 @@ static GLuint rainier_program(void){
   "uniform sampler2D soundWater;uniform vec4 wakeFrame;uniform float wakeGain;"
   "uniform vec3 waterEye;uniform vec2 shadeCenter;uniform vec2 shadowStep;uniform int regional;uniform int skyPass;uniform vec4 skyCamera;uniform vec2 bankCS;uniform vec3 sunWorld;uniform int richLight;uniform float daylight;uniform float overcast;uniform int weatherKind;"
   "uniform vec4 poolFrame;uniform sampler2D pools;"
-  "vec3 horizon(){return mix(vec3(.095,.13,.20),mix(vec3(.87,.58,.43),vec3(.68,.80,.86),smoothstep(.35,.9,daylight)),daylight);}"
+  REGIONAL_HORIZON
   "vec3 skyDirection(){vec2 uv=vec2(pos.x*skyCamera.z,-pos.y)*skyCamera.w;"
   "uv=vec2(dot(uv,bankCS),dot(uv,vec2(-bankCS.y,bankCS.x)));"
   "float cp=cos(skyCamera.y),sp=sin(skyCamera.y);float f=cp+uv.y*sp;"
@@ -288,24 +349,7 @@ static GLuint rainier_program(void){
   "float crown=texture2D(forestShade,uv).r*85.;float hit=smoothstep(.0,1.4,crown-(p.y-pos.y));"
   "if(hit>.05){vec3 needles=vec3(.12,.24,.18)*(.74+.35*noise(p.xz*.35))*(.24+.76*daylight);"
   "return mix(sky,needles,hit);}}return sky;}"
-  "bool covers(vec3 area){vec2 d=abs(pos.xz-area.xy);return area.z>0. && max(d.x,d.y)<=area.z;}"
-  "bool hiddenGround(int slot){if(slot==110)return false;if(covers(flightAreas[110]))return true;"
-  "if(slot==109)return false;if(covers(flightAreas[109]))return true;"
-  "if(slot>=0 && slot<25)return false;"
-  "vec2 cell=mod(floor(pos.xz/8192.+.5),5.);if(covers(flightAreas[int(cell.x+5.*cell.y)]))return true;"
-  "for(int i=25;i<28;i++){if(slot==i)return false;if(covers(flightAreas[i]))return true;}"
-  "if(slot>=0)return false;cell=mod(floor(pos.xz/32768.+.5),9.);return covers(flightAreas[28+int(cell.x+9.*cell.y)]);}"
-  "vec2 waterPair(float i){return floor(255.*texture2D(soundWater,"
-  "(vec2(mod(i,2048.),floor(i/2048.))+.5)/vec2(2048.,4096.)).ra+.5);}"
-  "float waterCase(vec2 cell){vec2 tile=floor(cell/16.);vec2 id=waterPair(tile.y*1024.+tile.x);"
-  "float n=id.x+256.*id.y;if(n<3.)return n==2.?255.:(n==1.?15.:0.);"
-  "vec2 local=mod(cell,16.);vec2 pair=waterPair(1048576.+n*128.+local.y*8.+floor(local.x*.5));"
-  "return mod(local.x,2.)==0.?pair.x:pair.y;}"
-  "bool insideWater(float code,vec2 uv){"
-  "if(code==0. || code==15.)return code==15.;"
-  "if(code==3. || code==12. || code==5. || code==10. || dot(abs(uv-.5),vec2(1.))>=.5){"
-  "float bit=(uv.x>=.5?2.:1.)*(uv.y>=.5?4.:1.);return mod(floor(code/bit),2.)==1.;}"
-  "return code==7. || code==11. || code==13. || code==14.;}"
+  REGIONAL_WATER_AND_COVERAGE
   "uniform int openingCount;uniform vec4 openingFrames[48],openingSections[48],openingWidths[48],openingBounds;"
   "bool insidePassage(){if(openingCount==0 || any(lessThan(pos.xz,openingBounds.xy)) || any(greaterThan(pos.xz,openingBounds.zw)))return false;"
   "for(int i=0;i<48;i++){if(i>=openingCount)break;vec4 f=openingFrames[i],s=openingSections[i];vec2 d=pos.xz-f.xy;"
@@ -1185,12 +1229,12 @@ static struct river_bounds river_mesh_bounds(const struct river_bounds *blocks,c
  return box;
 }
 
-struct river_frustum {float normal[6][3],offset[6];};
+struct river_frustum {float normal[6][3],offset[6];const struct gpu_scene *ground;int distant;};
 static struct river_frustum river_frustum_build(float x,float y,float z,float yaw,float pitch,
                                                 float cb,float sb,float tx,float ty,float bottom,float far_clip){
  float sy=sinf(yaw),cy=cosf(yaw),sp=sinf(pitch),cp=cosf(pitch);
  float forward[]={cp*sy,-sp,cp*cy},side[]={cy,0,-sy},up[]={sp*sy,cp,sp*cy};
- struct river_frustum view;
+ struct river_frustum view={0};
  for(int axis=0;axis<3;axis++){
   float right=cb*side[axis]-sb*up[axis],top=sb*side[axis]+cb*up[axis];
   view.normal[0][axis]=forward[axis];
@@ -1370,6 +1414,23 @@ static void river_submit_runs(struct river_runs *runs,int indexed){
  runs->n=0;
 }
 
+static int distant_ground(const struct river_frustum *view,const struct river_bounds *block){
+ if(!block->ground_only)return 0;
+ const float *n=view->normal[0];
+ float depth=view->offset[0];
+ for(int j=0;j<3;j++)depth+=n[j]*block->center[j]-fabsf(n[j])*block->extent[j];
+ if(depth<=3500.f)return 0;
+ /* Retain procedural runway markings all the way out to the horizon. */
+ const struct gpu_scene *s=view->ground;
+ for(int i=0;i<s->runway_count;i++){
+  const float *r=s->runway_frames[i];
+  float half=.5f*s->runway_sizes[i][0],margin=s->runway_sizes[i][1];
+  if(fabsf(block->center[0]-r[0]-half*r[2])<=block->extent[0]+half*fabsf(r[2])+margin &&
+     fabsf(block->center[2]-r[1]-half*r[3])<=block->extent[2]+half*fabsf(r[3])+margin)return 0;
+ }
+ return 1;
+}
+
 static unsigned river_draw_land(const struct river_bounds *blocks,float padding,unsigned count,unsigned skip,const struct river_frustum *view,int indexed){
  if(!blocks){river_draw_range(skip,count-skip,indexed);return 0;}
  struct river_runs runs;
@@ -1377,7 +1438,8 @@ static unsigned river_draw_land(const struct river_bounds *blocks,float padding,
  unsigned skipped=0,start=skip;
  for(unsigned first=skip/RIVER_BATCH*RIVER_BATCH;first<count;first+=RIVER_BATCH){
   const struct river_bounds *block=blocks+first/RIVER_BATCH;
-  if(!river_outside_view(view,block,padding)){
+  if(!river_outside_view(view,block,padding) &&
+     (!view->ground || view->distant==distant_ground(view,block))){
    if(!block->covered)continue;
    unsigned end=count-first<RIVER_BATCH?count:first+RIVER_BATCH;
    skipped+=(end-(first<skip?skip:first))/3;
@@ -2618,6 +2680,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  if(scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
  if(!s->rainier_program){s->rainier_program=rainier_program();if(!s->rainier_program)return -1;}
+ if(lens==-2 && !s->distant_ground){s->distant_ground=distant_ground_program();if(!s->distant_ground)return -1;}
  if(lens==-2 && daylight<.66f && !s->city_lights){
   s->city_lights=city_light_program();
   if(!s->city_lights)return -1;
@@ -2974,8 +3037,31 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  glClientActiveTexture(GL_TEXTURE0);
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->land_indices);
+ if(exterior && lens==-2 && !mirror && !near_market && !(winter_snow_cover && season==2)
+    && !(aircraft && aircraft[0]==15.f) && s->ground_blocks && s->river_blocks){
+  GLuint p=s->distant_ground;
+  glUseProgram(p);
+  glUniform3f(glGetUniformLocation(p,"waterEye"),east,eye,north);
+  glUniform3f(glGetUniformLocation(p,"sunWorld"),sun[0]*inv,sun[1]*inv,sun[2]*inv);
+  glUniform1f(glGetUniformLocation(p,"daylight"),daylight);
+  glUniform1f(glGetUniformLocation(p,"overcast"),fminf(1.f,clouds[weather]+.2f*s->marine_fog));
+  glUniform1f(glGetUniformLocation(p,"hazeDensity"),density+.0016f*s->marine_fog);
+  glUniform2f(glGetUniformLocation(p,"shadeCenter"),center_x,center_z);
+  glUniform3fv(glGetUniformLocation(p,"roadbedArea"),1,s->roadbed_area);
+  glUniform3fv(glGetUniformLocation(p,"flightAreas[0]"),111,s->flight_areas[0]);
+  glUniform1i(glGetUniformLocation(p,"soundWater"),3);
+  frustum.ground=s;frustum.distant=1;
+  unsigned end=s->ground_blocks*RIVER_BATCH;
+  if(end>terrain_count)end=terrain_count;
+  if(omit_first)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,omit_first<end?omit_first:end,0,&frustum,s->land_saved);
+  unsigned start=omit_end?omit_end:water_count;
+  if(end>start)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,end,start,&frustum,s->land_saved);
+  glUseProgram(s->rainier_program);
+  frustum.distant=0;
+ }
  if(omit_end)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,omit_first,0,&frustum,s->land_saved);
  if(omit_end<terrain_count)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,terrain_count,omit_end?omit_end:water_count,&frustum,s->land_saved);
+ frustum.ground=NULL;
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  glClientActiveTexture(GL_TEXTURE1);glDisableClientState(GL_TEXTURE_COORD_ARRAY);glClientActiveTexture(GL_TEXTURE0);
  glUniform1i(fit_baked,0);
