@@ -2234,7 +2234,13 @@ class Traffic:
             changes=max(lanes.start-target,target-(lanes.stop-1))
             reserve=10.+35.*(changes-1)
             pilot.merge_speed=math.sqrt(5.*max(0.,remaining-reserve))
-        if not boxed_in and abs(pilot.lane_offset-centers[target])<.3 and abs(lateral-centers[target])<.9:
+        # At a lane drop a stationary car cannot steer closer to the
+        # center while it waits. Let it accept a gap from anywhere in its
+        # current lane, still checking the sweep from the actual position.
+        aligned=abs(lateral-centers[target])<.9
+        if required_merge and abs(road.speed)<.5 and pilot.merge_speed==0.:
+            aligned=abs(lateral-centers[target])<1.8
+        if not boxed_in and abs(pilot.lane_offset-centers[target])<.3 and aligned:
             if required_merge:
                 adjacent=target+(1 if target<lanes.start else -1)
                 if clear(adjacent):target=adjacent

@@ -767,6 +767,37 @@ class TrafficDriveTests(unittest.TestCase):
                 sim.choose_passing_lane(ride,0.,(rear,),2.25)
                 self.assertAlmostEqual(ride.autopilot.lane_target,expected)
 
+    def test_stopped_car_offset_within_dropping_lane_can_accept_a_gap(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body,StreetObstacles
+        a,node,through,ramp=(0.,0.),(0.,300.),(0.,550.),(83.,550.)
+        paths={7:traffic.make_route([a,node],lane_count=3,motorway=True),
+               8:traffic.make_route([node,through],lane_count=2,motorway=True),
+               9:traffic.make_route([node,ramp],lane_count=1)}
+        sim=traffic.Traffic()
+        sim.network=paths
+        sim.by_cell={cell:list(paths) for path in paths.values() for cell in path[2]}
+        sim.entrances=traffic.fork_entrances(paths,sim.by_cell)
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=(a,node,through)
+        ride.x,ride.z,ride.heading,ride.speed=3.6,296.,0.,0.
+        ride.toggle_autopilot()
+        beside=Body(0.,296.,0.,0.,0.,0.,1500.,2.25,.95)
+        sim.choose_passing_lane(ride,0.,(beside,),2.25)
+        pilot=ride.autopilot
+        ride.x=2.69
+        sim.choose_passing_lane(ride,0.,(beside,),2.25)
+        self.assertAlmostEqual(pilot.lane_target,3.6)
+        self.assertEqual(pilot.merge_speed,0.)
+        wall=StreetObstacles([],0)
+        wall.add_wall(1.3,296.,1.3,300.,0.,1.)
+        sim.choose_passing_lane(ride,0.,(),2.25,walls=(wall,),ground=lambda x,z:0.)
+        self.assertAlmostEqual(pilot.lane_target,3.6)
+        sim.choose_passing_lane(ride,0.,(),2.25)
+        self.assertAlmostEqual(pilot.lane_target,0.)
+        sim.choose_passing_lane(ride,0.,(),2.25)
+        self.assertGreater(pilot.merge_speed,0.)
+
     def test_shared_freeway_exit_lane_reaches_either_branch_with_a_car_alongside(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body
