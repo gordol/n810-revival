@@ -76,6 +76,23 @@ class LightingTests(unittest.TestCase):
         self.assertIsNone(site_profile('shop=vacant'))
         self.assertFalse(roadside([],[],True,sites)[1])
 
+    def test_inferred_freeway_mast_clears_an_adjacent_exit_as_well_as_its_own_road(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'merge.sqlite'
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE features(tx,tz,model,data)')
+                db.execute('CREATE TABLE road_lighting(tx,tz,data)')
+                codes=bytes([road_code('motorway','yes'),road_code('motorway_link','no')])
+                db.execute('INSERT INTO road_lighting VALUES(0,0,?)',(zlib.compress(codes),))
+            # The middle post clears its parent by 2.6 m, but only clears
+            # the exit by 2 m. Keep the upstream and downstream lights.
+            roads=[(0.,30.,100.,0.,10000.,8.),(20.,13.2,28.,0.,784.,4.2)]
+            with (patch('pnw.district_lighting.tile',return_value=roads),
+                  patch('pnw.district_lighting.available',return_value=False)):
+                _,added=district(path,1,0,0)
+            self.assertEqual([p.x for p in added if p.freeway],[0.,68.])
+
     def test_dense_local_streets_leave_room_for_freeway_yard_and_stop(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'fixtures.sqlite'

@@ -72,6 +72,9 @@ class StreamGroundTests(unittest.TestCase):
         n=SimpleNamespace(cell=(0,0,False),pending=True,bore_active=False)
         self.assertEqual(Neighborhood.street_rate(n,768.,256.,13.),13.)
         self.assertEqual(Neighborhood.street_rate(n,848.,256.,13.),7.)
+        self.assertAlmostEqual(Neighborhood.street_rate(n,768.,256.,13.,32.),5.8)
+        self.assertEqual(Neighborhood.street_rate(n,848.,256.,13.,32.),1.)
+        self.assertEqual(Neighborhood.street_rate(n,848.,256.,1.,32.),1.)
         self.assertEqual(Neighborhood.street_rate(n,256.,-450.,13.),1.)
         self.assertEqual(Neighborhood.street_rate(n,256.,-450.,.5),.5)
         n.pending=False

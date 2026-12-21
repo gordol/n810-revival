@@ -265,12 +265,31 @@ def ground_ramp_cells(lines,elevated,kinds=('motorway_link','connector')):
                     cells.setdefault((i,j),[]).append(segment)
     return cells
 
-def median_sections(a,b,ramps,margin=1.):
+def motorway_forks(lines,elevated):
+    """Other pavement entering or leaving the same node in the same direction."""
+    ends={}
+    for line in lines:
+        _,kind,points,_,_=line
+        if kind!='motorway' or len(points)<2:continue
+        for tip in (0,-1):
+            neighbor=points[1 if tip==0 else -2]
+            if frozenset((points[tip],neighbor)) in elevated:continue
+            ends.setdefault((tip,points[tip]),[]).append(line)
+    peers={}
+    for group in ends.values():
+        if len(group)<2:continue
+        for line in group:
+            peers.setdefault(tuple(line[2]),[]).extend(other for other in group if other is not line)
+    return {points:ground_ramp_cells(others,elevated,('motorway',)) for points,others in peers.items()}
+
+
+def median_sections(a,b,ramps,margin=1.,*,fork=None):
     """Split the barrier run wherever its full base approaches ramp pavement."""
     # The profiled base is 0.63 m wide. Allow a little paved shy distance
     # beside it as well, including at the ends of the mapped ramp segments.
     openings=[]
-    for segment in {s for i,j in crossing_cells(a,b,margin) for s in ramps.get((i,j),())}:
+    sources=(ramps,fork) if fork else (ramps,)
+    for segment in {s for cell in crossing_cells(a,b,margin) for src in sources for s in src.get(cell,())}:
         x,z,dx,dz,length2,width=segment
         length=math.sqrt(length2)
         sn,cs=dx/length,dz/length
@@ -462,7 +481,9 @@ def streets(height,quad,field=None):
     markings={**_city_streets('seattle')[1],**_city_streets('tacoma')[1]}
     ramps=ground_ramp_cells(lines,elevated)
     mainlines=ground_ramp_cells(lines,elevated,('motorway',))
+    forks=motorway_forks(lines,elevated)
     for name,kind,points,half,crossings in lines:
+        fork=forks.get(tuple(points)) if kind=='motorway' else None
         phase=0.
         style=markings.get(tuple(points))
         edges=street_edges(points)
@@ -490,7 +511,7 @@ def streets(height,quad,field=None):
                 # Clip both edges at a merge. Split the asphalt only where
                 # an edge changes visibility, never at individual dashes.
                 others=ramps if kind=='motorway' else mainlines
-                sides=[median_sections(offset_point(t,w),offset_point(end,w),others,.15)
+                sides=[median_sections(offset_point(t,w),offset_point(end,w),others,.15,fork=fork)
                        for w in (-half+.065,half-.07)]
                 cuts=sorted({u for side in sides for _,u,_ in side})
                 lo=0.
@@ -528,7 +549,7 @@ def streets(height,quad,field=None):
                 if highway:
                     if kind=='motorway':
                         profile=((-half-.75,0.),(-half-.57,.84),(-half-.36,.84),(-half-.12,0.))
-                        for lo,hi,opening in median_sections(offset_point(t,-half-.44),offset_point(end,-half-.44),ramps):
+                        for lo,hi,opening in median_sections(offset_point(t,-half-.44),offset_point(end,-half-.44),ramps,fork=fork):
                             first,last=t+lo*(end-t),t+hi*(end-t)
                             if opening:
                                 band(-half-.75,-half,first,last,.032,(.25,.26,.265))
@@ -716,6 +737,10 @@ def ramp_approach(path,tip,extension,half,footway=False,*,parallel_cuts=None):
     return extension
 
 
+class SurfaceExit(list):
+    """A cut ending at an exposed merge, even where another cut meets it."""
+
+
 def underpass_approaches(path,spans):
     """Begin the descent on the connecting street before a short covered crossing."""
     from collections import Counter,defaultdict
@@ -745,9 +770,11 @@ def underpass_approaches(path,spans):
            for seq in (points,points[::-1]) for a,b in portal_edges(seq) for cell in crossing_cells(a,b)}
     if not cells:return []
     widest_bore=max(half for _,kind,half,_,_,_ in spans if kind=='tunnel')
-    reach=math.ceil(approach_length/32.)
+    # Include the far end of one final long ramp edge and its junction.
+    reach=math.ceil(2*approach_length/32.)
     vicinity={(i+u,j+v) for i,j in cells for u in range(-reach,reach+1) for v in range(-reach,reach+1)}
     crossings=defaultdict(list)
+    overhead=defaultdict(list)
     approaches=defaultdict(set)
     parallel=defaultdict(list)
     def index(points,surface,width):
@@ -766,6 +793,7 @@ def underpass_approaches(path,spans):
             edge=(*a,dx,dz,dx*dx+dz*dz,width)
             for cell in crossing_cells(a,b):
                 if cell in cells:crossings[cell].append(edge)
+                if not surface and cell in vicinity:overhead[cell].append(edge)
             if surface:
                 for cell in crossing_cells(a,b,width+widest_bore):
                     if cell in vicinity:parallel[cell].append(edge)
@@ -776,11 +804,12 @@ def underpass_approaches(path,spans):
         # The street over a freeway can be a local street or a walking
         # bridge. Its deck is absent from the surface road index.
         if kind not in ('tunnel','cut'):index(points,False,width)
-    def surface_crosses(a,b):
+    def surface_crosses(a,b,*,deck_only=False):
         dx,dz=b[0]-a[0],b[1]-a[1]
         run=math.hypot(dx,dz)
-        region=nearby((a[0]+b[0])/2,(a[1]+b[1])/2,run/2,path)
-        extra=(s for cell in crossing_cells(a,b) for s in crossings.get(cell,()))
+        region=() if deck_only else nearby((a[0]+b[0])/2,(a[1]+b[1])/2,run/2,path)
+        lookup=overhead if deck_only else crossings
+        extra=(s for cell in crossing_cells(a,b) for s in lookup.get(cell,()))
         for u,v,sx,sz,l2,_ in combine(region,extra):
             det=dx*sz-dz*sx
             if abs(det)<=.3*run*math.sqrt(l2):continue
@@ -819,6 +848,28 @@ def underpass_approaches(path,spans):
                 seen.add(b)
             if length>1.:
                 cuts.append((name,'cut',half,chain,[],[]))
+    # A long final edge can run under another bridge before converging.
+    # When both ramps actually meet, keep them down to their common exit.
+    # Connected decks already share the pavement and omit the inner walls.
+    exits=defaultdict(list)
+    for i,(_,_,_,points,_,_) in enumerate(cuts):
+        end=node(points[-1])
+        if end in ends:continue
+        exits[end].append((i,points))
+        following=approaches[end]-{node(points[-2])}
+        if len(following)==1:
+            join=next(iter(following))
+            if join not in ends and len(approaches[join])==3:
+                exits[join].append((i,[*points,exact[join]]))
+    for join,pair in exits.items():
+        if len(pair)!=2 or len(approaches[join])!=3:continue
+        (i,left),(j,right)=pair
+        a,b=left[-2],right[-2]
+        if max(math.dist(a,join),math.dist(b,join))>approach_length*1.5:continue
+        if sum((u-t)*(v-t) for u,v,t in zip(a,b,join))<.95*math.dist(a,join)*math.dist(b,join):continue
+        if not any(surface_crosses(p,join,deck_only=True) for p in (a,b)):continue
+        for k,points in pair:
+            cuts[k]=(*cuts[k][:3],SurfaceExit(points),[],[])
     # Adjacent portals can feed a common freeway. Stop both retaining
     # walls before the approaches share pavement, regardless of lane count.
     widest=max((cut[2] for cut in cuts),default=0.)
@@ -829,6 +880,9 @@ def underpass_approaches(path,spans):
             for cell in crossing_cells(a,b,half+widest):parallel[cell].append(edge)
     separated=[]
     for name,kind,half,points,_,_ in cuts:
+        if isinstance(points,SurfaceExit):
+            separated.append((name,kind,half,points,[],[]))
+            continue
         extension=ramp_approach(path,points[0],points[1:],half,parallel_cuts=parallel)
         if extension:separated.append((name,kind,half,[points[0],*extension],[],[]))
     return separated
@@ -859,6 +913,31 @@ def divide_approaches(spans):
         node=min(common,key=lambda p:(abs(left.index(p)-right.index(p)),p))
         del left[left.index(node)+1:]
         del right[right.index(node)+1:]
+
+
+class BundledPassage(list):
+    def __init__(self,points,depth):
+        super().__init__(points)
+        self.depth=depth
+
+
+def bundled_passages(known,spans):
+    """Recover bores retained in the highway mesh but missing from the regional pack."""
+    from pnw.road_access import passage_kind
+    def edge(a,b):
+        return frozenset(tuple(round(v,1) for v in p) for p in (a,b))
+    taken={edge(a,b) for _,kind,_,points,_,_ in spans if kind in ('tunnel','cut')
+           for a,b in zip(points,points[1:])}
+    for (way,kind,tags,_),(_,_,points,width,_) in zip(freeway_data()['roads'],freeway_lines()):
+        if way in known or len(points)<2:continue
+        passage=passage_kind(dict(tags,highway=kind))
+        if not passage:continue
+        edges={edge(a,b) for a,b in zip(points,points[1:])}
+        if not taken.isdisjoint(edges):continue
+        taken.update(edges)
+        lanes=max(1,round((width-.6)/1.8))
+        path=BundledPassage(points,max(1,-int(tags.get('layer',0))))
+        yield ('',passage,lanes*PASSAGE_HALF_LANE+PASSAGE_SHOULDER,path,[],[])
 
 
 def overpasses(include_region=True,source_path=None):
@@ -908,9 +987,13 @@ def _overpasses(include_region,source_path):
                     lead=ramp_approach(source_path,points[0],lead,width,footway=kind=='footway')
                     tail=ramp_approach(source_path,points[-1],tail,width,footway=kind=='footway')
                 spans.append((name,kind,width,points,lead,tail))
+            known=set()
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='passages'").fetchone():
-                for kind,lanes,blob in db.execute('SELECT kind,lanes,points FROM passages ORDER BY way'):
+                for way,kind,lanes,blob in db.execute('SELECT way,kind,lanes,points FROM passages ORDER BY way'):
+                    known.add(way)
                     spans.append(('',kind,lanes*PASSAGE_HALF_LANE+PASSAGE_SHOULDER,list(map(tuple,json.loads(blob))),[],[]))
+            # SQL row positions also identify ceiling and lane metadata.
+            spans.extend(bundled_passages(known,spans))
     # Use the same approaches for mesh generation, ground pavement and traffic.
     # An approach dropped only by the deck builder leaves a hole in both meshes.
     ground=ground_freeway_nodes()
@@ -1048,6 +1131,11 @@ def clear_crossing_lanes(spans,streets,ground,deck_start,deck_end,supports=None)
     stations=[0.]
     levels=[spans[0][6]]
     crossings=set()
+    # Regional street endpoints are stored at decimetre precision. An
+    # access lane ending at a deck node joins it at grade.
+    node=lambda p:tuple(round(v,1) for v in p)
+    joints={node(row[3]) for row in spans}
+    joints.add(node(spans[-1][4]))
     for _,_,half,a,b,length,y,grade in spans:
         dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
         for cell in crossing_cells(a,b):
@@ -1059,7 +1147,9 @@ def clear_crossing_lanes(spans,streets,ground,deck_start,deck_end,supports=None)
                 at=(x*uz-z*ux)/det
                 t=(x*dz-z*dx)/det
                 if not (0<=at<=length and 0<=t<=1):continue
-                side_run=(width*math.hypot(ux,uz)+half*abs(dx*ux+dz*uz))/abs(det)
+                size=math.hypot(ux,uz)
+                if (t*size<.1 and node(p) in joints) or ((1.-t)*size<.1 and node(q) in joints):continue
+                side_run=(width*size+half*abs(dx*ux+dz*uz))/abs(det)
                 crossings.add((stations[-1]+at,side_run,(a[0]+at*dx,a[1]+at*dz)))
         stations.append(stations[-1]+length)
         levels.append(y+length*grade)
@@ -1138,7 +1228,8 @@ def bridge_spans(height,include_region=True,*,crossing_supports=None):
         total=distances[-1]
         if not total:continue
         if kind in ('tunnel','cut'):
-            passages.append((bridge,kind,half,points,total,depths[len(passages)] if len(passages)<len(depths) else 1))
+            depth=depths[len(passages)] if len(passages)<len(depths) else getattr(points,'depth',1)
+            passages.append((bridge,kind,half,points,total,depth))
             continue
         grade=max(-.045,min(.045,(height(*points[-1])-height(*points[0]))/total))
         layer=way_layer(points,layers)
@@ -1262,6 +1353,7 @@ def bridge_spans(height,include_region=True,*,crossing_supports=None):
         a,b=points[0],points[-1]
         links[a].append((b,total));links[b].append((a,total))
     portal={node:0. for node,j in links.items() if len(j)==1 or (node,False) in endpoints}
+    portal.update({p[-1]:0. for _,_,_,p,_,_ in passages if isinstance(p,SurfaceExit)})
     queue=[(0.,node) for node in portal]
     heapify(queue)
     while queue:
@@ -1586,6 +1678,7 @@ class BridgeRoads:
         self.fixed_passages={}
         self.passage_mouths={node for node in links if len(links[node])==1
                              or any(self.regional_spans[k][0][1] not in ('cut','tunnel') for k in self.joins[node])}
+        self.passage_mouths.update(p[-1] for _,_,_,p,_,_ in overpasses() if isinstance(p,SurfaceExit))
         from threading import local
         self.profiles=local()
         layers=bridge_layers(database_path().resolve())
@@ -1682,7 +1775,15 @@ class BridgeRoads:
                 for lower,_ in sites:
                     if lower[1]!='tunnel':continue
                     for point in lower[3:5]:
-                        ceilings.setdefault(point,set()).update(self.regional_spans[upper][i-1:i+1])
+                        ceilings.setdefault((lower[0],point),set()).update(self.regional_spans[upper][i-1:i+1])
+        # A covered ramp can also dive below the exposed floor of a
+        # freeway cut. Constrain the lining from above, without lifting
+        # the freeway or creating a circular fit between two passages.
+        for k in self.covered:
+            rows=self.regional_spans.get(k)
+            if not rows or rows[0][1]!='tunnel':continue
+            for i,sites in self.lower_spans(k,open_cuts=True).items():
+                ceilings.setdefault((k,rows[i][3]),set()).update(row for row,_ in sites)
         runs={}
         for start in sorted(self.passage_mouths):
             # Stop at a junction. Branches need the common fixed fork elevation.
@@ -1700,7 +1801,7 @@ class BridgeRoads:
                 forward=rows[0][3]==node
                 for row in rows if forward else reversed(rows):
                     point=row[3] if forward else row[4]
-                    chain.append((row,forward,ceilings.get(point,())))
+                    chain.append((row,forward,ceilings.get((owner,point),())))
                 node=rows[-1][4] if forward else rows[0][3]
                 if node in self.passage_mouths:
                     if len(self.joins[node])==1 and any(sites for _,_,sites in chain):
@@ -2048,8 +2149,8 @@ class BridgeRoads:
         road,_=matches.pop()
         return way_layer(ways[road][3],layers)
 
-    def lower_spans(self,owner):
-        """Locate transverse deck crossings, ordered strictly by mapped layer."""
+    def lower_spans(self,owner,*,open_cuts=False):
+        """Find transverse lower lanes, or the open pavement over a bore."""
         hits={}
         rows=self.regional_spans[owner]
         for _,_,width,a,b,run,_,_ in rows:
@@ -2058,7 +2159,9 @@ class BridgeRoads:
                 for lower in self.cells.get(cell,()):
                     k,_,half,p,q,length,_,_=lower
                     if k in self.connected_decks[owner] or lower[1]=='footway':continue
-                    if lower[1] not in ('tunnel','cut') and self.layers.get(k,math.inf)>=self.layers[owner]:continue
+                    if open_cuts:
+                        if lower[1]!='cut':continue
+                    elif lower[1] not in ('tunnel','cut') and self.layers.get(k,math.inf)>=self.layers[owner]:continue
                     u,v=(q[0]-p[0])/length,(q[1]-p[1])/length
                     det=dx*v-dz*u
                     if abs(det)<.3:continue
@@ -2409,11 +2512,18 @@ class BridgeRoads:
                     dx,dz=(v[0]-u[0])/run,(v[1]-u[1])/run
                     if abs(nx*dx+nz*dz)>.35:continue
                     station=(x-u[0])*dx+(z-u[1])*dz
-                    if not -1.5<=station<=run+1.5:continue
+                    # Staggered mouths can be several metres apart along
+                    # the road. Keep the divider narrow through both ends
+                    # instead of flaring it into the neighboring exit lane.
+                    margin=max(width,w)
+                    if not -margin<=station<=run+margin:continue
                     station=max(0.,min(run,station))
                     gap=side*((u[0]+station*dx-x)*nx+(u[1]+station*dz-z)*nz)
-                    # A truly stacked alignment has no shared lateral shoulder.
-                    if gap<width+w-2*MEDIAN_ALLOWANCE or gap>width+w+2*PULLOUT_WIDTH:continue
+                    # Stacked alignments share no lateral shoulder. But a
+                    # narrowing separator must not suddenly restore both
+                    # shoulders when the available room falls below their
+                    # combined minimum. Keep each wall outside its lanes.
+                    if gap<=max(width,w)-MEDIAN_ALLOWANCE or gap>width+w+2*PULLOUT_WIDTH:continue
                     separation=abs(level-y-station*g)
                     crown=self.tunnel_roofs.get(bridge if level<=y+station*g else owner,DEFAULT_TUNNEL_ROOF)+.45
                     if separation>=crown+.95:continue

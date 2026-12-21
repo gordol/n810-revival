@@ -1754,6 +1754,42 @@ int pocket_scene_city_tiles(void *ptr,unsigned n,const unsigned *slots,const flo
 /* CPU elevation visits fine, medium, local, landmark, then horizon tiles. */
 static int flight_priority(int slot){return slot>=109?-slot:slot;}
 
+/* A mirror sees only the nearest part of a survey. Clip the original
+ * strips in both dimensions, retaining the complete height range of
+ * the tile so ridges cannot disappear behind a low corner. */
+static void draw_mirror_grid(const struct river_frustum *view,const struct river_bounds *bounds,
+                             const struct flight_grid_cut *grid,unsigned columns,unsigned rows){
+ GLsizei counts[FLIGHT_GRID_MAX];
+ const void *offsets[FLIGHT_GRID_MAX];
+ unsigned n=0;
+ struct river_bounds band=*bounds;
+ for(unsigned row=0;row<rows-1;row+=8){
+  unsigned next=row+8<rows-1?row+8:rows-1;
+  band.center[2]=(grid->z[row]+grid->z[next])*.5f;
+  band.extent[2]=fabsf(grid->z[next]-grid->z[row])*.5f+.02f;
+  band.center[0]=bounds->center[0];band.extent[0]=bounds->extent[0];
+  if(river_outside_view(view,&band,0))continue;
+  unsigned left=columns,right=0;
+  for(unsigned col=0;col<columns-1;col+=8){
+   unsigned end=col+8<columns-1?col+8:columns-1;
+   band.center[0]=(grid->x[col]+grid->x[end])*.5f;
+   band.extent[0]=fabsf(grid->x[end]-grid->x[col])*.5f+.02f;
+   if(!river_outside_view(view,&band,0)){
+    if(!right)left=col;
+    right=end;
+   }
+  }
+  if(!right)continue;
+  /* Starting at an even index preserves the winding and diagonal. */
+  for(unsigned z=row;z<next;z++){
+   size_t start=z*(2*columns+2)+2*left;
+   offsets[n]=(const void *)(start*sizeof(GLushort));
+   counts[n++]=2*(right-left+1);
+  }
+ }
+ if(n)glMultiDrawElements(GL_TRIANGLE_STRIP,counts,GL_UNSIGNED_SHORT,offsets,n);
+}
+
 /* The wide 10 m survey shares one triangle strip buffer. Trim whole rows
  * behind the camera without rebuilding indices or splitting the draw call. */
 static void draw_survey_rows(const struct river_frustum *view,const struct river_bounds *bounds,
@@ -2915,7 +2951,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1i(sky_pass,0);
  glUniform4f(glGetUniformLocation(s->rainier_program,"skyCamera"),yaw,pitch,(float)w/h,mirror?.32f:.5543f/fmaxf(1.f,focal));
  glUniform1f(glGetUniformLocation(s->rainier_program,"daylight"),daylight);
- int sheltered=weather&8;weather&=7;
+ int sheltered=(weather&8)||tunnel;weather&=7;
  const float clouds[]={0.f,.45f,.73f,.96f,.89f,1.f,.84f,0.f};
  const float haze[]={.000008f,.00018f,.00013f,.000045f,.0019f,.00055f,.00036f,.000008f};
  const GLfloat sun[]={-cosf(sun_angle),.13f+.83f*daylight,-sinf(sun_angle),0.f};
@@ -3167,7 +3203,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    glUniform1i(check_photo,cut->overlaps);
    if(columns){
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,cut->covered?cut->indices:s->grid_indices[columns]);
-    if(columns>129 && !cut->covered)draw_survey_rows(&frustum,&s->flight_bounds[slot],cut->z,columns,rows);
+    if(mirror && columns>=65 && !cut->covered)draw_mirror_grid(&frustum,&s->flight_bounds[slot],cut,columns,rows);
+    else if(columns>129 && !cut->covered)draw_survey_rows(&frustum,&s->flight_bounds[slot],cut->z,columns,rows);
     else glDrawElements(GL_TRIANGLE_STRIP,cut->covered?cut->count:(2*columns+2)*(rows-1),GL_UNSIGNED_SHORT,0);
     unsigned surface=columns*rows;
     if((unsigned)s->flight_count[slot]>surface)glDrawArrays(GL_TRIANGLES,surface,s->flight_count[slot]-surface);

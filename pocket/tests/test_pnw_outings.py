@@ -701,6 +701,27 @@ class OutingTests(unittest.TestCase):
         self.assertEqual(area.cell,(2,0,False))
         self.assertEqual(area.pending_key,((4,0,False),('new survey',)))
 
+    def test_drive_catches_up_without_rebuilding_the_cell_it_is_leaving(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock,patch
+        from pnw.regional_scenery import Neighborhood
+        with patch('pnw.regional_scenery.sqlite3.connect'):
+            area=Neighborhood()
+        area.cell=(0,0,False)
+        area.loaded_key=area.cell,()
+        area.loader=Mock()
+        area.loader.submit.side_effect=lambda *args:Future()
+        def drive(x):return area.drive(x,256,math.pi/2,350,None,None,None)
+        drive(970)
+        self.assertEqual(area.pending_cell,(2,0,False))
+        area.pending.set_result(('next','walls',{'cell':area.pending_cell}))
+        self.assertEqual(drive(980),('next','walls'))
+        self.assertIsNone(area.pending)
+        drive(990)
+        self.assertIsNone(area.pending)
+        drive(1040)
+        self.assertEqual(area.pending_cell,(3,0,False))
+
     def test_drive_finishes_resident_survey_refresh_across_boundary(self):
         from concurrent.futures import Future
         from unittest.mock import Mock,patch

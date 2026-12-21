@@ -62,7 +62,7 @@ def verge_fixture(p,segments):
             if d<.01:return None
             move=edge-d
             nx,nz=u/d,v/d
-    if not move:return p
+    if move<1e-6:return p
     # A point in the middle of an interchange has no reliable verge.
     if move>5.:return None
     arm=bool(p.dx or p.dz)
@@ -238,6 +238,10 @@ def district(path,revision,tx,tz):
         if p is None:continue
         cell=math.floor(p.x/20),math.floor(p.z/20)
         if cell in taken:continue
+        # The generator used the parent carriageway only. A parallel exit
+        # can run through that verge. Skip an inferred mast and its light
+        # together rather than pushing the post across another lane.
+        if p.freeway and verge_fixture(p,segments) is not p:continue
         taken.add(cell)
         additions.append(p)
         if len(additions)>=80:break

@@ -153,6 +153,36 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertGreaterEqual(min(left,right),3.55)
             self.assertEqual(roads.driving_width(a,20.,1),4.75)
 
+    def test_bundled_passages_restore_missing_bores_without_duplicating_baked_geometry(self):
+        from pnw.seattle_places import bundled_passages
+        data={'roads':[(i,'motorway',tags,()) for i,tags in enumerate((
+            {'tunnel':'yes'},{'tunnel':'yes'},{'tunnel':'yes','layer':'-2'},{}))]}
+        lines=[('', 'motorway',[(x,0.),(x,50.)],4.2,()) for x in (0.,10.,20.,30.)]
+        spans=[('', 'tunnel',4.75,[(10.01,50.),(10.,0.)],[],[])]
+        with (patch('pnw.seattle_places.freeway_data',return_value=data),
+              patch('pnw.seattle_places.freeway_lines',return_value=lines)):
+            [missing]=bundled_passages({0},spans)
+        self.assertEqual(missing[1:4],('tunnel',4.75,lines[2][2]))
+        self.assertEqual(missing[3].depth,2)
+
+    def test_two_ramps_under_a_deck_reach_their_common_surface_exit(self):
+        from pnw.seattle_places import SurfaceExit,underpass_approaches
+        spans=[('', 'tunnel',2.9,[(0.,z),(40.,z)],[],[]) for z in (0.,10.)]
+        spans.extend(('', 'tertiary',5.,[(x,-20.),(x,30.)],[],[]) for x in (20.,140.))
+        end=(210.,5.)
+        paths=[[(40.,0.),(93.,1.),(158.,2.),end],[(40.,10.),(125.,8.),end],[end,(250.,5.)]]
+        lines=[('', 'motorway_link',pts,2.4,()) for pts in paths]
+        data={'roads':[(i,'motorway_link',{}) for i in range(3)]}
+        with (patch('pnw.regional_roads.available',return_value=True),
+              patch('pnw.regional_roads.nearby',return_value=[]),
+              patch('pnw.seattle_places.freeway_data',return_value=data),
+              patch('pnw.seattle_places.freeway_lines',return_value=lines)):
+            cuts=underpass_approaches(None,spans)
+            self.assertEqual([cut[3] for cut in cuts],paths[:2])
+            self.assertTrue(all(isinstance(cut[3],SurfaceExit) for cut in cuts))
+            ordinary=underpass_approaches(None,spans[:-1])
+            self.assertTrue(all(cut[3][-1]!=end for cut in ordinary))
+
     def test_short_bore_can_descend_along_bundled_lanes_before_a_bridge(self):
         from pnw.seattle_places import underpass_approaches
         spans=[('', 'tunnel',3.,[(0.,0.),(40.,0.)],[],[]),
@@ -546,6 +576,46 @@ class RoadSurfaceTests(unittest.TestCase):
         with patch('pnw.regional_roads.tile',side_effect=lambda _,i,j: segments if (i,j)==(1,0) else []):
             self.assertEqual(regional_ground_joins([(512.,16.),(524.,16.),(517.,16.)],Path('.')),
                              {(512.,16.),(524.,16.)})
+
+    def test_side_street_ending_on_rounded_deck_node_does_not_lift_the_bridge(self):
+        from pnw.seattle_places import clear_crossing_lanes
+        spans=[(7,'tertiary',4.,(x,.02),(x+10,.02),10.,.1,0.) for x in range(0,101,10)]
+        access=((50.,0.),(53.,30.),3.)
+        self.assertEqual(list(clear_crossing_lanes(spans,{(1,0):[access]},lambda *_:0.,0.,110.)),spans)
+        transverse=((50.,-1.),(53.,30.),3.)
+        fitted=list(clear_crossing_lanes(spans,{(1,0):[transverse]},lambda *_:0.,0.,110.))
+        self.assertGreaterEqual(fitted[5][6],5.8)
+
+    def test_adjacent_bores_do_not_restore_shoulders_at_the_tightest_point(self):
+        from pnw.seattle_places import MEDIAN_ALLOWANCE
+        spans=[(0,'tunnel',8.45,(0.,0.),(0.,8.),8.,0.,0.),
+               (1,'tunnel',2.9,(8.85,4.),(8.85,12.),8.,0.,0.)]
+        with patch('pnw.seattle_places.bridge_spans',return_value=spans):
+            roads=BridgeRoads(lambda *_:0.)
+        for row,side in zip(spans,(1,-1)):
+            self.assertAlmostEqual(roads.driving_width(row,4.,side),row[2]-MEDIAN_ALLOWANCE)
+            self.assertEqual(roads.driving_width(row,4.,-side),row[2])
+
+    def test_tunnel_under_open_freeway_cut_keeps_its_roof_below_pavement(self):
+        ways=[]
+        spans=[]
+        for i,(kind,width) in enumerate((('tunnel',3.),('cut',8.45))):
+            points=[(x,0.) if not i else (0.,x) for x in range(-160,161,8)]
+            ways.append(('',kind,width,points,[],[]))
+            spans.extend((i,kind,width,a,b,8.,-6.,0.) for a,b in zip(points,points[1:]))
+        ground=lambda *_:0.
+        with (patch('pnw.seattle_places.overpasses',return_value=ways),
+              patch('pnw.seattle_places.bridge_spans',return_value=spans)):
+            roads=BridgeRoads(ground)
+        roads.fix_passage_profiles({})
+        for survey in (ground,lambda x,z:2. if abs(z)>100 else 0.):
+            upper=roads.fitted_span(roads.regional_spans[1][20],survey)
+            lower=[roads.fitted_span(r,survey) for r in roads.regional_spans[0]]
+            self.assertLessEqual(max(abs(r[7]) for r in lower),.15)
+            for r in lower[18:23]:
+                self.assertGreaterEqual(upper[6]-r[6],5.55)
+            self.assertEqual(lower[0][6],0.)
+            self.assertAlmostEqual(lower[-1][6]+lower[-1][7]*8.,0.)
 
     def test_bridge_keeps_clearance_over_all_lower_lanes_and_meets_its_ends(self):
         from pnw.seattle_places import clear_crossing_lanes
@@ -1380,6 +1450,21 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertEqual(median_sections((15.,-16.),(15.,0.),index),[(0.,.75,False),(.75,1.,True)])
         self.assertEqual(median_sections((15.,0.),(15.,16.),index),[(0.,.25,True),(.25,1.,False)])
         self.assertEqual(median_sections((24.,-16.),(24.,0.),index),[(0.,1.,False)])
+
+    def test_motorway_join_opens_median_and_edge_paint_over_through_lanes(self):
+        from pnw.seattle_places import motorway_forks,median_sections
+        branch=((0.,-40.),(0.,0.))
+        main=((-16.,-40.),(0.,0.))
+        for reverse in (False,True):
+            arm,through=(tuple(reversed(p)) if reverse else p for p in (branch,main))
+            lines=[('arm','motorway',arm,2.4,()),('main','motorway',through,9.6,())]
+            fork=motorway_forks(lines,set())[arm]
+            for edge,margin in ((-2.84,1.),(-2.335,.15)):
+                runs=median_sections((edge,-40.),(edge,0.),{},margin,fork=fork)
+                self.assertFalse(runs[0][2])
+                self.assertTrue(runs[-1][2])
+            self.assertFalse(motorway_forks(lines,{frozenset(through)}))
+            self.assertFalse(motorway_forks([lines[0],('next','motorway',through[::-1],9.6,())],set()))
 
     def test_widened_ramp_reaches_past_its_nominal_edge(self):
         from pnw.seattle_places import bridge_sections

@@ -3203,7 +3203,7 @@ class RainierView:
             self.trip_backlog=None
             return self.advance_ferry(owner,requested)
         if road.simulation_rate>1. and self.neighborhood:
-            rate=self.neighborhood.street_rate(road.x,road.z,road.simulation_rate)
+            rate=self.neighborhood.street_rate(road.x,road.z,road.simulation_rate,road.speed)
             if rate<road.simulation_rate:
                 requested=min(requested,elapsed*rate)
                 owed=0.

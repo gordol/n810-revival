@@ -967,13 +967,20 @@ class Traffic:
         for ix in range(cx-1,cx+2):
             for iz in range(cz-1,cz+2):
                 for peer,other in space.get((ix,iz),{}).items():
-                    if not isinstance(peer,tuple) or not isinstance(peer[0],int) or peer[0]==key[0]:continue
+                    if not isinstance(peer,tuple) or not isinstance(peer[0],int) or peer==key:continue
                     if abs(other.elevation-body.elevation)>2.7 or math.hypot(other.vx,other.vz)>3.:continue
                     delta=other.heading-body.heading
                     if math.cos(delta)<.85:continue
                     dx,dz=other.x-body.x,other.z-body.z
                     ahead,side=dx*sn+dz*cs,dx*cs-dz*sn
                     if not (abs(ahead)<body.length+other.length+1.5 and 1.<abs(side)<3.3):continue
+                    if peer[0]==key[0]:
+                        # Two stopped neighbors can try to exchange lanes.
+                        # Withdraw the uncompleted move toward the peer,
+                        # returning only when that increases separation.
+                        if (intended!=lane and side*(lane_offset(intended)-offset)>0.
+                                and side*(center-offset)<=0.):return lane,center
+                        continue
                     if ahead<=.2:
                         # Finish returning to the occupied lane before a bend
                         # can swing the tail through the merging vehicle.
@@ -2208,10 +2215,11 @@ class Traffic:
         finishing=remaining<max(35. if queued else 95.,road.speed*5.)
         early_merge=remaining<merge_lookahead
         transition=self.continuing_lanes(pilot,section) if early_merge else None
-        # An itinerary that stops on a multilane road does not close the other
-        # lanes. Finish in the occupied lane if there is no gap to the right.
+        # A future turn only restricts lanes on its approach. Farther
+        # back the driver can still use an adjacent lane to avoid a wall.
+        # A trip ending on this road may finish in the occupied lane.
         terminal=legs.stop==len(pilot.route)-1
-        lanes,lane_change,joined=transition or (range(count if terminal else 1),0,False)
+        lanes,lane_change,joined=transition or (range(count if terminal or not finishing else 1),0,False)
         if transition:
             finishing=True
             if pilot.continuing_lane[0]==legs.stop:target=pilot.continuing_lane[1]-lane_change

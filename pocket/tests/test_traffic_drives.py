@@ -331,6 +331,27 @@ class TrafficDriveTests(unittest.TestCase):
                         self.assertGreaterEqual(sim.offsets[through],traffic.lane_offset(1)-.65)
                 self.assertTrue(all(key[0]==main_id and at>210. for key,(at,_,_) in sim.cars.items()))
 
+    def test_stopped_cars_abandon_mutually_blocked_lane_changes(self):
+        from pnw.vehicle_impact import Body
+        direction=10000010
+        route=traffic.make_route([(0.,0.),(0.,200.),(0.,600.)],lane_count=3,motorway=True)
+        sim=traffic.Traffic()
+        with (patch.object(traffic,'traffic_tile',return_value=((direction,route),)),
+              patch.object(traffic,'road_cells',return_value={}),patch.object(traffic,'demand',return_value=0)):
+            sim.update(0.,200.,0.,200.)
+            keys=((direction,1,5),(direction,1,7))
+            for key,lane,offset,station in zip(keys,(1,0),(1.05,-1.15),(200.,198.7)):
+                sim.cars[key]=station,0.,True
+                sim.lanes[key]=lane
+                sim.offsets[key]=offset
+                x,z,h=traffic.point(route,station,offset)
+                length=traffic.half_length(direction+key[2])
+                sim.bodies[key]=Body(x,z,h,0.,0.,0.,1500.,length,.95)
+            for tick in range(1,101):
+                sim.update(0.,200.,tick*.05,200.)
+                self.assertIsNone(contact(*(sim.bodies[k] for k in keys)))
+            for key in keys:self.assertGreater(sim.cars[key][0],220.)
+
     def test_car_on_stripe_pulls_clear_before_resuming_a_blocked_merge(self):
         from pnw.vehicle_impact import Body
         main_id,ramp_id=10000010,10000012
@@ -893,6 +914,26 @@ class TrafficDriveTests(unittest.TestCase):
             ride.autopilot.lane_target=-1.8
             sim.choose_passing_lane(ride,elevation,(),2.3,walls=(wall,),ground=lambda x,z:elevation)
             self.assertEqual(ride.autopilot.lane_target,expected)
+
+    def test_outer_lane_obstruction_before_a_distant_turn_allows_a_safe_pass(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body,StreetObstacles
+        route=((0.,0.),(0.,600.),(100.,600.))
+        path=traffic.make_route(route[:2],lane_count=2,motorway=True)
+        sim=traffic.Traffic()
+        sim.network={7:path}
+        sim.by_cell={cell:[7] for cell in path[2]}
+        wall=StreetObstacles([],0)
+        wall.add_wall(2.3,290.,2.3,310.,0.,1.)
+        closing=Body(-1.8,180.,0.,0.,33.,0.,1500.,2.3,.95)
+        for other,expected in (((closing,),1.8),((),-1.8)):
+            ride=StreetRide('sports-car',planned=True)
+            ride.shop_route=route
+            ride.x,ride.z,ride.heading,ride.speed=1.8,200.,0.,30.
+            ride.toggle_autopilot()
+            ride.toggle_autopilot_speed()
+            sim.choose_passing_lane(ride,0.,other,2.3,walls=(wall,),ground=lambda x,z:0.)
+            self.assertAlmostEqual(ride.autopilot.lane_target,expected)
 
     def test_driver_leaves_lane_before_a_protruding_median(self):
         from pnw.outings import StreetRide

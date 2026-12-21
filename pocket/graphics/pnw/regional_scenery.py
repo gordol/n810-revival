@@ -1138,13 +1138,16 @@ class Neighborhood:
             if overlaps(snapshot[0],key,3*512):del self.air_snapshots[snapshot]
         if self.cell and overlaps(self.cell,key,3*512):self.canopy_dirty=True
 
-    def street_rate(self,x,z,rate):
+    def street_rate(self,x,z,rate,speed=0.):
         # The resident 3x3 detail square ends 768 m from its centre.
         # Shed fast-forward before exhausting the last half cell, giving
         # the worker time to finish instead of cancelling every snapshot.
         if rate<=1. or not self.pending or not self.cell or self.cell[2] or self.bore_active:return rate
         gap=max(abs(x-(self.cell[0]+.5)*512),abs(z-(self.cell[1]+.5)*512))
-        return min(rate,1.+(rate-1.)*max(0.,(672.-gap)/160.))
+        # Reserve six seconds of ordinary travel at highway speed, where
+        # the last 96 metres can disappear during a single slow rebuild.
+        reserve=min(256.,max(96.,abs(speed)*6.))
+        return min(rate,1.+(rate-1.)*max(0.,(768.-reserve-gap)/160.))
 
     def drive(self,x,z,heading,speed,ground,field,bridges,airborne=False,*,stream_canopy=False):
         from concurrent.futures import ThreadPoolExecutor
@@ -1269,7 +1272,19 @@ class Neighborhood:
         # Preserve the resident survey key until the paired geometry and
         # collision data arrive, even when boarding in the same cell.
         replace=expand or self.walking_detail
-        if replace or self.loaded_key!=mesh_key(here):aim,key=(x,z),here
+        if replace or self.loaded_key!=mesh_key(here):
+            # When already a cell behind, building the tail of a nearly
+            # traversed cell wastes another whole worker cycle. The next
+            # square covers this one too. Only skip ahead when it improves
+            # the distance to the closest edge and still includes the
+            # current street. A completed prefetch must not trigger an
+            # immediate return to the previous cell.
+            def gap(cell):
+                return max(abs(x-(cell[0]+.5)*512),abs(z-(cell[1]+.5)*512))
+            catch_up=(not airborne and not replace and self.cell and not self.cell[2]
+                      and self.cell!=here and key!=here and gap(key)<384.
+                      and (key==self.cell or gap(key)<gap(self.cell)))
+            if not catch_up:aim,key=(x,z),here
         if replace or mesh_key(key)!=self.loaded_key:
             self.pending_key=mesh_key(key)
             if airborne and self.pending_key in self.air_snapshots:return result
@@ -2050,7 +2065,7 @@ class Neighborhood:
         @lru_cache(maxsize=128)
         def roads_at(i,j):
             return nearby_driving_segments(i,j,1,False,path)
-        def blocked(px,pz,radius):
+        def blocked(px,pz,radius,*,setback=0.):
             if wet and (math.floor(px/4),math.floor(pz/4)) in wet:return True
             if any(l-radius<=px<=r+radius and b-radius<=pz<=t+radius for l,r,b,t in
                    buildings.get((math.floor(px/128),math.floor(pz/128)),())):return True
@@ -2061,6 +2076,7 @@ class Neighborhood:
                         for a,b,r in reserved.get((i,j),()):
                             if abs(px-a)<r+radius and abs(pz-b)<r+radius:return True
             segments=roads_at(math.floor(px/32),math.floor(pz/32))
+            radius=max(radius,setback)
             for ax,az,dx,dz,l2,w in segments:
                 f=max(0.,min(1.,((px-ax)*dx+(pz-az)*dz)/l2))
                 if math.hypot(px-ax-f*dx,pz-az-f*dz)<radius+w:return True
@@ -2195,7 +2211,7 @@ class Neighborhood:
             for tx,tz in cells:flight_yard(tx,tz,ground,face)
         # Poles have their own small budget. Dense facades previously
         # exhausted the detail budget before some streets got any light.
-        from pnw.district_lighting import district,lamp_sample
+        from pnw.district_lighting import district,lamp_sample,FREEWAY_SETBACK
         from pnw.roadside_places import lamp
         close=[]
         for tx,tz in nearby:
@@ -2213,7 +2229,7 @@ class Neighborhood:
         for _,p,surveyed in sorted(close):
             # Also check adjacent tiles and crossing roads after fitting
             # surveyed lamps to the verge in their home district.
-            if blocked(p.x,p.z,.35):continue
+            if blocked(p.x,p.z,.35,setback=FREEWAY_SETBACK-.01 if p.freeway else 0.):continue
             # Even mapped surface lights can project into a tunnel mouth
             # or open cut where the terrain survey lacks vertical clearance.
             if bridges and bridges.on_passage_roadway(p.x,ground(p.x,p.z),p.z,ground):continue
