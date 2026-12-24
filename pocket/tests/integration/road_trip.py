@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from unittest.mock import patch
@@ -105,6 +106,13 @@ class FrameSample:
         self.worst_draw = None
         self.poll_time = 0.
         self.gc_max = {}
+        self.gc_cpu_max = {}
+        self.worst_collection = None
+        self.render_thread = threading.get_ident()
+        self.collection_cpu = None
+        self.gc_wall = 0.
+        self.previous_gc_wall = 0.
+        self.gc_intervals = array("d")
         self.size = None
         self.scene_key = None
         self.handoffs = array("d")
@@ -151,9 +159,19 @@ class FrameSample:
             return
         if phase == "start":
             self.collection_start = time.monotonic()
+            self.collection_cpu = time.thread_time()
         elif self.collection_start is not None:
             elapsed = 1000 * (time.monotonic() - self.collection_start)
+            # A collection can run on a scenery worker. Wall time includes
+            # scheduler delays and may overlap a native draw on another thread.
+            cpu = 1000 * (time.thread_time() - self.collection_cpu)
+            self.gc_wall += elapsed
             generation = info["generation"]
+            self.gc_cpu_max[generation] = max(self.gc_cpu_max.get(generation, 0.), round(cpu, 2))
+            if self.worst_collection is None or elapsed > self.worst_collection['ms']:
+                self.worst_collection = dict(ms=elapsed, cpu_ms=round(cpu, 2), generation=generation,
+                                             collected=info["collected"], frame=len(self.frame)+1,
+                                             render_thread=threading.get_ident()==self.render_thread)
             self.gc_max[generation] = max(self.gc_max.get(generation, 0.), round(elapsed, 2))
             self.collection_start = None
 
@@ -162,6 +180,8 @@ class FrameSample:
             self.frame.append(1000 * (after - self.last))
             self.present.append(1000 * (after - before))
             self.update.append(1000 * self.poll_time)
+            self.gc_intervals.append(self.gc_wall - self.previous_gc_wall)
+        self.previous_gc_wall = self.gc_wall
         self.size = size
         self.last = after
         self.poll_time = 0.
@@ -190,7 +210,11 @@ class FrameSample:
                     handoff_present_ms=summary(self.handoffs) if self.handoffs else None,
                     outside_detail_frames=self.outside_detail, max_overrun_m=round(self.max_overrun, 1),
                     max_overrun_leg=self.overrun_leg,
-                    gc_max_ms=self.gc_max, over_50_ms=sum(ms>50 for ms in self.frame))
+                    gc_max_ms=self.gc_max, gc_max_cpu_ms=self.gc_cpu_max,
+                    longest_collection=(dict(self.worst_collection, ms=round(self.worst_collection['ms'], 2))
+                                        if self.worst_collection else None),
+                    longest_frame_gc_ms=round(self.gc_intervals[peak], 2),
+                    over_50_ms=sum(ms>50 for ms in self.frame))
 
 
 def positive_ms(value):

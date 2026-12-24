@@ -82,6 +82,28 @@ class TripTests(unittest.TestCase):
         self.assertEqual(result['present_ms']['max'],39.)
         self.assertEqual(result['longest_frame_outside_scene_ms'],5.)
 
+    def test_collection_metrics_distinguish_worker_delays_from_cpu_and_frame_time(self):
+        from integration import road_trip
+        frames=road_trip.FrameSample()
+        info=dict(generation=1, collected=12)
+        frames.collection("start",info)
+        frames.collection("stop",info)
+        frames.record(.8,1.,(800,480))
+        with patch.object(road_trip.time,"monotonic",side_effect=[1.01,1.04,1.05,1.055,1.11,1.12]), \
+             patch.object(road_trip.time,"thread_time",side_effect=[.1,.102,.2,.204,.3,.308]), \
+             patch.object(road_trip.threading,"get_ident",return_value=-1):
+            for i in range(3):
+                frames.collection("start",info)
+                frames.collection("stop",info)
+                if i==1:frames.record(1.02,1.1,(800,480))
+            frames.record(1.11,1.13,(800,480))
+        report=frames.report()
+        self.assertEqual(report["gc_max_ms"],{1:30.})
+        self.assertEqual(report["gc_max_cpu_ms"],{1:8.})
+        self.assertEqual(report["longest_frame_gc_ms"],35.)
+        self.assertEqual(report["longest_collection"],dict(ms=30.,cpu_ms=2.,generation=1,
+                         collected=12,frame=1,render_thread=False))
+
     def test_frame_sample_distinguishes_scenery_handoffs_from_late_streets(self):
         from integration.road_trip import FrameSample
         frames=FrameSample()
