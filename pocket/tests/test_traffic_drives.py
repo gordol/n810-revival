@@ -1245,6 +1245,21 @@ class TrafficDriveTests(unittest.TestCase):
         self.assertGreater(traffic.merge_clearance(25.,25.,32.)[1],normal[1]+10.)
         self.assertEqual(traffic.merge_clearance(0.,math.inf,0.),(9.,8.))
 
+    def test_adjacent_windows_reuse_start_bins_without_sharing_mutations(self):
+        route=traffic.make_route([(-6.,-5.),(-2.,-5.),(1.,-5.)])
+        route.direction=12
+        old=traffic.RoadCells()
+        old.index_route(12,route)
+        new=traffic.RoadCells()
+        new.index_route(12,route)
+        self.assertIs(old.starts[-2,-2],new.starts[-2,-2])
+        new.index_route(21,route)
+        self.assertEqual(list(new.entries(-6.,-5.)),[(12,0),(21,0)])
+        new.index_route(12,route,remove=True)
+        self.assertEqual(list(new.entries(-6.,-5.)),[(21,0)])
+        self.assertEqual(list(old.entries(-6.,-5.)),[(12,0)])
+        self.assertEqual(list(old.entries(-2.,-5.)),[(12,1)])
+
     def test_junction_index_matches_span_search_across_cell_edges(self):
         for edge in (-256.,0.,4.,256.):
             incoming=traffic.make_route([(edge-20.,0.),(edge-.1,0.)])

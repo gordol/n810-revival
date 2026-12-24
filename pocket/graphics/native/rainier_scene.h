@@ -229,7 +229,8 @@ static GLuint rainier_program(void){
   "col+=sunlight*sunUp*(.19*pow(alignment,16.)+.78*smoothstep(.99990,.99998,alignment));"
   "col=mix(col,mix(vec3(.13,.16,.22),vec3(.87,.88,.86),daylight),cloud);col=mix(col,horizon()*(.77+.14*n),.85*overcast*overcast);"
   "float glow=poolFrame.w*(1.-smoothstep(.08,.64,daylight))*exp(-6.*alt);"
-  "return col+vec3(.16,.078,.032)*glow*(.75+cloud*.7+.48*overcast);}"
+  "col+=vec3(.16,.078,.032)*glow*(.75+cloud*.7+.48*overcast);"
+  "return weatherKind==5?mix(horizon(),col,smoothstep(.015,.08,alt)):col;}"
   /* The occupied shop has its own ceiling, daylight from the entrance,
      and up to twelve fixture and pedestrian footprints in door-local metres. */
   "uniform vec4 roomFrame,roomAxis,roomBlocks[12];uniform int roomCount;"
@@ -3065,11 +3066,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  /* Discard batches behind the dashboard before vertex processing.
   * Retain a generous guard band for subpixel jitter and post-filtering. */
  float bottom=crop?fminf(1.f,2.f*(drawn_rows+4)/rh-1.f):1.f;
- /* Dense fog uses the same horizon colour for the sky and distant
+ /* Dense fog and the downpour skyline share the colour of distant
   * surfaces. Beyond seven optical depths less than 0.1% remains.
   * Only cull whole batches. Keep projection and history depth unchanged. */
  float draw_distance=far_clip;
- if(weather==4 && lens==-2 && !photo && !(aircraft && aircraft[0]==15.f))
+ if((weather==4 || (weather==5 && front)) && lens==-2 && !photo && !(aircraft && aircraft[0]==15.f))
   draw_distance=fminf(far_clip,7.f/density);
  struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,(float)(wide/.2),(float)(half/.2),bottom,draw_distance);
  float padding=fmaxf(s->survey_extent[0],s->survey_extent[1]);

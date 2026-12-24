@@ -358,6 +358,11 @@ class HousingTests(unittest.TestCase):
             low=fetch.call_args.args
             region.horizon(math.pi/2,1.8,None,180,55,True)
             high=fetch.call_args.args
+            region.horizon(math.pi/2,1.8,None,180,0,True)
+            self.assertEqual(fetch.call_args.args,high)
+            region.cell=(12,-3,True)
+            region.horizon(math.pi/2,1.8,None,180,0,True)
+            self.assertLess(fetch.call_args.args[5],high[5])
             self.assertLess(low[5],high[5])
             self.assertGreater(high[6],low[6])
             self.assertLessEqual(high[5]+49+2,98)

@@ -124,7 +124,7 @@ class SurveyTests(unittest.TestCase):
             future.set_result(new)
             self.assertEqual(Neighborhood.sightline(h,0,1,1,ground),[new])
 
-    def test_prestage_one_tile_then_swap_without_upload(self):
+    def test_prestage_small_tiles_then_swap_without_upload(self):
         a,b,c=[FlightTile(memoryview(array('f',[1.]*21))) for _ in range(3)]
         a.district=b.district=(0,0)
         c.district=(1,0)
@@ -133,10 +133,21 @@ class SurveyTests(unittest.TestCase):
         upload=Mock(side_effect=lambda _,n,slots,ptrs,counts,mask,size:writes.append((n,list(mask[:2]))))
         ctx=NS(handle=None,check=lambda _:None,lib=NS(pocket_scene_city_tiles_sized=upload,pocket_scene_city_fades=True))
         RainierView.present_city_tiles(h,ctx,[a])
-        RainierView.present_city_tiles(h,ctx,[a],[b,c])
+        RainierView.present_city_tiles(h,ctx,[a],[b,c,b])
         self.assertEqual(set(h.city_tile_slots),{a.serial})
         RainierView.present_city_tiles(h,ctx,[b])
-        self.assertEqual(writes,[(1,[1,0]),(1,[1,4]),(0,[3,2])])
+        self.assertEqual(writes,[(1,[1,0]),(2,[1,4]),(0,[3,2])])
+
+    def test_district_preload_respects_upload_and_slot_budgets(self):
+        tiles=[FlightTile(memoryview(array('f',[1.])*(21*8192))) for _ in range(4)]
+        h=NS(city_tile_slots={},city_tile_buffers={})
+        upload=Mock()
+        ctx=NS(handle=None,check=lambda _:None,lib=NS(pocket_scene_city_tiles_sized=upload))
+        RainierView.present_city_tiles(h,ctx,tiles[:1],tiles[1:])
+        self.assertEqual(upload.call_args.args[1],1)
+        RainierView.present_city_tiles(h,ctx,tiles[:1],tiles[1:])
+        self.assertEqual(upload.call_args.args[1],1)
+        self.assertEqual(len(h.city_tile_buffers),2)
 
     def test_camera_turn_keeps_demoted_block_while_worker_is_busy(self):
         from collections import OrderedDict

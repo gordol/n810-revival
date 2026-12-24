@@ -454,10 +454,20 @@ class RoadCells(dict):
             else:self.setdefault(cell,[]).append(direction)
         # A circle arc can only be entered at its first node.
         spans=route[0][:1] if hasattr(route,'circle_exit') else route[0]
-        for i,span in enumerate(spans):
-            key=math.floor(span[0]/self.STEP),math.floor(span[1]/self.STEP)
-            if remove:self.starts[key].remove((direction,i))
-            else:self.starts.setdefault(key,[]).append((direction,i))
+        # A mapped way is shared by many windows. Reuse its immutable
+        # start bins instead of allocating a pair for every span per shift.
+        mapped=getattr(route,'direction',None)==direction and not hasattr(route,'circle_exit')
+        starts=getattr(route,'junction_bins',None) if mapped else None
+        if starts is None:
+            starts=tuple(((math.floor(s[0]/self.STEP),math.floor(s[1]/self.STEP)),
+                          ((direction,i),)) for i,s in enumerate(spans))
+            if mapped:route.junction_bins=starts
+        for key,entry in starts:
+            if remove:
+                entries=self.starts[key]
+                at=entries.index(entry[0])
+                self.starts[key]=entries[:at]+entries[at+1:]
+            else:self.starts[key]=self.starts.get(key,())+entry
 
     def entries(self,x,z):
         r=JUNCTION_TOLERANCE

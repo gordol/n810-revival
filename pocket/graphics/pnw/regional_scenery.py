@@ -951,6 +951,7 @@ class Neighborhood:
         self.optic_detail=None
         self.optic_job=None
         self.optic_view=None
+        self.horizon_motion=None
         self.optic_revision=self.scenery_path.stat().st_mtime_ns
         self.cell=None
         self.escapes=[]
@@ -989,6 +990,12 @@ class Neighborhood:
         if not self.cell:return []
         radius=self.flight_radius if self.cell[2] else 2
         if self.cell[2] and radius==1:return []
+        # Braking and shifting around a speed threshold used to evict
+        # visible blocks only to request them again a few frames later.
+        # Retain this cell's lookahead until we enter the next square.
+        if self.horizon_motion and self.horizon_motion[0]==self.cell:
+            speed=max(speed,self.horizon_motion[1])
+        self.horizon_motion=self.cell,speed
         slots=min(96,flight_cache_limits().gpu_slots-12)-len(self.render_tiles)
         budget=min(slots, (16 if high else 6)+min(18,int(altitude/3))+min(12,int(speed/3)))
         if os.environ.get('POCKET_TERMUX')=='1':budget=min(budget,12)

@@ -617,6 +617,16 @@ class RoadSurfaceTests(unittest.TestCase):
             self.assertEqual(lower[0][6],0.)
             self.assertAlmostEqual(lower[-1][6]+lower[-1][7]*8.,0.)
 
+    def test_crossing_uses_full_approach_before_pinching_the_grade(self):
+        from pnw.seattle_places import clear_crossing_lanes
+        spans=[(7,'secondary',4.,(x,0.),(x+10,0.),10.,0.,0.) for x in range(0,100,10)]
+        street=((41.,-20.),(41.,20.),4.)
+        rows=list(clear_crossing_lanes(spans,{(1,0):[street]},lambda *_:0.,0.,100.))
+        self.assertLess(max(abs(r[7]) for r in rows),.16)
+        self.assertAlmostEqual(next(r[6] for r in rows if r[3]==(37.,0.)),5.8)
+        self.assertEqual(rows[0][6],0.)
+        self.assertAlmostEqual(rows[-1][6]+rows[-1][7]*rows[-1][5],0.)
+
     def test_bridge_keeps_clearance_over_all_lower_lanes_and_meets_its_ends(self):
         from pnw.seattle_places import clear_crossing_lanes
         spans=[(7,'secondary',4.,(x,0.),(x+10,0.),10.,.1,0.) for x in range(0,101,10)]
@@ -641,13 +651,13 @@ class RoadSurfaceTests(unittest.TestCase):
             # The live terrain between the two abutments has risen more
             # than either end since the original bridge mesh was prepared.
             def survey(x,z):return 20.+.02*x+(rise if 48.<=x<=62. else 0.)
-            fitted=[roads.fitted_span(span,survey) for span in spans]
+            fitted=[roads.fitted_span(span,survey) for span in roads.regional_spans[7]]
             self.assertAlmostEqual(fitted[0][6],26.)
             self.assertAlmostEqual(fitted[-1][6]+10.*fitted[-1][7],28.)
             for a,b in zip(fitted,fitted[1:]):
                 self.assertAlmostEqual(a[6]+a[5]*a[7],b[6])
             for x in (48.,55.,62.):
-                row=fitted[int(x/10)]
+                row=next(r for r in fitted if r[3][0]<=x<=r[4][0])
                 self.assertGreaterEqual(row[6]+(x-row[3][0])*row[7],survey(55.,0.)+5.8-1e-7)
 
     def test_low_midspan_does_not_capture_walker_below_it(self):
@@ -1443,28 +1453,57 @@ class RoadSurfaceTests(unittest.TestCase):
         self.assertLess(levels[6],.04*48.+2.)
 
     def test_ground_median_opens_only_on_ground_ramp(self):
-        from pnw.seattle_places import ground_ramp_cells,median_sections
+        from pnw.seattle_places import ground_highways,median_sections
         points=[(0,0),(16,0),(32,0)]
-        index=ground_ramp_cells([('Ramp','motorway_link',points,3.,())],{frozenset(points[1:])})
+        cells=ground_highways([('Ramp','motorway_link',points,3.,())],{frozenset(points[1:])})
+        index=[poly for _,poly in cells[0,0]]
         # The old 16 m midpoint test missed an opening at the very end.
         self.assertEqual(median_sections((15.,-16.),(15.,0.),index),[(0.,.75,False),(.75,1.,True)])
         self.assertEqual(median_sections((15.,0.),(15.,16.),index),[(0.,.25,True),(.25,1.,False)])
         self.assertEqual(median_sections((24.,-16.),(24.,0.),index),[(0.,1.,False)])
 
     def test_motorway_join_opens_median_and_edge_paint_over_through_lanes(self):
-        from pnw.seattle_places import motorway_forks,median_sections
+        from pnw.seattle_places import ground_highways,median_sections
         branch=((0.,-40.),(0.,0.))
         main=((-16.,-40.),(0.,0.))
         for reverse in (False,True):
             arm,through=(tuple(reversed(p)) if reverse else p for p in (branch,main))
             lines=[('arm','motorway',arm,2.4,()),('main','motorway',through,9.6,())]
-            fork=motorway_forks(lines,set())[arm]
+            fork=[poly for owner,poly in ground_highways(lines,set())[-1,-1] if owner==1]
             for edge,margin in ((-2.84,1.),(-2.335,.15)):
-                runs=median_sections((edge,-40.),(edge,0.),{},margin,fork=fork)
+                runs=median_sections((edge,-40.),(edge,0.),fork,margin)
                 self.assertFalse(runs[0][2])
                 self.assertTrue(runs[-1][2])
-            self.assertFalse(motorway_forks(lines,{frozenset(through)}))
-            self.assertFalse(motorway_forks([lines[0],('next','motorway',through[::-1],9.6,())],set()))
+            cells=ground_highways(lines,{frozenset(through)})
+            self.assertFalse(any(owner==1 for group in cells.values() for owner,_ in group))
+
+    def test_separately_mapped_opposing_motorways_share_no_concrete_or_double_paint(self):
+        from pnw.seattle_places import streets,HIGHWAY_PAINT
+        main=('North','motorway',[(0.,0.),(0.,90.)],6.,(False,))
+        peer=('South','motorway',[(-9.,80.),(-9.,10.)],4.2,(False,))
+        for lines in ([main,peer],[peer,main]):
+            walls=[]
+            painted=[]
+            def capture(points,color,material=0.):
+                if min(y for x,y,z in points)>.8:
+                    walls.append(tuple(z for x,y,z in points))
+                if color==(.25,.26,.265):
+                    # The paved median opening must not cover either lane.
+                    xs,_,zs=zip(*points)
+                    self.assertTrue(max(zs)<=10. or min(zs)>=80.)
+                if material==HIGHWAY_PAINT:
+                    painted.append(points)
+                    # The narrower arm yields the shared strip to the mainline.
+                    if (color[0][2]*64)%16<5:
+                        self.assertLessEqual(max(x for x,y,z in points),-6.+1e-6)
+            with patch('pnw.seattle_places.road_lines',return_value=lines), \
+                 patch('pnw.seattle_places.elevated_street_segments',return_value=set()):
+                streets(lambda *_:0.,capture)
+            self.assertTrue(walls)
+            self.assertTrue(all(max(z)<=9.01 or min(z)>=80.99 for z in walls))
+            # Both roads retain exactly their union, including at grid cuts.
+            area=sum(abs(sum(a[0]*b[2]-a[2]*b[0] for a,b in zip(p,p[1:]+p[:1])))/2 for p in painted)
+            self.assertAlmostEqual(area,12.*90.+7.2*70.)
 
     def test_widened_ramp_reaches_past_its_nominal_edge(self):
         from pnw.seattle_places import bridge_sections

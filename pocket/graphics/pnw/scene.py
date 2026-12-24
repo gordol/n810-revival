@@ -3865,13 +3865,6 @@ class RainierView:
         # Reserve room before retaining cold return buffers, otherwise a
         # full cache prevents staging for the rest of the trip. Do not
         # evict a still-visible or outgoing version for a speculative one.
-        preload=None
-        if upcoming and upload:
-            missing=[tile for key,tile in wanted.items() if key not in buffers]
-            if len(missing)<=1:
-                allowance=min(spare_bytes,1024**2-sum(len(t)*t.itemsize for t in missing))
-                preload=next((t for t in upcoming if t.serial not in buffers and t.serial not in wanted
-                              and 0<len(t)*t.itemsize<=allowance),None)
         def retain(keys,limit):
             nonlocal spare_bytes
             for key in keys:
@@ -3884,12 +3877,24 @@ class RainierView:
         room=capacity-len(wanted) if wanted else 0
         retain(pairs,room)
         retain((t.serial for t in upcoming),room)
-        if preload is not None:
-            size=len(preload)*preload.itemsize
-            if size<=spare_bytes and len(retained)<room:
-                spare_bytes-=size
-                room-=1
-            else:preload=None
+        # Several skyline districts can fit within the existing 1 MiB
+        # upload budget. Reserve their slots together, keeping them hidden
+        # until the corresponding street and collision snapshot is ready.
+        preload={}
+        if upcoming and upload:
+            missing=[tile for key,tile in wanted.items() if key not in buffers]
+            if len(missing)<=1:
+                allowance=1024**2-sum(len(t)*t.itemsize for t in missing)
+                for tile in upcoming:
+                    if len(retained)>=room or len(preload)>=4:break
+                    key=tile.serial
+                    if key in buffers or key in wanted or key in preload:continue
+                    size=len(tile)*tile.itemsize
+                    if 0<size<=min(spare_bytes,allowance):
+                        preload[key]=tile
+                        spare_bytes-=size
+                        allowance-=size
+                        room-=1
         retain(reversed(buffers),room)
         # Restore oldest-first order before appending this frame's visible tiles.
         retained=dict(reversed(retained.items()))
@@ -3897,15 +3902,11 @@ class RainierView:
             if key in buffers:retained[key]=buffers[key]
         available=iter(sorted(set(range(capacity))-{slot for slot,_ in retained.values()}))
         updates=[]
-        for key,tile in wanted.items():
+        for key,tile in (wanted|preload).items():
             if key in retained:continue
             slot=next(available)
             updates.append((slot,tile.buffer_info()[0],len(tile)//7))
             retained[key]=(slot,len(tile)*tile.itemsize)
-        if preload is not None:
-            slot=next(available)
-            updates.append((slot,preload.buffer_info()[0],len(preload)//7))
-            retained[preload.serial]=(slot,len(preload)*preload.itemsize)
         if unchanged and not updates:return
         removed={slot for slot,_ in buffers.values()}-{slot for slot,_ in retained.values()}
         updates.extend((slot,None,0) for slot in sorted(removed))

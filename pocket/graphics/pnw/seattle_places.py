@@ -251,58 +251,38 @@ def corridor_sample(distance,lane):
     along=distance-start
     return x+dx*along+dz*lane,z+dz*along-dx*lane,math.atan2(dx,dz)
 
-def ground_ramp_cells(lines,elevated,kinds=('motorway_link','connector')):
-    cells={}
-    for _,kind,points,width,_ in lines:
-        if kind not in kinds:continue
-        for a,b in zip(points,points[1:]):
-            if a==b or frozenset((a,b)) in elevated:continue
-            x,z=a
-            dx,dz=b[0]-x,b[1]-z
-            segment=(x,z,dx,dz,dx*dx+dz*dz,width)
-            for i in range(math.floor((min(x,b[0])-width)/32),math.floor((max(x,b[0])+width)/32)+1):
-                for j in range(math.floor((min(z,b[1])-width)/32),math.floor((max(z,b[1])+width)/32)+1):
-                    cells.setdefault((i,j),[]).append(segment)
-    return cells
-
-def motorway_forks(lines,elevated):
-    """Other pavement entering or leaving the same node in the same direction."""
-    ends={}
-    for line in lines:
-        _,kind,points,_,_=line
-        if kind!='motorway' or len(points)<2:continue
-        for tip in (0,-1):
-            neighbor=points[1 if tip==0 else -2]
-            if frozenset((points[tip],neighbor)) in elevated:continue
-            ends.setdefault((tip,points[tip]),[]).append(line)
-    peers={}
-    for group in ends.values():
-        if len(group)<2:continue
-        for line in group:
-            peers.setdefault(tuple(line[2]),[]).extend(other for other in group if other is not line)
-    return {points:ground_ramp_cells(others,elevated,('motorway',)) for points,others in peers.items()}
+def ground_highways(lines,elevated):
+    """Index the same mitered footprints used to draw ground pavement."""
+    from pnw.carriageways import cells,side
+    index={}
+    for owner,(_,kind,points,width,_) in enumerate(lines):
+        if kind not in ('motorway','motorway_link','connector') or len(points)<2:continue
+        edges=street_edges(points)
+        for i,(a,b) in enumerate(zip(points,points[1:])):
+            if math.dist(a,b)<.2 or frozenset((a,b)) in elevated:continue
+            poly=tuple((x+sign*width*nx,z+sign*width*nz)
+                       for (x,z),(nx,nz),sign in ((a,edges[i],-1),(a,edges[i],1),
+                                                  (b,edges[i+1],1),(b,edges[i+1],-1)))
+            # A sharp corner on a very short segment can fold the inside edge.
+            # Never subtract a nonconvex mask from the adjoining road.
+            if all(side(poly[k-2],poly[k-1],poly[k])>0 for k in range(4)):
+                for cell in cells(poly):index.setdefault(cell,[]).append((owner,poly))
+    return index
 
 
-def median_sections(a,b,ramps,margin=1.,*,fork=None):
-    """Split the barrier run wherever its full base approaches ramp pavement."""
-    # The profiled base is 0.63 m wide. Allow a little paved shy distance
-    # beside it as well, including at the ends of the mapped ramp segments.
+def median_sections(a,b,neighbors,margin=1.):
+    """Clip the barrier or painted edge against nearby pavement at grade."""
+    from pnw.carriageways import side
     openings=[]
-    sources=(ramps,fork) if fork else (ramps,)
-    for segment in {s for cell in crossing_cells(a,b,margin) for src in sources for s in src.get(cell,())}:
-        x,z,dx,dz,length2,width=segment
-        length=math.sqrt(length2)
-        sn,cs=dx/length,dz/length
+    for poly in neighbors:
         enter,leave=0.,1.
-        for nx,nz,low,high in ((sn,cs,-margin,length+margin),(cs,-sn,-width-margin,width+margin)):
-            origin=(a[0]-x)*nx+(a[1]-z)*nz
-            delta=(b[0]-a[0])*nx+(b[1]-a[1])*nz
-            if abs(delta)<1e-9:
-                if not low<=origin<=high:break
-            else:
-                near,far=sorted(((low-origin)/delta,(high-origin)/delta))
-                enter,leave=max(enter,near),min(leave,far)
-                if enter>=leave:break
+        for p,q in zip(poly,poly[1:]+poly[:1]):
+            pad=margin*math.dist(p,q)
+            u,v=side(p,q,a)+pad,side(p,q,b)+pad
+            if u<0 and v<0:break
+            if u<0:enter=max(enter,u/(u-v))
+            elif v<0:leave=min(leave,u/(u-v))
+            if enter>=leave:break
         else:
             openings.append((enter,leave))
     runs=[]
@@ -460,6 +440,12 @@ def streets(height,quad,field=None):
     path=database_path().resolve()
     mouths={p for rows in portal_cells(path,path.stat().st_mtime_ns).values() for p,_ in rows} if path.is_file() else set()
     bed=getattr(field,'road_surface',None)
+    def uncovered(corners,masks):
+        pieces=[corners]
+        for poly in masks:
+            pieces=[part for piece in pieces for part in carriageways.subtract(piece,poly)]
+            if not pieces:break
+        return pieces
     def pavement(points,color,material,lift):
         faces=pavement_faces(points,field)
         if highway and not (bed and all(bed.contains(x,z) for x,z in points)):
@@ -479,11 +465,11 @@ def streets(height,quad,field=None):
     elevated=elevated_street_segments()
     lines=road_lines()
     markings={**_city_streets('seattle')[1],**_city_streets('tacoma')[1]}
-    ramps=ground_ramp_cells(lines,elevated)
-    mainlines=ground_ramp_cells(lines,elevated,('motorway',))
-    forks=motorway_forks(lines,elevated)
-    for name,kind,points,half,crossings in lines:
-        fork=forks.get(tuple(points)) if kind=='motorway' else None
+    highways=ground_highways(lines,elevated)
+    # Give a shared area to one paint layout even when the ways end at
+    # different nodes. Prefer the main road, then the wider carriageway.
+    priority=[(kind=='motorway',width,-i) for i,(_,kind,_,width,_) in enumerate(lines)]
+    for owner,(name,kind,points,half,crossings) in enumerate(lines):
         phase=0.
         style=markings.get(tuple(points))
         edges=street_edges(points)
@@ -500,18 +486,17 @@ def streets(height,quad,field=None):
                 a,b=edges[i:i+2]
                 return (x+d*dx+w*(a[0]+f*(b[0]-a[0])),
                         z+d*dz+w*(a[1]+f*(b[1]-a[1])))
-            def band(left,right,t,end,lift,color,material=0.):
+            def band(left,right,t,end,lift,color,material=0.,masks=()):
                 corners=[]
                 for d,w in ((t,left),(end,left),(end,right),(t,right)):
                     px,pz=offset_point(d,w)
                     corners.append((px,pz))
-                pieces=carriageways.sidewalk(corners,path) if material==.260 else [corners]
+                pieces=carriageways.sidewalk(corners,path) if material==.260 else uncovered(corners,masks)
                 for piece in pieces:pavement(piece,color,.249 if left==-half and right==half else material,lift)
             def highway_surface(t,end):
                 # Clip both edges at a merge. Split the asphalt only where
                 # an edge changes visibility, never at individual dashes.
-                others=ramps if kind=='motorway' else mainlines
-                sides=[median_sections(offset_point(t,w),offset_point(end,w),others,.15,fork=fork)
+                sides=[median_sections(offset_point(t,w),offset_point(end,w),neighbors,.15)
                        for w in (-half+.065,half-.07)]
                 cuts=sorted({u for side in sides for _,u,_ in side})
                 lo=0.
@@ -526,9 +511,18 @@ def streets(height,quad,field=None):
                         return (.5+across/(2*half),(along-t+start_phase+16.)/128.,(16*mask+half)/64.)
                     first,last=t+lo*(end-t),t+hi*(end-t)
                     corners=[offset_point(d,w) for d,w in ((first,-half),(last,-half),(last,half),(first,half))]
-                    pavement(corners,paint,HIGHWAY_PAINT,.035 if kind=='motorway' else .032)
+                    for piece in uncovered(corners,dominant):
+                        pavement(piece,paint,HIGHWAY_PAINT,.035 if kind=='motorway' else .032)
                     lo=hi
             highway=kind in ('motorway','motorway_link','connector')
+            if highway:
+                # Look beyond the ends and sides of the full median base.
+                corners=[offset_point(d,w) for d in (0.,length) for w in (-half-.75,half)]
+                xs,zs=zip(*corners)
+                nearby=sorted({entry for cell in crossing_cells((min(xs),min(zs)),(max(xs),max(zs)),1.)
+                        for entry in highways.get(cell,()) if entry[0]!=owner})
+                neighbors=[poly for _,poly in nearby]
+                dominant=[poly for j,poly in nearby if priority[j]>priority[owner]]
             # Paint dashes and median joints have a 16 m period. Continuous surfaces
             # span it and are still cut at bends, intersections and terrain faces.
             for t in range(0,math.ceil(length),64):
@@ -549,10 +543,10 @@ def streets(height,quad,field=None):
                 if highway:
                     if kind=='motorway':
                         profile=((-half-.75,0.),(-half-.57,.84),(-half-.36,.84),(-half-.12,0.))
-                        for lo,hi,opening in median_sections(offset_point(t,-half-.44),offset_point(end,-half-.44),ramps,fork=fork):
+                        for lo,hi,opening in median_sections(offset_point(t,-half-.44),offset_point(end,-half-.44),neighbors):
                             first,last=t+lo*(end-t),t+hi*(end-t)
                             if opening:
-                                band(-half-.75,-half,first,last,.032,(.25,.26,.265))
+                                band(-half-.75,-half,first,last,.032,(.25,.26,.265),masks=neighbors)
                                 continue
                             for (u,h),(v,k),shade in zip(profile,profile[1:],(.51,.67,.46)):
                                 wall=[]
@@ -1153,9 +1147,31 @@ def clear_crossing_lanes(spans,streets,ground,deck_start,deck_end,supports=None)
                 crossings.add((stations[-1]+at,side_run,(a[0]+at*dx,a[1]+at*dz)))
         stations.append(stations[-1]+length)
         levels.append(y+length*grade)
+    # Pin clearance at the actual edges of a crossing when a coarse
+    # triangle would consume the approach. Otherwise even a centimetre
+    # of overlap can force a full storey of rise one span too soon.
+    crossings=[(at,run,p) for at,run,p in crossings if deck_start+.25<at<deck_end-.25]
+    cuts=sorted({d for at,run,_ in crossings for d in (at-run,at+run)
+                 if stations[1]<d<stations[-2] and min(d,stations[-1]-d)<5.8/MAX_APPROACH_GRADE})
+    if cuts:
+        refined=[]
+        distances=[0.]
+        for row,start,end in zip(spans,stations,stations[1:]):
+            owner,kind,width,a,b,length,y,g=row
+            prev=a
+            for d in cuts:
+                if d-distances[-1]<.5 or end-d<.5:continue
+                f=(d-start)/length
+                point=(a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]))
+                refined.append((owner,kind,width,prev,point,d-distances[-1],y+(distances[-1]-start)*g,g))
+                distances.append(d)
+                prev=point
+            refined.append((owner,kind,width,prev,b,end-distances[-1],y+(distances[-1]-start)*g,g))
+            distances.append(end)
+        stations,spans=distances,refined
+        levels=[row[6] for row in spans]+[levels[-1]]
     sites={}
     for at,run,point in crossings:
-        if not deck_start+.25<at<deck_end-.25:continue
         for i in range(1,len(levels)-1):
             if stations[i-1]<at+run and stations[i+1]>at-run:
                 sites.setdefault(i,set()).add(point)
