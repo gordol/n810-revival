@@ -88,14 +88,15 @@ class TrafficDriveTests(unittest.TestCase):
         key=(83,0,1)
         sim.cars[key]=(20.,9.,False)
         sim.bodies[key]=Body(0.,20.,0.,0.,9.,0.,1500.,2.,.95)
-        def prepare(path,extent):
+        def tile(path,i,j):
             x=0. if path.name=='old' else 4.
             route=traffic.make_route([(x,0.),(x,500.)],lane_count=1)
-            return {83:route},{},[(83,route,[(0.,500.)])],frozenset([83])
+            return [(83,route)]
         def step(path,height):
             sim.update(0.,20.,1.,100.,lane_height=lambda *_:height,scenery_path=Path(path))
             return sim.bodies[key]
-        with (patch.object(traffic,'prepare_window',side_effect=prepare),
+        with (patch.object(traffic,'traffic_tile',side_effect=tile),
+              patch.object(traffic,'pack_version',return_value=18),
               patch.object(traffic,'demand',return_value=0.)):
             self.assertEqual(step('old',3.).x,0.)
             with patch.object(traffic,'point',wraps=traffic.point) as sample:
@@ -177,6 +178,26 @@ class TrafficDriveTests(unittest.TestCase):
 
     def test_opposing_queue_creeps_only_when_both_bodies_fit(self):
         self.check_stopped_clearance(math.pi, 6., 1.9)
+
+    def test_receiving_gap_does_not_change_spacing_of_arrivals_behind_a_turn(self):
+        approach=traffic.make_route([(0.,-400.),(0.,400.)],lane_count=1)
+        exit_road=traffic.make_route([(0.,400.),(0.,1000.)],lane_count=1)
+        with (patch.object(traffic,'traffic_tile',return_value=[(100,approach),(101,exit_road)]),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=1.)):
+            sim=traffic.Traffic()
+            sim.update(0.,0.,0.,400.)
+            # The first driver sees an empty exit lane. The infinite
+            # clearance there must not displace the next two arrivals.
+            self.assertEqual([at for at,_,_ in sim.cars.values()],[704.,392.,80.])
+
+    def test_diagonal_approach_sees_far_outer_lane_signal(self):
+        angle=math.atan2(4.,3.)
+        # Far corner of a wide junction, close to the 85 m cutoff.
+        x,z=84.*.8+22.*.6,84.*.6-22.*.8
+        signals=[(x,z,angle,True,0.)]
+        bar=traffic.signal_clearance(signals,0.,0.,0.,angle,12.,2.,0.,18.,math.inf)
+        self.assertAlmostEqual(bar,77.)
 
     def test_committed_cross_traffic_can_clear_a_stopped_bumper(self):
         self.check_stopped_clearance(math.pi/2, 3.6, 2.25+.95)

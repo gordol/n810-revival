@@ -731,7 +731,18 @@ def prepare_window(path,extent):
                 start,end=route[0][i][4],route[1][i]
                 if runs and runs[-1][1]==start:start=runs.pop()[0]
                 runs.append((start,end))
-            sections.append((direction,route,runs))
+            # Schedule virtual arrivals once on the scenery worker. Short
+            # streets and roundabouts only receive cars from connecting ways.
+            fast=direction<2 or getattr(route,'motorway',False)
+            pace=7. if route.local else 12.
+            paces=(24.,29.) if fast else (pace,pace) if route.multilane else (pace,)
+            if route[1][-1]<50. or hasattr(route,'circle_exit'):runs=()
+            schedule=[]
+            for lane,pace in enumerate(paces):
+                spacing=(69.+lane*11)*.5 if fast else 390. if route.local else 156.
+                if route.multilane and not fast:spacing*=2
+                schedule.append((lane,pace,spacing,(direction%4096)*32))
+            sections.append((direction,route,runs,fast,schedule))
     return network,by_cell,sections,frozenset(network)
 
 
@@ -757,8 +768,18 @@ def merge_clearance(speed,leader,follower):
 
 
 def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,clearance,*,clear_red=None):
+    if not signals:return clearance
+    # Reject distant junctions before testing their phase. This box contains
+    # the full 85 m approach and both lane edges at every heading.
+    reach=85.+6.5+max(abs(left_edge),abs(right_edge))
+    sn,cs=math.sin(angle),math.cos(angle)
     for lx,lz,bearing,red,height in signals:
         if abs(py-height)>2.5:continue
+        dx,dz=lx-px,lz-pz
+        if abs(dx)>reach or abs(dz)>reach:continue
+        along=dx*sn+dz*cs
+        across=dx*cs-dz*sn
+        if not (0.<along<85 and left_edge-6.5<across<right_edge+6.5):continue
         cosine=math.cos(bearing-angle)
         amber=False
         if isinstance(red,tuple):
@@ -770,15 +791,12 @@ def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,cl
         else:
             aligned=abs(cosine)>.707
             if not (aligned if red is None else aligned==red):continue
-        dx,dz=lx-px,lz-pz
-        along=dx*math.sin(angle)+dz*math.cos(angle)
-        across=dx*math.cos(angle)-dz*math.sin(angle)
         # Stop behind the mouth. Traffic already inside clears
         # the junction when the phase changes.
         bar=length+(1.8 if red is None else 5.)
         # Vehicles too close for comfortable braking clear the amber.
         if amber and along-bar<speed*speed/7.+.5*speed:continue
-        if bar-.15<along<85 and left_edge-6.5<across<right_edge+6.5:
+        if bar-.15<along:
             # Only paired lights qualify. Never bypass a pedestrian stop,
             # ramp meter or incident control, even at the same junction.
             if (clear_red and isinstance(red,tuple) and not amber and
@@ -1506,20 +1524,14 @@ class Traffic:
         self.pose_context=context
         car_ids={}
         for direction,lane,n in self.cars:car_ids.setdefault((direction,lane),[]).append(n)
-        for direction,route,station_ranges in self.sections:
+        for direction,route,station_ranges,fast,schedule in self.sections:
             spans,ends,cells=route
-            fast=direction<2 or getattr(route,"motorway",False)
-            pace=7. if route.local else 12.
-            paces=(24.,29.) if fast else (pace,pace) if route.multilane else (pace,)
-            admits_traffic=ends[-1]>=50. and not hasattr(route,'circle_exit')
-            for lane,pace in enumerate(paces):
-                gap=(69.+lane*11)*.5 if fast else 390. if route.local else 156.
-                if route.multilane and not fast:gap*=2  # Share existing demand between lanes.
-                shift=age*pace+(direction%4096)*32+lane*48
-                ids=set(car_ids.get((direction,lane),()))
-                # Short streets and roundabouts only receive traffic from
-                # connecting roads. Skip enumerating virtual arrivals on them.
-                if admits_traffic and max_density>0.:
+            for lane,pace,gap,phase in schedule:
+                live_ids=car_ids.get((direction,lane))
+                if not live_ids and not station_ranges:continue
+                shift=age*pace+phase+lane*48
+                ids=set(live_ids) if live_ids else ()
+                if max_density>0.:
                     for start,end in station_ranges:
                         first=math.ceil((start-shift)/gap)
                         if arrival_stride==2:first+=first%2
@@ -1565,7 +1577,7 @@ class Traffic:
                     distance=math.hypot(x-px,z-pz)
                     if distance>radius+30:continue
                     if key not in previous:
-                        if not admits_traffic or (not first_frame and distance<radius):continue
+                        if not station_ranges or (not first_frame and distance<radius):continue
                         if route.local and vehicle_type(n+direction)==12:continue
                         if ends[-1]-at<2*radius:
                             station,turn,_=departure(direction,route,current_lane)
