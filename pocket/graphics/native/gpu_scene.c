@@ -46,9 +46,9 @@ struct gpu_scene {
  float tyre_phase,engine_hz,engine_phase,engine_pitch,passing_gain,passing_phase,horn_phase,siren_phase,siren_cycle,horn_env,crash_env;
  float rail_gain,rail_phase,flyby_gain,flyby_hz,flyby_phase,rain_exposure,street_traffic,blade_swipe;int enclosed;
  float river_level,animal_gain,wind_level,ski_level;
- struct river_bounds {float center[3],extent[3],detail_span; unsigned char ground_only,covered;} *river_blocks,*grove_blocks,flight_bounds[111];
+ struct river_bounds {float center[3],extent[3],detail_span; unsigned char ground_only,covered,span[8];} *river_blocks,*grove_blocks,flight_bounds[111];
  SDL_Texture *river_print;int print_w,print_h;
- struct posed_person {GLuint program,mesh,atlas;unsigned nv,ni,skin_tile;unsigned frames;float sole[37][2][3],attachments[37][2][3];} people[2];
+ struct posed_person {GLuint program,mesh,atlas,walk_mesh;unsigned walk_count[2],nv,ni,skin_tile;unsigned frames;float sole[37][2][3],attachments[37][2][3];} people[2];
  GLuint grid_indices[FLIGHT_GRID_MAX+1],empty_map,empty_photo,survey_delta[2];GLfloat survey_window[2][3],survey_extent[2];
  GLuint roadbed_buffer;unsigned roadbed_count;GLfloat roadbed_area[3];
  struct river_bounds roadbed_bounds,*roadbed_blocks;

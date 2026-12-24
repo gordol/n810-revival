@@ -372,7 +372,7 @@ static GLuint rainier_program(void){
   "light+=pool*pool*hue;if(wet>0.)shine+=hue*streak(d,mirror);}"
   "return fire+(surfaceColor*min(light,vec3(1.))+wet*shine)*(1.-smoothstep(.32,.64,daylight));}"
   "uniform int headlampCount;uniform vec4 headlights[8];"
-  "vec3 roadLight(vec3 surfaceColor,vec3 mirror,float wet){float light=0.,shine=0.;for(int i=0;i<4;i++){if(i>=headlampCount)break;"
+  "vec3 roadLight(vec3 surfaceColor,vec3 mirror,float wet,float paint){float light=0.,shine=0.,returned=0.;for(int i=0;i<4;i++){if(i>=headlampCount)break;"
   "vec4 source=headlights[2*i],aim=headlights[2*i+1];vec3 d=relativePos-(source.xyz-waterEye);"
   "float along=dot(d.xz,aim.xy);if(along<=0. || along>68.)continue;"
   "float across=dot(d.xz,vec2(aim.y,-aim.x));float height=d.y-aim.z*along;"
@@ -382,7 +382,11 @@ static GLuint rainier_program(void){
   "float fade=1.-smoothstep(95.,145.,distance(waterEye,source.xyz));"
   "if(wet>0. && side>0.){vec3 offset=source.w*vec3(aim.y,0.,-aim.x);"
   "shine+=fade*side*cutoff*(streak(offset-d,mirror)+streak(-offset-d,mirror));}"
-  "light+=fade*side*cutoff*lower*smoothstep(0.,2.,along)*(1.-smoothstep(36.,68.,along))/(1.+.00065*along*along);}"
+  "float beam=fade*side*cutoff*lower*smoothstep(0.,2.,along)*(1.-smoothstep(36.,68.,along))/(1.+.00065*along*along);"
+  // Road beads return light toward its source. Keep oncoming lights
+  // from making paint glow at the viewer. Water weakens the return.
+  "light+=beam;if(paint>0.)returned+=beam*(1.-smoothstep(2.,9.,distance(waterEye,source.xyz)));}"
+  "light+=paint*returned*(1.-.6*wet)*1.8;"
   "return vec3(1.,.95,.83)*((light/(1.+light))*(.14+surfaceColor*1.28)+wet*shine*.8);}"
   "uniform sampler2D groundDetail,quadGround;uniform sampler2D marketMaterials;uniform vec3 marketLamps[4];uniform int marketNear;"
   "vec2 marketSurfaceUV(){vec2 across=vec2(-.5299,.8480),along=vec2(-.8480,-.5299);"
@@ -659,6 +663,7 @@ static GLuint rainier_program(void){
   "bool stripe=regional==2 && animal==0 && abs(tint.a-.013)<.0001;"
   // Ground highways carry paint coordinates on the asphalt triangles.
   "bool highway=regional==2 && animal==0 && abs(tint.a-.2493)<.0001;"
+  "float paintCoverage=0.;"
   "if(regional==2 && (stripe || highway || abs(tint.a-.249)<.0001)){vec2 p=pavingUV;"
   "if(highway)col=vec3(.25,.26,.265);"
   "if(stripe)col=vec3(.27,.28,.28);"
@@ -666,27 +671,31 @@ static GLuint rainier_program(void){
   "float aggregate=texture2D(marketMaterials,p*.8).a;"
   "col*=.64+.34*aggregate+.20*noise(p*.24)+.18*grit;"
   // Weathered crack seal. Filter the edge before it becomes subpixel.
-  "if(richLight!=0 && distanceToEye<32.){float seam=abs(noise(p*.33)+.04*noise(p*4.)-.51);"
-  "col*=1.-.32*(1.-smoothstep(.001,.008,seam))*(1.-smoothstep(6.,32.,distanceToEye));}"
+  "if(richLight!=0 && distanceToEye<32.){float seam=noise(p*.33)+.04*noise(p*4.)-.51;"
+  "float width=max(.008,fwidth(seam));"
+  "col*=1.-.32*(.008/width)*(1.-smoothstep(.001,width,abs(seam)))*(1.-smoothstep(6.,32.,distanceToEye));}"
   "if(highway){float flags=floor(tint.b*4.);float hw=fract(tint.b*4.)*16.;"
   "float across=2.*hw*(tint.r-.5);float along=tint.g*128.;"
   "float aa=max(.001,fwidth(across)),endAA=max(.001,fwidth(along));"
   "float edge=hw-abs(across);float enabled=across<0.?mod(flags,2.):floor(flags*.5);"
   "float border=enabled*clamp((.14-edge)/aa+.5,0.,1.);"
   "float lane=across+hw-.6;float dist=abs(lane-3.6*floor(lane/3.6+.5));"
-  "float dash=clamp((.07-dist)/aa+.5,0.,1.)*clamp((2.-abs(mod(along+6.,16.)-8.))/endAA+.5,0.,1.);"
-  "float coverage=max(border,edge>2.?dash:0.)*(1.-smoothstep(.3,1.2,aa));"
-  "col=mix(col,border>0. && across<0.?vec3(.86,.76,.45):vec3(.85,.85,.8),coverage);}"
+  // A distant stripe can be narrower than one pixel in either axis.
+  // Integrate both edges of each dash, including its periodic end caps.
+  "float crossMask=min(.14/aa,clamp((.07-dist)/aa+.5,0.,1.));"
+  "float dash=crossMask*min(4./endAA,clamp((2.-abs(mod(along+6.,16.)-8.))/endAA+.5,0.,1.));"
+  "paintCoverage=max(border,edge>2.?dash:0.)*(1.-smoothstep(.3,1.2,aa));"
+  "col=mix(col,border>0. && across<0.?vec3(.86,.76,.45):vec3(.85,.85,.8),paintCoverage);}"
   "if(stripe){float d=tint.r-.5;float footprint=max(.0001,fwidth(d));"
   "float overlap=min(.075,d+.5*footprint)-max(-.075,d-.5*footprint);"
-  "float coverage=clamp(overlap/footprint,0.,1.)*(1.-smoothstep(.4,1.55,footprint));"
-  "if(coverage<=0.)discard;col=mix(col,vec3(.85,tint.gb),coverage);}}"
+  "paintCoverage=clamp(overlap/footprint,0.,1.)*(1.-smoothstep(.4,1.55,footprint));"
+  "if(paintCoverage<=0.)discard;col=mix(col,vec3(.85,tint.gb),paintCoverage);}}"
   "float wet=0.;vec3 roadMirror=vec3(0.),emission=vec3(0.);"
-  "if(regional==2 && (highway || abs(tint.a-.249)<.0001 || abs(tint.a-.260)<.0001)){"
+  "if(regional==2 && (stripe || highway || abs(tint.a-.249)<.0001 || abs(tint.a-.260)<.0001)){"
   "if(weatherKind==2 || weatherKind==5){"
   "vec3 incident=normalize(relativePos);vec3 n=normalize(cross(dFdx(relativePos),dFdy(relativePos)));"
   "float film=smoothstep(.26,.78,noise(pavingUV*.18));"
-  "float rain=weatherKind==5?1.:.55;col*=1.-rain*(.25+.16*film);"
+  "float rain=weatherKind==5?1.:.55;col*=1.-rain*(.25+.16*film)*(1.-.64*paintCoverage);"
   "float grazing=pow(1.-abs(dot(incident,n)),3.);"
   "roadMirror=reflect(incident,n);vec3 sky=horizon();"
   "wet=rain*(.35+.65*film)*(.38+.47*grazing);"
@@ -1028,14 +1037,14 @@ static GLuint rainier_program(void){
   "vec3 flash=beacon.w>0.?vec3(1.,.035,.018):vec3(.035,.19,1.);"
   "lit+=flash*abs(beacon.w)*(col*falloff+.82*wet*streak(d,roadMirror));}"
   "if(regional==2 && animal==0 && !inRoom && !waterSurface && poolFrame.z>0. && surfaceDistance<1400."
-  " && (earth || highway || abs(tint.a-.249)<.0001 || abs(tint.a-.260)<.0001)){"
+  " && (earth || stripe || highway || abs(tint.a-.249)<.0001 || abs(tint.a-.260)<.0001)){"
   "vec2 uv=(pos.xz-poolFrame.xy)*poolFrame.z+.5;vec3 field=texture2D(pools,uv).rgb;"
   "if(darkBlock)field.rg=vec2(0.);"
   "float fade=smoothstep(22.,65.,surfaceDistance)*(1.-smoothstep(940.,1400.,surfaceDistance))*(1.-smoothstep(.13,.66,daylight));"
   "vec3 spill=field.r*vec3(.38,.205,.07)+(field.g+field.b)*vec3(.27,.30,.35);"
   "lit+=spill*fade*(earth?.52:1.)*(.56+col*1.25+wet*.52);}"
   "if(!inRoom && streetLampCount>0 && distanceToEye<140.)lit+=streetLight(col,roadMirror,wet);"
-  "if(headlampCount>0 && distanceToEye<220.){vec3 beam=roadLight(col,roadMirror,wet);"
+  "if(headlampCount>0 && distanceToEye<220.){vec3 beam=roadLight(col,roadMirror,wet,paintCoverage);"
   "if(waterSurface){float ripple=noise(pos.xz*vec2(.95,5.2)+vec2(.6,-1.4)*waterTime);"
   "beam*=.22+1.35*ripple*ripple;}lit+=beam;}"
   "if(marketNear!=0)lit+=lampGlow(normalize(pos-waterEye),distanceToEye);gl_FragColor=vec4(mix(mix(lit,reflected,reflection),horizon(),haze),alpha);}";
@@ -1229,7 +1238,7 @@ static void river_finish(struct gpu_scene *s,int x,int y,int w,int h,int rw,int 
 }
 
 /* Clip flat terrain strips and tall structures against their actual extents. */
-enum { RIVER_BATCH=192 };
+enum { RIVER_BATCH=192, DETAIL_GROUP=RIVER_BATCH/8 };
 static struct river_bounds river_vertex_bounds(const float *vertices,unsigned count){
  struct river_bounds bounds={0};
  /* Keep all three extrema in registers. Large photo meshes previously
@@ -1386,6 +1395,25 @@ static void river_upload_vertices(struct gpu_scene *s,const float *vertices,unsi
  }
 }
 
+/* A conservative 3D diameter per triangle, not the footprint of
+ * the street. A mixed material group stays on the full draw path. */
+static float detail_span(const float *vertices,unsigned count){
+ float largest=0.f;
+ for(unsigned i=0;i+2<count;i+=3){
+  const float *v=vertices+7*i;
+  float m=v[6];
+  if(m!=v[13] || m!=v[20] || (m>=.19f && m<=.22f) ||
+     (m>=.2469f && m<=.2476f) || (m>=.2929f && m<=.2936f))return INFINITY;
+  float d2=0.f;
+  for(int a=0;a<3;a++){
+   float d=fmaxf(fabsf(v[a]-v[a+7]),fmaxf(fabsf(v[a]-v[a+14]),fabsf(v[a+7]-v[a+14])));
+   d2+=d*d;
+  }
+  largest=fmaxf(largest,d2);
+ }
+ return sqrtf(largest);
+}
+
 /* Only skip an entire batch when every face is regional ground and
  * resident photos cover its full bounds. Mixed and edge batches use hiddenGround. */
 static void mark_regional_ground(struct gpu_scene *s,const float *vertices,unsigned count){
@@ -1402,22 +1430,18 @@ static void mark_regional_ground(struct gpu_scene *s,const float *vertices,unsig
    s->ground_blocks=first/RIVER_BATCH+1;
    continue;
   }
-  /* Subpixel detail is measured per triangle, not by the footprint
-   * of the whole street. Keep continuous ground, shore and lights. */
+  /* One retaining wall should not keep a whole row of fixtures
+   * alive. Round each eight-triangle group up to half metres. The
+   * sentinel preserves continuous terrain, shore and lights. */
+  struct river_bounds *block=&s->river_blocks[first/RIVER_BATCH];
   float largest=0.f;
-  for(i=first;i+2<end;i+=3){
-   const float *v=vertices+7*i;
-   float m=v[6];
-   if(m!=v[13] || m!=v[20] || (m>=.19f && m<=.22f) ||
-      (m>=.2469f && m<=.2476f) || (m>=.2929f && m<=.2936f))break;
-   float d2=0.f;
-   for(int a=0;a<3;a++){
-    float d=fmaxf(fabsf(v[a]-v[a+7]),fmaxf(fabsf(v[a]-v[a+14]),fabsf(v[a+7]-v[a+14])));
-    d2+=d*d;
-   }
-   largest=fmaxf(largest,d2);
+  for(unsigned part=first;part<end;part+=DETAIL_GROUP){
+   unsigned limit=end-part<DETAIL_GROUP?end:part+DETAIL_GROUP;
+   float span=detail_span(vertices+7*part,limit-part);
+   largest=fmaxf(largest,span);
+   block->span[(part-first)/DETAIL_GROUP]=span>=127.f?255:(unsigned char)ceilf(2.f*span);
   }
-  if(i==end)s->river_blocks[first/RIVER_BATCH].detail_span=sqrtf(largest);
+  block->detail_span=largest;
  }
  s->coverage_changed=1;
 }
@@ -1496,12 +1520,25 @@ static int distant_ground(const struct river_frustum *view,const struct river_bo
  return 1;
 }
 
-static int subpixel_detail(const struct river_frustum *view,const struct river_bounds *block,float padding){
+static unsigned subpixel_detail(const struct river_frustum *view,const struct river_bounds *block,float padding){
  if(!view->detail_scale || !block->detail_span)return 0;
  const float *n=view->normal[0];
  float depth=view->offset[0]-fabsf(n[1])*padding;
  for(int j=0;j<3;j++)depth+=n[j]*block->center[j]-fabsf(n[j])*block->extent[j];
- return depth>1800.f && depth>view->detail_scale*block->detail_span;
+ if(depth<=1800.f)return 0;
+ if(depth>view->detail_scale*block->detail_span)return 255;
+ unsigned mask=0;
+ for(unsigned i=0;i<8;i++){
+  unsigned span=block->span[i];
+  if(span && span<255 && depth>.5f*view->detail_scale*span)mask|=1u<<i;
+ }
+ return mask;
+}
+
+static void river_run(struct river_runs *runs,unsigned start,unsigned end,int indexed){
+ if(start>=end)return;
+ runs->first[runs->n]=start;runs->size[runs->n++]=end-start;
+ if(runs->n==RIVER_RUNS)river_submit_runs(runs,indexed);
 }
 
 static unsigned river_draw_land(const struct river_bounds *blocks,float padding,unsigned count,unsigned skip,const struct river_frustum *view,int indexed){
@@ -1513,17 +1550,27 @@ static unsigned river_draw_land(const struct river_bounds *blocks,float padding,
   const struct river_bounds *block=blocks+first/RIVER_BATCH;
   if(!river_outside_view(view,block,padding) &&
      (!view->ground || view->distant==distant_ground(view,block))){
-   if(!block->covered && !subpixel_detail(view,block,padding))continue;
+   unsigned mask=block->covered?255:subpixel_detail(view,block,padding);
+   if(!mask)continue;
    unsigned end=count-first<RIVER_BATCH?count:first+RIVER_BATCH;
-   skipped+=(end-(first<skip?skip:first))/3;
+   if(mask==255){
+    river_run(&runs,start,first,indexed);
+    start=end;
+    skipped+=(end-(first<skip?skip:first))/3;
+    continue;
+   }
+   for(unsigned part=first;part<end;part+=DETAIL_GROUP,mask>>=1){
+    if(!(mask&1) || part+DETAIL_GROUP<=skip)continue;
+    river_run(&runs,start,part,indexed);
+    start=part+DETAIL_GROUP;
+    skipped+=((start>end?end:start)-(part<skip?skip:part))/3;
+   }
+   continue;
   }
-  if(first>start){
-   runs.first[runs.n]=start;runs.size[runs.n++]=first-start;
-   if(runs.n==RIVER_RUNS)river_submit_runs(&runs,indexed);
-  }
+  river_run(&runs,start,first,indexed);
   start=first+RIVER_BATCH;
  }
- if(count>start){runs.first[runs.n]=start;runs.size[runs.n++]=count-start;}
+ river_run(&runs,start,count,indexed);
  river_submit_runs(&runs,indexed);
  return skipped;
 }

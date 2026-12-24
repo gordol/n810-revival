@@ -1,3 +1,5 @@
+#include "walker_lod.h"
+
 /* Baked skinning poses share indices, smooth normals and one material atlas. */
 /* Each choice has its own hash stream. The carried-item bit is stripped by
  * the caller, so buying flowers cannot change a shopper's appearance. */
@@ -38,7 +40,8 @@ void pocket_scene_avatar_motion(void *ptr,float weight,float run,float stride,fl
 }
 static void market_person_release(struct posed_person *model){
  glDeleteBuffers(1,&model->mesh);glDeleteTextures(1,&model->atlas);glDeleteProgram(model->program);
- model->mesh=model->atlas=model->program=0;
+ glDeleteBuffers(1,&model->walk_mesh);
+ model->walk_mesh=model->mesh=model->atlas=model->program=0;
 }
 
 int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned bytes){
@@ -234,10 +237,27 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
  glPopClientAttrib();glPopAttrib();
  if((size_t)allocated!=geometry||tex_w!=(GLint)w){market_person_release(model);return SDL_SetError("Market person upload failed");}
  model->nv=nv;model->ni=ni;
+ const float *uv=(const float *)(indices+ni);
+ uint32_t *lod=malloc(2*ni*sizeof(*lod));
+ if(lod){
+  unsigned mid=walker_indices(lod,indices,ni,uv,posed,nv,300);
+  unsigned far_count=walker_indices(lod+mid,indices,ni,uv,posed,nv,700);
+  if(mid && far_count){
+   glGenBuffers(1,&model->walk_mesh);
+   glBindBuffer(GL_ARRAY_BUFFER,model->walk_mesh);
+   glBufferData(GL_ARRAY_BUFFER,(mid+far_count)*sizeof(*lod),lod,GL_STATIC_DRAW);
+   glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&allocated);
+   glBindBuffer(GL_ARRAY_BUFFER,previous);
+   if((size_t)allocated==(mid+far_count)*sizeof(*lod)){
+    model->walk_count[0]=mid;model->walk_count[1]=far_count;
+   }else{glDeleteBuffers(1,&model->walk_mesh);model->walk_mesh=0;}
+  }
+  free(lod);
+ }
  return 0;
 }
 
-static void market_person_draw(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion,const float *rig,int shell){
+static void market_person_render(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion,const float *rig,int shell,unsigned lod){
  if(!model->program)return;
  /* Strides wrap. The standing keys share planted feet. A throw or
     catch starts from its own resting stance; pose 18 settles from a stride. */
@@ -354,7 +374,15 @@ static void market_person_draw(struct posed_person *model,int kind,float pose,co
  glUniform3fv(glGetUniformLocation(model->program,"footwear"),1,market_dyes[market_choice(identity,6,20)]);
  glUniform3fv(glGetUniformLocation(model->program,"coat"),1,coat);
  glUniform1i(glGetUniformLocation(model->program,"worker"),kind==1);
- glDrawElements(GL_TRIANGLES,model->ni,GL_UNSIGNED_INT,0);
+ if(lod && model->walk_mesh){
+  size_t offset=lod==2?model->walk_count[0]*sizeof(uint32_t):0;
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,model->walk_mesh);
+  glDrawElements(GL_TRIANGLES,model->walk_count[lod-1],GL_UNSIGNED_INT,(const void *)offset);
+ }else glDrawElements(GL_TRIANGLES,model->ni,GL_UNSIGNED_INT,0);
  glUseProgram(0);glPopAttrib();glPopClientAttrib();
  glBindBuffer(GL_ARRAY_BUFFER,previous);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,index);
+}
+
+static void market_person_draw(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion,const float *rig,int shell){
+ market_person_render(model,kind,pose,coat,face,identity,anchors,motion,rig,shell,0);
 }

@@ -1622,8 +1622,14 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glPushAttrib(GL_LIGHTING_BIT);
     glLightfv(GL_LIGHT0,GL_AMBIENT,(GLfloat[]){.78f,.68f,.58f,1.f});
    }
-   market_person_draw(&s->people[kind==0 && (seed&1)],kind,pose,kind==1?coats[3+seed]:coat,
-                      kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,motion,rig,shell);
+   unsigned lod=0;
+   if(kind==0 && pose<14.f && !active && !(identity&65536u)){
+    const float *forward=view->normal[0];
+    float depth=(p[1]-eye_x)*forward[0]+(p[2]-eye_y)*forward[1]+(p[3]-eye_z)*forward[2];
+    lod=walker_lod(depth-2.f,focal_pixels,fmaxf(width,size));
+   }
+   market_person_render(&s->people[kind==0 && (seed&1)],kind,pose,kind==1?coats[3+seed]:coat,
+                      kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,motion,rig,shell,lod);
    if(indoor)glPopAttrib();
    if(i+1<count && (int)actors[9*(i+1)]==7){
     float yaw=p[4]*.017453293f,gx=width*anchors[0][0],gz=size*anchors[0][2];
