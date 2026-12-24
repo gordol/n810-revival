@@ -19,6 +19,7 @@ struct scene_text_run {Scene_Texture *texture;unsigned count;uint32_t text[128];
 #ifndef POCKET_SCENE_GL
 #include "street_sound.h"
 #endif
+enum { SURVEY_BAND=8 };
 struct gpu_scene {
  uint32_t *font_pixels;struct scene_text_run runs[32];unsigned next_run;uint64_t run_hits,run_builds,run_bytes;
  struct window *window;Scene_Renderer *device;Scene_Texture *base,*canvas,*font;uint32_t *codes;Scene_Rect *glyph_rects;
@@ -45,7 +46,7 @@ struct gpu_scene {
  float tyre_phase,engine_hz,engine_phase,engine_pitch,passing_gain,passing_phase,horn_phase,siren_phase,siren_cycle,horn_env,crash_env;
  float rail_gain,rail_phase,flyby_gain,flyby_hz,flyby_phase,rain_exposure,street_traffic,blade_swipe;int enclosed;
  float river_level,animal_gain,wind_level,ski_level;
- struct river_bounds {float center[3],extent[3]; unsigned char ground_only,covered;} *river_blocks,*grove_blocks,flight_bounds[111];
+ struct river_bounds {float center[3],extent[3],detail_span; unsigned char ground_only,covered;} *river_blocks,*grove_blocks,flight_bounds[111];
  SDL_Texture *river_print;int print_w,print_h;
  struct posed_person {GLuint program,mesh,atlas;unsigned nv,ni,skin_tile;unsigned frames;float sole[37][2][3],attachments[37][2][3];} people[2];
  GLuint grid_indices[FLIGHT_GRID_MAX+1],empty_map,empty_photo,survey_delta[2];GLfloat survey_window[2][3],survey_extent[2];
@@ -56,6 +57,7 @@ struct gpu_scene {
  struct photo_upload {GLuint texture;unsigned size,level,row,slot;} photo_staging[4];
  GLuint flight_photo[111],flight_mesh[111];GLsizei flight_count[111];unsigned char flight_columns[111],flight_rows[111];GLfloat flight_areas[111][3];
  struct flight_grid_cut {
+  unsigned offsets[(FLIGHT_GRID_MAX-2)/SURVEY_BAND+2];
   float x[FLIGHT_GRID_MAX],z[FLIGHT_GRID_MAX];
   GLuint indices; unsigned count,covered;
   struct river_bounds *blocks;
@@ -107,7 +109,7 @@ struct gpu_scene {
  void (APIENTRY *attribute_divisor)(GLuint,GLuint);
  uint64_t crown_draws;
  Uint64 rainier_marks[10];
- GLuint rainier_grove,rainier_buffer,rainier_indices,rainier_depth,rainier_program,distant_ground,city_lights;unsigned rainier_w,rainier_h,rainier_grove_count;
+ GLuint rainier_grove,rainier_buffer,rainier_indices,rainier_depth,rainier_program,atmosphere,distant_ground,city_lights;unsigned rainier_w,rainier_h,rainier_grove_count;
 #endif
 };
 static Scene_Color scene_rgb(uint32_t v){return (Scene_Color){(v>>16)&255,(v>>8)&255,v&255,255};}
@@ -697,6 +699,7 @@ void pocket_scene_rainier_release(void *ptr){
  glDeleteTextures(1,&s->rainier_shadow);glDeleteTextures(1,&s->rainier_color);glDeleteProgram(s->rainier_bloom);
  s->rainier_color=s->rainier_shadow=s->rainier_bloom=0;s->bloom_w=s->bloom_h=s->rainier_bloom_failed=s->bloom_shader_failed=0;
  glDeleteBuffers(1,&s->rainier_grove);s->rainier_grove=s->rainier_grove_count=0;
+ glDeleteProgram(s->atmosphere);s->atmosphere=0;
  glDeleteProgram(s->city_lights);s->city_lights=0;
  glDeleteProgram(s->distant_ground);s->distant_ground=0;
  glDeleteProgram(s->rainier_program);glDeleteBuffers(1,&s->rainier_buffer);glDeleteBuffers(1,&s->rainier_indices);glDeleteRenderbuffers(1,&s->rainier_depth);

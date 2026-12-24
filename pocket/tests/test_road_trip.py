@@ -34,6 +34,38 @@ class TripTests(unittest.TestCase):
         self.assertIsNone(stop_snapshot(view)["merge_limit_mps"])
         json.dumps(stop_snapshot(view),allow_nan=False)
 
+    def test_render_startup_and_running_stage_times_are_separate(self):
+        from integration import road_trip
+        frames=road_trip.FrameSample()
+        view=SimpleNamespace(road=None,neighborhood=None)
+        with patch.object(road_trip,'draw_stages',side_effect=[
+                (0.,1800.),(0.,4.),(0.,8.)]):
+            frames.record(-1.,-.98,(960,560))  # shell before first native draw
+            frames.scenery(view)
+            for i,ms in enumerate((2100.,12.,14.)):
+                view.native_draw_ms=ms
+                frames.record(i,i+.01,(960,560))
+                frames.scenery(view)
+        result=frames.report()
+        self.assertEqual(result['first_native_draw']['stages_ms']['mirrors'],1800.)
+        self.assertEqual(result['native_draw_ms']['max'],14.)
+        self.assertEqual(result['native_stage_ms']['mirrors']['p50'],4.)
+        self.assertEqual(result['longest_native_draw']['stages_ms']['mirrors'],8.)
+
+    def test_optional_pacing_limits_require_measured_intervals(self):
+        from integration.road_trip import budget_failures, positive_ms
+        from argparse import ArgumentTypeError
+        for bad in ('nan','inf','0','-1'):
+            with self.assertRaises(ArgumentTypeError):
+                positive_ms(bad)
+        self.assertFalse(budget_failures({},None,None))
+        self.assertIsNone(budget_failures({},50.,None)['p95']['measured_ms'])
+        frame={'interval_ms':{'p95':33.,'max':55.}}
+        self.assertFalse(budget_failures(frame,33.,55.))
+        self.assertEqual(budget_failures(frame,40.,50.),
+                         {'max':{'limit_ms':50.,'measured_ms':55.}})
+        self.assertIn('p95',budget_failures(frame,30.,None))
+
     def test_frame_sample_reports_the_work_in_the_longest_interval(self):
         from integration.road_trip import FrameSample
         frames=FrameSample()

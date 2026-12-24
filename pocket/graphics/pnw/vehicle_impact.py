@@ -300,8 +300,15 @@ class StreetObstacles:
         return self.top_surface(self.roofs,x,z,ceiling=ceiling)
 
     def top_surface(self,index,x,z,bed=-math.inf,ceiling=math.inf):
+        key=math.floor(x/32),math.floor(z/32)
+        # Avoid unpacking entire cells into Python objects as the car crosses
+        # a tile. Edited, merged or survey-adjusted faces use the live rows.
+        if self.height_offset is None and isinstance(index,_StreamBins) and hasattr(native_space,'packed_surface'):
+            packed=index.bins.get(key)
+            if packed is None:return bed
+            if isinstance(packed,bytes):return native_space.packed_surface(packed,x,z,bed,ceiling)
         top=bed
-        for triangle in index.get((math.floor(x/32),math.floor(z/32)),()):
+        for triangle in index.get(key,()):
             ax,az,dx,dz,ex,ez,det,h,du,dv=triangle
             u=((x-ax)*ez-(z-az)*ex)/det
             v=(dx*(z-az)-dz*(x-ax))/det

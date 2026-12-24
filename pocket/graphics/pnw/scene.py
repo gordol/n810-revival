@@ -103,6 +103,11 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate
                 horizon.prime_departure(x,z,field,vehicle.speed,street=True)
     if street:
         from pnw.regional_scenery import Neighborhood
+        # The first traffic update visits these citywide indexes even
+        # outside downtown. Build them once on the outing loader.
+        from pnw.crosswalks import marked_crossings,junction_cells
+        marked_crossings()
+        junction_cells()
         survey=horizon.departure_surface(field) if horizon else Elevation(field)
         neighborhood=Neighborhood.prepare_drive(x,z,survey,field,bridges)
     elif outing in market_visit.DESTINATIONS.values():
@@ -3152,7 +3157,7 @@ class RainierView:
             advance(self,age,elapsed,terrain,walls,stationary,observer,signals)
         if self.dispatch and self.traffic.curb:
             self.traffic.curb.begin(self.dispatch.work,age)
-        cars=self.traffic.update(x,z,age,radius,self.road,lane_height,stationary,pedestrian,signals,self.walk_height(x,z) if self.road else None,
+        cars=self.traffic.update(x,z,age,radius,self.road,lane_height,stationary,pedestrian,signals,observer.elevation if player else None,
                                  (12.,17.5,2.,(12.+age/30.)%24.)[self.time_mode],self.traffic_bridges,walls,scenery_path=path)
         return cars,lane_height,poses,vehicle_decks,wheel_owners,crossing_walkers
 

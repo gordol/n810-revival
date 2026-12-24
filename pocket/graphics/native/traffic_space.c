@@ -384,6 +384,33 @@ static PyObject *stream_bins(PyObject *module,PyObject *args) {
     return result;
 }
 
+/* Query the packed roof or pavement bin in place. It is a sequence of
+ * fixed-width records from stream_bins, possibly unaligned. Match the Python
+ * edge tolerance and layering rules, including slabs below an overpass. */
+static PyObject *packed_surface(PyObject *module,PyObject *args) {
+    (void)module;
+    const char *data;
+    Py_ssize_t bytes;
+    double x,z,top,ceiling;
+    if (!PyArg_ParseTuple(args,"y#dddd",&data,&bytes,&x,&z,&top,&ceiling)) return NULL;
+    Face face;
+    double *row=face.row;
+    if (bytes%sizeof(face.row)) return PyErr_Format(PyExc_ValueError,"Incomplete surface record");
+    for (Py_ssize_t i=0;i<bytes;i+=sizeof(face.row)) {
+        memcpy(row,data+i,sizeof(face.row));
+        if (row[0]!=10. || row[7]==0.) return PyErr_Format(PyExc_ValueError,"Invalid surface triangle");
+        double dx=x-row[1],dz=z-row[2];
+        double u=(dx*row[6]-dz*row[5])/row[7];
+        if (u < -1e-7) continue;
+        double v=(row[3]*dz-row[4]*dx)/row[7];
+        if (v>=-1e-7 && u+v<=1.0000001) {
+            double height=row[8]+row[9]*u+row[10]*v;
+            if (height<=ceiling && height>top) top=height;
+        }
+    }
+    return PyFloat_FromDouble(top);
+}
+
 /* Common untapered path of traffic.point. Read immutable numeric tuples
  * only, so conversion cannot run Python code and mutate the span list. */
 static double coord(PyObject *span,int k){
@@ -442,6 +469,7 @@ static PyObject *lane_point(PyObject *module,PyObject *args){
 
 static PyMethodDef methods[]={
     {"lane_point",lane_point,METH_VARARGS,NULL},
+    {"packed_surface",packed_surface,METH_VARARGS,NULL},
     {"stream_bins",stream_bins,METH_VARARGS,NULL},
     {"wall_contact",wall_contact,METH_VARARGS,NULL},
     {"sweep",sweep,METH_VARARGS,NULL},

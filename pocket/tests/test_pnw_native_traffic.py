@@ -90,6 +90,27 @@ class NativeTrafficTests(unittest.TestCase):
             self.assertEqual(streamed.roof_height(x,7),baseline.roof_height(x,7))
         with self.assertRaises(ValueError):native_space.stream_bins(b'x',0.,0.)
 
+    def test_packed_surfaces_keep_layer_and_triangle_edge_rules(self):
+        mesh=array('f')
+        for y in (0.,8.):
+            for x,h,z in ((-4.,y,-4.),(8.,y+2.,-4.),(-4.,y+1.,8.)):
+                mesh.extend((x,h,z,.4,.4,.4,.249))
+        reference=StreetObstacles(mesh,6)
+        streamed=StreetObstacles(mesh,6,streamed=True)
+        index=streamed.pavement
+        for x in (-4.00002,-4.000001,-4.,0.,2.,4.,4.00001,50.):
+            for ceiling in (.5,2.,8.,math.inf):
+                self.assertEqual(streamed.top_surface(index,x,0.,-.5,ceiling),
+                                 reference.top_surface(reference.pavement,x,0.,-.5,ceiling))
+        self.assertIsInstance(index.bins[0,0],bytes)
+        streamed.height_offset=lambda x,z:3.
+        self.assertEqual(streamed.top_surface(index,0,0),12.)
+        streamed.height_offset=None
+        index[0,0]=()
+        self.assertEqual(streamed.top_surface(index,0,0),-math.inf)
+        for bad in (b'x',bytes(88)):
+            with self.assertRaises(ValueError):native_space.packed_surface(bad,0.,0.,0.,1.)
+
     def test_bad_cells_raise(self):
         with self.assertRaises(ValueError):
             native_space.index_bodies({1:car(math.nan,0)})

@@ -653,6 +653,16 @@ garbage collection in each generation. For the slowest interval, compare
 GC can overlap either measurement. Use `POCKET_FRAME_STATS=1` for the live
 frame log. The verification options apply only to the temporary session.
 
+The first native draw and its stage times are separate from ongoing
+`native_stage_ms` percentiles. Stage times measure CPU submission and
+driver waits. Queued GPU work may complete during a later stage.
+For a repeatable pacing check, use the same machine, window size, quality,
+route, traffic rate and weather. Add `--verify-p95-ms 33.4 --verify-max-ms 50`
+to `EXTRA` for an example 30 Hz target with a 50 ms stall ceiling. Either
+option enables frame reporting. Exceeding a limit or measuring no intervals
+returns a nonzero exit status and adds `frames.budget_failures` to the report.
+The navigation result still records whether the car arrived.
+
 Reports include the last eight damaging impacts from traffic and scenery,
 with coordinates, speed in metres per second, route leg, deck and added damage.
 Manual driving input ends an unattended run with `manual takeover` and a

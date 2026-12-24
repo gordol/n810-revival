@@ -66,20 +66,29 @@ def stop_snapshot(view):
                 ferry=bool(road.crossing), nearby=[car for _, car in near[:8]])
 
 
-def draw_stages(view):
-    """Query only a new worst frame, with no GL synchronization or pixel readback."""
+STAGES = ('setup', 'mirrors', 'camera', 'terrain', 'neighborhood', 'roadbed_and_imagery',
+          'sky_and_lights', 'actors', 'weather_and_finish')
+
+
+def draw_stages(view, times=None):
+    """Read native CPU clocks without a GL wait or pixel readback."""
     ctx = getattr(view, 'context', None)
     if ctx is None:
         return None
-    stages = ('setup', 'mirrors', 'camera', 'terrain', 'neighborhood', 'roadbed_and_imagery',
-              'sky_and_lights', 'actors', 'weather_and_finish')
     read = getattr(ctx.lib, 'pocket_scene_rainier_times', None)
     if read is None:
         return None
-    read.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_double), ctypes.c_uint]
-    times = (ctypes.c_double * len(stages))()
+    if not read.argtypes:
+        read.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_double), ctypes.c_uint]
+    if times is None:
+        times = (ctypes.c_double * len(STAGES))()
     if read(ctx.handle, times, len(times)) == 0:
-        return {stage: round(ms, 2) for stage, ms in zip(stages, times)}
+        return times
+
+
+def stage_snapshot(times):
+    if times is not None:
+        return {stage: round(ms, 2) for stage, ms in zip(STAGES, times)}
 
 
 class FrameSample:
@@ -90,6 +99,9 @@ class FrameSample:
         self.present = array("d")
         self.update = array("d")
         self.native = array("d")
+        self.first_draw = None
+        self.times = (ctypes.c_double * len(STAGES))()
+        self.stages = [array("f") for _ in STAGES]
         self.worst_draw = None
         self.poll_time = 0.
         self.gc_max = {}
@@ -104,15 +116,20 @@ class FrameSample:
         """Correlate presents with survey and street changes, excluding open water and bores."""
         road, neighborhood = view.road, view.neighborhood
         draw = getattr(view, 'native_draw_ms', None)
-        if draw is not None and self.present:
+        if draw is not None and self.first_draw is None:
+            self.first_draw = dict(ms=round(draw, 2), stages_ms=stage_snapshot(draw_stages(view, self.times)))
+        elif draw is not None and self.present:
+            times = draw_stages(view, self.times)
+            if times is not None:
+                for values, ms in zip(self.stages, times):
+                    values.append(ms)
             self.native.append(draw)
             if self.worst_draw is None or draw > self.worst_draw['ms']:
                 self.worst_draw = dict(ms=draw, leg=getattr(getattr(road, 'autopilot', None), 'leg', None),
                                        frame=len(self.frame), present_ms=round(self.present[-1], 2),
                                        crossing=bool(road and road.crossing))
-                stages = draw_stages(view)
-                if stages:
-                    self.worst_draw['stages_ms'] = stages
+                if times is not None:
+                    self.worst_draw['stages_ms'] = stage_snapshot(times)
         if not road or road.crossing or not neighborhood or neighborhood.bore_active or not neighborhood.cell:
             self.scene_key = None
             return
@@ -151,7 +168,7 @@ class FrameSample:
 
     def report(self):
         if not self.frame:
-            return {"intervals": 0}
+            return {"intervals": 0, **({"first_native_draw": self.first_draw} if self.first_draw else {})}
         def summary(values):
             data = sorted(values)
             return {name: round(data[math.ceil(len(data) * p) - 1], 2)
@@ -162,6 +179,8 @@ class FrameSample:
         return dict(intervals=len(self.frame), seconds=round(sum(self.frame)/1000, 3),
                     last_canvas_px=self.size, interval_ms=summary(self.frame),
                     present_ms=summary(self.present), poll_ms=summary(self.update),
+                    first_native_draw=self.first_draw,
+                    native_stage_ms={key: summary(values) for key, values in zip(STAGES, self.stages) if values},
                     native_draw_ms=summary(self.native) if self.native else None,
                     longest_native_draw=dict(self.worst_draw, ms=round(self.worst_draw['ms'], 2)) if self.worst_draw else None,
                     outside_scene_ms=summary(outside), longest_frame_outside_scene_ms=round(outside[peak], 2),
@@ -172,6 +191,25 @@ class FrameSample:
                     outside_detail_frames=self.outside_detail, max_overrun_m=round(self.max_overrun, 1),
                     max_overrun_leg=self.overrun_leg,
                     gc_max_ms=self.gc_max, over_50_ms=sum(ms>50 for ms in self.frame))
+
+
+def positive_ms(value):
+    ms = float(value)
+    if not math.isfinite(ms) or ms <= 0:
+        raise argparse.ArgumentTypeError("expected a positive number of milliseconds")
+    return ms
+
+
+def budget_failures(report, p95, maximum):
+    """Keep failed pacing checks distinct from navigation failures."""
+    failures = {}
+    for key, limit in (("p95", p95), ("max", maximum)):
+        if limit is None:
+            continue
+        value = report.get("interval_ms", {}).get(key)
+        if value is None or value > limit:
+            failures[key] = dict(limit_ms=limit, measured_ms=value)
+    return failures
 
 
 def main():
@@ -189,7 +227,13 @@ def main():
     options.add_argument("--verify-night", action="store_true")
     options.add_argument("--verify-frames", action="store_true",
                          help="report presentation intervals, update time and longest GC pauses in ms")
+    options.add_argument("--verify-p95-ms", type=positive_ms,
+                         help="fail when the 95th percentile presentation interval exceeds this budget")
+    options.add_argument("--verify-max-ms", type=positive_ms,
+                         help="fail when any presentation interval exceeds this budget")
     settings, rest = options.parse_known_args()
+    if settings.verify_p95_ms or settings.verify_max_ms:
+        settings.verify_frames = True
     frames = FrameSample() if settings.verify_frames else None
     sys.argv[1:] = rest
     poll = RainierView.poll
@@ -261,6 +305,10 @@ def main():
             return
         elapsed = time.monotonic() - wall_started
         simulated = view.age - started
+        report = frames.report() if frames else {}
+        failures = budget_failures(report, settings.verify_p95_ms, settings.verify_max_ms)
+        if failures:
+            report["budget_failures"] = failures
         print(json.dumps(dict(result=result, destination=road.trip.name,
                               position=coordinates(*position),
                               distance_to_destination_m=round(math.dist(position, road.trip.route[-1]), 1),
@@ -271,8 +319,8 @@ def main():
                               longest_stop_seconds=round(longest_stop, 1),
                               damage=round(road.damage, 4), impacts=impacts, **(level_error or {}),
                               **({"stop": stop_snapshot(view)} if result == "stalled" else {}),
-                              **({"frames": frames.report()} if frames else {}))), flush=True)
-        raise SystemExit(0 if result == "arrived" else 1)
+                              **({"frames": report} if frames else {}))), flush=True)
+        raise SystemExit(0 if result == "arrived" and not failures else 1)
 
     with tempfile.TemporaryDirectory() as state, patch.object(RainierView, "poll", observe), ExitStack() as stack:
         stack.enter_context(patch.object(Traffic, 'strike', trace_contact(Traffic.strike, 1, 'traffic')))
