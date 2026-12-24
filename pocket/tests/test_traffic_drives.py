@@ -176,6 +176,12 @@ class TrafficDriveTests(unittest.TestCase):
                 self.assertTrue(pilot.arrived)
 
     def test_opposing_queue_creeps_only_when_both_bodies_fit(self):
+        self.check_stopped_clearance(math.pi, 6., 1.9)
+
+    def test_committed_cross_traffic_can_clear_a_stopped_bumper(self):
+        self.check_stopped_clearance(math.pi/2, 3.6, 2.25+.95)
+
+    def check_stopped_clearance(self,heading,behind,minimum):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body
         path=traffic.make_route([(0.,-150.),(0.,150.)])
@@ -183,20 +189,70 @@ class TrafficDriveTests(unittest.TestCase):
         with (patch.object(traffic,'traffic_tile',return_value=[(100,path)]),
               patch.object(traffic,'road_cells',return_value={}),
               patch.object(traffic,'demand',return_value=0)):
-            for separation in (1.85,2.):
+            for separation in (minimum-.05,minimum+.06):
                 with self.subTest(separation=separation):
                     ride=StreetRide('sports-car',planned=True)
-                    ride.x,ride.z,ride.heading,ride.speed=1.8-separation,0.,math.pi,0.
+                    ride.x,ride.z,ride.heading,ride.speed=1.8-separation,0.,heading,0.
                     sim=traffic.Traffic()
                     sim.update(0.,0.,0.,140.)
-                    sim.cars[key]=144.,0.,True
-                    sim.bodies[key]=Body(1.8,-6.,0.,0.,0.,0.,1500.,traffic.half_length(102),.95)
-                    player=Body(ride.x,0.,math.pi,0.,0.,0.,1500.,2.25,.95)
+                    sim.cars[key]=150.-behind,0.,True
+                    sim.bodies[key]=Body(1.8,-behind,0.,0.,0.,0.,1500.,traffic.half_length(102),.95)
+                    player=Body(ride.x,0.,heading,0.,0.,0.,1500.,2.25,.95)
                     for i in range(1,81):
                         sim.update(0.,0.,i*.05,140.,ride,driver_height=0.)
                         self.assertIsNone(contact(sim.bodies[key],player))
-                    if separation<1.9:self.assertEqual(sim.cars[key][0],144.)
-                    else:self.assertGreater(sim.cars[key][0],147.)
+                    if separation<minimum:self.assertEqual(sim.cars[key][0],150.-behind)
+                    else:self.assertGreater(sim.cars[key][0],153.-behind)
+
+    def test_crossing_uses_only_spare_lane_width_to_clear_a_corner(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        path=traffic.make_route([(0.,-150.),(0.,150.)],lane_count=2)
+        key=(100,0,2)
+        with (patch.object(traffic,'traffic_tile',return_value=[(100,path)]),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=0)):
+            for separation in (3.17,2.7):
+                with self.subTest(separation=separation):
+                    ride=StreetRide('sports-car',planned=True)
+                    ride.x,ride.z,ride.heading,ride.speed=1.8+separation,0.,-math.pi/2,0.
+                    sim=traffic.Traffic()
+                    sim.update(0.,0.,0.,140.)
+                    sim.cars[key]=146.4,0.,True
+                    sim.bodies[key]=Body(1.8,-3.6,0.,0.,0.,0.,1500.,traffic.half_length(102),.95)
+                    player=Body(ride.x,0.,ride.heading,0.,0.,0.,1500.,2.25,.95)
+                    for i in range(1,201):
+                        sim.update(0.,0.,i*.05,140.,ride,driver_height=0.)
+                        body=sim.bodies[key]
+                        self.assertIsNone(contact(body,player))
+                        self.assertGreaterEqual(body.x,1.5-1.e-6)
+                    if separation<3.:self.assertAlmostEqual(body.z,-3.6)
+                    else:
+                        self.assertGreater(body.z,5.)
+                        self.assertAlmostEqual(body.x,1.8)
+
+    def test_two_lanes_converging_on_one_connector_clear_a_wedged_pair(self):
+        from pnw.vehicle_impact import Body
+        approach=traffic.make_route([(0.,-140.),(0.,0.)],lane_count=2)
+        exit_road=traffic.make_route([(0.,0.),(-2.6,12.),(-25.,200.)],lane_count=1)
+        with (patch.object(traffic,'traffic_tile',return_value=[(100,approach),(101,exit_road)]),
+              patch.object(traffic,'road_cells',return_value={}),
+              patch.object(traffic,'demand',return_value=0)):
+            sim=traffic.Traffic()
+            sim.update(0.,0.,0.,140.)
+            for lane,n,remaining in ((0,226,7.24),(1,8,5.95)):
+                key=(100,0,n)
+                station=approach[1][-1]-remaining
+                sim.cars[key]=station,0.,False
+                sim.lanes[key]=lane
+                offset=sim.offsets[key]=traffic.lane_offset(lane)
+                x,z,yaw=traffic.point(approach,station,offset)
+                sim.bodies[key]=Body(x,z,yaw,0.,0.,0.,1500.,traffic.half_length(n+100),.95)
+            for i in range(1,201):
+                sim.update(0.,0.,i*.05,140.)
+                self.assertEqual(len(sim.bodies),2)
+                self.assertIsNone(contact(*sim.bodies.values()))
+            self.assertEqual({key[0] for key in sim.cars},{101})
 
     def test_committed_turn_clears_when_stopped_driver_has_room_behind(self):
         from pnw.vehicle_impact import Body

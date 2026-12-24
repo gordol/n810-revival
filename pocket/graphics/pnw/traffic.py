@@ -1618,6 +1618,7 @@ class Traffic:
                     obstacle_height=driver_height if driver else pedestrian.elevation if pedestrian else None
                     control_clearance=clearance
                     player_ahead=False
+                    nose_offset=None
                     obstacle_on_level=obstacle and (obstacle_height is None or abs(py-obstacle_height)<2.7)
                     if obstacle_on_level:
                         dx,dz=obstacle.x-px,obstacle.z-pz
@@ -1633,7 +1634,7 @@ class Traffic:
                                 closing=max(0.,relative if along>=0 else -relative)
                                 room=length+reach*abs(math.cos(yaw))+.95*abs(math.sin(yaw))
                                 if abs(along)<room+1.+.65*closing+closing**2/12.:continue
-                        if along>=0 and abs(across)<10.:
+                        if -length-2.<along and abs(across)<10.:
                             # A bus can overhang the stop line by several metres.
                             # Project the player's footprint onto our lane, including
                             # a vehicle waiting diagonally across a merge.
@@ -1643,15 +1644,25 @@ class Traffic:
                                 sn,cs=abs(math.sin(yaw)),abs(math.cos(yaw))
                                 width=1.2+player.radius*cs+player.length*sn
                                 reach=player.length*cs+player.radius*sn+.35
-                                # Opposing queues can meet as a curved connector
-                                # widens. Creep past a stationary player only when
-                                # the actual swept width clears their corners.
-                                # The new pose still gets its full contact test.
-                                if (abs(across)<width and math.cos(yaw)<-.9 and
+                                # Opposing queues and cars already crossing the
+                                # player's nose can deadlock in the comfort margin.
+                                # Creep only if the projected bodies clear. Keep
+                                # the normal approach gap and full contact sweep.
+                                crossing=cs<.25 and along<length+reach+1.
+                                if ((crossing and abs(across)<width+.3 or
+                                     along>=0 and abs(across)<width and math.cos(yaw)<-.9) and
                                         abs(driver.speed)<.35 and speed<=1. and key in previous):
                                     width=previous[key].radius+player.radius*cs+player.length*sn+.02
                                     cruise=min(cruise,1.)
-                            if abs(across)<width:clearance=min(clearance,along-length-reach)
+                                    # Use a little of our own lane to clear a
+                                    # bumper. Hold the line until the tail passes.
+                                    center_gap=across+lateral-home
+                                    if (crossing and detour is None and lane_count>1
+                                            and (current_lane<lane_count-1 if across>0 else current_lane>0)
+                                            and abs(lateral-home)<=.301
+                                            and width-.3<=abs(center_gap)<width+.1):
+                                        nose_offset=home-math.copysign(.3,across)
+                            if along>=0 and abs(across)<width:clearance=min(clearance,along-length-reach)
                         player_ahead=(driver and abs(across)<2.1 and 10.<along<max(38.,speed*2.5)
                                       and getattr(driver,'speed',0.)+1.<cruise)
                     pulling_over=driver is not None and getattr(driver,'stop_target',None)==key
@@ -1664,7 +1675,9 @@ class Traffic:
                     if (speed<2. and lane_count>=2 and key in previous and
                             detour is None and not (pulling_over or siren_near or key in self.yielding)):
                         merge_space=self.merge_room(space,key,previous[key],lateral,lane_count,current_lane)
-                    if merge_space:
+                    if nose_offset is not None and not (pulling_over or siren_near or key in self.yielding):
+                        lateral+=max(-dt,min(dt,nose_offset-lateral))
+                    elif merge_space:
                         current_lane,clear_offset=merge_space
                         home=lane_offset(current_lane)
                         occupied.reserve(key,current_lane,at,speed)
@@ -1707,7 +1720,11 @@ class Traffic:
                                             and spans[-1][2]*first[2]+spans[-1][3]*first[3]>.94):
                                         available=min(available,through_count(first))
                                         if current_lane>=available:
-                                            lane_end=min(lane_end,turn_at-turn_length(route,turn_at,other,entry))
+                                            # The connector already guides a committed
+                                            # car into its receiving lane. A stop line
+                                            # behind it would trap it on that curve.
+                                            start=turn_at-turn_length(route,turn_at,other,entry)
+                                            if at<start:lane_end=min(lane_end,start)
                             merging_right=lane_end<math.inf
                             passing=passing and not merging_right
                             bypass=(passing and current_lane==available-1 and current_lane>0 and
@@ -1759,8 +1776,8 @@ class Traffic:
                                 # including while our nose is still upstream.
                                 projected=entry+at-station+max(0.,at-turn_start)
                                 receiving_lane=exit_lane(receiving,entry+reach,receiving_lane)
-                                gap,pace_ahead,_,_=occupied.gaps(key,receiving_lane,projected,length,outgoing,entry)
-                                if gap<front:front,front_speed=gap,pace_ahead
+                                exit_gap,pace_ahead,_,_=occupied.gaps(key,receiving_lane,projected,length,outgoing,entry)
+                                if exit_gap<front:front,front_speed=exit_gap,pace_ahead
                     target=min(cruise,math.sqrt(2*6.*max(0.,clearance-2)))
                     if courtesy and not (pulling_over or siren_near):
                         target=min(target,courtesy.get((key,current_lane),target))
@@ -1895,9 +1912,11 @@ class Traffic:
                         who=n+direction,lane
                         if who in owners and peer in self.cars and peer[0]!=direction and abs(self.cars[peer][1])<.35:
                             self.turn_blockers[peer]=who
-                        elif (peer in previous and peer in self.cars and peer[0]!=direction
+                        elif (peer in previous and peer in self.cars
                               and abs(self.cars[peer][1])<.35 and abs(self.cars[key][1])<.35
-                              and abs(math.sin(angle-other.heading))>.45
+                              and ((peer[0]!=direction and abs(math.sin(angle-other.heading))>.45)
+                                   or (peer[0]==direction and current_lane!=self.lanes.get(peer,peer[1])
+                                       and at>=turn_start and math.cos(angle-other.heading)>.85))
                               and key not in self.backing and peer not in self.backing):
                             pair=tuple(sorted((key,peer)))
                             since=contacts[pair]=self.blocked_pairs.get(pair,age)
@@ -1905,7 +1924,10 @@ class Traffic:
                                 # Let one nose out. Prefer to back the driver
                                 # with more usable lane behind the bumper.
                                 best=0.
-                                for candidate in pair:
+                                # Parallel lanes may feed a single exit. Only
+                                # the trailing vehicle can open this gap.
+                                candidates=pair if peer[0]!=direction else (min(pair,key=lambda k:self.cars[k][0]),)
+                                for candidate in candidates:
                                     b=previous[candidate]
                                     pos=self.cars[candidate][0]
                                     current=self.lanes.get(candidate,candidate[1])
