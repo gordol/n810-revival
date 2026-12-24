@@ -524,6 +524,26 @@ class TrafficDriveTests(unittest.TestCase):
             self.assertGreater(lead.z-road.z,4.7)
         self.assertLess(road.speed,.1)
 
+    def test_outside_bend_keeps_the_leader_between_lane_projections(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        for turn in (-1,1):
+            road=StreetRide('sports-car',planned=True)
+            road.shop_route=road.route=((0.,0.),(0.,45.),(turn*50.,245.))
+            road.x,road.z,road.heading,road.speed=1.4,20.,0.,24.
+            road.toggle_autopilot()
+            road.autopilot.lane_offset=1.4
+            road.autopilot.lane_check=.5
+            sim=traffic.Traffic()
+            # Center projects beyond the incoming leg and behind the outgoing leg.
+            peer=Body(1.4-turn*.95,45.08,0.,0.,0.,0.,1500.,2.4,.95)
+            self.assertLess(sim.driving_speed_limit(road,0.,(peer,)),road.speed)
+            peer.x=1.4-turn*3.6
+            self.assertEqual(sim.driving_speed_limit(road,0.,(peer,)),math.inf)
+            # Just outside the round join, though within the extended lane strip.
+            peer.x,peer.z=1.4-turn*1.92,45.42
+            self.assertEqual(sim.driving_speed_limit(road,0.,(peer,)),math.inf)
+
     def test_autopilot_matches_a_shallow_cut_in_before_the_bumpers_touch(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

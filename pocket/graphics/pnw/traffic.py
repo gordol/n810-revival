@@ -2394,11 +2394,11 @@ class Traffic:
             _,_,left=projection(a,b,road.x,road.z)
             _,look=pilot.turn_lookahead(left,road.speed)
             hold_back=max(hold_back,look)
-        for segment in lane:
+        for i,segment in enumerate(lane):
             _,_,dx,dz,_,start=segment
             if bearing[0]*dx+bearing[1]*dz<.8:
                 turn_at=min(turn_at,start-hold_back)
-            approach.append((segment,turn_at))
+            approach.append((segment,turn_at,lane[i+1] if i+1<len(lane) else None))
         for moving,group in ((True,self.bodies.values()),(False,self.wrecks.values()),(False,parked)):
             for body in group:
                 sight=reach+body.length
@@ -2407,17 +2407,25 @@ class Traffic:
                 if distance>sight:continue
                 if not same_traffic_level(deck,body,height):continue
                 sn,cs=math.sin(body.heading),math.cos(body.heading)
-                for segment,yield_at in approach:
+                for segment,yield_at,outgoing in approach:
                     if moving and abs(height-body.elevation)<2.7:
                         limit=min(limit,crossing_speed(segment,body,sn,cs,road.speed,length,yield_at))
                     if distance>reach+body.length:continue
                     x,z,dx,dz,span,start=segment
                     ux,uz=body.x-x,body.z-z
                     along=ux*dx+uz*dz
-                    if along<0 or along>span:continue
+                    if along<0 or along>span+body.length+body.radius+1.:continue
                     aligned=abs(sn*dx+cs*dz)
                     sideways=abs(sn*dz-cs*dx)
                     width=aligned*body.radius+sideways*body.length
+                    if along>span:
+                        # On the outside of a bend the nearest lane point can be
+                        # the shared endpoint, outside both segment projections.
+                        if not outgoing:continue
+                        ex,ez=body.x-outgoing[0],body.z-outgoing[1]
+                        if ex*outgoing[2]+ez*outgoing[3]>=0:continue
+                        if math.hypot(ex,ez)>max(1.8,1.+width):continue
+                        along=span
                     # A motorcycle anywhere in our lane is a leader, even
                     # before its wheels intersect the predicted tire tracks.
                     side=ux*dz-uz*dx
