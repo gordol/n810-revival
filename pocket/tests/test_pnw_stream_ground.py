@@ -83,6 +83,22 @@ class StreamGroundTests(unittest.TestCase):
         n.cell=(0,0,True)
         self.assertEqual(Neighborhood.street_rate(n,256.,-450.,13.),13.)
 
+    def test_fast_forward_tracks_the_displayed_survey_even_with_fresh_streets(self):
+        from pnw.regional_scenery import Neighborhood
+        from types import SimpleNamespace
+        n=SimpleNamespace(cell=(0,-2,False),pending=False,bore_active=False)
+        # The driver has just entered the next street cell. Its road mesh
+        # still matches the previous elevation window through a late upload.
+        n.loaded_key=(n.cell,((-110,0.,-512.,64.,object()),(-109,0.,0.,960.,object())))
+        self.assertEqual(Neighborhood.street_rate(n,0.,-400.,13.,32.),13.)
+        self.assertEqual(Neighborhood.street_rate(n,0.,-480.,13.,32.),7.)
+        self.assertEqual(Neighborhood.street_rate(n,0.,-560.,13.,32.),1.)
+        self.assertEqual(Neighborhood.street_rate(n,0.,-560.,.5,32.),.5)
+        n.loaded_key=(n.cell,((-109,0.,-640.,960.,object()),))
+        self.assertEqual(Neighborhood.street_rate(n,0.,-560.,13.,32.),13.)
+        n.loaded_key=(n.cell,((-109,0.,0.,960.,None),))
+        self.assertEqual(Neighborhood.street_rate(n,0.,-560.,13.,32.),13.)
+
     def test_indexed_survey_keeps_scalar_vertex_bytes(self):
         from pnw.outings import terrain_grid_mesh
         try:import numpy

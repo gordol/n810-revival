@@ -1149,12 +1149,30 @@ class Neighborhood:
         # The resident 3x3 detail square ends 768 m from its centre.
         # Shed fast-forward before exhausting the last half cell, giving
         # the worker time to finish instead of cancelling every snapshot.
-        if rate<=1. or not self.pending or not self.cell or self.cell[2] or self.bore_active:return rate
-        gap=max(abs(x-(self.cell[0]+.5)*512),abs(z-(self.cell[1]+.5)*512))
-        # Reserve six seconds of ordinary travel at highway speed, where
-        # the last 96 metres can disappear during a single slow rebuild.
-        reserve=min(256.,max(96.,abs(speed)*6.))
-        return min(rate,1.+(rate-1.)*max(0.,(768.-reserve-gap)/160.))
+        if rate<=1. or not self.cell or self.cell[2] or self.bore_active:return rate
+        ramp=headroom=160.
+        if self.pending:
+            gap=max(abs(x-(self.cell[0]+.5)*512),abs(z-(self.cell[1]+.5)*512))
+            # Reserve six seconds of ordinary travel at highway speed.
+            reserve=min(256.,max(96.,abs(speed)*6.))
+            headroom=min(ramp,768.-reserve-gap)
+        # The DEM and street mesh have independent centres and workers.
+        # Even a current street cell can be approaching the 80 m blend
+        # into coarse terrain. Ease out of fast-forward if the displayed
+        # driving survey is still resident past its handoff boundary.
+        key=getattr(self,'loaded_key',None)
+        for rank,cx,cz,half,revision in key[1] if key else ():
+            # Elevation.cell_detail orders fine and medium before imagery.
+            if rank>-109:break
+            if rank!=-109 or revision is None:continue
+            from pnw.stream_ground import DRIVE_WIDTH,MEDIUM_WIDTH,window_reach
+            width=2*half
+            if width in (DRIVE_WIDTH,MEDIUM_WIDTH):
+                overrun=max(abs(x-cx),abs(z-cz))-window_reach(width)
+                headroom=min(headroom,ramp-overrun)
+            break
+        if headroom>=ramp:return rate
+        return 1.+(rate-1.)*max(0.,headroom/ramp)
 
     def drive(self,x,z,heading,speed,ground,field,bridges,airborne=False,*,stream_canopy=False):
         from concurrent.futures import ThreadPoolExecutor
