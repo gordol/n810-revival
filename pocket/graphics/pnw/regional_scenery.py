@@ -240,11 +240,16 @@ def silhouette_sets(path,revision,tx,tz):
                 continue
             row=json.loads(zlib.decompress(blob))
             h,ring,cx,cz=row[:4]
+            if not 3<=len(ring)<=64 or authored_building(h,ring,cx,cz):continue
             tags=overhead_tags(row,path,revision)
             if tags.get('clearance'):row=[h,ring,cx,cz,row[4] if len(row)>4 else True,tags]
-            if not 3<=len(ring)<=64 or authored_building(h,ring,cx,cz):continue
-            area=abs(sum(a*d-b*c for (a,b),(c,d) in zip(ring,ring[1:]+ring[:1])))
-            buildings.append((-area*h,rowid,kind,row))
+            # Walk the closed outline without slicing two copies per house.
+            a,b=ring[-1]
+            area=0
+            for c,d in ring:
+                area+=a*d-b*c
+                a,b=c,d
+            buildings.append((-abs(area)*h,rowid,kind,row))
     # Packs often label a whole residential street simply "building". Keep
     # its mapped footprints visible even when individual uses are unknown.
     def shell_priority(item):
@@ -396,10 +401,16 @@ def overhead_tags(row,path,revision):
     _,ring,cx,cz=row[:4]
     cells=building_passages(path,revision)
     if not cells or not ring:return tags
-    xs,zs=zip(*ring)
+    # Avoid a temporary iterator per vertex while streaming dense blocks.
+    west,south=east,north=ring[0]
+    for x,z in ring:
+        if x<west:west=x
+        elif x>east:east=x
+        if z<south:south=z
+        elif z>north:north=z
     points=None
-    for i in range(math.floor((cx+min(xs))/640),math.floor((cx+max(xs))/640)+1):
-        for j in range(math.floor((cz+min(zs))/640),math.floor((cz+max(zs))/640)+1):
+    for i in range(math.floor((cx+west)/640),math.floor((cx+east)/640)+1):
+        for j in range(math.floor((cz+south)/640),math.floor((cz+north)/640)+1):
             for a,b in cells.get((i,j),()):
                 if points is None:points=[((cx+x)/10,(cz+z)/10) for x,z in ring]
                 if through_walls(points,a,b):return dict(tags,clearance=5.)
