@@ -101,7 +101,7 @@ struct gpu_scene {
  struct city_tile {
   struct road_pool {float x,z,radius;unsigned channel;} *pools;
   unsigned pool_count;int pool_visible;
-  Uint32 fade_start;int fade;GLuint buffer;unsigned count,panes,lights;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
+  Uint32 fade_start;int fade;GLuint buffer;unsigned count,panes,lights,saved;struct river_bounds extent,*bounds;} city_tiles[CITY_TILE_CAPACITY];
  Uint32 city_clock,city_tick;
  unsigned short city_draw_slots[CITY_TILE_CAPACITY];unsigned city_draw_count;
  struct crown_batch {GLuint buffer;unsigned vertices,count;struct river_bounds *bounds;} crowns[2];

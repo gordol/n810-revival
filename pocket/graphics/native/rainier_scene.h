@@ -1320,6 +1320,8 @@ static int river_outside_view(const struct river_frustum *view,const struct rive
  return 0;
 }
 
+#include "river_mesh.h"
+
 /* The static surface precedes the contiguous wildlife poses. Keep triangle
  * offsets for culling and reuse exact vertices within nearby faces. */
 static void river_upload_vertices(struct gpu_scene *s,const float *vertices,unsigned count,unsigned land,unsigned terrain,
@@ -1341,19 +1343,9 @@ static void river_upload_vertices(struct gpu_scene *s,const float *vertices,unsi
  }
  const size_t stride=7*sizeof(float);
  unsigned *indices=land?malloc(land*sizeof(*indices)):NULL;
- unsigned unique=0;
  s->land_saved=0;
  if(indices){
-  for(unsigned i=0;i<land;i++){
-   unsigned index=unique;
-   for(unsigned back=1;back<=8 && back<=i;back++){
-    if((!sites || !memcmp(sites[i],sites[i-back],sizeof(*sites))) && !memcmp(vertices+7*i,vertices+7*(i-back),stride)){
-     index=indices[i-back];break;
-    }
-   }
-   if(index==unique)unique++;
-   indices[i]=index;
-  }
+  unsigned unique=river_index_vertices(vertices,land,sites,indices);
   if((land-unique)*stride>land*sizeof(*indices)){
    if(!s->land_indices)glGenBuffers(1,&s->land_indices);
    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->land_indices);
@@ -1525,7 +1517,7 @@ static unsigned subpixel_detail(const struct river_frustum *view,const struct ri
  const float *n=view->normal[0];
  float depth=view->offset[0]-fabsf(n[1])*padding;
  for(int j=0;j<3;j++)depth+=n[j]*block->center[j]-fabsf(n[j])*block->extent[j];
- if(depth<=1800.f)return 0;
+ if(depth<=900.f)return 0;
  if(depth>view->detail_scale*block->detail_span)return 255;
  unsigned mask=0;
  for(unsigned i=0;i<8;i++){
@@ -1807,6 +1799,13 @@ static float city_coverage(struct city_tile *tile,Uint32 now){
  return tile->fade*(elapsed+1.f)/(CITY_FADE_MS+1.f);
 }
 
+static void city_bind_mesh(const struct city_tile *tile){
+ size_t offset=tile->saved?tile->count*sizeof(unsigned):0;
+ glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
+ glVertexPointer(3,GL_FLOAT,7*sizeof(float),(const void *)offset);
+ glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(offset+3*sizeof(float)));
+}
+
 int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,const float *const *meshes,const unsigned *counts,const unsigned char *visible,unsigned capacity){
  struct gpu_scene *s=ptr;
  if(!s || capacity>CITY_TILE_CAPACITY || n>capacity || !visible || (n && (!slots || !meshes || !counts)))return SDL_SetError("Invalid regional tile update");
@@ -1823,10 +1822,7 @@ int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,con
   }
   if(!tile->buffer)glGenBuffers(1,&tile->buffer);
   glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
-  GLint bytes=count*7*sizeof(float),allocated=0;
-  glBufferData(GL_ARRAY_BUFFER,bytes,mesh,GL_STATIC_DRAW);
-  glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&allocated);
-  if(allocated!=bytes){glBindBuffer(GL_ARRAY_BUFFER,0);return SDL_SetError("Could not allocate regional tile buffer");}
+  unsigned total=count;
   /* Glass and distant light sprites share the transparent tail of the tile. */
   tile->fade=0;tile->panes=0;tile->lights=0;
   unsigned pools=0;
@@ -1843,6 +1839,12 @@ int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,con
    }
   }
   while(count && mesh[(count-1)*7+6]==.298f){count-=3;tile->panes+=3;}
+  unsigned *packed=river_pack_city(mesh,count,total,&tile->saved);
+  GLint bytes=(total-tile->saved)*7*sizeof(float)+(tile->saved?count*sizeof(unsigned):0),allocated=0;
+  glBufferData(GL_ARRAY_BUFFER,bytes,packed?(const void *)packed:mesh,GL_STATIC_DRAW);
+  free(packed);
+  glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&allocated);
+  if(allocated!=bytes){glBindBuffer(GL_ARRAY_BUFFER,0);return SDL_SetError("Could not allocate regional tile buffer");}
   river_bounds_build(&tile->bounds,mesh,count);
   tile->extent=river_mesh_bounds(tile->bounds,mesh,count,tile->panes+tile->lights);tile->count=count;
  }
@@ -3195,12 +3197,12 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  /* Cover both temporal samples at the edges of clipped strips. */
  struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,
      (float)((wide+fabs(jx))/.2),(float)((half+fabs(jy))/.2),bottom,draw_distance);
- /* Cull only baked detail below two thirds of a rendered pixel.
+ /* Cull only baked detail below one rendered pixel.
   * Zoom, resolution and camera pitch all affect its projected size. */
  if(front && !mirror && lens==-2){
   /* Perspective magnifies a depth change towards the corners. */
   double corner=sqrt(1.+(wide*wide+half*half)/(.2*.2));
-  frustum.detail_scale=(float)(.15*rh*corner/half);
+  frustum.detail_scale=(float)(.10*rh*corner/half);
  }
  float padding=fmaxf(s->survey_extent[0],s->survey_extent[1]);
  /* An enclosed bore supplies its own complete road and lining mesh. */
@@ -3266,10 +3268,10 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   float fade=city_coverage(tile,city_now);
   if(fade<=-1.f)continue;
   if(fade!=last_fade){glUniform1f(city_fade,fade);last_fade=fade;}
-  glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
-  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
-  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
-  river_draw_land(tile->bounds,0,tile->count,0,&frustum,0);
+  city_bind_mesh(tile);
+  if(tile->saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,tile->buffer);
+  river_draw_land(tile->bounds,0,tile->count,0,&frustum,tile->saved);
+  if(tile->saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  }
  if(last_fade!=0.f){glUniform1f(city_fade,0.f);last_fade=0.f;}
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
@@ -3400,10 +3402,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    float fade=city_coverage(tile,city_now);
    if(fade<=-1.f)continue;
    if(fade!=last_fade){glUniform1f(fade_uniform,fade);last_fade=fade;}
-   glBindBuffer(GL_ARRAY_BUFFER,tile->buffer);
-   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
-   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
-   glDrawArrays(GL_TRIANGLES,tile->count+(lights?tile->panes:0),transparent);
+   city_bind_mesh(tile);
+   glDrawArrays(GL_TRIANGLES,tile->count-tile->saved+(lights?tile->panes:0),transparent);
   }
   if(last_fade!=0.f)glUniform1f(fade_uniform,0.f);
  }
