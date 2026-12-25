@@ -2281,6 +2281,10 @@ class Traffic:
         # continuation when the next lane count is on a separate map way.
         wall_taper=taper if end==path[1][-1] else 0.
         required_merge=finishing and target not in lanes
+        # A long taper can start blocks before the lane drop. A stopped
+        # queue may pass between surviving lanes while there is still
+        # room, with the same forward, rear and barrier checks.
+        queue_pass=queued and taper<0. and not shift and not load and remaining>35. and target+1 in lanes
         # A vehicle already bumper-to-bumper cannot turn out of its lane
         # without sweeping its nose through the stopped leader.
         boxed_in=road.speed<1. and pace[target]<1. and front[target]<7.
@@ -2307,7 +2311,7 @@ class Traffic:
                 if clear(adjacent):target=adjacent
             elif not transition and not shift and target>0 and (front[target-1]>horizon or pace[target-1]>=desired) and clear(target-1):
                 target-=1
-            elif (not finishing and target+1<count and (queued or settled) and
+            elif ((not finishing or queue_pass) and target+1<count and (queued or settled) and
                   front[target]<horizon and pace[target]+advantage<desired and clear(target+1) and
                   (front[target+1]>horizon or pace[target+1]>pace[target]+advantage)):
                 target+=1

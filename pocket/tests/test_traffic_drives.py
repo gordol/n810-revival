@@ -756,6 +756,29 @@ class TrafficDriveTests(unittest.TestCase):
                 self.assertGreater(ride.z,325.)
                 self.assertAlmostEqual(ride.x,1.8 if lane==0 else -1.8,delta=.6)
 
+    def test_stopped_queue_can_pass_between_surviving_lanes_before_a_drop(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body,contact
+        route=((0.,0.),(0.,300.),(0.,650.))
+        sim=traffic.Traffic()
+        sim.network={7:traffic.make_route(route[:2],lane_count=5,motorway=True),
+                     8:traffic.make_route(route[1:],lane_count=4,motorway=True)}
+        sim.by_cell={cell:[7,8] for path in sim.network.values() for cell in path[2]}
+        ride=StreetRide('sports-car',planned=True)
+        ride.shop_route=route
+        ride.x,ride.z,ride.heading,ride.speed=7.2,242.,0.,0.
+        ride.toggle_autopilot()
+        leader=Body(6.55,255.5,0.,0.,0.,0.,1500.,2.44,.95)
+        sim.bodies={1:leader,2:Body(3.6,219.,0.,0.,18.,0.,1500.,2.25,.95)}
+        sim.choose_passing_lane(ride,0.,(),2.25)
+        self.assertEqual(ride.autopilot.lane_target,7.2)
+        del sim.bodies[2]
+        for tick in range(500):
+            ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,()))
+            self.assertIsNone(contact(Body(ride.x,ride.z,ride.heading,0,0,0,1500.,2.25,.95),leader))
+            if ride.z>325.:break
+        self.assertGreater(ride.z,325.)
+
     def test_narrow_bridge_approach_keeps_through_lane_and_clears_rails_after_late_gap(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body,StreetObstacles,vehicle_wall_contacts
