@@ -119,11 +119,40 @@ class FrameSample:
         self.outside_detail = 0
         self.max_overrun = 0.
         self.overrun_leg = None
+        self.gpu = {}
+        self.gpu_ms = array("d")
+        self.gpu_data = (ctypes.c_uint64 * 16)()  # eight counters, up to eight completed draws
+        self.render_sizes = {}
+
+    def sample_gpu(self, view):
+        ctx = getattr(view, 'context', None)
+        read = getattr(ctx.lib, 'pocket_scene_rainier_gpu', None) if ctx else None
+        if read is None:
+            return
+        if not read.argtypes:
+            read.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64), ctypes.c_uint]
+            read.restype = ctypes.c_char_p
+        data = self.gpu_data
+        name = read(ctx.handle, data, len(data))
+        if not name:
+            return
+        width, height, supported, pending, skipped, ready = data[:6]
+        if not self.gpu:
+            renderer = name.decode(errors="replace")
+            software = any(key in renderer.lower() for key in
+                           ("llvmpipe", "softpipe", "swrast", "swiftshader", "software", "gdi generic"))
+            self.gpu = dict(renderer=renderer, software=software, timer_supported=bool(supported))
+        self.gpu.update(pending=pending, skipped=skipped, grid_rows=data[6], grid_triangles=data[7])
+        size = f"{width}x{height}"
+        self.render_sizes[size] = self.render_sizes.get(size, 0) + 1
+        self.gpu_ms.extend(ns / 1e6 for ns in data[8:8+ready])
 
     def scenery(self, view):
         """Correlate presents with survey and street changes, excluding open water and bores."""
         road, neighborhood = view.road, view.neighborhood
         draw = getattr(view, 'native_draw_ms', None)
+        if draw is not None:
+            self.sample_gpu(view)
         if draw is not None and self.first_draw is None:
             self.first_draw = dict(ms=round(draw, 2), stages_ms=stage_snapshot(draw_stages(view, self.times)))
         elif draw is not None and self.present:
@@ -199,6 +228,8 @@ class FrameSample:
         return dict(intervals=len(self.frame), seconds=round(sum(self.frame)/1000, 3),
                     last_canvas_px=self.size, interval_ms=summary(self.frame),
                     present_ms=summary(self.present), poll_ms=summary(self.update),
+                    gpu=dict(self.gpu, render_sizes=self.render_sizes, samples=len(self.gpu_ms),
+                             elapsed_ms=summary(self.gpu_ms) if self.gpu_ms else None),
                     first_native_draw=self.first_draw,
                     native_stage_ms={key: summary(values) for key, values in zip(STAGES, self.stages) if values},
                     native_draw_ms=summary(self.native) if self.native else None,
@@ -224,7 +255,7 @@ def positive_ms(value):
     return ms
 
 
-def budget_failures(report, p95, maximum):
+def budget_failures(report, p95, maximum, gpu_p95=None):
     """Keep failed pacing checks distinct from navigation failures."""
     failures = {}
     for key, limit in (("p95", p95), ("max", maximum)):
@@ -233,6 +264,19 @@ def budget_failures(report, p95, maximum):
         value = report.get("interval_ms", {}).get(key)
         if value is None or value > limit:
             failures[key] = dict(limit_ms=limit, measured_ms=value)
+    if gpu_p95 is not None:
+        gpu = report.get("gpu", {})
+        value = (gpu.get("elapsed_ms") or {}).get("p95")
+        if gpu.get("software"):
+            reason = "software renderer"
+        elif not gpu.get("timer_supported") or not value:
+            reason = "no hardware timing data"
+        elif gpu.get("skipped"):
+            reason = "skipped GPU queries"
+        else:
+            reason = "over budget" if value > gpu_p95 else None
+        if reason:
+            failures["gpu_p95"] = dict(limit_ms=gpu_p95, measured_ms=value, reason=reason)
     return failures
 
 
@@ -255,8 +299,14 @@ def main():
                          help="fail when the 95th percentile presentation interval exceeds this budget")
     options.add_argument("--verify-max-ms", type=positive_ms,
                          help="fail when any presentation interval exceeds this budget")
+    options.add_argument("--verify-gpu-p95-ms", type=positive_ms,
+                         help="require hardware scene timer samples within this p95 budget")
+    options.add_argument("--verify-frame-limit", type=int,
+                         help="end with a sample result after this many presentation intervals")
     settings, rest = options.parse_known_args()
-    if settings.verify_p95_ms or settings.verify_max_ms:
+    if settings.verify_frame_limit is not None and settings.verify_frame_limit < 1:
+        options.error("--verify-frame-limit must be positive")
+    if settings.verify_p95_ms or settings.verify_max_ms or settings.verify_gpu_p95_ms or settings.verify_frame_limit:
         settings.verify_frames = True
     frames = FrameSample() if settings.verify_frames else None
     sys.argv[1:] = rest
@@ -325,12 +375,14 @@ def main():
             result = "arrived" if view.photo_hint.startswith("Arrived") else "disengaged"
         elif stopped >= 180.:
             result = "stalled"
+        elif settings.verify_frame_limit and len(frames.frame) >= settings.verify_frame_limit:
+            result = "sampled"
         else:
             return
         elapsed = time.monotonic() - wall_started
         simulated = view.age - started
         report = frames.report() if frames else {}
-        failures = budget_failures(report, settings.verify_p95_ms, settings.verify_max_ms)
+        failures = budget_failures(report, settings.verify_p95_ms, settings.verify_max_ms, settings.verify_gpu_p95_ms)
         if failures:
             report["budget_failures"] = failures
         print(json.dumps(dict(result=result, destination=road.trip.name,
@@ -344,7 +396,7 @@ def main():
                               damage=round(road.damage, 4), impacts=impacts, **(level_error or {}),
                               **({"stop": stop_snapshot(view)} if result == "stalled" else {}),
                               **({"frames": report} if frames else {}))), flush=True)
-        raise SystemExit(0 if result == "arrived" and not failures else 1)
+        raise SystemExit(0 if result in ("arrived", "sampled") and not failures else 1)
 
     with tempfile.TemporaryDirectory() as state, patch.object(RainierView, "poll", observe), ExitStack() as stack:
         stack.enter_context(patch.object(Traffic, 'strike', trace_contact(Traffic.strike, 1, 'traffic')))

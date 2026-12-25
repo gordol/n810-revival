@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Check the actual native tile layout without needing a GL context."""
+"""Check native tile layout and draw instrumentation without needing a GL context."""
 import os
 from pathlib import Path
 import shlex
@@ -10,7 +10,7 @@ import unittest
 
 
 class RiverMeshTests(unittest.TestCase):
-    def test_indexed_opaque_geometry_and_transparent_tail(self):
+    def run_native(self, source):
         cc = shlex.split(os.environ.get('CC', 'cc'))
         if not shutil.which(cc[0]):
             self.skipTest('Requires a host C compiler')
@@ -18,11 +18,87 @@ class RiverMeshTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             exe = Path(temp)/'mesh'
             subprocess.run([*cc, '-std=c99', '-Wall', '-Wextra', '-Werror', '-O2',
-                            '-I', str(native), '-x', 'c', '-', '-o', str(exe)], input=r"""
+                            '-I', str(native), '-x', 'c', '-', '-o', str(exe), '-lm'], input=source, text=True, check=True)
+            subprocess.run([str(exe)], check=True)
+
+    def test_timer_never_reads_busy_queries(self):
+        self.run_native(r"""#include <assert.h>
+#include <string.h>
+#include <stdint.h>
+typedef unsigned GLuint,GLenum;
+typedef int GLint;
+typedef unsigned char GLubyte;
+typedef uint64_t Uint64;
+#define APIENTRY
+enum {GL_RENDERER,GL_QUERY_RESULT_AVAILABLE,GL_QUERY_COUNTER_BITS,GL_QUERY_RESULT};
+static int enabled,available,busy,starts,ends,reads,closed;
+static void result(GLuint q,GLenum type,Uint64 *v){assert(available && type==GL_QUERY_RESULT);*v=q*1000000;reads++;}
+static const GLubyte *glGetString(int x){assert(x==GL_RENDERER);return (const GLubyte*)"Fake";}
+static int SDL_GL_ExtensionSupported(const char *name){return enabled && strstr(name,enabled==1?"ARB":"EXT");}
+static void *SDL_GL_GetProcAddress(const char *name){assert(enabled==1||strstr(name,"EXT"));return result;}
+static void glGetQueryiv(int t,int p,GLint *v){assert(t==0x88BF && p==GL_QUERY_COUNTER_BITS);*v=64;}
+static void glGenQueries(int n,GLuint *q){for(int i=0;i<n;i++)q[i]=i+1;}
+static void glGetQueryObjectuiv(GLuint q,int p,GLuint *v){assert(p==GL_QUERY_RESULT_AVAILABLE&&q>0);*v=available;}
+static void glBeginQuery(int t,GLuint q){assert(t==0x88BF&&q&&!busy);busy=1;starts++;}
+static void glEndQuery(int t){assert(t==0x88BF&&busy);busy=0;ends++;}
+static void glDeleteQueries(int n,GLuint *p){assert(n==8&&p[0]==1);closed++;}
+#include "river_timer.h"
+int main(void){
+ struct river_timer t={0};
+ river_timer_begin(&t);river_timer_end(&t);assert(!t.checked);
+ t.requested=1;river_timer_begin(&t);river_timer_end(&t);assert(!t.active&&!t.result);
+ river_timer_close(&t);assert(!closed);
+ for(enabled=1;enabled<=2;enabled++){
+  t.requested=1;available=starts=ends=reads=0;
+  for(int i=0;i<16;i++){river_timer_begin(&t);river_timer_end(&t);}
+  assert(!reads&&t.skipped==8&&t.pending==8&&starts==ends&&starts==8);
+  available=1;river_timer_begin(&t);river_timer_end(&t);
+  assert(reads==8&&t.ready==8&&t.ns[7]==8000000&&t.pending==1);
+  for(int i=0;i<25;i++){river_timer_begin(&t);river_timer_end(&t);assert(t.ready==1&&t.ns[0]==(unsigned)(i%8+1)*1000000);}
+  river_timer_close(&t);assert(!t.pending&&closed==enabled);
+ }
+}
+""")
+
+    def test_grid_clipping_and_indexed_tile_layout(self):
+        self.run_native(r"""
 #include <assert.h>
 #include "river_mesh.h"
 
+/* Include irregular spacing, a tall ridge, exact boundary ties and
+ * opposing planes that entirely exclude the survey band. */
+static void columns(void){
+ float x[]={0,1,3,7,12,16,18},planes[6][3]={{1,0,0},{-1,0,0},{0,1,0},{0,0,1}};
+ float offset[]={-3,12,-20,-4,0,0};
+ unsigned l,r;
+ assert(river_grid_columns(planes,offset,x,7,10,10,2,4,&l,&r));
+ assert(l==1 && r==5);
+ assert(!river_grid_columns(planes,offset,x,7,10,5,2,4,&l,&r));
+ offset[0]=-14;
+ assert(!river_grid_columns(planes,offset,x,7,10,10,2,4,&l,&r));
+ /* Every point inside all six planes must keep its entire cell.
+  * Vary the plane directions and the origin over long trips. */
+ srand(7);
+ for(int i=0;i<5000;i++){
+  float origin=(i%3-1)*350000.f,grid[7];
+  for(int j=0;j<7;j++)grid[j]=x[j]+origin;
+  unsigned cell=rand()%6;
+  float point[]={grid[cell]+(grid[cell+1]-grid[cell])*(rand()%101)/100.f,
+                 (float)(rand()%21),origin+rand()%9};
+  for(int j=0;j<6;j++){
+   offset[j]=0;
+   for(int k=0;k<3;k++){
+    planes[j][k]=(rand()%201-100)*.01f;
+    offset[j]-=planes[j][k]*point[k];
+   }
+  }
+  assert(river_grid_columns(planes,offset,grid,7,10,10,origin,origin+8,&l,&r));
+  assert(l<=cell && r>cell && r<7);
+ }
+}
+
 int main(void){
+ columns();
  enum { opaque=195,total=opaque+6 };
  float mesh[total][7]={0};
  for(unsigned i=0;i<total;i++){
@@ -51,5 +127,4 @@ int main(void){
  assert(!river_pack_city(mesh[opaque],0,6,&saved) && !saved);
  return 0;
 }
-""", text=True, check=True)
-            subprocess.run([str(exe)], check=True)
+""")

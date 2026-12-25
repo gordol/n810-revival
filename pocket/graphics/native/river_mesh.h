@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <stdint.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -47,4 +48,37 @@ static unsigned *river_pack_city(const float *mesh,unsigned count,unsigned total
  memcpy(out+7*unique,mesh+7*count,(total-count)*stride);
  *saved=count-unique;
  return indices;
+}
+
+/* Bound a survey strip against each camera plane. Keep the full height
+ * range so a ridge cannot disappear behind a low corner. Survey X samples
+ * are ordered, but the cell spacing need not be uniform. */
+static inline int river_grid_columns(const float planes[6][3],const float offsets[6],
+                                     const float *x,unsigned cols,float y,float extent,
+                                     float z0,float z1,unsigned *left,unsigned *right){
+ double lo=x[0],hi=x[cols-1];
+ for(int i=0;i<6;i++){
+  const float *p=planes[i];
+  double a=p[0],b=p[1],c=p[2];
+  double support=offsets[i]+b*y+fabs(b)*extent+c*(c>0?z1:z0);
+  /* Keep a rounding margin for the shader's world-to-eye subtraction. */
+  support+=.05+1.e-6*(fabs(offsets[i])+fabs(a*x[0])+fabs(b*y)+fabs(c*z0));
+  if(a>0.)lo=fmax(lo,-support/a);
+  else if(a<0.)hi=fmin(hi,-support/a);
+  else if(support<0.)return 0;
+  if(lo>hi)return 0;
+ }
+ /* Round outwards to whole cells, retaining either side of a tie. */
+ unsigned l=0,r=cols-1;
+ while(r-l>1){
+  unsigned m=(l+r)/2;
+  if(x[m]<lo)l=m;else r=m;
+ }
+ *left=l;r=cols-1;
+ while(r-l>1){
+  unsigned m=(l+r)/2;
+  if(x[m]>hi)r=m;else l=m;
+ }
+ *right=r;
+ return 1;
 }

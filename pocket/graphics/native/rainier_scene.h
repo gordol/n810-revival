@@ -1291,7 +1291,7 @@ static struct river_bounds river_mesh_bounds(const struct river_bounds *blocks,c
  return box;
 }
 
-struct river_frustum {float normal[6][3],offset[6];const struct gpu_scene *ground;int distant;float detail_scale;};
+struct river_frustum {float normal[6][3],offset[6];const struct gpu_scene *ground;int distant;float detail_scale;struct river_timer *probe;};
 static struct river_frustum river_frustum_build(float x,float y,float z,float yaw,float pitch,
                                                 float cb,float sb,float tx,float ty,float bottom,float far_clip){
  float sy=sinf(yaw),cy=cosf(yaw),sp=sinf(pitch),cp=cosf(pitch);
@@ -1908,25 +1908,16 @@ static void draw_survey_grid(const struct river_frustum *view,const struct river
                              const struct flight_grid_cut *grid,unsigned columns,unsigned rows){
  GLsizei counts[FLIGHT_GRID_MAX];
  const void *offsets[FLIGHT_GRID_MAX];
+ /* Plane clipping needs no column sweeps. Narrower bands save work
+  * along oblique edges without adding draw calls. */
+ enum { STRIP_ROWS=2 };
  unsigned n=0;
- struct river_bounds band=*bounds;
- for(unsigned row=0;row<rows-1;row+=SURVEY_BAND){
-  unsigned next=row+SURVEY_BAND<rows-1?row+SURVEY_BAND:rows-1;
-  band.center[2]=(grid->z[row]+grid->z[next])*.5f;
-  band.extent[2]=fabsf(grid->z[next]-grid->z[row])*.5f+.02f;
-  band.center[0]=bounds->center[0];band.extent[0]=bounds->extent[0];
-  if(river_outside_view(view,&band,0))continue;
-  unsigned left=columns,right=0;
-  for(unsigned col=0;col<columns-1;col+=SURVEY_BAND){
-   unsigned end=col+SURVEY_BAND<columns-1?col+SURVEY_BAND:columns-1;
-   band.center[0]=(grid->x[col]+grid->x[end])*.5f;
-   band.extent[0]=fabsf(grid->x[end]-grid->x[col])*.5f+.02f;
-   if(!river_outside_view(view,&band,0)){
-    if(!right)left=col;
-    right=end;
-   }
-  }
-  if(!right)continue;
+ for(unsigned row=0;row<rows-1;row+=STRIP_ROWS){
+  unsigned next=row+STRIP_ROWS<rows-1?row+STRIP_ROWS:rows-1;
+  unsigned left,right;
+  if(!river_grid_columns(view->normal,view->offset,grid->x,columns,bounds->center[1],bounds->extent[1],
+                         grid->z[row],grid->z[next],&left,&right))continue;
+  if(view->probe)view->probe->grid_triangles+=2*(right-left)*(next-row);
   /* Starting at an even index preserves the winding and diagonal. */
   for(unsigned z=row;z<next;z++){
    size_t start=z*(2*columns+2)+2*left;
@@ -1934,6 +1925,7 @@ static void draw_survey_grid(const struct river_frustum *view,const struct river
    counts[n++]=2*(right-left+1);
   }
  }
+ if(view->probe)view->probe->grid_rows+=n;
  if(n)glMultiDrawElements(GL_TRIANGLE_STRIP,counts,GL_UNSIGNED_SHORT,offsets,n);
 }
 
@@ -2805,6 +2797,22 @@ static void headlight_scatter(const struct gpu_scene *s,int weather,float daylig
  glPopAttrib();
 }
 
+/* Reading the probe arms the following draw. This function does no GL
+ * work, since SDL may already have switched contexts for presentation. */
+const char *pocket_scene_rainier_gpu(void *ptr,Uint64 *out,unsigned count){
+ struct gpu_scene *s=ptr;
+ if(!s || !out || count!=8+RIVER_QUERIES)return NULL;
+ struct river_timer *t=&s->timer;
+ t->requested=1;
+ if(!t->checked)return NULL;
+ out[0]=t->width;out[1]=t->height;out[2]=t->result!=NULL;
+ out[3]=t->pending;out[4]=t->skipped;out[5]=t->ready;
+ out[6]=t->grid_rows;out[7]=t->grid_triangles;
+ memcpy(out+8,t->ns,t->ready*sizeof(*out));
+ t->ready=0;
+ return (const char *)t->renderer;
+}
+
 /* Submission times, including any driver waits. Never fence the GPU for
  * verification. The mirror pass, when refreshed, precedes the main view. */
 int pocket_scene_rainier_times(void *ptr,double *ms,unsigned count){
@@ -2864,6 +2872,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   s->city_lights=city_light_program();
   if(!s->city_lights)return -1;
  }
+ river_timer_begin(&s->timer);
  GLint previous_program,previous_buffer,previous_indices,previous_depth;
  glGetIntegerv(GL_CURRENT_PROGRAM,&previous_program);
  glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&previous_buffer);
@@ -2906,10 +2915,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   s->rainier_grove_count=grove_count;
   river_bounds_build(&s->grove_blocks,grove,s->rainier_grove_count);
  }
- if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
-  glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT16,s->width,s->height);
  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){
-  result=SDL_SetError("Rainier depth buffer unavailable");goto done;
+  glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT16,s->width,s->height);
+  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){
+   result=SDL_SetError("Rainier depth buffer unavailable");goto done;
+  }
  }
  /* Draw one short rear frustum into the corner of the existing target before
   * the main clear. The two views share all geometry, poses and uploads. */
@@ -2976,6 +2986,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   int width=(w*scale+50)/100,height=(h*scale+50)/100;
   if(river_color_target(s,width,height)){rw=width;rh=height;}
  }
+ if(!mirror){s->timer.width=rw;s->timer.height=rh;}
  /* Reserve a depth value for the sky even on a 16-bit depth buffer. */
  glDepthRange(0.,.99998);
  glViewport(x,y,rw,rh);glEnable(GL_SCISSOR_TEST);glScissor(x,y,w,h);
@@ -3202,6 +3213,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  /* Cover both temporal samples at the edges of clipped strips. */
  struct river_frustum frustum=river_frustum_build(east,eye,north,yaw,pitch,cb,sb,
      (float)((wide+fabs(jx))/.2),(float)((half+fabs(jy))/.2),bottom,draw_distance);
+ if(s->timer.requested)frustum.probe=&s->timer;
  /* Cull only baked detail below one rendered pixel.
   * Zoom, resolution and camera pitch all affect its projected size. */
  if(front && !mirror && lens==-2){
@@ -3636,6 +3648,7 @@ done:
  glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,0);
  glUseProgram(previous_program);glBindRenderbuffer(GL_RENDERBUFFER,previous_depth);
  glPopClientAttrib();glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,previous_indices);glBindBuffer(GL_ARRAY_BUFFER,previous_buffer);glPopAttrib();
+ river_timer_end(&s->timer);
  s->rainier_marks[9]=SDL_GetPerformanceCounter();
  return result;
 }

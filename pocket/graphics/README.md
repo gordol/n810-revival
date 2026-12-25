@@ -663,6 +663,35 @@ option enables frame reporting. Exceeding a limit or measuring no intervals
 returns a nonzero exit status and adds `frames.budget_failures` to the report.
 The navigation result still records whether the car arrived.
 
+For a short GPU check from the repository root, run
+
+```sh
+POCKET_RIVER_QUALITY=high make road-trip FROM=Seattle TO=Bremerton ROUTE=2 VEHICLE=sports-car RATE=1 VERIFY=1 EXTRA="--verify-lighting High --verify-frame-limit 600"
+```
+
+The limit enables frame reporting and ends the run with `sampled` after
+600 presentation intervals. A sample says nothing about arrival. Omit the
+limit and include `--verify-frames` for a full drive. Keep the window size
+fixed and try the same drive with `WEATHER=Downpour` and `--verify-night`.
+
+Check `frames.gpu.renderer` and `render_sizes` before comparing results.
+The latter counts draws by actual 3D viewport size, including resolution
+changes. The `software` flag recognizes common software renderer names.
+On drivers with ARB or EXT timer queries, `elapsed_ms` measures the native
+scene on the GL timeline, including mirror refresh and post-processing.
+It excludes the shell, swap and uploads submitted separately. The first
+draw arms the probe. Results arrive asynchronously, so a slow GPU sample
+cannot be assigned to the frame that read it. Pending results at shutdown
+are omitted. A full query queue increments `skipped` instead of waiting.
+Unsupported drivers report `timer_supported=false` and `elapsed_ms=null`.
+The grid counters cover large, regular survey strips in main and mirror
+views, excluding grids cut around higher-resolution terrain.
+
+An optional `--verify-gpu-p95-ms 25` checks an example 25 ms scene budget.
+It fails on detected software rendering, missing timing data, skipped
+queries or a p95 above the limit. Check frame intervals separately for
+gameplay pacing. A fast GPU can still wait on simulation or streaming.
+
 Reports include the last eight damaging impacts from traffic and scenery,
 with coordinates, speed in metres per second, route leg, deck and added damage.
 Manual driving input ends an unattended run with `manual takeover` and a

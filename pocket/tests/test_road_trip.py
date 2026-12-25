@@ -52,6 +52,30 @@ class TripTests(unittest.TestCase):
         self.assertEqual(result['native_stage_ms']['mirrors']['p50'],4.)
         self.assertEqual(result['longest_native_draw']['stages_ms']['mirrors'],8.)
 
+    def test_gpu_budget_needs_hardware_and_complete_queries(self):
+        from integration.road_trip import FrameSample, budget_failures
+        frames=FrameSample()
+        frames.record(0.,.01,(800,480))
+        frames.record(.02,.03,(800,480))
+        def probe(handle, data, size):
+            self.assertEqual(size,len(data))
+            data[:10]=[704,400,1,2,0,2,91,24,5_000_000,12_000_000]
+            return b"Example GPU"
+        probe.argtypes=None
+        ctx=SimpleNamespace(handle=None,lib=SimpleNamespace(pocket_scene_rainier_gpu=probe))
+        frames.sample_gpu(SimpleNamespace(context=ctx))
+        report=frames.report()
+        gpu=report['gpu']
+        self.assertEqual(gpu['render_sizes'],{'704x400':1})
+        self.assertEqual(gpu['elapsed_ms']['p95'],12.)
+        self.assertEqual(gpu['samples'],2)
+        self.assertFalse(budget_failures(report,None,None,12.))
+        self.assertIn('gpu_p95',budget_failures(report,None,None,10.))
+        for key,value in [('software',True),('skipped',1),('elapsed_ms',None)]:
+            bad=dict(gpu={**gpu,key:value})
+            self.assertIn('gpu_p95',budget_failures(bad,None,None,20.))
+        self.assertIn('gpu_p95',budget_failures({},None,None,20.))
+
     def test_optional_pacing_limits_require_measured_intervals(self):
         from integration.road_trip import budget_failures, positive_ms
         from argparse import ArgumentTypeError

@@ -9,6 +9,7 @@
 #else
 #include "scene_backend_sdl.h"
 #include "wildlife_gl.h"
+#include "river_timer.h"
 #endif
 struct scene_texture {Scene_Texture *texture;unsigned width,height;int image_cache,x,y;unsigned replays;};
 struct scene_mark {uint32_t index,glyph;uint64_t ink;};
@@ -108,6 +109,7 @@ struct gpu_scene {
  void (APIENTRY *draw_instances)(GLenum,GLint,GLsizei,GLsizei);
  void (APIENTRY *attribute_divisor)(GLuint,GLuint);
  uint64_t crown_draws;
+ struct river_timer timer;
  Uint64 rainier_marks[10];
  GLuint rainier_grove,rainier_buffer,rainier_indices,rainier_depth,rainier_program,atmosphere,distant_ground,city_lights;unsigned rainier_w,rainier_h,rainier_grove_count;
 #endif
@@ -637,6 +639,7 @@ static void market_person_release(struct posed_person *model);
 void pocket_scene_rainier_release(void *ptr){
  struct gpu_scene *s=ptr;
  if(!s)return;
+ river_timer_close(&s->timer);
  pocket_scene_river_sound(s,0,0,0,0,0);s->river_audio_failed=0;
  if(s->river_print){SDL_DestroyTexture(s->river_print);s->river_print=NULL;}
  for(int i=0;i<2;i++)market_person_release(&s->people[i]);
