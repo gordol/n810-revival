@@ -756,6 +756,41 @@ class TrafficDriveTests(unittest.TestCase):
                 self.assertGreater(ride.z,325.)
                 self.assertAlmostEqual(ride.x,1.8 if lane==0 else -1.8,delta=.6)
 
+    def test_narrow_bridge_approach_keeps_through_lane_and_clears_rails_after_late_gap(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body,StreetObstacles,vehicle_wall_contacts
+        route=((0.,0.),(0.,300.),(0.,650.))
+        paths={7:traffic.make_route(route[:2],lane_count=3,motorway=True),
+               8:traffic.make_route(route[1:],lane_count=2,motorway=True)}
+        rails=StreetObstacles([],0)
+        for x in (-4.15,4.15):rails.add_wall(x,300.,x,390.,0.,1.)
+        for start,release in ((-3.6,0.),(-3.6,25.),(3.6,150.)):
+            with self.subTest(start=start,release=release):
+                sim=traffic.Traffic()
+                sim.network=paths
+                sim.by_cell={cell:list(paths) for path in paths.values() for cell in path[2]}
+                ride=StreetRide('sports-car',planned=True)
+                ride.shop_route=route
+                ride.x,ride.z,ride.heading,ride.speed=start,150.,0.,27.
+                ride.toggle_autopilot()
+                ride.toggle_autopilot_speed()
+                ride.wetness=1.
+                slowest=ride.speed
+                for tick in range(700):
+                    if ride.z>324.:break
+                    if tick<410 and 300.-ride.z>release:
+                        sim.bodies={1:Body(0.,ride.z,0.,0.,ride.speed,0.,1500.,2.25,.95)}
+                    else:sim.bodies={}
+                    limit=sim.driving_speed_limit(ride,0.,(),walls=(rails,),ground=lambda x,z:0.)
+                    ride.advance(.05,(0.,0.),limit)
+                    slowest=min(slowest,ride.speed)
+                    self.assertIsNone(next(vehicle_wall_contacts(ride.actor_kind,ride.x,ride.z,.75,
+                        math.sin(ride.heading),math.cos(ride.heading),(rails,)),None))
+                    if start>0:self.assertGreater(ride.x,1.4)
+                self.assertGreater(ride.z,324.)
+                if not release:self.assertLess(slowest,.1)
+                else:self.assertGreater(slowest,1.)
+
     def test_widening_highway_keeps_inside_lanes_open_from_a_standing_start(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body

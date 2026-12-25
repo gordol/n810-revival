@@ -2132,7 +2132,12 @@ class Traffic:
                     if ahead<0 and gap<rear[i]:rear[i],rear_pace[i]=gap,speed
         return front,pace,rear,rear_pace
 
-    def lane_obstruction(self,road,path,station,remaining,lane,target,length,walls,ground):
+    @staticmethod
+    def lane_taper(remaining,speed,shift):
+        blend=max(0.,min(1.,1.-remaining/max(35.,speed*3.5)))
+        return shift*blend*blend*(3.-2.*blend)
+
+    def lane_obstruction(self,road,path,station,remaining,lane,target,length,walls,ground,taper=0.):
         """Distance to a barrier in the lane change or the receiving lane."""
         if not walls:return math.inf
         speed=max(3.,road.speed)
@@ -2152,7 +2157,10 @@ class Traffic:
             at=station+distance
             span=path[0][min(bisect_left(path[1],at),len(path[0])-1)]
             right=(span[5]-1)*1.8
-            offset=lane+(target-lane)*min(1.,distance/max(.1,change_distance))
+            # Follow the narrowing through lane instead of projecting its
+            # old center straight into the end of the guardrail.
+            goal=target+self.lane_taper(remaining-distance,road.speed,taper) if taper else target
+            offset=lane+(goal-lane)*min(1.,distance/max(.1,change_distance))
             shift,turn=self.carriageway_shift(road.autopilot.pass_section[-1],at,path[1][-1]-at)
             x,z,yaw=point(path,at,offset-shift-right+1.8)
             x+=shift*math.cos(yaw)
@@ -2252,7 +2260,8 @@ class Traffic:
             if required_merge and abs(road.speed)<.5 and abs(rear_pace[i])<.5:
                 behind=3.+3.*max(0.,rear_pace[i]-road.speed)
             return (front[i]>ahead and rear[i]>behind and
-                    self.lane_obstruction(road,path,station,remaining,lateral,centers[i],length,walls,ground)==math.inf)
+                    self.lane_obstruction(road,path,station,remaining,lateral,centers[i],length,walls,ground,
+                                          wall_taper if i in lanes else 0.)==math.inf)
         target=min(range(count),key=lambda i:abs(centers[i]-pilot.lane_target))
         queued=road.speed<3. and pace[target]<1. and front[target]<horizon
         # A slow queue needs less pavement to change lanes than a highway pass.
@@ -2267,6 +2276,10 @@ class Traffic:
         if transition:
             finishing=True
             if pilot.continuing_lane[0]==legs.stop:target=pilot.continuing_lane[1]-lane_change
+        taper=(len(lanes)-count)*1.8 if transition and not joined else 0.
+        # point() already tapers an internal span. Only supply the missing
+        # continuation when the next lane count is on a separate map way.
+        wall_taper=taper if end==path[1][-1] else 0.
         required_merge=finishing and target not in lanes
         # A vehicle already bumper-to-bumper cannot turn out of its lane
         # without sweeping its nose through the stopped leader.
@@ -2277,6 +2290,10 @@ class Traffic:
             # and still have zero permitted speed until it crosses two lanes.
             changes=max(lanes.start-target,target-(lanes.stop-1))
             reserve=10.+35.*(changes-1)
+            if taper:
+                # A blocked lane needs room to steer from rest before the
+                # shoulder ends, including the nose of a bus or trailer.
+                reserve+=length+10.
             pilot.merge_speed=math.sqrt(5.*max(0.,remaining-reserve))
         # At a lane drop a stationary car cannot steer closer to the
         # center while it waits. Let it accept a gap from anywhere in its
@@ -2297,7 +2314,8 @@ class Traffic:
         # Recheck a lane already occupied. The traffic graph and the
         # pavement mesh can be from different surveys, especially at merges.
         if walls and remaining>0 and abs(lateral-centers[target])<.9:
-            gap=self.lane_obstruction(road,path,station,remaining,centers[target],centers[target],length,walls,ground)
+            gap=self.lane_obstruction(road,path,station,remaining,centers[target],centers[target],length,walls,ground,
+                                      wall_taper if target in lanes else 0.)
             if gap<math.inf:
                 for adjacent in (target-1,target+1):
                     if adjacent in lanes and not boxed_in and clear(adjacent):
@@ -2307,11 +2325,17 @@ class Traffic:
         if transition:pilot.continuing_lane=(legs.stop,target+lane_change)
         pilot.passing=target>0
         pilot.lane_target=centers[target]
-        if transition and not joined and target in lanes:
-            # The mapped centerline stays fixed when the pavement narrows.
-            # Ease surviving lanes toward their new centers before the join.
-            blend=max(0.,min(1.,1.-remaining/max(35.,road.speed*3.5)))
-            pilot.lane_target+=(len(lanes)-count)*1.8*blend*blend*(3.-2.*blend)
+        if taper and target in lanes:
+            pilot.lane_target+=self.lane_taper(remaining,road.speed,taper)
+            # After a late gap opens, both the steering guide and the car
+            # lag the target. Budget time for the lateral move before the
+            # bumper reaches the barrier. Keep creeping to allow steering.
+            edge=(len(lanes)-1)*1.8
+            drift=max(abs(lateral),abs(pilot.lane_offset))-edge
+            if drift>.3:
+                room=max(0.,remaining-length)
+                pace_limit=room*pilot.lateral_speed(road.speed)/drift
+                pilot.merge_speed=min(pilot.merge_speed,max(1.,pace_limit))
         if legs.stop==len(pilot.route)-1 and remaining<25. and not pilot.passing:
             pilot.lane_target=1.4+(right-1.4)*max(0.,remaining/25.)
         # Until we have crossed the stripe, the ordinary forward scan still
