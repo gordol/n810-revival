@@ -62,9 +62,14 @@ void pocket_scene_marine_fog(void *ptr,float amount){
   "if(all(greaterThanEqual(cell,vec2(0.))) && all(lessThan(cell,vec2(1.)))" \
   " && texture2D(circuit,vec2(cell.x,(cell.y+float(i))/float(faultCount))).r>.5)return true;}return false;}" \
   CITY_FADE_MAIN
+/* Streaming may replace a silhouette with its first full facade. Use the
+ * incoming surface immediately at street level, even if a dissolve began
+ * several blocks away. Keep glass, opaque walls and lights complementary. */
 #define CITY_FADE_MAIN \
   "void main(){if(cityFade!=0.){float rank=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));" \
-  "if(cityFade>0.?rank>=cityFade:rank< -cityFade)discard;}"
+  "float farWeight=smoothstep(160.*160.,400.*400.,dot(relativePos,relativePos));" \
+  "float coverage=mix(1.,abs(cityFade),farWeight);" \
+  "if(cityFade>0.?rank>=coverage:rank<coverage)discard;}"
 
 static GLuint city_light_program(void){
  const char *vs="#version 120\n"
