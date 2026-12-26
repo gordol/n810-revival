@@ -127,6 +127,25 @@ class TripTests(unittest.TestCase):
         self.assertEqual(result['present_ms']['max'],39.)
         self.assertEqual(result['longest_frame_outside_scene_ms'],5.)
 
+    def test_longest_frame_breakdown_includes_wait_and_swap_from_that_frame(self):
+        from integration.road_trip import FrameSample
+        frames=FrameSample()
+        frames.wait_time=.1  # discard startup
+        frames.record(.8,1.,(800,480))
+        frames.wait_time=.008
+        frames.poll_time=.004
+        frames.draw_time=.017
+        frames.swap_time=.012
+        frames.record(1.02,1.06,(800,480),native_ms=5.)
+        frames.record(1.061,1.10,(800,480),native_ms=0.)
+        report=frames.report()
+        peak=report['longest_frame']
+        self.assertEqual(peak['frame'],1)
+        self.assertEqual(peak['phases_ms'],dict(wait=8.,shell=8.,scene_work=12.,
+                                               native=5.,composition=11.,swap=12.))
+        self.assertAlmostEqual(sum(peak['phases_ms'].values())+peak['poll_ms'],peak['interval_ms'])
+        self.assertEqual(report['phase_ms']['wait']['p50'],0.)
+
     def test_collection_metrics_distinguish_worker_delays_from_cpu_and_frame_time(self):
         from integration import road_trip
         frames=road_trip.FrameSample()

@@ -653,6 +653,19 @@ garbage collection in each generation. For the slowest interval, compare
 GC can overlap either measurement. Use `POCKET_FRAME_STATS=1` for the live
 frame log. The verification options apply only to the temporary session.
 
+Desktop outings that start with high scene detail target 60 Hz. Mobile and
+low-detail starts retain the 45 Hz target. These are pacing targets. The
+simulation rate and the number of frames rendered per second are independent.
+
+Use `frames.longest_frame.phases_ms` to locate a hitch in one interval.
+`wait` measures time inside the event selector, including wake-up delays.
+`shell` is the remaining time outside the scene update and presentation.
+During presentation, `scene_work` covers scene preparation, uploads and
+overlays outside the native draw, `native` measures the draw itself,
+`swap` measures the display present call, and `composition` covers the rest.
+These times plus `poll_ms` account for the interval, subject to rounding.
+`frames.phase_ms` summarizes each phase across the run.
+
 The first native draw and its stage times are separate from ongoing
 `native_stage_ms` percentiles. Stage times measure CPU submission and
 driver waits. Queued GPU work may complete during a later stage.

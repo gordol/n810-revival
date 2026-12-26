@@ -44,7 +44,8 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
             self.grab=None
             self.touch_walk=(0.,0.)
             self.controls=app_context.preferences['touch-controls'] if app_context else WAYPOINT
-            self.outing_frame_start=None
+            self.outing_period=1/45
+            self.outing_deadline=None
             self.pixel_scene=pixel_scene
             if pixel_scene and app_context:self.set_flight_controls(app_context.preferences)
             self.download_pool=None
@@ -63,8 +64,8 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
                 if not self._sync() or self.pixel_scene.error:return None
                 if self.pixel_scene.world is None:return .1
                 if getattr(self.pixel_scene,'outing',None) and not self.pixel_scene.notebook:
-                    if self.outing_frame_start is None:return 1/45
-                    return max(0.,1/45-(self.clock()-self.outing_frame_start))
+                    if self.outing_deadline is None:return self.outing_period
+                    return max(0.,self.outing_deadline-self.clock())
                 moving=any(self.drag_axes) or self.held_motion.held
                 changed=self.pixel_scene.camera!=(self.x,self.z,self.yaw,self.pitch)
                 return 1/35 if moving or changed else 1/20
@@ -80,7 +81,12 @@ def create_outdoors(host,*,pixel_scene=None,app_context=None,**options):
                 self.advance_drag()
                 if self.pixel_scene:
                     now=self.clock()
-                    self.outing_frame_start=now
+                    # Keep small wake-up delays from accumulating each frame.
+                    # Rebase on input or a hitch instead of chasing missed frames.
+                    target=self.outing_deadline
+                    if target is None or not 0<=now-target<=self.outing_period*.25:
+                        target=now
+                    self.outing_deadline=target+self.outing_period
                     self._apply_motion(self.held_motion.advance(now),now)
                     return self.pixel_scene.poll(self)
                 return super().poll(force)

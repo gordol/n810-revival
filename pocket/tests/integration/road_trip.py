@@ -7,6 +7,7 @@ import gc
 import json
 import math
 from pathlib import Path
+import selectors
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,9 @@ class FrameSample:
         self.stages = [array("f") for _ in STAGES]
         self.worst_draw = None
         self.poll_time = 0.
+        self.wait_time = self.draw_time = self.swap_time = 0.
+        self.phases = {key: array("f") for key in
+                       ("wait", "shell", "scene_work", "native", "composition", "swap")}
         self.gc_max = {}
         self.gc_cpu_max = {}
         self.worst_collection = None
@@ -214,12 +218,44 @@ class FrameSample:
             self.gc_max[generation] = max(self.gc_max.get(generation, 0.), round(elapsed, 2))
             self.collection_start = None
 
-    def record(self, before, after, size):
+    def trace_phases(self, stack, view_type):
+        """Time the selector and presentation boundaries only during verification."""
+        select = selectors.DefaultSelector.select
+        draw = view_type.draw_rainier
+
+        def timed_select(selector, timeout=None):
+            if threading.get_ident() != self.render_thread:
+                return select(selector, timeout)
+            start = time.monotonic()
+            events = select(selector, timeout)
+            self.wait_time += time.monotonic() - start
+            return events
+
+        def timed_draw(view, ctx):
+            start = time.monotonic()
+            result = draw(view, ctx)
+            self.draw_time += time.monotonic() - start
+            return result
+
+        stack.enter_context(patch.object(selectors.DefaultSelector, "select", timed_select))
+        stack.enter_context(patch.object(view_type, "draw_rainier", timed_draw))
+
+    def record(self, before, after, size, native_ms=0.):
         if self.last is not None:
             self.frame.append(1000 * (after - self.last))
             self.present.append(1000 * (after - before))
             self.update.append(1000 * self.poll_time)
             self.gc_intervals.append(self.gc_wall - self.previous_gc_wall)
+            # Split the interval into non-overlapping wall-clock measurements.
+            # Keep these aligned with frame[], even when no 3D scene was drawn.
+            wait, draw, swap = 1000*self.wait_time, 1000*self.draw_time, 1000*self.swap_time
+            self.phases["wait"].append(wait)
+            self.phases["shell"].append(max(0., self.frame[-1]-self.update[-1]-self.present[-1]-wait))
+            self.phases["scene_work"].append(max(0., draw-native_ms))
+            self.phases["native"].append(native_ms)
+            self.phases["composition"].append(max(0., self.present[-1]-draw-swap))
+            self.phases["swap"].append(swap)
+        self.wait_time = self.draw_time = self.swap_time = 0.
         self.previous_gc_wall = self.gc_wall
         self.size = size
         self.last = after
@@ -245,6 +281,10 @@ class FrameSample:
                     native_stage_ms={key: summary(values) for key, values in zip(STAGES, self.stages) if values},
                     native_draw_ms=summary(self.native) if self.native else None,
                     longest_native_draw=dict(self.worst_draw, ms=round(self.worst_draw['ms'], 2)) if self.worst_draw else None,
+                    phase_ms={key: summary(values) for key, values in self.phases.items()},
+                    longest_frame=dict(frame=peak+1, interval_ms=round(self.frame[peak], 2),
+                                       poll_ms=round(self.update[peak], 2),
+                                       phases_ms={key: round(values[peak], 2) for key, values in self.phases.items()}),
                     outside_scene_ms=summary(outside), longest_frame_outside_scene_ms=round(outside[peak], 2),
                     longest_frame_poll_ms=round(self.update[peak], 2),
                     longest_frame_present_ms=round(self.present[peak], 2),
@@ -416,15 +456,29 @@ def main():
         stack.enter_context(patch.object(vehicle_impact, 'strike_scenery',
                                          trace_contact(vehicle_impact.strike_scenery, 0, 'scenery')))
         if frames:
+            frames.trace_phases(stack, RainierView)
             present = run.shared.Platform.present
+            traced_context = None
             def timed_present(platform, complete):
+                nonlocal traced_context
+                ctx = platform.gpu_context
+                if ctx is not traced_context:
+                    traced_context = ctx
+                    swap = ctx.present
+                    def timed_swap(text):
+                        start = time.monotonic()
+                        result = swap(text)
+                        frames.swap_time += time.monotonic() - start
+                        return result
+                    stack.enter_context(patch.object(ctx, "present", timed_swap))
                 before = time.monotonic()
                 if active_view is not None:
                     active_view.native_draw_ms = None
                 rendered = present(platform, complete)
                 if rendered and started is not None:
                     columns, rows = platform.renderer.size
-                    frames.record(before, time.monotonic(), (columns*8, rows*16))
+                    native = getattr(active_view, "native_draw_ms", None)
+                    frames.record(before, time.monotonic(), (columns*8, rows*16), native or 0.)
                     frames.scenery(active_view)
                 return rendered
             stack.enter_context(patch.object(run.shared.Platform, "present", timed_present))

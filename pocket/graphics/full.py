@@ -77,6 +77,7 @@ class Platform:
      view.street.memory=StreetMemory(self.state_directory/'rainier-people.json')
      view.career.load(view,self.state_directory/('rainier-open.json' if view.career.open_mode else 'rainier-career.json'))
     owner=original_rainier(host,pixel_scene=view,**options)
+    if not self.mobile and view.quality.high:owner.outing_period=1/60
     view.pause_owner=owner;view.app_context=options.get('app_context')
     owner.yaw=0.;owner.pitch=-.14
     self.register_pixel_view(view);return owner

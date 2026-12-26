@@ -10,6 +10,35 @@ sys.path.insert(0,str(ROOT/'shell'))
 from core import Host,Window
 
 class ViewpointTests(unittest.TestCase):
+ def test_outing_pacing_keeps_phase_but_drops_missed_frames(self):
+  from types import SimpleNamespace
+  path=ROOT/'shell/apps/surface-renderer/registration.py'
+  spec=importlib.util.spec_from_file_location('outing_clock_registration',path)
+  registration=importlib.util.module_from_spec(spec);spec.loader.exec_module(registration)
+  host=Host(50,20,[Window('Rainier walk',0,0,44,18)])
+  host.activate('Rainier walk')
+  view=SimpleNamespace(world=True,error='',outing='sports-car',notebook=None,
+                       poll=lambda owner:None,close=lambda:None)
+  now=10.
+  app=registration.create_outdoors(host,pixel_scene=view,clock=lambda:now)
+  try:
+   self.assertAlmostEqual(app.poll_interval(),1/45)
+   app.outing_period=1/60
+   app.poll()
+   for i in range(1,121):
+    now=10.+i/60+.002
+    app.poll()
+    now+=.011  # presentation and simulation have used 11 ms
+    self.assertAlmostEqual(now+app.poll_interval(),10.+(i+1)/60)
+   now+=.15
+   self.assertEqual(app.poll_interval(),0.)
+   app.poll()
+   self.assertAlmostEqual(app.poll_interval(),1/60)
+   now+=.005  # input before the deadline
+   app.poll()
+   self.assertAlmostEqual(app.poll_interval(),1/60)
+  finally:app.close()
+
  def test_walk_opens_existing_overview_without_losing_position(self):
   path=ROOT/'shell/apps/surface-renderer/registration.py'
   spec=importlib.util.spec_from_file_location('terrain_view_registration',path)
