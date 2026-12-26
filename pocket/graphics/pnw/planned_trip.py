@@ -3,6 +3,7 @@ import json
 import math
 
 
+PASSING_MARGIN = 1.08
 TRIP_RATES = (.5, 1., 2., 4., 12., 30.)
 
 
@@ -45,7 +46,7 @@ class PlannedTrip:
             points.append((u, v))
             # Leave a small margin for overtaking. Traffic, corners and the
             # vehicle still constrain the physical speed on each step.
-            limits.append(1.08 * math.hypot(u-x, v-z) / (end-begin))
+            limits.append(PASSING_MARGIN * math.hypot(u-x, v-z) / (end-begin))
         if not limits:
             raise ValueError('Road trip needs two distinct road points')
         self.route = tuple(points)
@@ -61,6 +62,28 @@ class PlannedTrip:
                 self.crossings[first] = (last, samples[indices[end]][0]-samples[indices[start]][0])
                 self._slip(first, -1)
                 self._slip(last, 1)
+
+        # Older scenery packs omit ramp speeds. Match only directed highway
+        # segments, allowing for the pack's decimetre rounding. Never infer a
+        # speed for the adjoining surface road or the opposing carriageway.
+        self.fast_edges = {}
+        for a,b,limit in zip(self.route,self.route[1:],self.limits):
+            pace = limit/PASSING_MARGIN
+            if 20 <= pace <= 40 and math.dist(a,b) >= 4:
+                for i in range(math.floor(a[0]-.25),math.floor(a[0]+.25)+1):
+                    for j in range(math.floor(a[1]-.25),math.floor(a[1]+.25)+1):
+                        self.fast_edges.setdefault((i,j),[]).append((a,b,pace))
+
+    def traffic_pace(self, span, end):
+        x,z=span[0],span[1]
+        edges=self.fast_edges.get((math.floor(x),math.floor(z)))
+        if not edges:return None
+        length=end-span[4]
+        u,v=x+span[2]*length,z+span[3]*length
+        for a,b,pace in edges:
+            if math.hypot(a[0]-x,a[1]-z)<.25 and math.hypot(b[0]-u,b[1]-v)<.25:
+                return pace
+        return None
 
     def _slip(self, dock, step):
         # Follow just the straight terminal apron. A turn into the queue

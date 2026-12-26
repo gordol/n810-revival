@@ -477,13 +477,14 @@ def installed_aerial(source,key,pixels,width,folder):
     return base.tobytes()
 
 
-def flight_patch(key,field=None,pixels=1024,width=PATCH_WIDTH):
+def flight_patch(key,field=None,pixels=1024,width=PATCH_WIDTH,*,cache_only=False):
     from data_paths import rainier_cache
     cache=rainier_cache()/'flight-imagery-v1'
     cache.mkdir(parents=True,exist_ok=True)
     suffix='' if pixels==1024 else f'-{pixels}'
     prefix='' if width==PATCH_WIDTH else f'{width}-'
     target=cache/f'{prefix}{key[0]}_{key[1]}{suffix}.jpg'
+    if cache_only and not target.is_file():raise FileNotFoundError(target)
     with tempfile.TemporaryDirectory(dir=cache) as tmp:
         folder=Path(tmp)
         image=folder/'image.jpg'
@@ -494,7 +495,7 @@ def flight_patch(key,field=None,pixels=1024,width=PATCH_WIDTH):
             cached=True
             try:image.write_bytes(target.read_bytes())
             except FileNotFoundError:
-                if offline():raise
+                if cache_only or offline():raise
                 cached=False
                 with urlopen(aerial_url(key,pixels,width),timeout=8) as stream:data=stream.read(4*1024**2+1)
                 if len(data)>4*1024**2:raise ValueError('Oversized aerial patch')
@@ -514,9 +515,10 @@ def flight_patch(key,field=None,pixels=1024,width=PATCH_WIDTH):
             except ValueError:pass  # Outside the overview, 3DEP supplies the surface.
             if overview is not None and max(overview[0].values)<=400:relief=overview
         if field is not None and relief is None:
-            try:relief=flight_relief(key,field,width=width)
+            try:relief=flight_relief(key,field,width=width,local_only=cache_only)
             except (OSError,ValueError,ImportError,subprocess.SubprocessError):pass
-        if not source and not offline():trim_patch_cache(cache)
+        if cache_only and field is not None and relief is None:raise FileNotFoundError('Missing departure relief')
+        if not cache_only and not source and not offline():trim_patch_cache(cache)
         if field is not None and relief is None:relief=overview or relief_mesh(key,field,width=width)
         return rgb,relief
 
@@ -678,6 +680,10 @@ def available_memory():
         return free
     except (OSError,IndexError,KeyError,ValueError,subprocess.SubprocessError):return None
 
+def street_photo_key(x,z):
+    return tuple(round(v/256)/16 for v in (x,z))
+
+
 class FlightHorizon:
     """One independent worker keeps the distant scenery from queuing behind local detail."""
     def __init__(self):
@@ -710,6 +716,13 @@ class FlightHorizon:
         self.close_terrain=ground_roll or (agl<=(95 if close else 75) and abs(speed)<=(25 if close else 21))
         return self.close_terrain
 
+    def prime_street_photo(self,x,z,field):
+        """Decode a warm street tile on the outing loader. Cold starts stay asynchronous."""
+        key=street_photo_key(x,z)
+        try:rgb,relief=photo_levels(*flight_patch(key,field,2048,512,cache_only=True))
+        except (ValueError,OSError,ImportError,subprocess.SubprocessError):return
+        self.ahead=((110,(key,512)),rgb,relief,None)
+
     def prime_departure(self,x,z,field,speed,*,agl=0.,ground_roll=False,street=False):
         """Prepare installed terrain on the outing loader before its first draw."""
         from pnw.stream_ground import FLIGHT_WIDTH,MEDIUM_WIDTH,FINE_WIDTH,window_key,street_width
@@ -723,7 +736,7 @@ class FlightHorizon:
         self.ahead=((109,entry),rgb,relief,None)
         if close and speed*3<FINE_WIDTH/2:
             from pnw.stream_ground import street_window
-            child=street_window(x,z) if street else (window_key(x,z,FINE_WIDTH),FINE_WIDTH)
+            child=street_window(x,z,driving=True) if street else (window_key(x,z,FINE_WIDTH),FINE_WIDTH)
             from pnw.stream_ground import fine_available
             if not (os.environ.get('TERRAIN_FINE_DEM') or os.environ.get('TERRAIN_SURVEY_INDEX')):return
             if not fine_available(*child):return
@@ -737,8 +750,8 @@ class FlightHorizon:
         from pnw.elevation import Elevation
         tiles=[]
         if self.ahead:
-            (_,entry),_,(grid,_),_=self.ahead
-            tiles.append((109,entry,grid))
+            (slot,entry),_,(grid,_),_=self.ahead
+            tiles.append((slot,entry,grid))
         if self.departure_fine:
             entry,_,(_,(grid,_))=self.departure_fine
             tiles.append((110,entry,grid))
@@ -748,7 +761,7 @@ class FlightHorizon:
     def prepare_survey(self,entry,parent_entry,parent,field):
         # The outing loader hands ownership to the horizon worker. A fine mesh includes
         # its parent's blended border, so the parent is part of its cache key.
-        from pnw.stream_ground import DRIVE_WIDTH,FLIGHT_WIDTH,PORTAL_WIDTH,streamed_patch,survey_image
+        from pnw.stream_ground import DRIVE_WIDTH,FLIGHT_WIDTH,PORTAL_WIDTH,STREET_WIDTH,streamed_patch,survey_image
         if self.survey_base is not field:
             self.survey_windows.clear()
             self.previous_flight_relief.clear()
@@ -764,7 +777,7 @@ class FlightHorizon:
         self.survey_windows[key]=result
         # Flight and portal windows use about four times the bytes of a normal window.
         # Bound retained area so a long flight cannot keep six large meshes.
-        costs={FLIGHT_WIDTH:4,PORTAL_WIDTH:4,DRIVE_WIDTH:2}
+        costs={FLIGHT_WIDTH:4,PORTAL_WIDTH:4,STREET_WIDTH:4,DRIVE_WIDTH:2}
         while sum(costs.get(entry[1],1) for entry,_ in self.survey_windows)>6:
             old,(_,relief)=self.survey_windows.popitem(last=False)
             if old[0][1]==FLIGHT_WIDTH:
@@ -798,13 +811,13 @@ class FlightHorizon:
             west,east,south,north=(math.floor(v/HORIZON_WIDTH+.5)
                                    for v in (x-metres,x+metres,z-metres,z+metres))
         detail=setting=='Street' or near_ground and (setting!='Auto' or self.auto!=0)
-        street_key=tuple(round(v/256)/16 for v in (x,z)) if detail else None
+        street_key=street_photo_key(x,z) if detail else None
         stream=allow_survey and os.environ.get('POCKET_TERRAIN_STREAM')=='1' and not getattr(field,'survey',None)
         if os.environ.get('TERRAIN_LIVE_PACK') and not os.environ.get('TERRAIN_MEDIUM_DEM'):
             stream=False
         prediction=None
         if stream:
-            from pnw.stream_ground import MEDIUM_WIDTH,DRIVE_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,window_key,street_width,next_window,fine_available,baked_flight_window,street_window
+            from pnw.stream_ground import MEDIUM_WIDTH,DRIVE_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,STREET_WIDTH,window_key,street_width,next_window,fine_available,baked_flight_window,street_window
             close_flight=self.close_terrain if aircraft else None
             medium_width=street_width() if setting=='Street' else MEDIUM_WIDTH
             if aircraft and not close_flight:
@@ -841,13 +854,14 @@ class FlightHorizon:
             approaching=close_flight is not False and flight_speed*3<FINE_WIDTH/2
             if close_flight is not False:
                 candidate=((window_key(x,z,FINE_WIDTH,self.resident.get(110)),FINE_WIDTH)
-                           if aircraft else street_window(x,z,self.resident.get(110)))
+                           if aircraft else street_window(x,z,self.resident.get(110),driving=setting=='Street'))
                 key,width=candidate
-                # Rebuilding the paired street mesh for each 64 m survey
-                # cannot keep up at speed. Require extra headroom to resume
-                # fine updates after cruise, retaining coverage through a turn.
+                # Spend the wider street window on overlap. Raising the
+                # cruise threshold would queue expensive 1 m rebuilds faster
+                # than the paired scenery worker can finish them on highways.
                 lead=3. if aircraft or 110 in self.resident else 4.
-                approaching=flight_speed*lead<width/2
+                reach=FINE_WIDTH/2 if width==STREET_WIDTH else width/2
+                approaching=flight_speed*lead<reach
                 if approaching and fine_available(key,width):
                     fine=candidate
                 elif not approaching and 110 in self.resident:
@@ -875,7 +889,7 @@ class FlightHorizon:
                         if not aircraft:
                             # Predict the actual street key just beyond this window.
                             t=arrival+.1
-                            key,width=street_window(x+velocity[0]*t,z+velocity[1]*t)
+                            key,width=street_window(x+velocity[0]*t,z+velocity[1]*t,driving=setting=='Street')
                             if (key,width)==fine:continue
                         if not fine_available(key,width):continue
                     prediction=(slot,(key,width))
@@ -893,7 +907,13 @@ class FlightHorizon:
                 photo_key=tuple(round((v+speed*lead)/512)/8 for v,speed in zip((x,z),velocity))
             else:
                 photo_key=tuple(round(v/1024)/4 for v in (x,z))
-        neighborhood=(west,east,south,north,radius,valley,local_landmarks,(medium,medium_width,fine,prediction) if stream else None,street_key,photo_key)
+        if setting=='Street' and not stream and not valley:
+            # Decode the next overlapping street image before reaching its
+            # midpoint. Keep the current image visible until the crossing.
+            lead=min(6.,240./max(1.,math.hypot(*velocity)))
+            key=street_photo_key(x+velocity[0]*lead,z+velocity[1]*lead)
+            if key!=street_key:prediction=(110,(key,512))
+        neighborhood=(west,east,south,north,radius,valley,local_landmarks,(medium,medium_width,fine,prediction) if stream else prediction,street_key,photo_key)
         if self.settled==neighborhood:return [],None
         self.settled=None
         wanted={} if street_key is None else {
@@ -925,10 +945,10 @@ class FlightHorizon:
         if self.ahead:
             item,_,_,parent=self.ahead
             slot,entry=item
-            if slot==110 and parent!=wanted.get(109):
+            if slot==110 and parent!=(wanted.get(109) if stream else None):
                 self.ahead=None
             elif item!=prediction:
-                if stream and wanted.get(slot)==entry:
+                if wanted.get(slot)==entry:
                     ready=self.ahead
                 self.ahead=None
         if ready is None and self.job and self.job.done():
@@ -961,7 +981,7 @@ class FlightHorizon:
         if self.job is None:
             requests=list(wanted.items())
             if prediction and self.ahead is None:
-                requests.insert(1+int(fine is not None),prediction)
+                requests.insert(1+int(not stream or fine is not None),prediction)
             for slot,entry in requests:
                 if self.ahead and self.ahead[0]==(slot,entry):continue
                 if self.resident.get(slot)==entry or (slot,entry) in self.retry:continue

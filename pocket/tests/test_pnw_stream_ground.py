@@ -111,6 +111,43 @@ class StreamGroundTests(unittest.TestCase):
             scalar=terrain_grid_mesh(grid,raw,None,'sound',photo=True,indexed=True)
         self.assertEqual(mesh.tobytes(),scalar.tobytes())
 
+    def test_installed_street_survey_keeps_nearby_ground_inside_both_windows(self):
+        with patch.dict(os.environ,TERRAIN_FINE_DEM='installed.vrt',POCKET_TERMUX='0'), patch.object(
+                ground,'portal_window',return_value=None):
+            entry=ground.street_window(0.,0.,driving=True)
+            key,width=entry
+            self.assertEqual(width,ground.STREET_WIDTH)
+            for direction in (-1.,1.):
+                seconds,predicted=ground.next_window(0.,0.,(direction*10.,0.),width,key)
+                boundary=seconds*direction*10.
+                self.assertEqual(ground.street_window(boundary*.99,0.,entry,driving=True),entry)
+                self.assertEqual(ground.street_window(boundary*.99,0.,entry),entry)
+                self.assertEqual(ground.street_window(boundary,0.,entry,driving=True),(predicted,width))
+                for center in (key,predicted):
+                    self.assertGreaterEqual(width/2-abs(boundary-center[0]*ground.PATCH_STEP),60.)
+            with patch.dict(os.environ,POCKET_TERMUX='1'):
+                self.assertEqual(ground.street_window(0.,0.,driving=True)[1],ground.FINE_WIDTH)
+
+    def test_wider_overlap_preserves_highway_hysteresis(self):
+        from pnw.terrain import FlightHorizon
+        horizon=FlightHorizon()
+        self.addCleanup(horizon.close)
+        horizon.resident[109]=((0.,0.),ground.DRIVE_WIDTH)
+        horizon.resident[110]=((0.,0.),ground.STREET_WIDTH)
+        with patch.dict(os.environ,POCKET_TERRAIN_STREAM='1',TERRAIN_MEDIUM_DEM='medium',
+                        TERRAIN_FINE_DEM='fine',POCKET_TERMUX='0'), patch.object(
+                ground,'portal_window',return_value=None), patch.object(horizon.pool,'submit') as submit:
+            def drive(x,speed):
+                return horizon.update(x,0,object(),'Street',flight_speed=speed,velocity=(speed,0.))
+            # Keep the outgoing tile while it covers the driver. Do not
+            # queue a replacement every 100 m at freeway speed.
+            self.assertEqual(drive(75,27),([],None))
+            self.assertEqual(drive(121,27),([110],None))
+            drive(125,18)
+            submit.assert_not_called()
+            drive(130,11)
+            self.assertEqual(horizon.pending[1][1],ground.STREET_WIDTH)
+
     def test_street_survey_stays_on_paired_mouths_in_both_directions(self):
         mouths=(((0.,0.),(0.,1.)),((10.,0.),(0.,1.)))
         self.addCleanup(ground.portal_window.cache_clear)

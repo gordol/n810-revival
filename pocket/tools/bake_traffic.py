@@ -14,6 +14,15 @@ from pnw.road_access import motor_direction,passage_kind
 from pnw.regional_roads import lane_split
 
 
+def connector_speed(tags):
+    """Posted km/h on motorway links. Preserve unknown and variable limits."""
+    if tags.get('highway')!='motorway_link':return 0
+    match=re.fullmatch(r'(\d{1,3})\s*(mph|km/h)?',tags.get('maxspeed','').strip().lower())
+    if not match:return 0
+    speed=round(int(match[1])*(1.609344 if match[2]=='mph' else 1.))
+    return speed if 0<speed<=160 else 0
+
+
 def mapped_clearance(tags):
     """OSM heights default to metres and may use feet and inches."""
     for tag in ('maxheight:physical', 'maxheight'):
@@ -82,7 +91,7 @@ def bake_traffic(region,folder,database):
             split=0 if directed else lane_split(p,lanes)
             if passage or p.get('bridge','no')!='no':
                 bridge_styles.append((way,lanes,0 if directed else split or lanes//2,travel<0))
-            groups[p.get('name',p.get('ref','')),p['highway'],directed,lanes,split][way]=points
+            groups[p.get('name',p.get('ref','')),p['highway'],directed,lanes,split,connector_speed(p)][way]=points
         if proc.wait():raise RuntimeError('traffic route export failed')
     with sqlite3.connect(database) as db:
         db.execute('BEGIN IMMEDIATE')
@@ -95,12 +104,16 @@ def bake_traffic(region,folder,database):
         db.execute('DROP TABLE IF EXISTS bridge_styles')
         db.execute('CREATE TABLE bridge_styles(way INTEGER PRIMARY KEY,lanes INTEGER,backward INTEGER,reversed INTEGER)')
         db.executemany('INSERT INTO bridge_styles VALUES(?,?,?,?)',bridge_styles)
-        for (_,kind,directed,lanes,split),ways in groups.items():
+        for (_,kind,directed,lanes,split,speed),ways in groups.items():
             for way,line in chains(ways,directed or bool(split)):
                 points=[tuple(round(v,1) for v in location('sound',lat,lon)) for lon,lat in line]
                 if len(set(points))<2:continue
                 blob=zlib.compress(json.dumps(points,separators=(',',':')).encode())
-                db.execute('INSERT INTO traffic_paths VALUES(?,?,?)',(way,(split<<10)+(lanes<<2)+(1 if directed else 2)+(256 if kind=='motorway' else 512 if kind=='residential' else 0),blob))
+                # Keep the old low bits readable. Zero in the high bits
+                # means an unknown connector speed in km/h.
+                flags=256 if kind=='motorway' else 512 if kind=='residential' else 0
+                directions=(speed<<14)|(split<<10)|flags|(lanes<<2)|(1 if directed else 2)
+                db.execute('INSERT INTO traffic_paths VALUES(?,?,?)',(way,directions,blob))
                 cells=set()
                 for (x,z),(u,v) in zip(points,points[1:]):
                     n=max(1,math.ceil(math.hypot(u-x,v-z)/32))

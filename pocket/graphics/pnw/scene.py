@@ -101,6 +101,11 @@ def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate
                     horizon.prime_departure(vehicle.x,vehicle.z,field,vehicle.speed,agl=agl,ground_roll=vehicle.roll_state in GROUND_ROLL)
             else:
                 horizon.prime_departure(x,z,field,vehicle.speed,street=True)
+    elif street and ground_source=='Aerial' and os.environ.get('POCKET_TERRAIN_STREAM')!='1':
+        from pnw.terrain import FlightHorizon
+        horizon=FlightHorizon()
+        horizon.bridges=bridges
+        horizon.prime_street_photo(x,z,field)
     if street:
         from pnw.regional_scenery import Neighborhood
         # The first traffic update visits these citywide indexes even
@@ -3062,8 +3067,9 @@ class RainierView:
         # The previous tick's final lane pose is this tick's first sample.
         # Keep exact positions and deck IDs, and expire with either survey.
         bridges=self.traffic_bridges
-        if self.lane_sample is None or terrain is not self.lane_surface or bridges is not self.lane_bridges:
-            self.lane_surface,self.lane_bridges=terrain,bridges
+        heights=getattr(terrain,'height',terrain)
+        if self.lane_sample is None or heights is not self.lane_surface or bridges is not self.lane_bridges:
+            self.lane_surface,self.lane_bridges=heights,bridges
             self.lane_sample=lru_cache(maxsize=512)(
                 lambda u,v,heading,deck=None:bridges.lane_height(u,v,heading,None,deck,survey=terrain))
         return self.lane_sample
@@ -3123,8 +3129,9 @@ class RainierView:
         from pnw.road_signals import GREEN,RED,junction_phase,mount
         path=getattr(self.neighborhood,'scenery_path',None)
         if self.neighborhood and not deep:
-            if terrain is not self.signal_surface or path!=self.signal_path:
-                self.signal_surface,self.signal_path=terrain,path
+            heights=getattr(terrain,'height',terrain)
+            if heights is not self.signal_surface or path!=self.signal_path:
+                self.signal_surface,self.signal_path=heights,path
                 self.signal_mount=lru_cache(maxsize=512)(
                     lambda lx,lz,meter:mount(path,lx,lz,meter,terrain))
             for lx,lz,meter in sorted(self.neighborhood.signals,key=lambda p:math.hypot(x-p[0],z-p[1]))[:16]:
@@ -4347,6 +4354,7 @@ class RainierView:
                     speed=math.hypot(mover.side_speed,speed)
                 from pnw.terrain import offline
                 stand,prepared_walls=self.neighborhood.drive(x,z,heading,speed,terrain,field,self.traffic_bridges,
+                    pilot=self.road.autopilot if self.road and not self.road.crossing else None,
                     airborne=airborne,stream_canopy=airborne and self.ground_source=='Aerial' and not offline())
             elif self.on_city_foot():
                 stand,prepared_walls=self.neighborhood.walk(x,z,terrain,field,self.traffic_bridges)

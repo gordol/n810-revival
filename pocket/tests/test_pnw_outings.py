@@ -156,10 +156,13 @@ class OutingTests(unittest.TestCase):
         crop=BaseCrop(2,2,base.origin,10,10,base.values)
         imagery=overview.with_tile(0,(5,5,5,crop))
         self.assertEqual(imagery.cell_detail(0,0),overview.cell_detail(0,0))
+        self.assertIs(imagery.height,overview.height)
         offsets=array('f',(4,8,12,16)).tobytes()
         grid=SurveyWindow(2,2,base.origin,10,10,(4.,8.,12.,56.),'meters',offsets)
         survey=imagery.with_tile(110,(5,5,5,grid))
         self.assertEqual(survey.grid_at(2,2),grid)
+        self.assertIsNot(survey.height,imagery.height)
+        self.assertIs(survey.with_tile(0,None).height,survey.height)
         self.assertAlmostEqual(survey(2,2),6.4)
         self.assertAlmostEqual(survey.baked_offset(2,2),6.4)
         self.assertNotEqual(survey.cell_detail(0,0)[1],imagery.cell_detail(0,0)[1])
@@ -493,6 +496,38 @@ class OutingTests(unittest.TestCase):
             self.assertEqual(horizon.resident[109],((0.,0.),FLIGHT_WIDTH))
             self.assertEqual(submit.call_count,1)
 
+    def test_warm_street_photo_is_visible_without_waiting_for_wider_imagery(self):
+        from unittest.mock import patch
+        from concurrent.futures import Future
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        base=object()
+        with patch('pnw.terrain.flight_patch',return_value=(b'near',(base,b'mesh'))) as load, patch.object(
+                horizon.pool,'submit',side_effect=lambda *a:Future()):
+            horizon.prime_street_photo(0,0,base)
+            load.assert_called_once_with((0.,0.),base,2048,512,cache_only=True)
+            self.assertIn(110,horizon.departure_surface(base).tiles)
+            def update(x):return horizon.update(x,0,base,'Street',velocity=(12.,0.),allow_survey=False)[1]
+            self.assertEqual(update(0)[:3],(110,(0.,0.),b'near'))
+            horizon.job.set_result((b'wide',(base,b'mesh')))
+            self.assertEqual(update(100)[0],109)
+            self.assertEqual(horizon.pending,(110,((1/16,0.),512)))
+            horizon.job.set_result((b'next',(base,b'mesh')))
+            self.assertIsNone(update(115))
+            self.assertEqual(update(130)[:3],(110,(1/16,0.),b'next'))
+
+    def test_missing_departure_photo_never_fetches_on_loader(self):
+        import tempfile
+        from unittest.mock import patch
+        horizon=pnw_terrain.FlightHorizon()
+        self.addCleanup(horizon.close)
+        with tempfile.TemporaryDirectory() as folder, patch('data_paths.rainier_cache',return_value=Path(folder)), patch(
+                'pnw.terrain.urlopen') as fetch:
+            horizon.prime_street_photo(0,0,object())
+            fetch.assert_not_called()
+            self.assertFalse(horizon.retry)
+            self.assertIsNone(horizon.ahead)
+
     def test_departure_survey_is_visible_on_first_frame_and_return_reuses_geometry(self):
         from pnw.stream_ground import FLIGHT_WIDTH
         from unittest.mock import patch
@@ -700,6 +735,25 @@ class OutingTests(unittest.TestCase):
         self.assertEqual(drive(2050),(None,None))
         self.assertEqual(area.cell,(2,0,False))
         self.assertEqual(area.pending_key,((4,0,False),('new survey',)))
+
+    def test_drive_prefetch_follows_turn_and_survives_red_light(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock,patch
+        from pnw.regional_scenery import Neighborhood
+        with patch('pnw.regional_scenery.sqlite3.connect'):
+            area=Neighborhood()
+        area.cell=(0,0,False)
+        area.loaded_key=area.cell,()
+        area.loader=Mock()
+        area.loader.submit.side_effect=lambda *args:Future()
+        pilot=Mock()
+        pilot.lane_ahead.return_value=[(470,460,1,0,10,0),(480,460,0,1,90,10)]
+        area.drive(470,460,math.pi/2,8,None,None,None,pilot=pilot)
+        self.assertEqual(area.pending_cell,(0,1,False))
+        area.pending.set_result(('prepared','walls',{'cell':area.pending_cell}))
+        self.assertEqual(area.drive(480,460,0,0,None,None,None,pilot=pilot),(None,None))
+        self.assertEqual(area.drive(480,515,0,0,None,None,None),('prepared','walls'))
+        area.loader.submit.assert_called_once()
 
     def test_drive_catches_up_without_rebuilding_the_cell_it_is_leaving(self):
         from concurrent.futures import Future

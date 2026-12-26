@@ -67,29 +67,54 @@ def point(query, origin, pack):
     return {'lat':lat,'lon':lon},(x,z),name
 
 
-def itinerary(trip, crossings=None):
+def sections(leg):
+    """Yield each maneuver with its edge speeds in m/s, excluding turn delays."""
     from valhalla._valhalla import decode_polyline
+    if 'steps' not in leg:
+        # Older Valhalla responses only provide whole-maneuver estimates.
+        shape = decode_polyline(leg['shape'])
+        for turn in leg['maneuvers']:
+            yield (shape[turn['begin_shape_index']:turn['end_shape_index']+1],
+                   turn['time'], turn.get('ferry'), ())
+        return
+    steps = [(step, decode_polyline(step['geometry'])) for step in leg['steps']
+             if step['maneuver']['type'] != 'arrive']
+    speeds = leg.get('annotation', {}).get('speed', ())
+    if len(speeds) != sum(len(shape)-1 for _, shape in steps):
+        speeds = ()
+    start = 0
+    for step, shape in steps:
+        end = start + len(shape)-1
+        yield shape, step['duration'], step['mode']=='ferry', speeds[start:end]
+        start = end
+
+
+def itinerary(trip, crossings=None):
     points = []
     elapsed = 0.
     for leg in trip['legs']:
-        shape = decode_polyline(leg['shape'])
-        for turn in leg['maneuvers']:
-            section = shape[turn['begin_shape_index']:turn['end_shape_index']+1]
+        for section, duration, ferry, speeds in sections(leg):
             world = [location('sound',lat,lon) for lon,lat in section]
             lengths = [math.dist(a,b) for a,b in zip(world,world[1:])]
             total = sum(lengths)
-            if total:
-                if not points:
-                    points.append([0.,*world[0]])
-                first = len(points)-1
-                walked = 0.
-                for length,(x,z) in zip(lengths,world[1:]):
-                    walked += length
-                    if length:
-                        points.append([elapsed+turn['time']*walked/total,x,z])
-                if crossings is not None and turn.get('ferry') and turn['time']>0:
-                    crossings.append((first,len(points)-1))
-            elapsed += turn['time']
+            if not total:
+                continue
+            if not points:
+                points.append([0.,*world[0]])
+            first = len(points)-1
+            for i,(length,(x,z)) in enumerate(zip(lengths,world[1:])):
+                if not length:
+                    continue
+                # Autopilot already stops at signals and brakes for corners.
+                # Including those delays in cruise speed penalizes them twice.
+                speed = speeds[i] if speeds and not ferry else None
+                if speed and math.isfinite(speed) and speed>0:
+                    elapsed += length/speed
+                else:
+                    elapsed += duration*length/total
+                points.append([elapsed,x,z])
+            if crossings is not None and ferry and duration>0:
+                crossings.append((first,len(points)-1))
     if len(points)<2 or elapsed<=0:
         raise ValueError('The route is too short to drive')
     return points
@@ -103,16 +128,17 @@ def route_data(trip):
 
 def routes(pack,request):
     from valhalla import Actor, get_config
-    result = Actor(get_config(tile_dir=pack/'tiles',tile_extract='')).route(request)
-    return [result['trip'],*(alternative['trip'] for alternative in result.get('alternates',[]))]
+    # The local router exposes per-segment speeds in its OSRM response.
+    options = dict(request, format='osrm', shape_format='polyline6',
+                   filters=dict(action='include', attributes=['shape_attributes.speed']))
+    return Actor(get_config(tile_dir=pack/'tiles',tile_extract='')).route(options)['routes']
 
 
 def route_label(trip):
-    info = trip['summary']
-    names = [(turn['length'],turn['street_names'][0]) for leg in trip['legs']
-             for turn in leg['maneuvers'] if turn.get('street_names')]
+    names = [(step['distance'], name) for leg in trip['legs'] for step in leg['steps']
+             if (name := step.get('name') or step.get('ref'))]
     via = max(names)[1] if names else ''
-    return f'{info["length"]:.1f} km · {info["time"]/60:.0f} min · {via}'.rstrip(' ·')
+    return f'{trip["distance"]/1000:.1f} km · {trip["duration"]/60:.0f} min · {via}'.rstrip(' ·')
 
 
 def trip_pack(root, states, source):

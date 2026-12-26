@@ -653,6 +653,14 @@ garbage collection in each generation. For the slowest interval, compare
 GC can overlap either measurement. Use `POCKET_FRAME_STATS=1` for the live
 frame log. The verification options apply only to the temporary session.
 
+A scenery handoff can be a new street cell, a photograph or a new elevation
+grid. `frames.height_handoffs` counts changes to the height sampler.
+`frames.worst_ground_change` compares the previous and new ground at the same
+world positions under the car and 10, 25 and 40 m straight ahead. The
+reported change is in metres. On a bridge this samples the ground below
+the deck. A zero `outside_detail_frames` count only confirms that the car
+stayed within the loaded street mesh.
+
 Desktop outings that start with high scene detail target 60 Hz. Mobile and
 low-detail starts retain the 45 Hz target. These are pacing targets. The
 simulation rate and the number of frames rendered per second are independent.

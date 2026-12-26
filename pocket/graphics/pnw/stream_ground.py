@@ -25,6 +25,7 @@ MEDIUM_WIDTH=1280
 # terrain. Mobile and network downloads retain the smaller survey budget.
 DRIVE_WIDTH=1920
 FINE_WIDTH=128
+STREET_WIDTH=240  # Keep 1 m samples, with room for a full intersection on either side.
 PORTAL_WIDTH=248  # 1 m spacing within the native 249-column indexed mesh limit.
 # A circling plane keeps the local 10 m surface and its fitted streets in view.
 # This grid still fits in a 16-bit mesh index.
@@ -38,6 +39,7 @@ def street_width():
 
 
 def window_stride(width):
+    if width==STREET_WIDTH:return 100
     if width==FLIGHT_WIDTH:return FLIGHT_STRIDE
     # Leave two thirds of the installed driving survey in common. A 640 m
     # advance stays on the same 10 m lattice, including on negative axes.
@@ -46,6 +48,7 @@ def window_stride(width):
 
 def window_reach(width):
     if width==DRIVE_WIDTH:return window_stride(width)*5/8
+    if width==STREET_WIDTH:return 60
     if width==PORTAL_WIDTH:return width/2-12
     return width/2-120 if width==FLIGHT_WIDTH else width*5/16
 
@@ -74,7 +77,7 @@ def next_window(x,z,velocity,width,current):
     if not math.isfinite(arrival):return None
     # At a diagonal crossing the other axis can be inside the hysteresis
     # band but already nearer the next anchor. Match the actual handoff.
-    if width in (MEDIUM_WIDTH,DRIVE_WIDTH,FLIGHT_WIDTH):
+    if width in (MEDIUM_WIDTH,DRIVE_WIDTH,FLIGHT_WIDTH,STREET_WIDTH):
         return arrival,window_key(x+velocity[0]*arrival,z+velocity[1]*arrival,width)
     key=tuple(k+math.copysign(stride/PATCH_STEP,speed) if math.isclose(t,arrival,abs_tol=1e-9) else k
               for k,speed,t in zip(current,velocity,times))
@@ -131,7 +134,7 @@ def portal_window(path,revision,street_key):
     return tuple(v/PATCH_STEP for v in center),PORTAL_WIDTH
 
 
-def street_window(x,z,resident=None):
+def street_window(x,z,resident=None,*,driving=False):
     from pnw.regional_scenery import database_path
     if resident and resident[1]==PORTAL_WIDTH:
         cx,cz=(v*PATCH_STEP for v in resident[0])
@@ -144,6 +147,12 @@ def street_window(x,z,resident=None):
             if anchor:
                 cx,cz=(v*PATCH_STEP for v in anchor[0])
                 if max(abs(x-cx),abs(z-cz))<=PORTAL_WIDTH/2-24:return anchor
+    # Keep the same grid when stepping out of the car. Limit wider reads to
+    # installed desktop rasters. Online, pinned and mobile windows stay small.
+    if os.environ.get('TERRAIN_FINE_DEM') and os.environ.get('POCKET_TERMUX')!='1':
+        if driving or (resident and resident[1]==STREET_WIDTH and
+                       window_key(x,z,STREET_WIDTH,resident)==resident[0]):
+            return window_key(x,z,STREET_WIDTH,resident),STREET_WIDTH
     return window_key(x,z,FINE_WIDTH,resident),FINE_WIDTH
 
 
@@ -445,7 +454,7 @@ def streamed_patch(key,parent,width,base=None,*,roads=None):
         return survey_image(key,width),base.inset.photo(key,base,None,width)
     if width==FLIGHT_WIDTH and baked_flight_window(parent,key):
         return survey_image(key,width),parent.inset.photo(key,parent,None,width)
-    fine=width in (FINE_WIDTH,PORTAL_WIDTH)
+    fine=width in (FINE_WIDTH,PORTAL_WIDTH,STREET_WIDTH)
     source=os.environ.get('TERRAIN_FINE_DEM' if fine else 'TERRAIN_MEDIUM_DEM')
     size=width+1 if fine else width//10+1 if width in (DRIVE_WIDTH,FLIGHT_WIDTH) else GRID
     if source:
@@ -522,7 +531,7 @@ def streamed_patch(key,parent,width,base=None,*,roads=None):
 
 
 def survey_image(key,width):
-    pixels=1024 if width==FLIGHT_WIDTH else 512
+    pixels=1024 if width in (FLIGHT_WIDTH,STREET_WIDTH) else 512
     cx,cz=(v*PATCH_STEP for v in key)
     left,bottom=cx-width/2,cz-width/2
     try:rgb,_=flight_patch(key,None,pixels,width)

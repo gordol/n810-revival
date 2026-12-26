@@ -126,6 +126,7 @@ class Route(tuple):
         route.continuation=None
         route.local=local
         route.motorway=motorway
+        route.link_speed=0.
         return route
 
 
@@ -187,7 +188,8 @@ def mapped_paths(way,directions,blob):
                              motorway=bool(directions&256),local=bool(directions&512))
             # Two-way routes keep span[5] == 0 (no passing). Offset each
             # direction half a lane away from the shared middle turn lane.
-            split=directions>>10
+            split=(directions>>10)&15
+            route.link_speed=(directions>>14)/3.6
             if count==2 and split and not route.local:
                 opposing=total-split if i else split
                 route.center_buffer=(opposing-total/2)*3.6
@@ -734,7 +736,7 @@ def prepare_window(path,extent):
             # Schedule virtual arrivals once on the scenery worker. Short
             # streets and roundabouts only receive cars from connecting ways.
             fast=direction<2 or getattr(route,'motorway',False)
-            pace=7. if route.local else 12.
+            pace=route.link_speed or (7. if route.local else 12.)
             paces=(24.,29.) if fast else (pace,pace) if route.multilane else (pace,)
             if route[1][-1]<50. or hasattr(route,'circle_exit'):runs=()
             schedule=[]
@@ -1524,6 +1526,7 @@ class Traffic:
         self.pose_context=context
         car_ids={}
         for direction,lane,n in self.cars:car_ids.setdefault((direction,lane),[]).append(n)
+        trip_pace=getattr(getattr(driver,'trip',None),'traffic_pace',None)
         for direction,route,station_ranges,fast,schedule in self.sections:
             spans,ends,cells=route
             for lane,pace,gap,phase in schedule:
@@ -1594,7 +1597,13 @@ class Traffic:
                     identity=n+direction
                     kind=vehicle_type(identity)
                     length=BODY_SIZE[kind][0]
-                    cruise=(25. if fast else pace)*cruise_factor(n+direction)
+                    speed_target=25. if fast else pace
+                    if trip_pace and not fast and not route.local and not route.link_speed and lane_count:
+                        matched=trip_pace(spans[span_index],ends[span_index])
+                        if matched:
+                            speed_target=matched
+                            if key not in self.cars:speed=matched
+                    cruise=speed_target*cruise_factor(n+direction)
                     if control.arrived and direction==control.route and at<=control.at+18.:
                         cruise=min(cruise,math.sqrt(8.**2+5.*max(0.,control.at-at-30.)))
                     front,front_speed,_,_=occupied.gaps(key,current_lane,at,length)

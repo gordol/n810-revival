@@ -25,14 +25,30 @@ from pnw.home_interior import Entry
 
 ASSETS=Path(__file__).resolve().parents[1]/'assets/seattle'
 
-def next_street(x,z,vx,vz):
+def next_street(x,z,vx,vz,pilot=None):
     """Aim just inside the first cell entered, including a short diagonal clip."""
+    horizon=20.
+    if pilot is not None:
+        reach=min(1024.,horizon*math.hypot(vx,vz))
+        if reach<=0 or reach<min(x%512,512-x%512,z%512,512-z%512):return x,z
+        # The next block may be around a corner, even when the current
+        # heading points straight into a different district.
+        for u,v,dx,dz,span,distance in pilot.lane_ahead(x,z,reach):
+            run=min(span,reach-distance)
+            if run<=0:break
+            a,b=street_boundary(u,v,dx,dz,run)
+            if (a//512,b//512)!=(x//512,z//512):return a,b
+        return x,z
+    return street_boundary(x,z,vx,vz,horizon)
+
+
+def street_boundary(x,z,vx,vz,horizon):
     first=math.inf
     for position,velocity in ((x,vx),(z,vz)):
         if abs(velocity)<.01:continue
         boundary=(math.floor(position/512)+(velocity>0))*512
         first=min(first,(boundary-position)/velocity)
-    if first>20:return x,z
+    if first>horizon:return x,z
     t=first+.001
     return x+vx*t,z+vz*t
 
@@ -1185,7 +1201,7 @@ class Neighborhood:
         if headroom>=ramp:return rate
         return 1.+(rate-1.)*max(0.,headroom/ramp)
 
-    def drive(self,x,z,heading,speed,ground,field,bridges,airborne=False,*,stream_canopy=False):
+    def drive(self,x,z,heading,speed,ground,field,bridges,airborne=False,*,stream_canopy=False,pilot=None):
         from concurrent.futures import ThreadPoolExecutor
         if self.pending_walk:self.cancel_pending()
         # Publish a complete visual and collision snapshot together. Keep the
@@ -1206,7 +1222,7 @@ class Neighborhood:
         def mesh_key(cell):
             return cell,detail(*cell[:2])[1] if detail else ()
         here=tile_at((x,z))
-        if not airborne:upcoming=next_street(x,z,sn*speed,cs*speed)
+        if not airborne:upcoming=next_street(x,z,sn*speed,cs*speed,pilot)
         result=None,None
         first,self.first_drive=self.first_drive,None
         if first and not first[2].get('walking_detail') and first[2]['loaded_key']==mesh_key(here):
@@ -1265,7 +1281,9 @@ class Neighborhood:
                     self.__dict__.update(state)
                     self.loaded_key=self.pending_key
                     result=mesh,walls
-                elif self.cell==here and self.loaded_key==mesh_key(here) and self.pending_cell==tile_at(upcoming):
+                elif self.cell==here and self.loaded_key==mesh_key(here) and tile_at(upcoming) in (here,self.pending_cell):
+                    # Braking at a light shortens the prediction to zero.
+                    # Retain the one ready snapshot until we turn or use it.
                     return result
             self.pending=None
             self.building_tiles=[]
@@ -1583,6 +1601,10 @@ class Neighborhood:
         half_paint=.23 if airborne else .075
         # Give every nearby street priority over buildings and distant pavement.
         revision=path.stat().st_mtime_ns
+        # Stripes crossing a 1 m survey split into many more triangles. Never
+        # let that exhaust the tile allowance for the intersection in view.
+        survey=None if airborne else next(((u,v,h) for rank,u,v,h,grid in patches
+                                           if rank==-110 and getattr(grid,'offsets',None)),None)
         drawn_junctions=set()
         for tx,tz in nearby+[ij for ij in cells if ij not in nearby]:
             if obsolete and obsolete.is_set():return None
@@ -1614,7 +1636,12 @@ class Neighborhood:
                 enx,enz=-enx,-enz
                 if trim_a:junctions[a]=True
                 if trim_b:junctions[b]=True
-                if index<len(styles) and (local or w>=4.5) and (len(mesh)-start_road)//7<9800:
+                paint=(len(mesh)-start_road)//7<9800
+                if not paint and local and survey:
+                    u,v,h=survey
+                    paint=(min(ax,bx)-w<=u+h and max(ax,bx)+w>=u-h and
+                           min(az,bz)-w<=v+h and max(az,bz)+w>=v-h)
+                if index<len(styles) and (local or w>=4.5) and paint:
                     code=styles[index]
                     direction=edge_directions.get(index) if code&16 else None
                     run=length-trim_a-trim_b

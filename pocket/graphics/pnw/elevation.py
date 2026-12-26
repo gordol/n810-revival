@@ -127,7 +127,14 @@ class Elevation:
             if patch is None:tiles.pop(slot)
             else:tiles[slot]=patch
             versions.pop(slot,None)
-        return self if tiles is None else Elevation(self.base,tiles,versions)
+        if tiles is None:return self
+        updated=Elevation(self.base,tiles,versions)
+        # A new texture may cover exactly the same terrain triangles. Keep
+        # sampled heights and their identity until a grid or mask changes.
+        if len(updated.regions)==len(self.regions) and all(
+                a[:4]==b[:4] and a[4] is b[4] for a,b in zip(self.regions,updated.regions)):
+            updated.height=self.height
+        return updated
 
     def __call__(self,x,z):
         return self.height(x,z)

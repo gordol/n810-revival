@@ -133,6 +133,9 @@ class FrameSample:
         self.size = None
         self.scene_key = None
         self.handoffs = array("d")
+        self.last_surface = None
+        self.height_changes = 0
+        self.worst_height_change = None
         self.outside_detail = 0
         self.max_overrun = 0.
         self.overrun_leg = None
@@ -193,11 +196,26 @@ class FrameSample:
                 if times is not None:
                     self.worst_draw['stages_ms'] = stage_snapshot(times)
         if not road or road.crossing or not neighborhood or neighborhood.bore_active or not neighborhood.cell:
-            self.scene_key = None
+            self.scene_key = self.last_surface = None
             return
-        key = neighborhood.cell, id(view.elevation)
+        surface = view.elevation
+        key = neighborhood.cell, id(surface)
         if self.scene_key is not None and key != self.scene_key and self.present:
             self.handoffs.append(self.present[-1])
+            previous = self.last_surface
+            if getattr(surface, 'height', surface) is not getattr(previous, 'height', previous):
+                self.height_changes += 1
+                # Sample identical world positions on both snapshots. This
+                # measures ground under the sightline, including below bridges.
+                if callable(surface) and callable(previous):
+                    sn, cs = math.sin(road.heading), math.cos(road.heading)
+                    for ahead in (0, 10, 25, 40):
+                        x, z = road.x + ahead*sn, road.z + ahead*cs
+                        delta = round(abs(surface(x,z) - previous(x,z)), 3)
+                        if self.worst_height_change is None or delta > self.worst_height_change['delta_m']:
+                            self.worst_height_change = dict(frame=len(self.frame), delta_m=delta, ahead_m=ahead,
+                                                            leg=getattr(road.autopilot, 'leg', None))
+        self.last_surface = surface
         self.scene_key = key
         i, j = neighborhood.cell[:2]
         # The detailed street mesh covers the center cell and its eight neighbors.
@@ -308,7 +326,8 @@ class FrameSample:
                     outside_scene_ms=summary(outside), longest_frame_outside_scene_ms=round(outside[peak], 2),
                     longest_frame_poll_ms=round(self.update[peak], 2),
                     longest_frame_present_ms=round(self.present[peak], 2),
-                    scenery_handoffs=len(self.handoffs),
+                    scenery_handoffs=len(self.handoffs), height_handoffs=self.height_changes,
+                    worst_ground_change=self.worst_height_change,
                     handoff_present_ms=summary(self.handoffs) if self.handoffs else None,
                     outside_detail_frames=self.outside_detail, max_overrun_m=round(self.max_overrun, 1),
                     max_overrun_leg=self.overrun_leg,

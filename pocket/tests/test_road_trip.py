@@ -221,6 +221,59 @@ class TripTests(unittest.TestCase):
         self.assertEqual(report['max_overrun_m'],18.)
         self.assertEqual(report['max_overrun_leg'],6)
 
+    def test_handoff_measures_ground_at_the_same_positions_ahead(self):
+        from integration.road_trip import FrameSample
+        frames=FrameSample()
+        road=SimpleNamespace(x=0.,z=0.,heading=0.,crossing=None,autopilot=None)
+        hood=SimpleNamespace(cell=(0,0,False),bore_active=None)
+        view=SimpleNamespace(road=road,neighborhood=hood,elevation=lambda x,z:z)
+        frames.scenery(view)
+        road.z=100.
+        view.elevation=lambda x,z:z+(.6 if z==125. else 0.)
+        frames.present.append(12.)
+        frames.scenery(view)
+        self.assertEqual(frames.height_changes,1)
+        self.assertEqual(frames.worst_height_change,dict(frame=0,delta_m=.6,ahead_m=25,leg=None))
+
+    def test_edge_speeds_ignore_junction_waits_but_preserve_ferry_time(self):
+        from plan_road_trip import route_data
+        decoder=SimpleNamespace(decode_polyline=lambda shape:shape)
+        a,b,c,d,e=[(-122.,47.+i*.001) for i in range(5)]
+        def step(shape,seconds,mode='driving',kind='turn'):
+            return dict(geometry=shape,duration=seconds,mode=mode,maneuver=dict(type=kind))
+        leg=dict(steps=[step([a,b,c],45),step([c,d],21),step([d,e],180,'ferry'),
+                        step([e,e],0,kind='arrive')],annotation=dict(speed=[11.,12.,27.,8.]))
+        with patch.dict(sys.modules,{'valhalla._valhalla':decoder}):
+            data=route_data(dict(legs=[leg]))
+            leg['annotation']['speed'].pop()
+            fallback=route_data(dict(legs=[leg]))
+        trip=PlannedTrip('Dock',data['points'],1,data['crossings'])
+        for actual,expected in zip(trip.limits,(11.,12.,27.)):
+            self.assertAlmostEqual(actual,1.08*expected)
+        self.assertAlmostEqual(trip.crossings[3][1],180.)
+        self.assertAlmostEqual(fallback['points'][-1][0],246.)
+
+    def test_link_speeds_and_directed_fallback_for_legacy_traffic(self):
+        import zlib
+        from bake_traffic import connector_speed
+        from pnw.traffic import mapped_paths
+        tags=dict(highway='motorway_link',maxspeed='60 mph')
+        limit=connector_speed(tags)
+        self.assertEqual(limit,97)
+        self.assertEqual(connector_speed(dict(tags,maxspeed='variable')),0)
+        self.assertEqual(connector_speed(dict(tags,highway='residential')),0)
+        blob=zlib.compress(b'[[0,0],[100,0]]')
+        with patch('pnw.traffic.mapped_decks',return_value={}):
+            new,=mapped_paths(81,(limit<<14)+(4<<2)+1,blob)
+            old,=mapped_paths(81,(4<<2)+1,blob)
+        self.assertEqual(new.link_speed,97/3.6)
+        self.assertEqual(new[0],old[0])
+        self.assertFalse(old.link_speed)
+        trip=PlannedTrip('Test',[(0,-.03,0),(4,99.97,0),(14,199.97,0)],1)
+        self.assertAlmostEqual(trip.traffic_pace(old[0][0],100),25.)
+        for span in ((100,0,-1,0,0),(0,0,0,1,0),(0,3,1,0,0),(100,0,1,0,0)):
+            self.assertIsNone(trip.traffic_pace(span,100))
+
     def test_only_marked_ferry_legs_carry_the_car_and_resume_on_land(self):
         from plan_road_trip import route_data
         turns=[dict(begin_shape_index=i,end_shape_index=i+1,time=t,ferry=i==1)
