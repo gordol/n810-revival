@@ -78,6 +78,8 @@ The sports coupe is an exterior-only, simplified adaptation of Eric Chadwick’s
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The original model was
 created by Unity Fan. The adaptation omits the original logo textures, clusters
 vertices, and replaces glTF materials with runtime paint, glass and lamp colors.
+The bake straightens the posed front wheels and centers each assembly on the
+shared rolling axis used by the renderer.
 Run pocket/tools/bake_coupe.py with the upstream CarConcept.glb and an output
 path. Source SHA-256 is c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b.
 

@@ -33,6 +33,13 @@ def bake(source):
         local[:3,:3]*=node.get('scale',[1,1,1])
         if 'translation' in node:local[:3,3]=node['translation']
         transform=parent@local
+        # The source poses both front wheels for display. Align their local
+        # X axes with the car's axle before baking the entire assembly,
+        # including the fixed brake pads. Keep the hub and spoke phase.
+        if node.get('name') in ('WheelFrontL','WheelFrontR'):
+            x,z=transform[[0,2],0]
+            c,s=np.array([x,z])/np.hypot(x,z)
+            transform[:3,:3]=np.array([[c,0,s],[0,1,0],[-s,0,c]])@transform[:3,:3]
         for child in node.get('children',[]):visit(child,transform)
         if 'mesh' not in node or node.get('name','').startswith(('Interior','Engine')):return
         for prim in gltf['meshes'][node['mesh']]['primitives']:
@@ -54,6 +61,16 @@ def bake(source):
     low=vertices[:,:3].min(axis=0);high=vertices[:,:3].max(axis=0)
     vertices[:,:3]-=[(low[0]+high[0])/2,low[1],(low[2]+high[2])/2]
     vertices[:,:3]*=4.5/(high[2]-low[2])
+    # The two source hubs also have slightly different longitudinal offsets.
+    # Center each brake, disc, tire and rim on the shared fleet_wheels pivot.
+    offsets=np.cumsum([0]+[len(g) for g in groups])
+    wheels=vertices[offsets[16]:offsets[22]]
+    sidewalls=vertices[offsets[18]:offsets[19]]
+    for side in (-1,1):
+        tire=sidewalls[(sidewalls[:,0]*side>0)&(sidewalls[:,2]>0),1:3]
+        center=(tire.min(axis=0)+tire.max(axis=0))*.5
+        front=(wheels[:,0]*side>0)&(wheels[:,2]>0)
+        wheels[front,1:3]+=[.3967,1.28884]-center
     header=struct.pack('<29I',*(len(g) for g in groups))
     return zlib.compress(header+vertices.astype('<f4').tobytes(),9)
 

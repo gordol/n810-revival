@@ -25,6 +25,29 @@ class WheelTravelTests(unittest.TestCase):
         self.assertEqual(frame(('driver',80.,60.,0.)),[0.])
         self.assertNotIn('parked',state)
 
+    def test_coupe_front_wheels_roll_true_on_the_shared_axle(self):
+        import math
+        import struct
+        from pnw.fleet_meshes import load_vehicle_mesh
+
+        groups,payload=load_vehicle_mesh('coupe')
+        # Tire tread, in the same local coordinates as fleet_wheels[0].
+        tread=payload[24*sum(groups[:19]):24*sum(groups[:20])]
+        vertices=list(struct.iter_unpack('<6f',tread))
+        for side in (-1,1):
+            with self.subTest(side=side):
+                front=[(x,y-.3967,z-1.28884) for x,y,z,*_ in vertices if x*side>0 and z>0]
+                self.assertTrue(front)
+                # A posed tire sweeps across the fender even while parked.
+                xs=[x for x,_,_ in front]
+                self.assertAlmostEqual(max(xs)-min(xs),.275,delta=.002)
+                for degrees in range(0,360,5):
+                    angle=math.radians(degrees)
+                    c,s=math.cos(angle),math.sin(angle)
+                    heights=[c*y-s*z for _,y,z in front]
+                    self.assertAlmostEqual(max(heights),.3967,delta=.002)
+                    self.assertAlmostEqual(max(heights)+min(heights),0.,delta=.0005)
+
     def test_corner_crossing_heading_wrap_uses_signed_forward_distance(self):
         owner={(17,7.,13.):'pickup'}
         state={'pickup':(7.,10.,355.,2.)}
