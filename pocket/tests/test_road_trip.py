@@ -60,6 +60,7 @@ class TripTests(unittest.TestCase):
         def probe(handle, data, size):
             self.assertEqual(size,len(data))
             data[:10]=[704,400,1,2,0,2,91,24,5_000_000,12_000_000]
+            data[16]=2
             return b"Example GPU"
         probe.argtypes=None
         ctx=SimpleNamespace(handle=None,lib=SimpleNamespace(pocket_scene_rainier_gpu=probe))
@@ -69,6 +70,7 @@ class TripTests(unittest.TestCase):
         self.assertEqual(gpu['render_sizes'],{'704x400':1})
         self.assertEqual(gpu['elapsed_ms']['p95'],12.)
         self.assertEqual(gpu['samples'],2)
+        self.assertEqual(gpu['direct_frames'],2)
         self.assertFalse(budget_failures(report,None,None,12.))
         self.assertIn('gpu_p95',budget_failures(report,None,None,10.))
         for key,value in [('software',True),('skipped',1),('elapsed_ms',None)]:

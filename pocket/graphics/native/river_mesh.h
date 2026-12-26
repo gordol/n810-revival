@@ -82,3 +82,34 @@ static inline int river_grid_columns(const float planes[6][3],const float offset
  *right=r;
  return 1;
 }
+
+/* A native grid has at most 249 samples per axis. Store only the visible
+ * intervals between finer surveys. Each interval references the original
+ * shared strip, including both end vertices, so no new GPU buffer is needed. */
+struct river_span {uint8_t row,left,right;};
+static inline struct river_span *river_grid_spans(const uint8_t *hidden,unsigned columns,unsigned rows,
+                                                 unsigned *count,unsigned *covered){
+ unsigned cells=0,runs=0;
+ *count=*covered=0;
+ for(unsigned z=0;z<rows-1;z++){
+  const uint8_t *row=hidden+z*(columns-1);
+  for(unsigned x=0;x<columns-1;x++){
+   if(row[x])cells++;
+   else if(!x || row[x-1])runs++;
+  }
+ }
+ if(!cells || !runs){*covered=cells;return NULL;}
+ struct river_span *spans=malloc(runs*sizeof(*spans));
+ if(!spans)return NULL; /* The coverage shader can still reject overlaps. */
+ for(unsigned z=0;z<rows-1;z++){
+  const uint8_t *row=hidden+z*(columns-1);
+  for(unsigned x=0;x<columns-1;){
+   if(row[x]){x++;continue;}
+   unsigned left=x;
+   do{x++;}while(x<columns-1 && !row[x]);
+   spans[(*count)++]=(struct river_span){z,left,x};
+  }
+ }
+ *covered=cells;
+ return spans;
+}

@@ -20,7 +20,6 @@ struct scene_text_run {Scene_Texture *texture;unsigned count;uint32_t text[128];
 #ifndef POCKET_SCENE_GL
 #include "street_sound.h"
 #endif
-enum { SURVEY_BAND=8 };
 struct gpu_scene {
  uint32_t *font_pixels;struct scene_text_run runs[32];unsigned next_run;uint64_t run_hits,run_builds,run_bytes;
  struct window *window;Scene_Renderer *device;Scene_Texture *base,*canvas,*font;uint32_t *codes;Scene_Rect *glyph_rects;
@@ -58,9 +57,9 @@ struct gpu_scene {
  struct photo_upload {GLuint texture;unsigned size,level,row,slot;} photo_staging[4];
  GLuint flight_photo[111],flight_mesh[111];GLsizei flight_count[111];unsigned char flight_columns[111],flight_rows[111];GLfloat flight_areas[111][3];
  struct flight_grid_cut {
-  unsigned offsets[(FLIGHT_GRID_MAX-2)/SURVEY_BAND+2];
+  struct river_span *spans;
   float x[FLIGHT_GRID_MAX],z[FLIGHT_GRID_MAX];
-  GLuint indices; unsigned count,covered;
+  unsigned count,covered;
   struct river_bounds *blocks;
   int dirty,overlaps;
  } flight_cuts[111];
@@ -93,7 +92,7 @@ struct gpu_scene {
  int mirror_w[3],mirror_h[3],mirror_frames,mirror_next,mirror_split,mirror_alerts;
  Uint32 mirror_time;
  GLuint cockpit_panel;float cockpit_speed,cockpit_altitude,cockpit_look_yaw,cockpit_look_pitch;
- GLuint scene_history,scene_z;
+ GLuint scene_history,scene_z,scene_fbo[2];
  int history_w,history_h,history_valid,history_phase;
  float last_view[16],last_eye[3],last_jitter[2],exposure;
  Uint32 last_exposure;
@@ -636,6 +635,10 @@ void pocket_scene_texture_free(void *ptr){struct scene_texture *image=ptr;if(ima
 #ifndef POCKET_SCENE_GL
 int pocket_scene_river_sound(void *,int,int,float,int,float);
 static void market_person_release(struct posed_person *model);
+static void river_drop_targets(struct gpu_scene *s){
+ glDeleteFramebuffers(2,s->scene_fbo);
+ s->scene_fbo[0]=s->scene_fbo[1]=0;
+}
 void pocket_scene_rainier_release(void *ptr){
  struct gpu_scene *s=ptr;
  if(!s)return;
@@ -659,7 +662,7 @@ void pocket_scene_rainier_release(void *ptr){
  memset(s->photo_staging,0,sizeof s->photo_staging);
  glDeleteTextures(111,s->flight_photo);memset(s->flight_photo,0,sizeof s->flight_photo);
  for(unsigned i=0;i<111;i++){
-  glDeleteBuffers(1,&s->flight_cuts[i].indices);free(s->flight_cuts[i].blocks);
+  free(s->flight_cuts[i].spans);free(s->flight_cuts[i].blocks);
  }
  memset(s->flight_cuts,0,sizeof s->flight_cuts);s->skipped_photo_triangles=0;s->offscreen_vehicles=0;
  glDeleteBuffers(1,&s->roadbed_buffer);s->roadbed_buffer=0;s->roadbed_count=0;s->roadbed_area[2]=0;
@@ -696,6 +699,7 @@ void pocket_scene_rainier_release(void *ptr){
  }
  memset(s->city_tiles,0,sizeof s->city_tiles);
  free(s->grove_blocks);s->grove_blocks=NULL;
+ river_drop_targets(s);
  glDeleteTextures(1,&s->scene_history);glDeleteTextures(1,&s->scene_z);
  s->scene_history=s->scene_z=0;s->history_valid=s->history_w=s->history_h=0;
  s->last_exposure=0;

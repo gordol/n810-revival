@@ -684,8 +684,13 @@ draw arms the probe. Results arrive asynchronously, so a slow GPU sample
 cannot be assigned to the frame that read it. Pending results at shutdown
 are omitted. A full query queue increments `skipped` instead of waiting.
 Unsupported drivers report `timer_supported=false` and `elapsed_ms=null`.
-The grid counters cover large, regular survey strips in main and mirror
-views, excluding grids cut around higher-resolution terrain.
+On High, `direct_frames` counts measured draws that rendered straight
+into the color and depth textures used by post-processing. The original
+copy path remains available if the driver cannot render into those
+textures. The grid counters cover camera-clipped survey strips in main
+and mirror views, including strips split around higher-resolution terrain.
+Each disjoint strip counts as one row. Small uncut grids use a single
+draw and are excluded.
 
 An optional `--verify-gpu-p95-ms 25` checks an example 25 ms scene budget.
 It fails on detected software rendering, missing timing data, skipped

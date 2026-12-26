@@ -7,7 +7,7 @@ struct river_timer {
  const GLubyte *renderer;
  unsigned width,height,first,pending,skipped,ready;
  GLuint query[RIVER_QUERIES];
- Uint64 grid_rows,grid_triangles;
+ Uint64 grid_rows,grid_triangles,direct_frames;
  Uint64 ns[RIVER_QUERIES];
  void (APIENTRY *result)(GLuint,GLenum,Uint64 *);
 };

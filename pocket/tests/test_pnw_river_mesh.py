@@ -65,6 +65,33 @@ int main(void){
 #include <assert.h>
 #include "river_mesh.h"
 
+/* Check exact coverage when a finer survey splits rows into disjoint
+ * strips, including rows with more total runs than one draw batch. */
+static void cut_grid(void){
+ enum { width=249,height=249,cells=(width-1)*(height-1) };
+ uint8_t hidden[cells],seen[cells];
+ for(int mode=0;mode<5;mode++){
+  unsigned expected=0,count=0,covered=0;
+  for(int i=0;i<cells;i++){
+   hidden[i]=mode==0?0:mode==1?1:mode==2?i%2:mode==3?i<cells-1:rand()%2;
+   expected+=hidden[i];
+  }
+  struct river_span *spans=river_grid_spans(hidden,width,height,&count,&covered);
+  assert(covered==expected);
+  if(mode<2){assert(!count && !spans);continue;}
+  assert(spans && count);
+  memset(seen,0,sizeof(seen));
+  for(unsigned i=0;i<count;i++){
+   struct river_span r=spans[i];
+   assert(r.row<height-1 && r.left<r.right && r.right<width);
+   if(i)assert(r.row>spans[i-1].row || (r.row==spans[i-1].row && r.left>spans[i-1].right));
+   for(unsigned x=r.left;x<r.right;x++)seen[r.row*(width-1)+x]++;
+  }
+  for(int i=0;i<cells;i++)assert(seen[i]==!hidden[i]);
+  free(spans);
+ }
+}
+
 /* Include irregular spacing, a tall ridge, exact boundary ties and
  * opposing planes that entirely exclude the survey band. */
 static void columns(void){
@@ -98,7 +125,7 @@ static void columns(void){
 }
 
 int main(void){
- columns();
+ columns();cut_grid();
  enum { opaque=195,total=opaque+6 };
  float mesh[total][7]={0};
  for(unsigned i=0;i<total;i++){

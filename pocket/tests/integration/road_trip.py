@@ -121,7 +121,7 @@ class FrameSample:
         self.overrun_leg = None
         self.gpu = {}
         self.gpu_ms = array("d")
-        self.gpu_data = (ctypes.c_uint64 * 16)()  # eight counters, up to eight completed draws
+        self.gpu_data = (ctypes.c_uint64 * 17)()  # eight counters, eight draw slots, direct frame count
         self.render_sizes = {}
 
     def sample_gpu(self, view):
@@ -142,7 +142,8 @@ class FrameSample:
             software = any(key in renderer.lower() for key in
                            ("llvmpipe", "softpipe", "swrast", "swiftshader", "software", "gdi generic"))
             self.gpu = dict(renderer=renderer, software=software, timer_supported=bool(supported))
-        self.gpu.update(pending=pending, skipped=skipped, grid_rows=data[6], grid_triangles=data[7])
+        self.gpu.update(pending=pending, skipped=skipped, grid_rows=data[6], grid_triangles=data[7],
+                        direct_frames=data[16])
         size = f"{width}x{height}"
         self.render_sizes[size] = self.render_sizes.get(size, 0) + 1
         self.gpu_ms.extend(ns / 1e6 for ns in data[8:8+ready])

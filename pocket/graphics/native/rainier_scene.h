@@ -66,7 +66,7 @@ void pocket_scene_marine_fog(void *ptr,float amount){
  * incoming surface immediately at street level, even if a dissolve began
  * several blocks away. Keep glass, opaque walls and lights complementary. */
 #define CITY_FADE_MAIN \
-  "void main(){if(cityFade!=0.){float rank=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));" \
+  "uniform vec2 cityOrigin;void main(){if(cityFade!=0.){float rank=fract(52.982*fract(dot(floor(gl_FragCoord.xy)+cityOrigin,vec2(.06711056,.00583715))));" \
   "float farWeight=smoothstep(160.*160.,400.*400.,dot(relativePos,relativePos));" \
   "float coverage=mix(1.,abs(cityFade),farWeight);" \
   "if(cityFade>0.?rank>=coverage:rank<coverage)discard;}"
@@ -1168,6 +1168,7 @@ static int river_color_target(struct gpu_scene *s,int w,int h){
 static int history_targets(struct gpu_scene *s,int w,int h){
  if(s->history_w==w && s->history_h==h)return 1;
  s->history_valid=0;
+ river_drop_targets(s);
  s->history_w=s->history_h=0;
  glActiveTexture(GL_TEXTURE0);
  for(int i=0;i<2;i++){
@@ -1185,17 +1186,34 @@ static int history_targets(struct gpu_scene *s,int w,int h){
   glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_HEIGHT,&th);
   if(tw!=w || th!=h)return 0;
  }
+ /* Pair the two existing history colors with the same depth texture.
+  * Configure and validate once per resize. Retain the canvas copy path
+  * if a driver can sample these formats but cannot render into them. */
+ GLint canvas;
+ glGetIntegerv(GL_FRAMEBUFFER_BINDING,&canvas);
+ glGenFramebuffers(2,s->scene_fbo);
+ for(int i=0;i<2;i++){
+  if(!s->scene_fbo[i]){river_drop_targets(s);break;}
+  glBindFramebuffer(GL_FRAMEBUFFER,s->scene_fbo[i]);
+  glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,i?s->scene_history:s->rainier_color,0);
+  glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,s->scene_z,0);
+  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){
+   river_drop_targets(s);
+   break;
+  }
+ }
+ glBindFramebuffer(GL_FRAMEBUFFER,canvas);
  s->history_w=w;s->history_h=h;
  return 1;
 }
 static void river_finish(struct gpu_scene *s,int x,int y,int w,int h,int rw,int rh,int effects,
-                         int advanced,float rain,const float *view,const float *eye,const float *jitter,const float *sun,float direct){
+                         int advanced,int direct_target,float rain,const float *view,const float *eye,const float *jitter,const float *sun,float direct){
  if(!river_color_target(s,rw,rh))return;
  if(effects && !s->rainier_bloom && !s->bloom_shader_failed){
   s->rainier_bloom=river_bloom_program();
   s->bloom_shader_failed=!s->rainier_bloom;
  }
- glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x,y,rw,rh);
+ if(!direct_target)glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x,y,rw,rh);
  glViewport(x,y,w,h);
  glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);
  if(effects && s->rainier_bloom){
@@ -1211,7 +1229,7 @@ static void river_finish(struct gpu_scene *s,int x,int y,int w,int h,int rw,int 
   if(advanced){
    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,s->scene_history);
    glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,s->scene_z);
-   glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x,y,rw,rh);
+   if(!direct_target)glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x,y,rw,rh);
    glActiveTexture(GL_TEXTURE0);
    float dx=eye[0]-s->last_eye[0],dy=eye[1]-s->last_eye[1],dz=eye[2]-s->last_eye[2];
    float dot=view[2]*s->last_view[2]+view[6]*s->last_view[6]+view[10]*s->last_view[10];
@@ -1227,6 +1245,7 @@ static void river_finish(struct gpu_scene *s,int x,int y,int w,int h,int rw,int 
   glUseProgram(0);
   if(advanced){
    GLuint temp=s->scene_history;s->scene_history=s->rainier_color;s->rainier_color=temp;
+   temp=s->scene_fbo[0];s->scene_fbo[0]=s->scene_fbo[1];s->scene_fbo[1]=temp;
    memcpy(s->last_eye,eye,sizeof(s->last_eye));memcpy(s->last_view,view,sizeof(s->last_view));
    memcpy(s->last_jitter,jitter,sizeof(s->last_jitter));s->history_valid=1;
   }
@@ -1881,26 +1900,6 @@ int pocket_scene_city_tiles(void *ptr,unsigned n,const unsigned *slots,const flo
 /* CPU elevation visits fine, medium, local, landmark, then horizon tiles. */
 static int flight_priority(int slot){return slot>=109?-slot:slot;}
 
-/* A cut grid no longer has a fixed row stride. Keep offsets at band
- * boundaries when cutting, so both views can still reject the rows behind
- * the camera. Include the degenerate connectors at the start of each band.
- * Each connector pair preserves the winding of the first visible cell. */
-static void draw_cut_rows(const struct river_frustum *view,const struct river_bounds *bounds,
-                          const struct flight_grid_cut *grid,unsigned rows){
- struct river_bounds band=*bounds;
- unsigned first=grid->count,end=0;
- for(unsigned row=0;row<rows-1;row+=SURVEY_BAND){
-  unsigned next=row+SURVEY_BAND<rows-1?row+SURVEY_BAND:rows-1;
-  band.center[2]=(grid->z[row]+grid->z[next])*.5f;
-  band.extent[2]=fabsf(grid->z[next]-grid->z[row])*.5f+.02f;
-  if(river_outside_view(view,&band,0))continue;
-  if(first==grid->count)first=grid->offsets[row/SURVEY_BAND];
-  end=grid->offsets[row/SURVEY_BAND+1];
- }
- if(end>first)glDrawElements(GL_TRIANGLE_STRIP,end-first,GL_UNSIGNED_SHORT,
-                             (const void *)((size_t)first*sizeof(GLushort)));
-}
-
 /* Both views see only part of the survey. Clip the original
  * strips in both dimensions, retaining the complete height range of
  * the tile so ridges cannot disappear behind a low corner. */
@@ -1911,21 +1910,46 @@ static void draw_survey_grid(const struct river_frustum *view,const struct river
  /* Plane clipping needs no column sweeps. Narrower bands save work
   * along oblique edges without adding draw calls. */
  enum { STRIP_ROWS=2 };
- unsigned n=0;
+ unsigned n=0,span=0,previous_end=0;
  for(unsigned row=0;row<rows-1;row+=STRIP_ROWS){
   unsigned next=row+STRIP_ROWS<rows-1?row+STRIP_ROWS:rows-1;
   unsigned left,right;
   if(!river_grid_columns(view->normal,view->offset,grid->x,columns,bounds->center[1],bounds->extent[1],
                          grid->z[row],grid->z[next],&left,&right))continue;
-  if(view->probe)view->probe->grid_triangles+=2*(right-left)*(next-row);
-  /* Starting at an even index preserves the winding and diagonal. */
-  for(unsigned z=row;z<next;z++){
-   size_t start=z*(2*columns+2)+2*left;
-   offsets[n]=(const void *)(start*sizeof(GLushort));
-   counts[n++]=2*(right-left+1);
+  /* Cut rows may have several disjoint runs. Clip each independently
+   * and start on an even index to preserve the winding and diagonal. */
+  unsigned first=row,end=next;
+  if(grid->count){
+   while(span<grid->count && grid->spans[span].row<row)span++;
+   first=span;
+   while(span<grid->count && grid->spans[span].row<next)span++;
+   end=span;
+  }
+  for(unsigned i=first;i<end;i++){
+   unsigned z=i,l=left,r=right;
+   if(grid->count){
+    const struct river_span *part=grid->spans+i;
+    z=part->row;
+    if(l<part->left)l=part->left;
+    if(r>part->right)r=part->right;
+    if(l>=r)continue;
+   }
+   unsigned start=z*(2*columns+2)+2*l,length=2*(r-l+1);
+   /* Only bridge the two degenerate indices at a row boundary.
+    * A gap inside a row belongs to a different survey. */
+   if(n && !l && start==previous_end+2)counts[n-1]+=2+length;
+   else{
+    offsets[n]=(const void *)((size_t)start*sizeof(GLushort));
+    counts[n++]=length;
+   }
+   previous_end=start+length;
+   if(view->probe){view->probe->grid_triangles+=2*(r-l);view->probe->grid_rows++;}
+   if(n==FLIGHT_GRID_MAX){
+    glMultiDrawElements(GL_TRIANGLE_STRIP,counts,GL_UNSIGNED_SHORT,offsets,n);
+    n=0;
+   }
   }
  }
- if(view->probe)view->probe->grid_rows+=n;
  if(n)glMultiDrawElements(GL_TRIANGLE_STRIP,counts,GL_UNSIGNED_SHORT,offsets,n);
 }
 
@@ -1945,8 +1969,9 @@ static void flight_area_changed(struct gpu_scene *s,int slot){
 static void flight_cut_grid(struct gpu_scene *s,int slot){
  struct flight_grid_cut *cut=&s->flight_cuts[slot];
  int columns=s->flight_columns[slot],rows=s->flight_rows[slot];
+ free(cut->spans);cut->spans=NULL;
  cut->covered=cut->count=0;cut->dirty=cut->overlaps=0;
- unsigned char hidden[FLIGHT_GRID_MAX-1][FLIGHT_GRID_MAX-1]={{0}};
+ unsigned char hidden[(FLIGHT_GRID_MAX-1)*(FLIGHT_GRID_MAX-1)]={0};
  const float *tile=s->flight_areas[slot];
  unsigned nblocks=(s->flight_count[slot]+RIVER_BATCH-1)/RIVER_BATCH;
  if(cut->blocks)for(unsigned k=0;k<nblocks;k++)cut->blocks[k].covered=0;
@@ -1969,38 +1994,10 @@ static void flight_cut_grid(struct gpu_scene *s,int slot){
   while(right>left && cut->x[right]>a[0]+a[2])right--;
   if(right==left)continue;
   for(int z=0;z<rows-1;z++)
-   if(cut->z[z]>=a[1]-a[2] && cut->z[z+1]<=a[1]+a[2])memset(hidden[z]+left,1,right-left);
+   if(cut->z[z]>=a[1]-a[2] && cut->z[z+1]<=a[1]+a[2])memset(hidden+z*(columns-1)+left,1,right-left);
  }
- if(!columns)return;
- if(cut->overlaps)for(int z=0;z<rows-1;z++)for(int x=0;x<columns-1;x++)cut->covered+=hidden[z][x];
- if(!cut->covered || cut->covered==(unsigned)((rows-1)*(columns-1))){
-  glDeleteBuffers(1,&cut->indices);cut->indices=0;return;
- }
- /* A separated single-cell run uses four indices and two connectors. */
- GLushort *indices=malloc((rows-1)*(columns-1)*6*sizeof(*indices));
- if(!indices){cut->covered=0;return;}
- unsigned n=0;
- for(int z=0;z<rows-1;z++){
-  if(z%SURVEY_BAND==0)cut->offsets[z/SURVEY_BAND]=n;
-  for(int x=0;x<columns-1;){
-   if(hidden[z][x]){x++;continue;}
-   int first=z*columns+x;
-   if(n){indices[n]=indices[n-1];indices[n+1]=first;n+=2;}
-   indices[n++]=first;indices[n++]=first+columns;
-   do{
-    int top=z*columns+(++x);
-    indices[n++]=top;indices[n++]=top+columns;
-   }while(x<columns-1 && !hidden[z][x]);
-  }
- }
- cut->offsets[(rows-2)/SURVEY_BAND+1]=n;
- if(!cut->indices)glGenBuffers(1,&cut->indices);
- glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,cut->indices);
- glBufferData(GL_ELEMENT_ARRAY_BUFFER,n*sizeof(*indices),indices,GL_STATIC_DRAW);
- free(indices);
- GLint bytes=0;glGetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER,GL_BUFFER_SIZE,&bytes);
- if(bytes==(GLint)(n*sizeof(GLushort)))cut->count=n;
- else cut->covered=0;
+ if(columns && cut->overlaps)
+  cut->spans=river_grid_spans(hidden,columns,rows,&cut->count,&cut->covered);
 }
 
 uint64_t pocket_scene_skipped_photo_triangles(void *ptr){return ((struct gpu_scene *)ptr)->skipped_photo_triangles;}
@@ -2011,7 +2008,7 @@ int pocket_scene_drop_flight_photo(void *ptr,unsigned slot){
  glDeleteTextures(1,&s->flight_photo[slot]);glDeleteBuffers(1,&s->flight_mesh[slot]);
  s->flight_photo[slot]=s->flight_mesh[slot]=s->flight_count[slot]=0;
  flight_area_changed(s,slot);
- glDeleteBuffers(1,&s->flight_cuts[slot].indices);s->flight_cuts[slot].indices=0;
+ free(s->flight_cuts[slot].spans);s->flight_cuts[slot].spans=NULL;
  free(s->flight_cuts[slot].blocks);s->flight_cuts[slot].blocks=NULL;
  s->flight_areas[slot][2]=0;
  if(slot>=109){s->survey_window[slot-109][2]=0;s->survey_extent[slot-109]=0;}
@@ -2801,7 +2798,7 @@ static void headlight_scatter(const struct gpu_scene *s,int weather,float daylig
  * work, since SDL may already have switched contexts for presentation. */
 const char *pocket_scene_rainier_gpu(void *ptr,Uint64 *out,unsigned count){
  struct gpu_scene *s=ptr;
- if(!s || !out || count!=8+RIVER_QUERIES)return NULL;
+ if(!s || !out || count<8+RIVER_QUERIES)return NULL;
  struct river_timer *t=&s->timer;
  t->requested=1;
  if(!t->checked)return NULL;
@@ -2809,6 +2806,7 @@ const char *pocket_scene_rainier_gpu(void *ptr,Uint64 *out,unsigned count){
  out[3]=t->pending;out[4]=t->skipped;out[5]=t->ready;
  out[6]=t->grid_rows;out[7]=t->grid_triangles;
  memcpy(out+8,t->ns,t->ready*sizeof(*out));
+ if(count>8+RIVER_QUERIES)out[8+RIVER_QUERIES]=t->direct_frames;
  t->ready=0;
  return (const char *)t->renderer;
 }
@@ -2945,6 +2943,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   }
  }
  if(!advanced && (s->scene_history || s->scene_z)){
+  river_drop_targets(s);
   glDeleteTextures(1,&s->scene_history);glDeleteTextures(1,&s->scene_z);
   s->scene_history=s->scene_z=0;
   s->history_valid=s->history_w=s->history_h=0;
@@ -2989,7 +2988,15 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(!mirror){s->timer.width=rw;s->timer.height=rh;}
  /* Reserve a depth value for the sky even on a 16-bit depth buffer. */
  glDepthRange(0.,.99998);
- glViewport(x,y,rw,rh);glEnable(GL_SCISSOR_TEST);glScissor(x,y,w,h);
+ GLint canvas=0;
+ int direct_target=!mirror && advanced && rich_light && rw==w && rh==h && s->scene_fbo[0];
+ if(direct_target){
+  if(s->timer.requested)s->timer.direct_frames++;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING,&canvas);
+  glBindFramebuffer(GL_FRAMEBUFFER,s->scene_fbo[0]);
+ }
+ int vx=direct_target?0:x,vy=direct_target?0:y;
+ glViewport(vx,vy,rw,rh);glEnable(GL_SCISSOR_TEST);glScissor(vx,vy,w,h);
  const GLfloat sky[]={.54f,.69f,.79f,1.f};
  glClearColor(sky[0],sky[1],sky[2],1);glClearDepth(1.);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
  /* The opaque hood and dashboard cover the bottom of the forward view.
@@ -2997,7 +3004,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   * photographs and angled views still use their entire target. */
  int crop=front && fabsf(aircraft[5])<.001f && !mirror && rh>=200;
  int drawn_rows=crop?(int)ceilf(rh*car_visible_height(aircraft))+(rich_light?10:3):rh;
- if(crop)glScissor(x,y,rw,drawn_rows);
+ if(crop)glScissor(vx,vy,rw,drawn_rows);
  glDisable(GL_FOG);
  glUseProgram(s->rainier_program);
  if(!s->empty_map){
@@ -3276,6 +3283,8 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   river_draw_land(s->grove_blocks,0,grove_count,0,&frustum,0);
   glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  }
+ /* Streaming dithers use the same canvas pixels in both target paths. */
+ glUniform2f(glGetUniformLocation(s->rainier_program,"cityOrigin"),x-vx,y-vy);
  GLint city_fade=glGetUniformLocation(s->rainier_program,"cityFade");
  Uint32 city_now=s->city_clock;
  float last_fade=0.f;
@@ -3351,10 +3360,9 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
    glUniform1i(check_photo,cut->overlaps);
    if(columns){
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,cut->covered?cut->indices:s->grid_indices[columns]);
-    if(cut->covered && columns>=65)draw_cut_rows(&frustum,&s->flight_bounds[slot],cut,rows);
-    else if(columns>=65)draw_survey_grid(&frustum,&s->flight_bounds[slot],cut,columns,rows);
-    else glDrawElements(GL_TRIANGLE_STRIP,cut->covered?cut->count:(2*columns+2)*(rows-1),GL_UNSIGNED_SHORT,0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->grid_indices[columns]);
+    if(cut->count || columns>=65)draw_survey_grid(&frustum,&s->flight_bounds[slot],cut,columns,rows);
+    else glDrawElements(GL_TRIANGLE_STRIP,(2*columns+2)*(rows-1),GL_UNSIGNED_SHORT,0);
     unsigned surface=columns*rows;
     if((unsigned)s->flight_count[slot]>surface)glDrawArrays(GL_TRIANGLES,surface,s->flight_count[slot]-surface);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
@@ -3373,6 +3381,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   * consumes clip coordinates directly, independent of the camera matrix. */
  GLuint atmos=s->atmosphere;
  glUseProgram(atmos);
+ glUniform2f(glGetUniformLocation(atmos,"cityOrigin"),x-vx,y-vy);
  GLint sky_pass=glGetUniformLocation(atmos,"skyPass");
  glUniform1i(sky_pass,1);
  glUniform4f(glGetUniformLocation(atmos,"skyCamera"),yaw,pitch,(float)w/h,mirror?.32f:.5543f/fmaxf(1.f,focal));
@@ -3409,6 +3418,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    glUniform1i(glGetUniformLocation(p,"circuit"),8);
    glUniform1i(glGetUniformLocation(p,"faultCount"),s->fault_count);
    if(s->fault_count)glUniform2fv(glGetUniformLocation(p,"faults[0]"),s->fault_count,s->faults[0]);
+   glUniform2f(glGetUniformLocation(p,"cityOrigin"),x-vx,y-vy);
    fade_uniform=glGetUniformLocation(p,"cityFade");
   }
   last_fade=0.f;
@@ -3581,8 +3591,21 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  /* Reuse the scale pass for directional edge AA. Keep the emergency
   * resolution tier on a single bilinear sample. */
  if(!effects && rw!=w && resolution_step==2)effects=2;
+ if(direct_target){
+  glBindFramebuffer(GL_FRAMEBUFFER,canvas);
+  /* Cropped cabin pixels aren't covered by the finish quad. The passenger
+   * and held items use depth on the canvas after the scene is resolved. */
+  if(crop && drawn_rows<h){
+   glScissor(x,y+drawn_rows,w,h-drawn_rows);
+   glClear(GL_COLOR_BUFFER_BIT);
+  }
+  glScissor(x,y,w,h);
+  if(aircraft && (aircraft[0]==5.f || aircraft[0]==6.f || (front && aircraft[5]>.48f))){
+   glDepthMask(GL_TRUE);glClear(GL_DEPTH_BUFFER_BIT);
+  }
+ }
  if(crop)glScissor(x,y,w,(int)fminf(h,ceilf(h*car_visible_height(aircraft))+10));
- if(effects || rw!=w)river_finish(s,x,y,w,h,rw,rh,effects,advanced,
+ if(effects || rw!=w)river_finish(s,x,y,w,h,rw,rh,effects,advanced,direct_target,
     sheltered||tunnel?0.f:weather==5?1.f:weather==2?.56f:0.f,view,camera,jitter,sun,
     tunnel?0.f:daylight*inv*(1.f-clouds[weather]));
  if(crop)glScissor(x,y,w,h);
