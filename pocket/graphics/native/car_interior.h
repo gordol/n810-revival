@@ -206,9 +206,13 @@ static void car_wheel(float steer,float light,int sport,int tall,const float *pa
 
 static float car_hood_edge(int tall,int sport){return tall?-.64f:sport?-.525f:-.58f;}
 
-static float car_visible_height(const float *ride){
+static const float car_roof_edge=.951f,car_door_edge=.753f;
+
+static float car_hood_line(float edge,float x){return edge-.096f*x*x;}
+
+static float car_visible_height(const float *ride,float x){
  int kind=(int)ride[3],tall=kind==5||kind==11||kind==12||kind==62;
- return .5f*(1.f-car_hood_edge(tall,kind==10)+.096f);
+ return .5f*(1.f-car_hood_line(car_hood_edge(tall,kind==10),x));
 }
 
 static void car_hood(const float *color,int tall,int sport,float light){
@@ -217,7 +221,7 @@ static void car_hood(const float *color,int tall,int sport,float light){
  glBegin(GL_QUAD_STRIP);
  for(int i=-50;i<=50;i++){
   float x=i*.02f,ridge=expf(-85.f*(fabsf(x-.06f)-.62f)*(fabsf(x-.06f)-.62f));
-  float y=edge-.096f*x*x+ridge*.046f;
+  float y=car_hood_line(edge,x)+ridge*.046f;
   glColor3f(light*(.16f+color[0]*.8f+ridge*.13f),light*(.2f+color[1]*.8f+ridge*.15f),light*(.24f+color[2]*.8f+ridge*.16f));
   glVertex2f(x,y);glColor3f(.28f*color[0],.28f*color[1],.28f*color[2]);glVertex2f(x,y-.11f);
  }
@@ -430,7 +434,7 @@ static void car_interior(struct gpu_scene *s,const float *ride,int w,int h,int w
  }
  glPushMatrix();
  glTranslatef(0,0,-1);glScalef(wide,.5543f,1);
- glColor3f(.048f,.054f,.064f);glRectf(-1,.951f,1,4);glRectf(-1,-4,1,-.91f);
+ glColor3f(.048f,.054f,.064f);glRectf(-1,car_roof_edge,1,4);glRectf(-1,-4,1,-.91f);
  if(!rear){
   float rake=sport?.535f:tall?.66f:.59f;
   float sill=-.68f;
@@ -489,7 +493,7 @@ static void car_interior(struct gpu_scene *s,const float *ride,int w,int h,int w
  for(int side=-1;side<=1;side+=2){
   if(s->mirror_w[0])car_glass(s,side,aspect,tall,color,.36f+.58f*daylight);
   glBegin(GL_QUADS);
-  glColor3f(.18f,.19f,.205f);glVertex2f(.753f*side,-.272f);glVertex2f(side,-.374f);
+  glColor3f(.18f,.19f,.205f);glVertex2f(car_door_edge*side,-.272f);glVertex2f(side,-.374f);
   glColor3f(.048f,.054f,.064f);glVertex2f(side,-1);glVertex2f(.74f*side,-1);
   glEnd();
  }

@@ -143,8 +143,50 @@ static void columns(void){
  }
 }
 
+static void sample_coverage(void){
+ float eye[]={0,0,0},m[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+ struct river_raster r={m,eye,{400,300},{500,-500}};
+ float point[]={10,-10,-10000},extent[]={0,0,0};
+ assert(!river_between_samples(&r,point,extent,0)); /* tiny lamp on a sample */
+ r.origin[0]+=.25;
+ assert(river_between_samples(&r,point,extent,0));
+ r.origin[0]-=.25;r.origin[1]+=.25;
+ assert(river_between_samples(&r,point,extent,0));
+ assert(!river_between_samples(&r,point,extent,6)); /* shifted up by survey */
+ point[2]=-3200;
+ assert(!river_between_samples(&r,point,extent,0));
+
+ /* Invert the camera at known sample centers. Even with bank and pitch,
+  * a box containing that point at any corner must survive. */
+ eye[0]=25733;eye[1]=810;eye[2]=-40285;
+ for(int i=0;i<10000;i++){
+  float a=i*.023f,b=i*.011f,c=cosf(a),s=sinf(a),u=cosf(b),v=sinf(b);
+  m[0]=c;m[4]=-s*u;m[8]=s*v;
+  m[1]=s;m[5]=c*u;m[9]=-c*v;
+  m[2]=0;m[6]=v;m[10]=u;
+  r.origin[0]=864.5+(i%4)*.125;r.origin[1]=496.5-(i%4)*.125;
+  double depth=4000+i*5;
+  double x=((i*31)%1729+.5-r.origin[0])*depth/r.scale[0];
+  double y=((i*97)%993+.5-r.origin[1])*depth/r.scale[1];
+  for(int axis=0;axis<3;axis++){
+   extent[axis]=(i*(axis+1))%29;
+   point[axis]=eye[axis]+x*m[4*axis]+y*m[4*axis+1]-depth*m[4*axis+2]
+              +((i>>axis)&1?1:-1)*extent[axis];
+  }
+  assert(!river_between_samples(&r,point,extent,0));
+ }
+}
+static void panel_rows(void){
+ unsigned char panel[3*4*4];
+ memset(panel,255,sizeof(panel));
+ assert(river_opaque_rows(panel,3,4)==4);
+ panel[(3+2)*4+3]=254;
+ assert(river_opaque_rows(panel,3,4)==2);
+ panel[9*4+3]=0;
+ assert(!river_opaque_rows(panel,3,4));
+}
 int main(void){
- columns();cut_grid();
+ sample_coverage();panel_rows();columns();cut_grid();
  const float center[]={100,0,200},extent[]={3,4,5};
  const float edge[]={113,200,10},outside[]={114,200,10};
  assert(!river_masked_block(center,extent,NULL,NULL));

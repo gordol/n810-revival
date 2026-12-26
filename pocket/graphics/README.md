@@ -702,6 +702,15 @@ runs to investigate that pass. Inactive passes produce no samples.
 Samples come from different frames, so their percentiles do not add up.
 Leave this option off for a full-rate GPU budget check.
 
+On the single-sample High render target, the regional terrain pass tests
+distant detail against the pixel centers for the current camera and temporal
+jitter. Even a subpixel light stays in the draw if its bounds can reach a
+sample. This can increase the number of ranges in a multi-draw while
+reducing vertex work. In forward views the final filter skips pixels
+behind the car roof and hood or the opaque rows of a jet or floatplane
+instrument panel. This leaves the source texture and its filtering margins
+intact for reflections and temporal history.
+
 An optional `--verify-gpu-p95-ms 25` checks an example 25 ms scene budget.
 It fails on detected software rendering, missing timing data, skipped
 queries or a p95 above the limit. Check frame intervals separately for

@@ -67,6 +67,45 @@ static inline int river_masked_block(const float *center,const float *extent,
  return d2<158.f*158.f;
 }
 
+/* Contiguous opaque rows from the bottom of a top-down RGBA panel. */
+static inline unsigned river_opaque_rows(const unsigned char *pixels,unsigned width,unsigned height){
+ for(unsigned row=height;row;row--){
+  const unsigned char *p=pixels+(size_t)(row-1)*width*4;
+  for(unsigned x=0;x<width;x++)if(p[x*4+3]!=255)return height-row;
+ }
+ return height;
+}
+
+/* Test the actual single-sample raster grid, including this frame's
+ * temporal jitter. A distant light smaller than a pixel still draws if it
+ * can hit a sample. Rotate the entire box, then bound perspective division
+ * on each side of the optical axis. Keep a tenth of a pixel for subpixel
+ * snapping and numerical error, plus room for wind and survey offsets. */
+struct river_raster {
+ const float *rotation,*eye;
+ double origin[2],scale[2];
+};
+
+static inline int river_between_samples(const struct river_raster *r,const float *center,
+                                        const float *extent,float survey){
+ const float *m=r->rotation;
+ double x=(double)center[0]-r->eye[0],y=(double)center[1]-r->eye[1],z=(double)center[2]-r->eye[2];
+ double dx=extent[0]+.2,dy=extent[1]+survey+.2,dz=extent[2]+.2;
+ double depth=-(m[2]*x+m[6]*y+m[10]*z);
+ double radius=fabs(m[2])*dx+fabs(m[6])*dy+fabs(m[10])*dz;
+ double front=depth-radius,back=depth+radius;
+ if(front<3500.)return 0;
+ for(int i=0;i<2;i++){
+  double c=(m[i]*x+m[i+4]*y+m[i+8]*z)*r->scale[i];
+  double w=(fabs(m[i])*dx+fabs(m[i+4])*dy+fabs(m[i+8])*dz)*fabs(r->scale[i]);
+  double lo=r->origin[i]+(c-w)/(c-w<0?front:back);
+  double hi=r->origin[i]+(c+w)/(c+w>0?front:back);
+  /* Both bounds fall between the same consecutive pixel centers. */
+  if(floor(lo+.5-.1)==floor(hi+.5+.1))return 1;
+ }
+ return 0;
+}
+
 /* Bound a survey strip against each camera plane. Keep the full height
  * range so a ridge cannot disappear behind a low corner. Survey X samples
  * are ordered, but the cell spacing need not be uniform. */

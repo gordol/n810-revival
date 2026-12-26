@@ -91,11 +91,16 @@ struct gpu_scene {
  GLuint car_mirror[3];
  int mirror_w[3],mirror_h[3],mirror_frames,mirror_next,mirror_split,mirror_alerts;
  Uint32 mirror_time;
+ unsigned cockpit_opaque_rows;
  GLuint cockpit_panel;float cockpit_speed,cockpit_altitude,cockpit_look_yaw,cockpit_look_pitch;
  GLuint scene_history,scene_z,scene_fbo[2];
  int history_w,history_h,history_valid,history_phase;
  float last_view[16],last_eye[3],last_jitter[2],exposure;
  Uint32 last_exposure;
+ struct {
+  GLuint program;
+  GLint step,advanced,edge,sunlight,exposure,reuse,travel,extent,jitter,old_view,current_view,rain;
+ } post;
  GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed,bloom_shader_failed;
  GLuint land_indices,survey_anchors;unsigned land_saved;
  struct city_tile {
@@ -704,6 +709,7 @@ void pocket_scene_rainier_release(void *ptr){
  s->scene_history=s->scene_z=0;s->history_valid=s->history_w=s->history_h=0;
  s->last_exposure=0;
  glDeleteTextures(1,&s->rainier_shadow);glDeleteTextures(1,&s->rainier_color);glDeleteProgram(s->rainier_bloom);
+ s->post.program=0;
  s->rainier_color=s->rainier_shadow=s->rainier_bloom=0;s->bloom_w=s->bloom_h=s->rainier_bloom_failed=s->bloom_shader_failed=0;
  glDeleteBuffers(1,&s->rainier_grove);s->rainier_grove=s->rainier_grove_count=0;
  glDeleteProgram(s->atmosphere);s->atmosphere=0;
