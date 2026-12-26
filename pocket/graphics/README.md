@@ -656,6 +656,10 @@ frame log. The verification options apply only to the temporary session.
 Desktop outings that start with high scene detail target 60 Hz. Mobile and
 low-detail starts retain the 45 Hz target. These are pacing targets. The
 simulation rate and the number of frames rendered per second are independent.
+Check `frames.source_revision` for the Git revision of the verifier checkout
+(`-dirty` indicates tracked edits, `null` means unavailable). Compare
+`frames.target_fps` from the running outing with `frames.average_fps` measured
+over completed presentation intervals.
 
 Use `frames.longest_frame.phases_ms` to locate a hitch in one interval.
 `wait` measures time inside the event selector, including wake-up delays.
@@ -664,7 +668,9 @@ During presentation, `scene_work` covers scene preparation, uploads and
 overlays outside the native draw, `native` measures the draw itself,
 `swap` measures the display present call, and `composition` covers the rest.
 These times plus `poll_ms` account for the interval, subject to rounding.
-`frames.phase_ms` summarizes each phase across the run.
+`frames.phase_ms` summarizes each phase across the run. For repeated hitches,
+`frames.over_50_mean_ms` gives the average cost of each phase, including
+`poll`, over just the intervals longer than 50 ms. It is `null` if none occur.
 
 The first native draw and its stage times are separate from ongoing
 `native_stage_ms` percentiles. Stage times measure CPU submission and

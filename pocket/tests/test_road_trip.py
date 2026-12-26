@@ -111,6 +111,22 @@ class TripTests(unittest.TestCase):
                          {'max':{'limit_ms':50.,'measured_ms':55.}})
         self.assertIn('p95',budget_failures(frame,30.,None))
 
+    def test_frame_sample_identifies_checkout_and_live_pacing_separately_from_throughput(self):
+        from integration import road_trip
+        with patch.object(road_trip.subprocess, 'check_output', side_effect=FileNotFoundError):
+            self.assertIsNone(road_trip.source_revision())
+        frames=road_trip.FrameSample()
+        frames.record(.9,1.,(800,480))
+        frames.record(1.01,1.02,(800,480))
+        frames.record(1.03,1.05,(800,480))
+        report=frames.report(SimpleNamespace(outing_period=1/60),'abc123-dirty')
+        self.assertEqual(report['source_revision'],'abc123-dirty')
+        self.assertEqual(report['target_fps'],60.)
+        self.assertEqual(report['average_fps'],40.)
+        self.assertIsNone(report['over_50_mean_ms'])
+        self.assertEqual(frames.report(SimpleNamespace(outing_period=1/45))['target_fps'],45.)
+        self.assertIsNone(frames.report()['target_fps'])
+
     def test_frame_sample_reports_the_work_in_the_longest_interval(self):
         from integration.road_trip import FrameSample
         frames=FrameSample()
@@ -145,6 +161,12 @@ class TripTests(unittest.TestCase):
                                                native=5.,composition=11.,swap=12.))
         self.assertAlmostEqual(sum(peak['phases_ms'].values())+peak['poll_ms'],peak['interval_ms'])
         self.assertEqual(report['phase_ms']['wait']['p50'],0.)
+        frames.poll_time=.006
+        frames.record(1.12,1.18,(800,480))
+        report=frames.report()
+        self.assertEqual(report['over_50_ms'],2)
+        self.assertEqual(report['over_50_mean_ms'],dict(wait=4.,shell=11.,scene_work=6.,
+                                                       native=2.5,composition=35.5,swap=6.,poll=5.))
 
     def test_collection_metrics_distinguish_worker_delays_from_cpu_and_frame_time(self):
         from integration import road_trip

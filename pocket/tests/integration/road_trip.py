@@ -95,6 +95,17 @@ def stage_snapshot(times):
         return {stage: round(ms, 2) for stage, ms in zip(STAGES, times)}
 
 
+def source_revision():
+    """Identify the verifier checkout before timing starts, including local edits."""
+    try:
+        return subprocess.check_output(
+            ["git", "describe", "--always", "--abbrev=12", "--dirty", "--exclude=*"],
+            cwd=Path(__file__).resolve().parent, text=True, stderr=subprocess.DEVNULL, timeout=2
+        ).strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None  # Also support exported trees without Git metadata.
+
+
 class FrameSample:
     """Time completed presentations during a trip, including streaming stalls."""
     def __init__(self, gpu_passes=False):
@@ -261,7 +272,7 @@ class FrameSample:
         self.last = after
         self.poll_time = 0.
 
-    def report(self):
+    def report(self, owner=None, revision=None):
         if not self.frame:
             return {"intervals": 0, **({"first_native_draw": self.first_draw} if self.first_draw else {})}
         def summary(values):
@@ -271,7 +282,16 @@ class FrameSample:
         peak = self.frame.index(max(self.frame))
         outside = [max(0., total - update - present)
                    for total, update, present in zip(self.frame, self.update, self.present)]
-        return dict(intervals=len(self.frame), seconds=round(sum(self.frame)/1000, 3),
+        seconds = sum(self.frame)/1000
+        period = getattr(owner, "outing_period", None)
+        slow = [i for i, ms in enumerate(self.frame) if ms > 50]
+        # Use the same intervals for every phase. Independent maxima can be
+        # from entirely different frames and hide the cost of recurring hitches.
+        slow_mean = {key: round(sum(values[i] for i in slow)/len(slow), 2)
+                     for key, values in dict(self.phases, poll=self.update).items()} if slow else None
+        return dict(intervals=len(self.frame), seconds=round(seconds, 3),
+                    source_revision=revision, target_fps=round(1/period, 2) if period else None,
+                    average_fps=round(len(self.frame)/seconds, 2) if seconds else None,
                     last_canvas_px=self.size, interval_ms=summary(self.frame),
                     present_ms=summary(self.present), poll_ms=summary(self.update),
                     gpu=dict(self.gpu, render_sizes=self.render_sizes, samples=len(self.gpu_ms),
@@ -296,7 +316,7 @@ class FrameSample:
                     longest_collection=(dict(self.worst_collection, ms=round(self.worst_collection['ms'], 2))
                                         if self.worst_collection else None),
                     longest_frame_gc_ms=round(self.gc_intervals[peak], 2),
-                    over_50_ms=sum(ms>50 for ms in self.frame))
+                    over_50_ms=len(slow), over_50_mean_ms=slow_mean)
 
 
 def positive_ms(value):
@@ -362,6 +382,7 @@ def main():
     if settings.verify_p95_ms or settings.verify_max_ms or settings.verify_gpu_p95_ms or settings.verify_frame_limit:
         settings.verify_frames = True
     frames = FrameSample(settings.verify_gpu_passes) if settings.verify_frames or settings.verify_gpu_passes else None
+    revision = source_revision() if frames else None
     sys.argv[1:] = rest
     poll = RainierView.poll
     anchor = started = wall_started = last_progress = None
@@ -434,7 +455,7 @@ def main():
             return
         elapsed = time.monotonic() - wall_started
         simulated = view.age - started
-        report = frames.report() if frames else {}
+        report = frames.report(owner, revision) if frames else {}
         failures = budget_failures(report, settings.verify_p95_ms, settings.verify_max_ms, settings.verify_gpu_p95_ms)
         if failures:
             report["budget_failures"] = failures
