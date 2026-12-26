@@ -216,6 +216,10 @@ PERCHES={'owl','tufted owl','crested','climber','woodpecker','kingfisher','tit',
 
 
 
+class PhotoSlice(C.Structure):
+    _fields_=[('level',C.c_uint),('side',C.c_uint),('first',C.c_uint),('rows',C.c_uint),('rgb',C.c_char_p)]
+
+
 class AnimalDraw(C.Structure):
     _fields_=[('first',C.c_uint),('second',C.c_uint),('index',C.c_uint),
               ('count',C.c_uint),('stride',C.c_uint),('blend',C.c_float),('x',C.c_float),
@@ -3810,22 +3814,33 @@ class RainierView:
 
     def stage_relief(self,ctx,changes):
         from pnw.terrain import PhotoPyramid
+        batch=getattr(ctx.lib,'pocket_scene_photo_slices',None) if ctx else None
         upload=getattr(ctx.lib,'pocket_scene_photo_slice',None) if ctx else None
+        if batch:batch.argtypes=[C.c_void_p,C.c_uint,C.c_uint,C.POINTER(PhotoSlice)]
+        elif upload:upload.argtypes=[C.c_void_p]+[C.c_uint]*5+[C.c_char_p]
         # Finish a primed departure immediately so the first street snapshot
         # matches its survey. In motion all levels share one transfer budget.
-        budget=2*1024**2 if self.neighborhood.cell else 64*1024**2
+        self.photo_upload_bytes=0
+        limit=2*1024**2 if self.neighborhood.cell else 64*1024**2
         for slot,change in changes.items():
             if not change or not isinstance(change[3],PhotoPyramid):continue
             image=change[3]
-            if not upload:
+            if not (batch or upload):
                 changes[slot]=(*change[:3],image.levels[0],*change[4:])
                 continue
-            upload.argtypes=[C.c_void_p]+[C.c_uint]*5+[C.c_char_p]
+            parts=[]
             def transfer(level,side,first,rows,data):
-                nonlocal budget
-                ctx.check(upload(ctx.handle,slot,level,side,first,rows,data))
-                budget-=side*rows*3
-            if not image.transfer(transfer,budget):
+                if batch:parts.append(PhotoSlice(level,side,first,rows,data))
+                else:ctx.check(upload(ctx.handle,slot,level,side,first,rows,data))
+                self.photo_upload_bytes+=side*rows*3
+            cursor=image.level,image.row
+            complete=image.transfer(transfer,limit-self.photo_upload_bytes)
+            if parts:
+                result=batch(ctx.handle,slot,len(parts),(PhotoSlice*len(parts))(*parts))
+                if result:
+                    image.level,image.row=cursor
+                    ctx.check(result)
+            if not complete:
                 self.photo_transfer=changes
                 return self.elevation
         self.photo_transfer=None
@@ -3889,7 +3904,9 @@ class RainierView:
         if upcoming and upload:
             missing=[tile for key,tile in wanted.items() if key not in buffers]
             if len(missing)<=1:
-                allowance=1024**2-sum(len(t)*t.itemsize for t in missing)
+                # Only speculative buildings wait behind a busy survey upload.
+                remaining=2*1024**2-getattr(self,'photo_upload_bytes',0)
+                allowance=min(1024**2,remaining)-sum(len(t)*t.itemsize for t in missing)
                 for tile in upcoming:
                     if len(retained)>=room or len(preload)>=4:break
                     key=tile.serial
@@ -4242,6 +4259,7 @@ class RainierView:
         if 'Night vision' in self.career.active and self.on_city_foot():daylight=max(.52,daylight)
         sun_angle=(.64,-.82,.64,.64-self.age*math.tau/720)[self.time_mode]
         center=(0,0)
+        self.photo_upload_bytes=0
         if self.upload:self.present_city_tiles(ctx,())
         stand_ptr=None
         upload_shade=self.upload

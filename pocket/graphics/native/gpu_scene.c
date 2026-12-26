@@ -64,7 +64,7 @@ struct gpu_scene {
   int dirty,overlaps;
  } flight_cuts[111];
  uint64_t skipped_photo_triangles,offscreen_vehicles;
- unsigned ground_blocks; int coverage_changed; uint64_t skipped_ground_triangles;
+ unsigned ground_blocks,areas_dirty; int coverage_changed; uint64_t skipped_ground_triangles;
  float casualty[96][11][2];
  float avatar_motion[7];
  float wheel_travel[96];unsigned wheel_count;

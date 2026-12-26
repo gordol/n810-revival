@@ -692,6 +692,16 @@ and mirror views, including strips split around higher-resolution terrain.
 Each disjoint strip counts as one row. Small uncut grids use a single
 draw and are excluded.
 
+Add `--verify-gpu-passes` for a longer diagnostic replay. It rotates one
+asynchronous query per draw between the whole scene and six main-view
+passes. `frames.gpu.pass_ms` reports sample counts and percentiles for
+terrain, neighborhood geometry, roadbed and imagery, sky and glass, city
+light sprites and post effects. Wet screen-space reflections run in the
+same shader as bloom and anti-aliasing. Compare matching dry and rainy
+runs to investigate that pass. Inactive passes produce no samples.
+Samples come from different frames, so their percentiles do not add up.
+Leave this option off for a full-rate GPU budget check.
+
 An optional `--verify-gpu-p95-ms 25` checks an example 25 ms scene budget.
 It fails on detected software rendering, missing timing data, skipped
 queries or a p95 above the limit. Check frame intervals separately for

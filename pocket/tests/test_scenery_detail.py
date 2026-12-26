@@ -149,6 +149,17 @@ class SurveyTests(unittest.TestCase):
         self.assertEqual(upload.call_args.args[1],1)
         self.assertEqual(len(h.city_tile_buffers),2)
 
+    def test_survey_delays_only_speculative_city_uploads(self):
+        a,b=[FlightTile(memoryview(array('f',[1.]*21))) for _ in range(2)]
+        h=NS(city_tile_slots={},city_tile_buffers={},photo_upload_bytes=2*1024**2)
+        upload=Mock()
+        ctx=NS(handle=None,check=lambda _:None,lib=NS(pocket_scene_city_tiles_sized=upload))
+        RainierView.present_city_tiles(h,ctx,[a],[b])
+        self.assertEqual(set(h.city_tile_buffers),{a.serial})
+        h.photo_upload_bytes=0
+        RainierView.present_city_tiles(h,ctx,[a],[b])
+        self.assertEqual(set(h.city_tile_buffers),{a.serial,b.serial})
+
     def test_camera_turn_keeps_demoted_block_while_worker_is_busy(self):
         from collections import OrderedDict
         block=NS(district=(3,2))
@@ -181,6 +192,34 @@ class SurveyTests(unittest.TestCase):
             self.assertEqual(upload.call_args.args[1],1)
             RainierView.present_city_tiles(h,ctx,[b,d])
             self.assertEqual(upload.call_args.args[1],0)
+
+    def test_mip_batch_retries_without_publishing_a_partial_survey(self):
+        from pnw.terrain import PhotoPyramid
+        from geometry import HeightField,Vec
+        h=RainierView.__new__(RainierView)
+        base=HeightField(2,2,Vec(0,0,0),10,10,(0.,)*4)
+        h.world=(base,)
+        h.neighborhood=NS(cell=(0,0,True))
+        h.pending_relief=None
+        image=PhotoPyramid.__new__(PhotoPyramid)
+        image.size=4
+        image.level=image.row=0
+        image.levels=[bytes(3*n*n) for n in (4,2,1)]
+        levels={110:(5,5,10,image,base,None)}
+        calls=[]
+        def batch(_,slot,count,parts):
+            calls.append([(p.level,p.side,p.first,p.rows) for p in parts])
+            return -1 if len(calls)==1 else 0
+        def check(rc):
+            if rc:raise RuntimeError('upload failed')
+        ctx=NS(handle=None,check=check,lib=NS(pocket_scene_photo_slices=batch))
+        with self.assertRaises(RuntimeError):h.stage_relief(ctx,levels)
+        self.assertIsNone(h.pending_relief)
+        self.assertEqual((image.level,image.row),(0,0))
+        survey=h.stage_relief(ctx,levels)
+        self.assertEqual(calls,[[(0,4,0,4),(1,2,0,2),(2,1,0,1)]]*2)
+        self.assertEqual(h.photo_upload_bytes,63)
+        self.assertIn(110,survey.tiles)
 
     def test_survey_pair_shares_transfer_budget_and_publishes_together(self):
         from pnw.terrain import PhotoPyramid

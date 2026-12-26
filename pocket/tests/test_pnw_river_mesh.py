@@ -55,6 +55,25 @@ int main(void){
   available=1;river_timer_begin(&t);river_timer_end(&t);
   assert(reads==8&&t.ready==8&&t.ns[7]==8000000&&t.pending==1);
   for(int i=0;i<25;i++){river_timer_begin(&t);river_timer_end(&t);assert(t.ready==1&&t.ns[0]==(unsigned)(i%8+1)*1000000);}
+  t.profiling=1;
+  for(unsigned i=0;i<3*RIVER_PASS_COUNT;i++){
+   int previous=starts;
+   river_timer_begin(&t);
+   assert(t.ready==1 && t.completed[0]==(i?((i-1)%RIVER_PASS_COUNT):0));
+   for(unsigned pass=1;pass<=RIVER_PASS_COUNT;pass++){
+    river_timer_pass(&t,pass);
+    assert(busy==(t.selected==RIVER_FRAME||t.selected==pass));
+   }
+   river_timer_end(&t);
+   assert(!busy && starts==previous+1 && ends==starts);
+  }
+  available=0;
+  for(int i=0;i<15;i++){
+   river_timer_begin(&t);
+   for(unsigned pass=1;pass<=RIVER_PASS_COUNT;pass++)river_timer_pass(&t,pass);
+   river_timer_end(&t);
+  }
+  assert(t.pending==8 && t.skipped==16 && !busy);
   river_timer_close(&t);assert(!t.pending&&closed==enabled);
  }
 }
@@ -126,6 +145,15 @@ static void columns(void){
 
 int main(void){
  columns();cut_grid();
+ const float center[]={100,0,200},extent[]={3,4,5};
+ const float edge[]={113,200,10},outside[]={114,200,10};
+ assert(!river_masked_block(center,extent,NULL,NULL));
+ assert(!river_masked_block(center,extent,edge,NULL));
+ assert(river_masked_block(center,extent,outside,NULL));
+ assert(river_masked_block(center,extent,NULL,center));
+ const float above[]={100,156,200},past[]={100,0,355};
+ assert(!river_masked_block(center,extent,NULL,above));
+ assert(!river_masked_block(center,extent,NULL,past));
  enum { opaque=195,total=opaque+6 };
  float mesh[total][7]={0};
  for(unsigned i=0;i<total;i++){

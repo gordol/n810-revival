@@ -67,6 +67,8 @@ def stop_snapshot(view):
                 ferry=bool(road.crossing), nearby=[car for _, car in near[:8]])
 
 
+GPU_PASSES = ('frame', 'terrain', 'neighborhood', 'roadbed_and_imagery', 'sky_and_glass',
+              'city_lights', 'post_effects')
 STAGES = ('setup', 'mirrors', 'camera', 'terrain', 'neighborhood', 'roadbed_and_imagery',
           'sky_and_lights', 'actors', 'weather_and_finish')
 
@@ -94,7 +96,7 @@ def stage_snapshot(times):
 
 class FrameSample:
     """Time completed presentations during a trip, including streaming stalls."""
-    def __init__(self):
+    def __init__(self, gpu_passes=False):
         self.last = self.collection_start = None
         self.frame = array("d")
         self.present = array("d")
@@ -121,7 +123,9 @@ class FrameSample:
         self.overrun_leg = None
         self.gpu = {}
         self.gpu_ms = array("d")
-        self.gpu_data = (ctypes.c_uint64 * 17)()  # eight counters, eight draw slots, direct frame count
+        self.pass_ms = {}
+        # Eight counters, eight draw slots, direct frame count and optional pass IDs.
+        self.gpu_data = (ctypes.c_uint64 * (25 if gpu_passes else 17))()
         self.render_sizes = {}
 
     def sample_gpu(self, view):
@@ -146,7 +150,12 @@ class FrameSample:
                         direct_frames=data[16])
         size = f"{width}x{height}"
         self.render_sizes[size] = self.render_sizes.get(size, 0) + 1
-        self.gpu_ms.extend(ns / 1e6 for ns in data[8:8+ready])
+        for i, ns in enumerate(data[8:8+ready]):
+            stage = data[17+i] if len(data) > 17 else 0
+            if stage:
+                self.pass_ms.setdefault(GPU_PASSES[stage], []).append(ns / 1e6)
+            else:
+                self.gpu_ms.append(ns / 1e6)
 
     def scenery(self, view):
         """Correlate presents with survey and street changes, excluding open water and bores."""
@@ -230,6 +239,7 @@ class FrameSample:
                     last_canvas_px=self.size, interval_ms=summary(self.frame),
                     present_ms=summary(self.present), poll_ms=summary(self.update),
                     gpu=dict(self.gpu, render_sizes=self.render_sizes, samples=len(self.gpu_ms),
+                             pass_ms={name: dict(summary(v), samples=len(v)) for name, v in self.pass_ms.items()},
                              elapsed_ms=summary(self.gpu_ms) if self.gpu_ms else None),
                     first_native_draw=self.first_draw,
                     native_stage_ms={key: summary(values) for key, values in zip(STAGES, self.stages) if values},
@@ -300,6 +310,8 @@ def main():
                          help="fail when the 95th percentile presentation interval exceeds this budget")
     options.add_argument("--verify-max-ms", type=positive_ms,
                          help="fail when any presentation interval exceeds this budget")
+    options.add_argument("--verify-gpu-passes", action="store_true",
+                         help="rotate GPU samples between whole scenes and individual rendering passes")
     options.add_argument("--verify-gpu-p95-ms", type=positive_ms,
                          help="require hardware scene timer samples within this p95 budget")
     options.add_argument("--verify-frame-limit", type=int,
@@ -309,7 +321,7 @@ def main():
         options.error("--verify-frame-limit must be positive")
     if settings.verify_p95_ms or settings.verify_max_ms or settings.verify_gpu_p95_ms or settings.verify_frame_limit:
         settings.verify_frames = True
-    frames = FrameSample() if settings.verify_frames else None
+    frames = FrameSample(settings.verify_gpu_passes) if settings.verify_frames or settings.verify_gpu_passes else None
     sys.argv[1:] = rest
     poll = RainierView.poll
     anchor = started = wall_started = last_progress = None

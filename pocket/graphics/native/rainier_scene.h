@@ -78,6 +78,8 @@ static GLuint city_light_program(void){
   "void main(){relativePos=gl_Vertex.xyz-waterEye;tint=gl_Color;"
   "vec4 eye=vec4(mat3(gl_ModelViewMatrix)*relativePos,1.);"
   "distanceToEye=length(eye.xyz);gl_Position=gl_ProjectionMatrix*eye;"
+  // All three corners share the fixture position. Cull only fully faded sprites.
+  "if(distanceToEye>4801. || distanceToEye<(tint.b>.7?4.9:169.)){gl_Position=vec4(2.,2.,2.,1.);return;}"
   "float size=mix(4.7,2.9,smoothstep(650.,3100.,distanceToEye));"
   // Resolve the bulb at street level and a wider pool from above.
   "haloScale=1.;if(tint.b>.7){float down=smoothstep(25.,250.,-relativePos.y);"
@@ -383,14 +385,15 @@ static GLuint rainier_program(void){
   "float across=dot(d.xz,vec2(aim.y,-aim.x));float height=d.y-aim.z*along;"
   "float width=.48+aim.w*along;float side=1.-smoothstep(.22,1.,abs(abs(across)-source.w)/width);"
   "float cutoff=1.-smoothstep(-.015*along,.18+.012*along,height);"
+  "if(side<=0. || cutoff<=0.)continue;"
   "float lower=smoothstep(-1.8-.24*along,-.95-.16*along,height);"
-  "float fade=1.-smoothstep(95.,145.,distance(waterEye,source.xyz));"
-  "if(wet>0. && side>0.){vec3 offset=source.w*vec3(aim.y,0.,-aim.x);"
+  "float range=distance(waterEye,source.xyz);float fade=1.-smoothstep(95.,145.,range);if(fade<=0.)continue;"
+  "if(wet>0.){vec3 offset=source.w*vec3(aim.y,0.,-aim.x);"
   "shine+=fade*side*cutoff*(streak(offset-d,mirror)+streak(-offset-d,mirror));}"
   "float beam=fade*side*cutoff*lower*smoothstep(0.,2.,along)*(1.-smoothstep(36.,68.,along))/(1.+.00065*along*along);"
   // Road beads return light toward its source. Keep oncoming lights
   // from making paint glow at the viewer. Water weakens the return.
-  "light+=beam;if(paint>0.)returned+=beam*(1.-smoothstep(2.,9.,distance(waterEye,source.xyz)));}"
+  "light+=beam;if(paint>0.)returned+=beam*(1.-smoothstep(2.,9.,range));}"
   "light+=paint*returned*(1.-.6*wet)*1.8;"
   "return vec3(1.,.95,.83)*((light/(1.+light))*(.14+surfaceColor*1.28)+wet*shine*.8);}"
   "uniform sampler2D groundDetail,quadGround;uniform sampler2D marketMaterials;uniform vec3 marketLamps[4];uniform int marketNear;"
@@ -1262,7 +1265,9 @@ static void river_finish(struct gpu_scene *s,int x,int y,int w,int h,int rw,int 
 }
 
 /* Clip flat terrain strips and tall structures against their actual extents. */
-enum { RIVER_BATCH=192, DETAIL_GROUP=RIVER_BATCH/8 };
+/* Smaller opaque groups keep distant buildings and nearby vegetation
+ * from pulling their off-screen neighbors into the draw. */
+enum { RIVER_BATCH=192, CITY_BATCH=96, DETAIL_GROUP=RIVER_BATCH/8 };
 static struct river_bounds river_vertex_bounds(const float *vertices,unsigned count){
  struct river_bounds bounds={0};
  /* Keep all three extrema in registers. Large photo meshes previously
@@ -1283,21 +1288,24 @@ static struct river_bounds river_vertex_bounds(const float *vertices,unsigned co
  return bounds;
 }
 
-static void river_bounds_build(struct river_bounds **output,const float *vertices,unsigned count){
- free(*output);*output=calloc((count+RIVER_BATCH-1)/RIVER_BATCH,sizeof(**output));
+static void river_bounds_build(struct river_bounds **output,const float *vertices,unsigned count,unsigned batch){
+ free(*output);*output=calloc((count+batch-1)/batch,sizeof(**output));
  if(!*output)return;
- for(unsigned first=0;first<count;first+=RIVER_BATCH){
+ for(unsigned first=0;first<count;first+=batch){
   unsigned remaining=count-first;
-  (*output)[first/RIVER_BATCH]=river_vertex_bounds(vertices+7*first,remaining<RIVER_BATCH?remaining:RIVER_BATCH);
+  struct river_bounds *b=*output+first/batch;
+  *b=river_vertex_bounds(vertices+7*first,remaining<batch?remaining:batch);
+  /* Include the vertex shader's maximum storm gust at both view edges. */
+  if(batch==CITY_BATCH){b->extent[0]+=.14f;b->extent[2]+=.05f;}
  }
 }
 
 /* Merge block bounds instead of rereading every vertex on the render thread.
  * Glass is a separate tail outside the opaque draw batches. */
-static struct river_bounds river_mesh_bounds(const struct river_bounds *blocks,const float *mesh,unsigned count,unsigned panes){
+static struct river_bounds river_mesh_bounds(const struct river_bounds *blocks,const float *mesh,unsigned count,unsigned panes,unsigned batch){
  if(!count || !blocks)return river_vertex_bounds(mesh,count+panes);
  struct river_bounds box=blocks[0];
- unsigned n=(count+RIVER_BATCH-1)/RIVER_BATCH;
+ unsigned n=(count+batch-1)/batch;
  for(unsigned i=1;i<n+(panes!=0);i++){
   struct river_bounds part=i<n?blocks[i]:river_vertex_bounds(mesh+7*count,panes);
   for(int a=0;a<3;a++){
@@ -1310,7 +1318,14 @@ static struct river_bounds river_mesh_bounds(const struct river_bounds *blocks,c
  return box;
 }
 
-struct river_frustum {float normal[6][3],offset[6];const struct gpu_scene *ground;int distant;float detail_scale;struct river_timer *probe;};
+struct river_frustum {
+ float normal[6][3],offset[6];
+ const struct gpu_scene *ground;
+ int distant;
+ float detail_scale;
+ struct river_timer *probe;
+ const float *photo,*retiring_eye;
+};
 static struct river_frustum river_frustum_build(float x,float y,float z,float yaw,float pitch,
                                                 float cb,float sb,float tx,float ty,float bottom,float far_clip){
  float sy=sinf(yaw),cy=cosf(yaw),sp=sinf(pitch),cp=cosf(pitch);
@@ -1557,18 +1572,19 @@ static void river_run(struct river_runs *runs,unsigned start,unsigned end,int in
  if(runs->n==RIVER_RUNS)river_submit_runs(runs,indexed);
 }
 
-static unsigned river_draw_land(const struct river_bounds *blocks,float padding,unsigned count,unsigned skip,const struct river_frustum *view,int indexed){
+static unsigned river_draw_batches(const struct river_bounds *blocks,float padding,unsigned count,unsigned skip,const struct river_frustum *view,int indexed,unsigned batch){
  if(!blocks){river_draw_range(skip,count-skip,indexed);return 0;}
  struct river_runs runs;
  runs.n=0;
  unsigned skipped=0,start=skip;
- for(unsigned first=skip/RIVER_BATCH*RIVER_BATCH;first<count;first+=RIVER_BATCH){
-  const struct river_bounds *block=blocks+first/RIVER_BATCH;
+ for(unsigned first=skip/batch*batch;first<count;first+=batch){
+  const struct river_bounds *block=blocks+first/batch;
   if(!river_outside_view(view,block,padding) &&
+     !river_masked_block(block->center,block->extent,view->photo,view->retiring_eye) &&
      (!view->ground || view->distant==distant_ground(view,block))){
    unsigned mask=block->covered?255:subpixel_detail(view,block,padding);
    if(!mask)continue;
-   unsigned end=count-first<RIVER_BATCH?count:first+RIVER_BATCH;
+   unsigned end=count-first<batch?count:first+batch;
    if(mask==255){
     river_run(&runs,start,first,indexed);
     start=end;
@@ -1584,7 +1600,7 @@ static unsigned river_draw_land(const struct river_bounds *blocks,float padding,
    continue;
   }
   river_run(&runs,start,first,indexed);
-  start=first+RIVER_BATCH;
+  start=first+batch;
  }
  river_run(&runs,start,count,indexed);
  river_submit_runs(&runs,indexed);
@@ -1802,7 +1818,6 @@ static void pavement_lighting(struct gpu_scene *s,float east,float north,float d
    s->pool_dirty=0;s->pool_x=x;s->pool_z=z;s->skyglow=fminf(1.f,density/620.f);
   }
  }
- glUniform1i(glGetUniformLocation(program,"pools"),9);
  glUniform4f(glGetUniformLocation(program,"poolFrame"),x,z,active?1.f/(POOL_SIZE*POOL_STEP):0.f,active?s->skyglow:0.f);
  glActiveTexture(GL_TEXTURE0);
 }
@@ -1869,8 +1884,8 @@ int pocket_scene_city_tiles_sized(void *ptr,unsigned n,const unsigned *slots,con
   free(packed);
   glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&allocated);
   if(allocated!=bytes){glBindBuffer(GL_ARRAY_BUFFER,0);return SDL_SetError("Could not allocate regional tile buffer");}
-  river_bounds_build(&tile->bounds,mesh,count);
-  tile->extent=river_mesh_bounds(tile->bounds,mesh,count,tile->panes+tile->lights);tile->count=count;
+  river_bounds_build(&tile->bounds,mesh,count,CITY_BATCH);
+  tile->extent=river_mesh_bounds(tile->bounds,mesh,count,tile->panes+tile->lights,CITY_BATCH);tile->count=count;
  }
  s->city_draw_count=0;
  Uint32 now=s->city_clock;
@@ -1956,6 +1971,7 @@ static void draw_survey_grid(const struct river_frustum *view,const struct river
 static void flight_area_changed(struct gpu_scene *s,int slot){
  const float *area=s->flight_areas[slot];
  s->coverage_changed=1;
+ s->areas_dirty=3; /* Main and distant programs can draw on different frames. */
  for(int i=0;i<111;i++){
   const float *other=s->flight_areas[i];
   if(flight_priority(i)>flight_priority(slot) && s->flight_count[i] &&
@@ -2033,30 +2049,51 @@ static struct photo_upload *photo_upload_for(struct gpu_scene *s,unsigned slot){
  return &s->photo_staging[slot<25?0:slot<109?1:slot-107];
 }
 
-int pocket_scene_photo_slice(void *ptr,unsigned slot,unsigned level,unsigned side,unsigned first,unsigned rows,const unsigned char *rgb){
+struct photo_slice {unsigned level,side,first,rows;const unsigned char *rgb;};
+
+/* Submit the mip tail with one context handoff. Validate the entire batch
+ * before replacing a partially uploaded texture or touching GL state. */
+int pocket_scene_photo_slices(void *ptr,unsigned slot,unsigned count,const struct photo_slice *parts){
  struct gpu_scene *s=ptr;
- if(!s || slot>=111 || !rgb || !side || side>2048 || !rows || first>=side || rows>side-first || level>11)
-  return SDL_SetError("Invalid terrain image slice");
- if(scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
- struct photo_upload *stage=photo_upload_for(s,slot);
- if(!level && !first){
-  stage->slot=slot;
-  glDeleteTextures(1,&stage->texture);glGenTextures(1,&stage->texture);
-  stage->size=side;stage->level=stage->row=0;
+ if(!s || slot>=111 || !parts || !count || count>12)return SDL_SetError("Invalid terrain image batch");
+ struct photo_upload *stage=photo_upload_for(s,slot),next=*stage;
+ int start=!parts->level && !parts->first;
+ if(start)next=(struct photo_upload){.slot=slot,.size=parts->side};
+ for(unsigned i=0;i<count;i++){
+  const struct photo_slice *p=parts+i;
+  if(!p->rgb || !p->side || p->side>2048 || !p->rows || p->first>=p->side || p->rows>p->side-p->first || p->level>11)
+   return SDL_SetError("Invalid terrain image slice");
+  if((!start && !next.texture) || slot!=next.slot || p->level!=next.level ||
+     p->first!=next.row || p->side!=(next.size>>p->level))
+   return SDL_SetError("Out of order terrain image slice");
+  next.row+=p->rows;
+  if(next.row==p->side){next.row=0;next.level++;}
  }
- if(!stage->texture || stage->slot!=slot || level!=stage->level || first!=stage->row || side!=(stage->size>>level))
-  return SDL_SetError("Out of order terrain image slice");
+ if(scene_target(s,s->canvas)||SDL_RenderFlush(s->device))return -1;
+ if(start){
+  glGenTextures(1,&next.texture);
+  if(!next.texture)return SDL_SetError("Cannot allocate terrain image");
+  glDeleteTextures(1,&stage->texture);
+ }
  glPushAttrib(GL_TEXTURE_BIT);glActiveTexture(GL_TEXTURE1);
- glBindTexture(GL_TEXTURE_2D,stage->texture);
+ glBindTexture(GL_TEXTURE_2D,next.texture);
  glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
  glPixelStorei(GL_UNPACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
  glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
- if(!first)glTexImage2D(GL_TEXTURE_2D,level,GL_RGB,side,side,0,GL_RGB,GL_UNSIGNED_BYTE,NULL);
- glTexSubImage2D(GL_TEXTURE_2D,level,0,first,side,rows,GL_RGB,GL_UNSIGNED_BYTE,rgb+first*side*3);
+ for(unsigned i=0;i<count;i++){
+  const struct photo_slice *p=parts+i;
+  unsigned side=p->side;
+  if(!p->first)glTexImage2D(GL_TEXTURE_2D,p->level,GL_RGB,side,side,0,GL_RGB,GL_UNSIGNED_BYTE,p->rows==side?p->rgb:NULL);
+  if(p->rows<side)glTexSubImage2D(GL_TEXTURE_2D,p->level,0,p->first,side,p->rows,GL_RGB,GL_UNSIGNED_BYTE,p->rgb+p->first*side*3);
+ }
  glPopClientAttrib();glPopAttrib();
- stage->row+=rows;
- if(stage->row==side){stage->row=0;stage->level++;}
+ *stage=next;
  return 0;
+}
+
+int pocket_scene_photo_slice(void *ptr,unsigned slot,unsigned level,unsigned side,unsigned first,unsigned rows,const unsigned char *rgb){
+ const struct photo_slice part={level,side,first,rows,rgb};
+ return pocket_scene_photo_slices(ptr,slot,1,&part);
 }
 
 int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsigned char *rgb,float x,float z,float width,const float *mesh,unsigned count,unsigned columns,unsigned rows){
@@ -2127,8 +2164,8 @@ int pocket_scene_flight_photo(void *ptr,unsigned slot,unsigned pixels,const unsi
  s->flight_count[slot]=(GLsizei)count;
  struct flight_grid_cut *cut=&s->flight_cuts[slot];
  if(columns){free(cut->blocks);cut->blocks=NULL;}
- else river_bounds_build(&cut->blocks,mesh,count);
- s->flight_bounds[slot]=river_mesh_bounds(cut->blocks,mesh,count,0);
+ else river_bounds_build(&cut->blocks,mesh,count,RIVER_BATCH);
+ s->flight_bounds[slot]=river_mesh_bounds(cut->blocks,mesh,count,0,RIVER_BATCH);
  cut->dirty=1;
  for(unsigned i=0;i<columns;i++)cut->x[i]=mesh[7*i];
  for(unsigned j=0;j<rows;j++)cut->z[j]=mesh[7*j*columns+2];
@@ -2220,8 +2257,8 @@ int pocket_scene_roadbed(void *ptr,const float *mesh,unsigned count,float x,floa
  glBindBuffer(GL_ARRAY_BUFFER,(GLuint)previous);
  if(bytes!=(GLint)(count*7*sizeof(float)))return SDL_SetError("Insufficient graphics memory for baked roadbed");
  s->roadbed_count=count;s->roadbed_area[0]=x;s->roadbed_area[1]=z;s->roadbed_area[2]=half;
- river_bounds_build(&s->roadbed_blocks,mesh,count);
- s->roadbed_bounds=river_mesh_bounds(s->roadbed_blocks,mesh,count,0);
+ river_bounds_build(&s->roadbed_blocks,mesh,count,RIVER_BATCH);
+ s->roadbed_bounds=river_mesh_bounds(s->roadbed_blocks,mesh,count,0,RIVER_BATCH);
  return 0;
 }
 static void river_draw_roadbed(struct gpu_scene *s,const struct river_frustum *view,GLint uniform,int pass){
@@ -2229,7 +2266,7 @@ static void river_draw_roadbed(struct gpu_scene *s,const struct river_frustum *v
  glBindBuffer(GL_ARRAY_BUFFER,s->roadbed_buffer);
  glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
  glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
- river_draw_land(s->roadbed_blocks,0,s->roadbed_count,0,view,0);
+ river_draw_batches(s->roadbed_blocks,0,s->roadbed_count,0,view,0,RIVER_BATCH);
  glUniform1i(uniform,0);
 }
 int pocket_scene_survey_delta(void *ptr,unsigned slot,const float *delta){
@@ -2801,12 +2838,14 @@ const char *pocket_scene_rainier_gpu(void *ptr,Uint64 *out,unsigned count){
  if(!s || !out || count<8+RIVER_QUERIES)return NULL;
  struct river_timer *t=&s->timer;
  t->requested=1;
+ t->profiling=count>=9+2*RIVER_QUERIES;
  if(!t->checked)return NULL;
  out[0]=t->width;out[1]=t->height;out[2]=t->result!=NULL;
  out[3]=t->pending;out[4]=t->skipped;out[5]=t->ready;
  out[6]=t->grid_rows;out[7]=t->grid_triangles;
  memcpy(out+8,t->ns,t->ready*sizeof(*out));
  if(count>8+RIVER_QUERIES)out[8+RIVER_QUERIES]=t->direct_frames;
+ if(t->profiling)for(unsigned i=0;i<t->ready;i++)out[9+RIVER_QUERIES+i]=t->completed[i];
  t->ready=0;
  return (const char *)t->renderer;
 }
@@ -2879,7 +2918,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glPushAttrib(GL_ALL_ATTRIB_BITS);glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
  if(!s->rainier_buffer)glGenBuffers(1,&s->rainier_buffer);
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
- if(vertices){river_upload_vertices(s,vertices,count,indexable_land,terrain_count,anchors,ranges);river_bounds_build(&s->river_blocks,vertices,terrain_count);
+ if(vertices){river_upload_vertices(s,vertices,count,indexable_land,terrain_count,anchors,ranges);river_bounds_build(&s->river_blocks,vertices,terrain_count,RIVER_BATCH);
   mark_regional_ground(s,vertices,lens==-2?terrain_count:0);}
  if(!s->rainier_indices)glGenBuffers(1,&s->rainier_indices);
  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
@@ -2911,7 +2950,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
    result=SDL_SetError("Could not allocate Rainier neighborhood buffer (%u vertices)",grove_count);goto done;
   }
   s->rainier_grove_count=grove_count;
-  river_bounds_build(&s->grove_blocks,grove,s->rainier_grove_count);
+  river_bounds_build(&s->grove_blocks,grove,s->rainier_grove_count,CITY_BATCH);
  }
  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){
   glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT16,s->width,s->height);
@@ -3008,6 +3047,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glDisable(GL_FOG);
  glUseProgram(s->rainier_program);
  if(!s->empty_map){
+  /* Sampler units belong to the linked program and survive camera changes. */
+  static const char *const samplers[]={"flightPhoto","marketMaterials","soundWater","groundDetail",
+                                       "quadGround","mediumDelta","fineDelta","circuit","pools"};
+  for(unsigned i=0;i<sizeof(samplers)/sizeof(*samplers);i++)
+   glUniform1i(glGetUniformLocation(s->rainier_program,samplers[i]),i+1);
   glGenTextures(1,&s->empty_map);glBindTexture(GL_TEXTURE_2D,s->empty_map);
   const unsigned char black[]={0,0,0,255};
   glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
@@ -3016,8 +3060,11 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glPopClientAttrib();
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
  }
- for(int unit=0;unit<8;unit++){
-  glActiveTexture(GL_TEXTURE0+unit);glBindTexture(GL_TEXTURE_2D,s->empty_map);
+ /* All other units get an explicit binding before the first draw. */
+ if(lens!=-2){
+  glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,s->empty_map);
+  glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,s->empty_map);
+  glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D,s->empty_map);
  }
  /* Keep sampler formats, filtering and mip state stable from the first
   * regional draw. Some GL drivers specialize shaders for sampler state. */
@@ -3083,7 +3130,6 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   pocket_scene_circuit(s,clear,sizeof(clear));
  }
  glActiveTexture(GL_TEXTURE8);glBindTexture(GL_TEXTURE_2D,s->circuit);
- glUniform1i(glGetUniformLocation(s->rainier_program,"circuit"),8);
  pavement_lighting(s,east,north,daylight);
  glActiveTexture(GL_TEXTURE0);
  glUniform1i(glGetUniformLocation(s->rainier_program,"faultCount"),s->fault_count);
@@ -3135,7 +3181,6 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform3f(glGetUniformLocation(s->rainier_program,"picked"),picked&1,(picked>>1)&1,(picked>>2)&1);
  glUniform1f(glGetUniformLocation(s->rainier_program,"waterTime"),age);
  glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,s->sound_water?s->sound_water:s->empty_map);
- glUniform1i(glGetUniformLocation(s->rainier_program,"soundWater"),3);
  float wake_gain=0.f;
  for(unsigned i=0;i<market_count;i++){
   const float *p=market+9*i;
@@ -3147,13 +3192,9 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  glUniform1f(glGetUniformLocation(s->rainier_program,"wakeGain"),wake_gain);
  glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,s->ground_maps[0]?s->ground_maps[0]:s->empty_map);
- glUniform1i(glGetUniformLocation(s->rainier_program,"groundDetail"),4);
  glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_2D,s->ground_maps[1]?s->ground_maps[1]:s->empty_map);
- glUniform1i(glGetUniformLocation(s->rainier_program,"quadGround"),5);
  glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,s->market_materials?s->market_materials:s->empty_map);
- glUniform1i(glGetUniformLocation(s->rainier_program,"marketMaterials"),2);
  glActiveTexture(GL_TEXTURE0);
- glUniform1i(glGetUniformLocation(s->rainier_program,"flightPhoto"),1);
  GLint photo_area=glGetUniformLocation(s->rainier_program,"photoArea");
  glUniform3f(photo_area,0,0,0);
  glUniform1i(glGetUniformLocation(s->rainier_program,"openingCount"),s->opening_count);
@@ -3166,7 +3207,10 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1i(glGetUniformLocation(s->rainier_program,"runwayCount"),s->runway_count);
  glUniform4fv(glGetUniformLocation(s->rainier_program,"runwayFrames"),s->runway_count,s->runway_frames[0]);
  glUniform2fv(glGetUniformLocation(s->rainier_program,"runwaySizes"),s->runway_count,s->runway_sizes[0]);
- glUniform3fv(glGetUniformLocation(s->rainier_program,"flightAreas[0]"),111,s->flight_areas[0]);
+ if(s->areas_dirty&1){
+  glUniform3fv(glGetUniformLocation(s->rainier_program,"flightAreas[0]"),111,s->flight_areas[0]);
+  s->areas_dirty&=~1u;
+ }
  float stretch=.55f+2.3f*(1.f-daylight);
  glUniform2f(glGetUniformLocation(s->rainier_program,"shadowStep"),cosf(sun_angle)*stretch,sinf(sun_angle)*stretch);
  glUniform2f(glGetUniformLocation(s->rainier_program,"shadeCenter"),center_x,center_z);
@@ -3197,8 +3241,6 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glUniform1i(roadbed_pass,0);
  glUniform3fv(glGetUniformLocation(s->rainier_program,"roadbedArea"),1,s->roadbed_area);
  GLint fit_baked=glGetUniformLocation(s->rainier_program,"fitBaked");
- glUniform1i(glGetUniformLocation(s->rainier_program,"mediumDelta"),6);
- glUniform1i(glGetUniformLocation(s->rainier_program,"fineDelta"),7);
  if(lens==-2){
   glUniform1f(glGetUniformLocation(s->rainier_program,"fineSamples"),s->flight_columns[110]);
   glUniform1f(glGetUniformLocation(s->rainier_program,"mediumSamples"),s->flight_columns[109]);
@@ -3242,7 +3284,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  }
  glClientActiveTexture(GL_TEXTURE0);
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->land_indices);
- if(!mirror)s->rainier_marks[3]=SDL_GetPerformanceCounter();
+ if(!mirror){s->rainier_marks[3]=SDL_GetPerformanceCounter();river_timer_pass(&s->timer,RIVER_TERRAIN);}
  if(exterior && lens==-2 && !mirror && !near_market && !(winter_snow_cover && season==2)
     && !(aircraft && aircraft[0]==15.f) && s->ground_blocks && s->river_blocks){
   GLuint p=s->distant_ground;
@@ -3254,20 +3296,23 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glUniform1f(glGetUniformLocation(p,"hazeDensity"),density+.0016f*s->marine_fog);
   glUniform2f(glGetUniformLocation(p,"shadeCenter"),center_x,center_z);
   glUniform3fv(glGetUniformLocation(p,"roadbedArea"),1,s->roadbed_area);
-  glUniform3fv(glGetUniformLocation(p,"flightAreas[0]"),111,s->flight_areas[0]);
+  if(s->areas_dirty&2){
+   glUniform3fv(glGetUniformLocation(p,"flightAreas[0]"),111,s->flight_areas[0]);
+   s->areas_dirty&=~2u;
+  }
   glUniform1i(glGetUniformLocation(p,"soundWater"),3);
   frustum.ground=s;frustum.distant=1;
   unsigned end=s->ground_blocks*RIVER_BATCH;
   if(end>terrain_count)end=terrain_count;
-  if(omit_first)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,omit_first<end?omit_first:end,0,&frustum,s->land_saved);
+  if(omit_first)s->skipped_ground_triangles+=river_draw_batches(s->river_blocks,padding,omit_first<end?omit_first:end,0,&frustum,s->land_saved,RIVER_BATCH);
   unsigned start=omit_end?omit_end:water_count;
-  if(end>start)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,end,start,&frustum,s->land_saved);
+  if(end>start)s->skipped_ground_triangles+=river_draw_batches(s->river_blocks,padding,end,start,&frustum,s->land_saved,RIVER_BATCH);
   glUseProgram(s->rainier_program);
   frustum.distant=0;
  }
- if(omit_end)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,omit_first,0,&frustum,s->land_saved);
- if(omit_end<terrain_count)s->skipped_ground_triangles+=river_draw_land(s->river_blocks,padding,terrain_count,omit_end?omit_end:water_count,&frustum,s->land_saved);
- if(!mirror)s->rainier_marks[4]=SDL_GetPerformanceCounter();
+ if(omit_end)s->skipped_ground_triangles+=river_draw_batches(s->river_blocks,padding,omit_first,0,&frustum,s->land_saved,RIVER_BATCH);
+ if(omit_end<terrain_count)s->skipped_ground_triangles+=river_draw_batches(s->river_blocks,padding,terrain_count,omit_end?omit_end:water_count,&frustum,s->land_saved,RIVER_BATCH);
+ if(!mirror){s->rainier_marks[4]=SDL_GetPerformanceCounter();river_timer_pass(&s->timer,RIVER_CITY);}
  frustum.ground=NULL;
  if(s->land_saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  glClientActiveTexture(GL_TEXTURE1);glDisableClientState(GL_TEXTURE_COORD_ARRAY);glClientActiveTexture(GL_TEXTURE0);
@@ -3280,7 +3325,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glBindBuffer(GL_ARRAY_BUFFER,s->rainier_grove);
   glVertexPointer(3,GL_FLOAT,7*sizeof(float),0);
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
-  river_draw_land(s->grove_blocks,0,grove_count,0,&frustum,0);
+  river_draw_batches(s->grove_blocks,0,grove_count,0,&frustum,0,CITY_BATCH);
   glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  }
  /* Streaming dithers use the same canvas pixels in both target paths. */
@@ -3288,6 +3333,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  GLint city_fade=glGetUniformLocation(s->rainier_program,"cityFade");
  Uint32 city_now=s->city_clock;
  float last_fade=0.f;
+ const float city_eye[]={east,eye,north};
  for(unsigned i=0;i<s->city_draw_count;i++){
   struct city_tile *tile=&s->city_tiles[s->city_draw_slots[i]];
   if(!tile->count || river_outside_view(&frustum,&tile->extent,0))continue;
@@ -3296,13 +3342,15 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   if(fade!=last_fade){glUniform1f(city_fade,fade);last_fade=fade;}
   city_bind_mesh(tile);
   if(tile->saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,tile->buffer);
-  river_draw_land(tile->bounds,0,tile->count,0,&frustum,tile->saved);
+  frustum.retiring_eye=fade<0.f?city_eye:NULL;
+  river_draw_batches(tile->bounds,0,tile->count,0,&frustum,tile->saved,CITY_BATCH);
   if(tile->saved)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
  }
+ frustum.retiring_eye=NULL;
  if(last_fade!=0.f){glUniform1f(city_fade,0.f);last_fade=0.f;}
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
  glDepthFunc(GL_LESS);
- if(!mirror)s->rainier_marks[5]=SDL_GetPerformanceCounter();
+ if(!mirror){s->rainier_marks[5]=SDL_GetPerformanceCounter();river_timer_pass(&s->timer,RIVER_AERIAL);}
  int roadbed_visible=exterior && lens==-2 && s->roadbed_count && !river_outside_view(&frustum,&s->roadbed_bounds,0);
  /* A photo enclosing the entire bake also owns its base-pass pixels. Draw
   * the roadbed only for that photo and any finer partial overlaps. */
@@ -3366,8 +3414,13 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
     unsigned surface=columns*rows;
     if((unsigned)s->flight_count[slot]>surface)glDrawArrays(GL_TRIANGLES,surface,s->flight_count[slot]-surface);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->rainier_indices);
-   }else s->skipped_photo_triangles+=river_draw_land(cut->blocks,0,s->flight_count[slot],0,&frustum,0);
-   if(roadbed_photo)river_draw_roadbed(s,&frustum,roadbed_pass,2);
+   }else s->skipped_photo_triangles+=river_draw_batches(cut->blocks,0,s->flight_count[slot],0,&frustum,0,RIVER_BATCH);
+   if(roadbed_photo){
+    /* Underwater shading returns before the photo discard. */
+    frustum.photo=aircraft && aircraft[0]==15.f?NULL:area;
+    river_draw_roadbed(s,&frustum,roadbed_pass,2);
+    frustum.photo=NULL;
+   }
   }
   glPopAttrib();
   glUniform3f(photo_area,0,0,0);
@@ -3376,7 +3429,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   glColorPointer(4,GL_FLOAT,7*sizeof(float),(const void *)(3*sizeof(float)));
  }
  glDepthFunc(GL_LEQUAL);
- if(!mirror)s->rainier_marks[6]=SDL_GetPerformanceCounter();
+ if(!mirror){s->rainier_marks[6]=SDL_GetPerformanceCounter();river_timer_pass(&s->timer,RIVER_GLASS_SKY);}
  /* Shade the visible sky after opaque scenery. The sky vertex branch
   * consumes clip coordinates directly, independent of the camera matrix. */
  GLuint atmos=s->atmosphere;
@@ -3409,6 +3462,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  for(int lights=0;lights<=(lens==-2 && daylight<.66f);lights++){
   GLint fade_uniform=glGetUniformLocation(atmos,"cityFade");
   if(lights){
+   if(!mirror)river_timer_pass(&s->timer,RIVER_LIGHTS);
    GLuint p=s->city_lights;
    glUseProgram(p);
    glUniform3f(glGetUniformLocation(p,"waterEye"),east,eye,north);
@@ -3434,6 +3488,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   }
   if(last_fade!=0.f)glUniform1f(fade_uniform,0.f);
  }
+ if(!mirror)river_timer_pass(&s->timer,RIVER_PASS_COUNT);
  glDepthMask(GL_TRUE);glDisable(GL_BLEND);
  glUseProgram(s->rainier_program);
  glBindBuffer(GL_ARRAY_BUFFER,s->rainier_buffer);
@@ -3605,9 +3660,13 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   }
  }
  if(crop)glScissor(x,y,w,(int)fminf(h,ceilf(h*car_visible_height(aircraft))+10));
- if(effects || rw!=w)river_finish(s,x,y,w,h,rw,rh,effects,advanced,direct_target,
+ if(effects || rw!=w){
+  river_timer_pass(&s->timer,RIVER_POST);
+  river_finish(s,x,y,w,h,rw,rh,effects,advanced,direct_target,
     sheltered||tunnel?0.f:weather==5?1.f:weather==2?.56f:0.f,view,camera,jitter,sun,
     tunnel?0.f:daylight*inv*(1.f-clouds[weather]));
+  river_timer_pass(&s->timer,RIVER_PASS_COUNT);
+ }
  if(crop)glScissor(x,y,w,h);
  if(photo){
   GLuint samples=0;

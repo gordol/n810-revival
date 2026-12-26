@@ -50,6 +50,23 @@ static unsigned *river_pack_city(const float *mesh,unsigned count,unsigned total
  return indices;
 }
 
+/* Avoid submitting blocks the fragment shader would discard in full.
+ * The .219 roadbed is drawn again for each overlapping aerial photo.
+ * Outgoing city detail dissolves completely within 160 m. City meshes
+ * have fitBaked disabled and wind displaces leaves by less than .2 m. */
+static inline int river_masked_block(const float *center,const float *extent,
+                                     const float *a,const float *eye){
+ if(a)return fabsf(center[0]-a[0])>a[2]+extent[0]+.25f ||
+             fabsf(center[2]-a[1])>a[2]+extent[2]+.25f;
+ if(!eye)return 0;
+ float d2=0;
+ for(int i=0;i<3;i++){
+  float d=fabsf(eye[i]-center[i])+extent[i];
+  d2+=d*d;
+ }
+ return d2<158.f*158.f;
+}
+
 /* Bound a survey strip against each camera plane. Keep the full height
  * range so a ridge cannot disappear behind a low corner. Survey X samples
  * are ordered, but the cell spacing need not be uniform. */

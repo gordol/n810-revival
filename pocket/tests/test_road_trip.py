@@ -78,6 +78,25 @@ class TripTests(unittest.TestCase):
             self.assertIn('gpu_p95',budget_failures(bad,None,None,20.))
         self.assertIn('gpu_p95',budget_failures({},None,None,20.))
 
+    def test_delayed_pass_timings_do_not_count_toward_whole_frame_budget(self):
+        from integration.road_trip import FrameSample
+        frames=FrameSample(gpu_passes=True)
+        frames.record(0.,.01,(800,480))
+        frames.record(.02,.03,(800,480))
+        def probe(handle,data,size):
+            self.assertEqual(size,25)
+            data[:11]=[704,400,1,0,0,3,91,24,1_000_000,12_000_000,4_000_000]
+            data[17:20]=[5,0,6]
+            return b"Example GPU"
+        probe.argtypes=None
+        ctx=SimpleNamespace(handle=None,lib=SimpleNamespace(pocket_scene_rainier_gpu=probe))
+        frames.sample_gpu(SimpleNamespace(context=ctx))
+        gpu=frames.report()['gpu']
+        self.assertEqual(gpu['samples'],1)
+        self.assertEqual(gpu['elapsed_ms']['p50'],12.)
+        self.assertEqual(gpu['pass_ms']['city_lights']['p50'],1.)
+        self.assertEqual(gpu['pass_ms']['post_effects']['p50'],4.)
+
     def test_optional_pacing_limits_require_measured_intervals(self):
         from integration.road_trip import budget_failures, positive_ms
         from argparse import ArgumentTypeError
