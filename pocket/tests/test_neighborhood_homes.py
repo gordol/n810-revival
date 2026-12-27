@@ -175,6 +175,18 @@ class HousingTests(unittest.TestCase):
                 original=mesh(5.)
                 self.assertTrue(original[0])
                 self.assertTrue(original[1])
+                with patch.object(region,'dense_skyline',return_value=True):
+                    cache=region.FlightTileCache()
+                    def block(level,cache):
+                        def ground(x,z):return level
+                        ground.cell_detail=lambda *args:((),(level,))
+                        return region.sightline_tile(path,1,0,0,ground,cache)
+                    street=block(5.,cache)
+                    self.assertEqual(street,block(5.,None))
+                    with patch.object(region,'skyline_data',side_effect=AssertionError('reread')):
+                        self.assertIs(street,block(5.,cache))
+                    self.assertIsNot(street,block(6.,cache))
+                    self.assertEqual(mesh(5.),original)
                 with patch.object(region,'silhouette_sets',side_effect=AssertionError('reloaded')):
                     self.assertEqual(mesh(5.),original)
                 self.assertNotEqual(mesh(7.),original)

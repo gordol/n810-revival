@@ -108,6 +108,32 @@ def street_velocity(x,z,velocity,pilot):
     return (u+dx*run-x)/4.,(v+dz*run-z)/4.
 
 
+def route_window(x,z,pilot,resident,speed,lead):
+    """Predict the next driving window using the same turn lead as street_velocity."""
+    # Look ahead even at a traffic light. Only the live street window
+    # decides when this candidate becomes visible.
+    speed=max(speed,6.)
+    distance=speed*lead
+    lane=pilot.lane_ahead(x,z,distance+40.)
+    if not lane:return None
+    def point(at):
+        for u,v,dx,dz,span,start in lane:
+            if start+span>=at:break
+        run=min(span,at-start)
+        return u+dx*run,v+dz*run
+    # A short stride also catches a diagonal handoff just after a turn.
+    for i in range(1,math.ceil(distance/10.)+1):
+        d=min(distance,i*10.)
+        a,b=point(d)
+        u,v=point(d+40.)
+        velocity=((u-a)/4.,(v-b)/4.)
+        focus=driving_focus(a,b,velocity,STREET_WIDTH,resident)
+        if window_key(*focus,STREET_WIDTH,resident)==resident[0]:continue
+        candidate=street_window(a,b,resident,driving=True,velocity=velocity)
+        if candidate!=resident:return d/speed,candidate
+    return None
+
+
 def next_window(x,z,velocity,width,current):
     """Return travel time and tile across the first boundary on the velocity ray."""
     stride=width/2
@@ -554,7 +580,7 @@ def streamed_patch(key,parent,width,base=None,*,roads=None):
     if source and width in (DRIVE_WIDTH,STREET_WIDTH) and path.is_file():
         from pnw import scenery_cache
         from hashlib import blake2s
-        key_fit=scenery_cache.cache_key('grade9',path,path.stat().st_mtime_ns,key,width,
+        key_fit=scenery_cache.cache_key('grade10' if width==DRIVE_WIDTH else 'grade9',path,path.stat().st_mtime_ns,key,width,
                                         blake2s(array('f',values)).digest())
         packed=scenery_cache.read(key_fit)
     if packed and len(packed)==size*size*4:

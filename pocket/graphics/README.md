@@ -658,7 +658,7 @@ grid. `frames.height_handoffs` counts changes to the height sampler.
 `frames.worst_ground_change` compares the previous and new ground at the same
 world positions under the car and 10, 25 and 40 m straight ahead. The
 reported change is in metres. `frames.ground_bands` also measures 12 m
-to either side at those distances and at 80, 160, 300 and 450 m ahead.
+to either side at those distances and at 60, 80, 120, 160, 300 and 450 m ahead.
 Each band reports its worst change and the active survey center and width
 on each side of the handoff. On a bridge this samples the ground below
 the deck. A zero `outside_detail_frames` count only confirms that the car
@@ -673,7 +673,10 @@ Check `frames.source_revision` for the Git revision of the verifier checkout
 over completed presentation intervals.
 
 Use `frames.longest_frame.phases_ms` to locate a hitch in one interval.
-`wait` measures time inside the event selector, including wake-up delays.
+`wait` totals time inside the event selector, including wake-up delays.
+`frames.longest_frame.selector` reports the number of calls, the longest
+single wait in milliseconds and the timeout requested for that call.
+A long interval can contain many short waits between presentations.
 `shell` is the remaining time outside the scene update and presentation.
 During presentation, `scene_work` covers scene preparation, uploads and
 overlays outside the native draw, `native` measures the draw itself,
@@ -1227,11 +1230,18 @@ parent elevation grid and bridge network at load time. Cached shells
 are checked against the current ground before use. Lighting and living
 actors are computed separately.
 
+When driving with a route, the desktop street survey worker follows the
+lane through upcoming turns. It can prepare one window while stopped at
+a light. The renderer waits for the actual crossing and a matching street
+mesh before switching surfaces. Where parallel roads meet a cross street,
+the coarse grade fit resists raising the junction above its surveyed level.
+
 On High, driving and flying load lightweight shells ahead of the camera.
 High desktop quality or a large flight cache reserves up to 12,000 extra
-vertices per district for mapped buildings. Local flight and distant
-skyline views use the same selection. Low quality and Termux keep the
-smaller selection.
+vertices per district for mapped buildings. Driving, flight and distant
+skyline views use the same selection. The outer street ring can reuse
+unchanged district meshes and collision data across survey updates.
+Low quality and Termux keep the smaller selection.
 Aircraft can see a deeper ring with increasing altitude and speed. Termux
 limits these extra requests to 12 cells. The renderer holds the old and new
 versions of a district in spare GPU slots and dissolves between them over

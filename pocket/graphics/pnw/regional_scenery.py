@@ -97,6 +97,7 @@ class FlightTileCache(OrderedDict):
     def __init__(self):
         super().__init__()
         self.identical=WeakValueDictionary()
+        self.skylines=WeakValueDictionary()
         self.resident={}
         self.bytes=0
         limits=flight_cache_limits()
@@ -633,13 +634,23 @@ def skyline_data(path,revision,tx,tz,ground,dense):
     return vertices,lights
 
 
-def sightline_tile(path,revision,tx,tz,ground):
-    vertices,lights=skyline_data(path,revision,tx,tz,ground,dense_skyline())
+def sightline_tile(path,revision,tx,tz,ground,cache=None):
+    dense=dense_skyline()
+    # A new street survey often misses every building in the outer ring.
+    # Reuse the resident tile (including its collision bins) without even
+    # opening the disk cache. Never pin a retired district or its survey.
+    detail=getattr(ground,'cell_detail',None)
+    if cache is not None and detail:
+        key=path,revision,tx,tz,dense,detail(tx,tz,768)[1]
+        tile=cache.skylines.get(key)
+        if tile is not None:return tile
+    vertices,lights=skyline_data(path,revision,tx,tz,ground,dense)
     mesh=array('f')
     mesh.frombytes(vertices)
     light_points(mesh,lights,ground)
-    tile=FlightTile(memoryview(mesh))
+    tile=cache.intern(memoryview(mesh)) if cache is not None else FlightTile(memoryview(mesh))
     tile.district=tx,tz
+    if cache is not None and detail:cache.skylines[key]=tile
     return tile
 
 
@@ -1136,7 +1147,7 @@ class Neighborhood:
             if airborne and tile_meshes is not None:
                 mesh=staging.flight_cells(x,z,ground,field,bridges,obsolete,tile_meshes,flight_radius,retained_detail,ready=ready)
             else:
-                staging.shell_cache=tile_meshes
+                staging.shell_cache=tile_meshes if tile_meshes is not None else staging.flight_tile_meshes
                 mesh=staging.update(x,z,ground,airborne=airborne,field=field,bridges=bridges,
                                     obsolete=obsolete,on_foot=bool(walk),target=walk[1:] if walk else None)
             if mesh is None or (obsolete and obsolete.is_set()):return None
@@ -1148,7 +1159,7 @@ class Neighborhood:
             for tile in staging.render_tiles:
                 if tile.obstacles is None:tile.obstacles=StreetObstacles(tile,len(tile)//7,streamed=True)
                 walls.include(tile.obstacles)
-            if not airborne:staging.render_tiles=mesh.split_buildings(tile_meshes)
+            if not airborne:staging.render_tiles.extend(mesh.split_buildings(tile_meshes))
             state={k:getattr(staging,k) for k in ('loaded_key','cell','walk_focus','escapes','doors','entries','home','counters','room','places','signals','lamps','utility_sites','wires','service_links','premises','solar_lamps','parking','wildlife','foot_routes','render_tiles')}
             state.update(flight_radius=flight_radius,flight_detail=staging.flight_detail,walking_detail=staging.walking_detail)
             return mesh,walls,state
@@ -2278,17 +2289,24 @@ class Neighborhood:
                 if vertex_count()+54>plant_limit:break
                 if not blocked(px,pz,1.2):
                     habitats.draw_ground_plant(px,ground(px,pz),pz,site,cover,seed,face)
+        # The same addresses must survive promotion from the horizon through
+        # the outer ring to the collidable neighborhood, including in a car.
+        dense=dense_skyline()
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
             local=(tx,tz) in nearby
-            dense=airborne and dense_skyline()
             rows=silhouette_sets(path,revision,tx,tz,dense)[int(dense or local)]
             budget=1320+1920+16*18
             if local or dense:budget+=NEAR_BUILDING_VERTICES
             if dense:budget+=SKYLINE_VERTICES
             if flight_local is False:
-                # The outer flight cells use the exact skyline geometry.
                 mesh.frombytes(skyline_data(path,revision,tx,tz,ground,dense)[0])
+                rows=(row for row in rows if row[1]=='tree')
+            elif not airborne and dense and not local and self.shell_cache is not None:
+                # Keep whole districts out of the per-survey mesh copy and
+                # collision rebuild. The street snapshot includes their bins.
+                tile=sightline_tile(path,revision,tx,tz,elevation,self.shell_cache)
+                if tile:self.render_tiles.append(tile)
                 rows=(row for row in rows if row[1]=='tree')
             for rowid,kind,row in rows:
                 if rowid in drawn:continue

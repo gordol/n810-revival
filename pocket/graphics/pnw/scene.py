@@ -3753,7 +3753,24 @@ class RainierView:
         return self._elevation
 
     def prepare_flight_elevation(self,x,z,altitude,ctx=None):
-        if self.pending_relief:return self.pending_relief[0]
+        if self.pending_relief:
+            candidate,changes=self.pending_relief
+            fine=changes.get(110)
+            if fine and self.road:
+                from pnw.stream_ground import STREET_WIDTH,FINE_WIDTH
+                # A neighborhood rebuild can outlive the acceleration onto a
+                # highway. Once the previous street grid is behind us, keep
+                # riding the medium surface instead of briefly activating a
+                # different grade that the horizon will immediately retire.
+                if fine[2]==STREET_WIDTH and abs(self.road.streaming_speed)*3>=FINE_WIDTH/2:
+                    old=self.elevation.tiles.get(110)
+                    if not old or max(abs(x-old[0]),abs(z-old[1]))>=old[2]:
+                        self.flight_horizon.resident.pop(110,None)
+                        self.flight_horizon.settled=None
+                        changes[110]=None
+                        candidate=candidate.with_tile(110,None)
+                        self.pending_relief=candidate,changes
+            return candidate
         field=self.world[0]
         from pnw.terrain import FlightHorizon,FlightImagery,LANDMARKS,PATCH_STEP
         if os.environ.get('TERRAIN_LIVE_PACK') and time.monotonic()>=getattr(self,'next_pack_check',0.):

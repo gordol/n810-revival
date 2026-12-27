@@ -143,6 +143,25 @@ class TripTests(unittest.TestCase):
         self.assertEqual(result['present_ms']['max'],39.)
         self.assertEqual(result['longest_frame_outside_scene_ms'],5.)
 
+    def test_selector_counts_completed_waits_only_in_slowest_frame(self):
+        from contextlib import ExitStack
+        from integration import road_trip
+        frames=road_trip.FrameSample()
+        selector=road_trip.selectors.DefaultSelector
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(selector,'select',return_value=[]))
+            stack.enter_context(patch.object(road_trip.time,'monotonic',side_effect=[0.,.2,1.,1.01,1.01,1.08]))
+            frames.trace_phases(stack,RainierView)
+            selector.select(None,.016)
+            frames.record(.8,1.,(800,480))
+            selector.select(None,.01)
+            selector.select(None,.016)
+            frames.record(1.08,1.1,(800,480))
+            frames.record(1.11,1.12,(800,480))
+        peak=frames.report()['longest_frame']
+        self.assertEqual(peak['selector'],dict(calls=2,longest_ms=70.,requested_ms=16.))
+        self.assertEqual(peak['phases_ms']['wait'],80.)
+
     def test_longest_frame_breakdown_includes_wait_and_swap_from_that_frame(self):
         from integration.road_trip import FrameSample
         frames=FrameSample()
@@ -229,11 +248,12 @@ class TripTests(unittest.TestCase):
         view=SimpleNamespace(road=road,neighborhood=hood,elevation=lambda x,z:z)
         frames.scenery(view)
         road.z=100.
-        view.elevation=lambda x,z:z+(.6 if z==125. else 8. if (x,z)==(-12.,400.) else 0.)
+        view.elevation=lambda x,z:z+(.6 if z==125. else 3. if z==160. else 8. if (x,z)==(-12.,400.) else 0.)
         frames.present.append(12.)
         frames.scenery(view)
         self.assertEqual(frames.height_changes,1)
         self.assertEqual(frames.ground_bands['far']['delta_m'],8.)
+        self.assertEqual(frames.ground_bands['middle']['ahead_m'],60)
         self.assertEqual(frames.ground_bands['far']['right_m'],-12.)
         self.assertEqual(frames.worst_height_change,dict(frame=0,delta_m=.6,ahead_m=25,leg=None))
 

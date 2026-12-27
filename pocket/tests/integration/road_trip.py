@@ -120,6 +120,9 @@ class FrameSample:
         self.worst_draw = None
         self.poll_time = 0.
         self.wait_time = self.draw_time = self.swap_time = 0.
+        self.wait_count = 0
+        self.max_wait = self.max_requested = 0.
+        self.peak_wait = None
         self.phases = {key: array("f") for key in
                        ("wait", "shell", "scene_work", "native", "composition", "swap")}
         self.gc_max = {}
@@ -216,7 +219,7 @@ class FrameSample:
                             if tile and max(abs(x-tile[0]), abs(z-tile[1])) <= tile[2]:
                                 return tuple(round(k) for k in (*tile[:2], tile[2]*2))
                         return None
-                    for ahead in (0, 10, 25, 40, 80, 160, 300, 450):
+                    for ahead in (0, 10, 25, 40, 60, 80, 120, 160, 300, 450):
                         for side in (0, -12, 12):
                             x = road.x + ahead*sn + side*cs
                             z = road.z + ahead*cs - side*sn
@@ -272,7 +275,11 @@ class FrameSample:
                 return select(selector, timeout)
             start = time.monotonic()
             events = select(selector, timeout)
-            self.wait_time += time.monotonic() - start
+            elapsed = time.monotonic() - start
+            self.wait_time += elapsed
+            self.wait_count += 1
+            if elapsed > self.max_wait:
+                self.max_wait, self.max_requested = elapsed, timeout
             return events
 
         def timed_draw(view, ctx):
@@ -293,6 +300,10 @@ class FrameSample:
             # Split the interval into non-overlapping wall-clock measurements.
             # Keep these aligned with frame[], even when no 3D scene was drawn.
             wait, draw, swap = 1000*self.wait_time, 1000*self.draw_time, 1000*self.swap_time
+            if self.peak_wait is None or self.frame[-1] > self.peak_wait[0]:
+                self.peak_wait = (self.frame[-1], dict(
+                    calls=self.wait_count, longest_ms=round(self.max_wait*1000, 2),
+                    requested_ms=None if self.max_requested is None else round(self.max_requested*1000, 2)))
             self.phases["wait"].append(wait)
             self.phases["shell"].append(max(0., self.frame[-1]-self.update[-1]-self.present[-1]-wait))
             self.phases["scene_work"].append(max(0., draw-native_ms))
@@ -300,6 +311,8 @@ class FrameSample:
             self.phases["composition"].append(max(0., self.present[-1]-draw-swap))
             self.phases["swap"].append(swap)
         self.wait_time = self.draw_time = self.swap_time = 0.
+        self.wait_count = 0
+        self.max_wait = self.max_requested = 0.
         self.previous_gc_wall = self.gc_wall
         self.size = size
         self.last = after
@@ -336,7 +349,7 @@ class FrameSample:
                     longest_native_draw=dict(self.worst_draw, ms=round(self.worst_draw['ms'], 2)) if self.worst_draw else None,
                     phase_ms={key: summary(values) for key, values in self.phases.items()},
                     longest_frame=dict(frame=peak+1, interval_ms=round(self.frame[peak], 2),
-                                       poll_ms=round(self.update[peak], 2),
+                                       poll_ms=round(self.update[peak], 2), selector=self.peak_wait[1],
                                        phases_ms={key: round(values[peak], 2) for key, values in self.phases.items()}),
                     outside_scene_ms=summary(outside), longest_frame_outside_scene_ms=round(outside[peak], 2),
                     longest_frame_poll_ms=round(self.update[peak], 2),

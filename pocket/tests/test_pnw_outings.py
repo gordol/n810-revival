@@ -194,6 +194,33 @@ class OutingTests(unittest.TestCase):
         self.assertEqual(view.elevation(5,5),4.)
         self.assertIsNone(view.pending_relief)
 
+    def test_acceleration_retires_late_street_grid_before_it_can_lift_the_car(self):
+        from geometry import HeightField,Vec
+        from pnw.scene import RainierView
+        from pnw.stream_ground import STREET_WIDTH
+        from unittest.mock import Mock
+        view=RainierView.__new__(RainierView)
+        view.world=(HeightField(2,2,Vec(-500,0,-500),1000,1000,(50.,)*4),)
+        grid=HeightField(2,2,Vec(-120,0,-120),240,240,(53.,)*4)
+        view._elevation=view.elevation.with_tile(110,(0,0,120,grid))
+        candidate=view.elevation.with_tile(110,(100,0,120,grid))
+        view.pending_relief=candidate,{110:(100,0,STREET_WIDTH,bytes(3),grid,None)}
+        view.flight_horizon=SimpleNamespace(resident={109:object(),110:object()},settled='loaded')
+        view.road=SimpleNamespace(streaming_speed=12.)
+        self.assertIs(view.prepare_flight_elevation(130,0,50),candidate)
+        view.road.streaming_speed=27.
+        self.assertIs(view.prepare_flight_elevation(90,0,50),candidate)
+        parent=view.prepare_flight_elevation(130,0,50)
+        self.assertEqual(parent(130,0),50.)
+        self.assertEqual(list(view.flight_horizon.resident),[109])
+        self.assertIsNone(view.flight_horizon.settled)
+        view.neighborhood=SimpleNamespace(loaded_key=((0,0,False),parent.cell_detail(0,0)[1]))
+        ctx=Mock()
+        view.present_flight_elevation(ctx)
+        ctx.lib.pocket_scene_drop_flight_photo.assert_called_once_with(ctx.handle,110)
+        ctx.lib.pocket_scene_flight_photo.assert_not_called()
+        self.assertIs(view.elevation,parent)
+
     def test_aircraft_samples_extension_before_detail_is_resident(self):
         from unittest.mock import patch
         from geometry import Vec

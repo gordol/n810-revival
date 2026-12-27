@@ -475,14 +475,23 @@ def approach_profile(sample,ax,az,dx,dz,width,length,n,direction):
 def blend_parallel_edges(values,size,step,axes):
     """Limit ridges where two parallel grade fits share a coarse triangle."""
     edges=[]
+    junctions={}
     for i,(dx,dz,offset,grade) in axes.items():
         for j,along,across in ((i+1,dx,dz),(i+size,dz,dx)):
             if j not in axes or (j==i+1 and j%size==0):continue
             u,v,other,slope=axes[j]
             # Leave the embankment alone when a full cell fits in the median.
             if offset+other>step and min(offset,other)>0.:continue
-            # Don't blend a crossing street into a bridge approach.
-            if abs(dx*u+dz*v)<.94:continue
+            if abs(dx*u+dz*v)<.94:
+                # At a junction preserve the original rise across the street.
+                # Otherwise relaxing the adjacent carriageway alone can fill
+                # the lower approach by metres. Leave distinct levels alone.
+                rise=values[j]-values[i]
+                if abs(rise)<=.20*step:
+                    edges.append((i,j,rise,.025*step))
+                    junctions[i]=values[i]
+                    junctions[j]=values[j]
+                continue
             # Preserve the measured rise along a diagonal carriageway.
             # Using an absolute grade limit on both axes permits the two
             # slopes to add up sideways instead of along the road.
@@ -501,6 +510,9 @@ def blend_parallel_edges(values,size,step,axes):
             values[j]-=adjust
             changed=True
         if not changed:break
+        # Resist fill at a crossing without undoing cuts for clearance.
+        for i,h in junctions.items():
+            if values[i]>h:values[i]=.5*(values[i]+h)
 
 
 def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=(),landings=None,crossings=()):

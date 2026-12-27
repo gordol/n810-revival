@@ -818,7 +818,7 @@ class FlightHorizon:
         prediction=None
         if stream:
             from pnw.stream_ground import (MEDIUM_WIDTH,DRIVE_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,STREET_WIDTH,
-                driving_focus,street_velocity,window_reach,window_key,street_width,next_window,
+                driving_focus,street_velocity,route_window,window_reach,window_key,street_width,next_window,
                 fine_available,baked_flight_window,street_window)
             close_flight=self.close_terrain if aircraft else None
             medium_width=street_width() if setting=='Street' else MEDIUM_WIDTH
@@ -882,7 +882,9 @@ class FlightHorizon:
             street_key=None  # The survey windows replace the street imagery windows.
             # Prepare at most one upcoming window. Keep its CPU mesh out of the
             # renderer and height queries until the actual position calls for it.
-            if any(velocity):
+            follow_turn=(pilot is not None and setting=='Street' and not aircraft and
+                         fine and fine[1]==STREET_WIDTH and approaching)
+            if any(velocity) or follow_turn:
                 # A running horizon job cannot be preempted. Allow time for
                 # that job and the survey build before the next crossing.
                 lead=min(12.,max(3.,self.horizon_seconds+self.survey_seconds))
@@ -892,6 +894,11 @@ class FlightHorizon:
                     if entry is None:continue
                     current,width=entry
                     if slot==110 and not approaching:continue
+                    if slot==110 and follow_turn:
+                        upcoming=route_window(x,z,pilot,entry,flight_speed,lead)
+                        if upcoming and upcoming[0]<earliest and fine_available(*upcoming[1]):
+                            prediction=(slot,upcoming[1])
+                        continue
                     origin=driving_focus(x,z,velocity,width,entry) if setting=='Street' else (x,z)
                     crossing=next_window(*origin,velocity,width,current)
                     if crossing is None:continue

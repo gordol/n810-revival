@@ -164,6 +164,22 @@ class StreamGroundTests(unittest.TestCase):
             self.assertEqual(ground.street_velocity(10.,0.,velocity,pilot),(2.5,-7.5))
             self.assertEqual(ground.street_velocity(10.,0.,velocity,None),velocity)
 
+    def test_preload_turns_at_red_light_without_publishing_a_new_survey(self):
+        from types import SimpleNamespace
+        from pnw.terrain import FlightHorizon
+        horizon=FlightHorizon()
+        self.addCleanup(horizon.close)
+        current=((0.,0.),ground.STREET_WIDTH)
+        horizon.resident={109:((0.,0.),ground.DRIVE_WIDTH),110:current}
+        pilot=SimpleNamespace(lane_ahead=lambda *args:[(10.,0.,1.,0.,10.,0.),(20.,0.,0.,-1.,100.,10.)])
+        with patch.dict(os.environ,POCKET_TERRAIN_STREAM='1',TERRAIN_MEDIUM_DEM='medium',
+                        TERRAIN_FINE_DEM='fine',POCKET_TERMUX='0'), patch.object(
+                ground,'portal_window',return_value=None), patch.object(horizon.pool,'submit'):
+            self.assertEqual(horizon.update(10.,0.,object(),'Street',pilot=pilot),([],None))
+            self.assertEqual(horizon.pending,(110,((0.,-100./ground.PATCH_STEP),ground.STREET_WIDTH)))
+            self.assertEqual(horizon.resident[110],current)
+            self.assertEqual(horizon.pending_parent,horizon.resident[109])
+
     def test_wider_overlap_preserves_highway_hysteresis(self):
         from pnw.terrain import FlightHorizon
         horizon=FlightHorizon()
@@ -251,6 +267,20 @@ class StreamGroundTests(unittest.TestCase):
         self.assertAlmostEqual(graded[-1],original[-1])
         self.assertLess(min(under),min(street)-1.)
         self.assertGreater(graded[0]-min(under),original[0]-min(street)+3.)
+
+    def test_parallel_fills_do_not_raise_the_lower_cross_street(self):
+        from pnw.portal_terrain import blend_parallel_edges
+        axes={i:(0.,1.,-3.,0.) for i in range(6)}
+        for sign in (1,-1):
+            axes[0]=(sign,0.,-3.,0.)
+            heights=[56.,56.]+[64.]*4
+            blend_parallel_edges(heights,6,10.,axes)
+            self.assertLess(abs(heights[1]-heights[0]),.5)
+            self.assertLess(abs(heights[1]-56.),.5)
+            # A real height separation at the crossing is not a junction.
+            heights=[40.]+[56.]*5
+            blend_parallel_edges(heights,6,10.,axes)
+            self.assertEqual(heights,[40.]+[56.]*5)
 
     def test_parallel_ramp_shares_terrain_without_flattening_a_distant_road(self):
         from pnw.portal_terrain import fit_approaches
