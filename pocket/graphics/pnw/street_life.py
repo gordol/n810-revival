@@ -289,6 +289,13 @@ class StreetLife:
             if dish:self.setting+=f' Last meal together: {dish}.'
         if self.person in self.memory.favors:
             self.setting+=f' The player helped with {self.memory.favors[self.person]}.'
+        if view and self.listener and getattr(view,'faults',()):
+            from pnw.block_power import active
+            call=min(active(view),key=lambda f:math.dist(self.listener,f.source),default=None)
+            if call and math.dist(self.listener,call.source)<180:
+                self.setting+=f' Local power outage affecting {call.circuit.buildings} buildings.'
+                if call.cause=='storm':self.setting+=' A storm caused it.'
+                if call.circuit.assigned:self.setting+=' The player is helping the crew.'
         self.prior=self.memory.people.get(self.person)
         self.asked.clear()
         self.told=False

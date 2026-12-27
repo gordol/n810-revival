@@ -82,6 +82,7 @@ class Sale:
         if view.navigation_car is car:view.navigation_car=None
         view.sale=None
         view.wallet+=self.value()
+        if getattr(view,'career',None):view.career.save(view)
         return f'Sold for ${self.value()} · Wallet ${view.wallet}'
 
 
@@ -156,6 +157,7 @@ class Callout:
                 unit.x,unit.z=self.x,self.z
                 view.patrol_owner=unit
             view.patrol_owner.alert_patrol(theft=True)
+        if getattr(view,'career',None):view.career.save(view)
         return f'{self.title} · +${self.pay} · wallet ${view.wallet}'
 
 

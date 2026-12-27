@@ -61,16 +61,25 @@ def worker(room,age,ground,identity):
 
 
 class Utility(Round):
-    def work(self,m,v):
+    def available(self,v):
         from pnw.street_jobs import mayhem_mode
-        if self.name=='AI blackout' and not mayhem_mode():return False
+        from pnw import block_power
+        return self.name!='AI blackout' or (mayhem_mode() and
+                block_power.can_trip(v,(self.employer.x,self.employer.z)))
+
+    def work(self,m,v):
+        if v.career.mission is not m:return False
+        if not self.available(v):
+            m.finish(v,False)
+            v.photo_hint='Dispatch closed · no payout'
+            return True
         return super().work(m,v)
 
     def completed(self,v):
         from pnw import block_power
         room=self.employer
         if self.name=='AI blackout':
-            if not block_power.trip(v,room.x,room.z,ai=True):return 'Dispatch full'
+            block_power.trip(v,room.x,room.z,ai=True,cause='damage')
             return 'Local AI offline' if block_power.offline(v,room.x,room.z) else 'Backup power active'
         if block_power.dark(v,room.x,room.z):
             block_power.restore_at(v,room.x,room.z)
@@ -124,7 +133,8 @@ def offers(v,rooms,homes):
             return [Stop(room,label,station(room,i),station=i) for i,label in actions]
         yield Utility('Utility shift',panels(((-1,'Read meter'),(1,'Check status'),(0,'Confirm service'))),46,room)
         if mayhem_mode():
-            yield Utility('AI blackout',panels(((1,'Claim violet'),(-1,'Claim orange'),(0,'Play glitch card'))),63,room)
+            job=Utility('AI blackout',panels(((1,'Claim violet'),(-1,'Claim orange'),(0,'Play glitch card'))),63,room)
+            if job.available(v):yield job
         break
     from pnw.shop_floor import customers
     for room in rooms:

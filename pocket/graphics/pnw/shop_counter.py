@@ -232,6 +232,7 @@ class CounterMenu(HikeMenu):
         elif label in ('Hand over order','Leave order') and v.food_order:
             v.wallet+=v.delivery_pay;v.food_order=None
             if getattr(v,'street',None):v.street.delivered(self.room)
+            if getattr(v,'career',None):v.career.save(v)
             message=f'Delivered · earned ${v.delivery_pay} · balance ${v.wallet}'
         elif label in self.offers and not v.food_order:
             d,_,v.delivery_pay=self.offers[label]

@@ -450,6 +450,59 @@ class NeighborTests(unittest.TestCase):
         self.assertEqual(v.wallet,wallet+route.pay)
         self.assertFalse(route.work(m,v))
 
+    def test_street_light_dispatch_on_a_shared_walk_without_doors(self):
+        from pnw import block_power,utility_calls,line_crew
+        h,v=self.hood,self.v
+        h.home=h.room=None
+        h.entries=h.doors=[]
+        h.lamps=[(100.,0.,82.,7.),(134.,0.,82.,7.)]
+        h.foot_routes=[(7,[(90.,85.),(150.,85.)],[0.,60.])]
+        v.camera=(118.,83.,0.,0.)
+        v.weather=5
+        h.solar_lamps={(134.,82.)}
+        for v.age in (0,8):utility_calls.storm(v)
+        self.assertFalse(block_power.active(v))
+        h.solar_lamps.clear()
+        v.age=13
+        utility_calls.storm(v)
+        job=utility_calls.offer(v)
+        self.assertEqual(job.stops[1].action,'Check street lighting')
+        self.assertEqual(line_crew.landing(job.event),job.stops[0].point)
+        self.assertFalse(field_missions.start(v,job))
+        m=v.career.mission
+        self.assertTrue(list(block_power.actors(v,118.,83.,flat)))
+        self.assertFalse(list(m.actors(118.,83.,flat)))
+        for stop in job.stops:
+            self.assertEqual(stop.point[1],85.)
+            v.camera=(*stop.point,0.,0.)
+            self.assertTrue(v.change_car())
+        self.assertFalse(block_power.active(v))
+        self.assertEqual(v.wallet,80+job.pay)
+        self.assertFalse(v.street.memory.locals)
+
+    def test_restore_acknowledged_by_checked_household_and_abandon_releases_crew(self):
+        from pnw import block_power,utility_calls
+        h,v=self.hood,self.v
+        h.room=h.home=None
+        v.camera=(145.,83.,0.,0.)
+        v.age=0
+        fault=block_power.trip(v,145.,82.)
+        job=utility_calls.offer(v)
+        self.assertEqual(job.stops[1].site,self.e)
+        self.assertFalse(field_missions.start(v,job))
+        v.career.mission.finish(v,False)
+        self.assertEqual(fault.remaining(30),90)
+        self.assertFalse(v.street.memory.favors)
+        self.assertFalse(field_missions.start(v,job))
+        for stop in job.stops:
+            v.camera=(*stop.point,0.,0.)
+            self.assertTrue(v.change_car())
+        memory=StreetMemory(v.street.memory.path)
+        who=neighbors.address(self.e,0)
+        self.assertEqual(memory.locals[who][2],1)
+        self.assertIn('line crew',memory.greet(who).text)
+        self.assertEqual(v.wallet,80+job.pay)
+
     def test_storm_dispatch_matches_grid_and_repairs_once(self):
         from pnw import block_power,local_news,utility_calls
         from unittest.mock import patch
@@ -754,6 +807,7 @@ class NeighborTests(unittest.TestCase):
             self.assertNotIn('AI blackout',offers())
         with patch.dict('os.environ',POCKET_MAYHEM_MODE='1',POCKET_KID_MODE='0'):
             self.finish_shift(offers()['AI blackout'])
+            self.assertNotIn('AI blackout',offers())
         self.assertTrue(block_power.dark(v,102,82))
         v.street.memory.news['a']=Report('wreck',(103,0,82),v.age)
         v.street.memory.news['b']=Report('tow',(103,0,82),v.age,False)

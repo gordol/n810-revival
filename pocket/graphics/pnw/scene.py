@@ -4858,12 +4858,13 @@ class RainierView:
         scanning=radio.channel and (local_walk or self.road) and not (paused or book)
         if scanning:
             if radio.channel==1:
-                chirp=radio.incidents((x,z),self.traffic)
+                chirp=radio.incidents((x,z),self.traffic,block_power.active(self))
             else:
                 walls=tuple(w for w in self.wall_layers if w)
                 reward=radio.update((x,z),yaw,self.age,local_walk,pedestrian_ground,walls)
                 if reward:
                     self.wallet+=reward
+                    self.career.save(self)
                     self.photo_hint=f'Report received · +${reward} · Wallet ${self.wallet}'
                     self.hint_until=self.age+5.
                 chirp=self.age>=radio.next_audio

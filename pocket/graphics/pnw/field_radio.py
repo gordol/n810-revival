@@ -55,7 +55,7 @@ class Scanner:
             job='Hiker rescue' if self.channel==2 else 'Bigfoot recording'
             return ('Track '+job,'Abandon assignment','Back')
         jobs=('02  Lost hiker             +$35','03  Bigfoot knocks         +$25') if site else ('Move closer to a walking path',)
-        return ('01  Road incidents',*jobs,'Switch off','Back')
+        return ('01  Road and power calls',*jobs,'Switch off','Back')
 
     def tune(self,channel,position,site=None):
         self.channel=channel
@@ -66,19 +66,28 @@ class Scanner:
         self.message=''
         self.last_event=None
 
-    def incidents(self,position,traffic):
+    def incidents(self,position,traffic,faults=()):
         # Only report live calls, without retaining references to towed bodies.
         closest=min(((math.dist(position,(b.x,b.z)),key,b) for key,b in traffic.wrecks.items()),
                     key=lambda row:row[0],default=None)
         self.strength=0.
         if not closest or closest[0]>400:
-            self.message='Road net · No nearby calls'
-            self.last_event=None
-            return
-        distance,key,body=closest
-        angle=math.atan2(body.x-position[0],body.z-position[1])
+            fault=min(faults,key=lambda f:math.dist(position,f.source),default=None)
+            if not fault or math.dist(position,fault.source)>400:
+                self.message='No nearby calls'
+                self.last_event=None
+                return
+            x,z=fault.source
+            distance=math.dist(position,fault.source)
+            key=('power',fault.crew,fault.started)
+            name=f'Outage · Crew {fault.crew}'
+            if fault.clients and distance<=200 and not fault.circuit.assigned:name+=' · Missions'
+        else:
+            distance,key,body=closest
+            x,z=body.x,body.z
+            name='Tow assigned' if key in traffic.tows else 'Wreck'
+        angle=math.atan2(x-position[0],z-position[1])
         bearing=round(math.degrees(angle))%360
-        name='Tow assigned' if key in traffic.tows else 'Wreck'
         self.message=f'{name} · {bearing:03d}° · {distance:.0f} m'
         self.strength=max(.15,1.-distance/450)
         if self.last_event!=(key,name):

@@ -220,6 +220,60 @@ class CareerTest(unittest.TestCase):
                 for _ in range(4):self.c.mission.update(v,.5)
             self.assertEqual(v.wallet,11220)
 
+    def test_mission_list_touch_and_dpad_on_small_display(self):
+        labels=[]
+        ink=NS(fill=lambda *args:None,label=lambda x,y,text,color:labels.append((x,y,text)))
+        m=self.menu
+        self.v.notebook=m
+        self.choose('Missions')
+        m.office.missions={'Job '+str(i):'Relay recovery' for i in range(38)}
+        m.draw(ink,80,24)
+        self.assertIn('Next',labels[1][2])
+        self.assertEqual([t for x,y,t in labels if t.startswith('Job ')],['Job '+str(i) for i in range(8)])
+        m.office.missions['Job 1']=NS(occupation='43-5111.00',employer=NS(name='Lakewood'),name='Checker',pay=79)
+        m.office.missions['Job 2']=NS(occupation='43-6011.00',employer=NS(name='A'*50),name='Assistant',pay=123)
+        labels.clear()
+        m.draw(ink,80,24)
+        self.assertIn('Checker · Lakewood   +$79',[t for x,y,t in labels])
+        self.assertTrue(any(t.startswith('Assistant') and t.endswith('+$123') for x,y,t in labels))
+        m.tap_xy(48,1)
+        self.assertEqual(m.selected,8)
+        m.button(11)
+        self.assertEqual(m.selected,7)
+        m.button(12)
+        m.draw(ink,80,24)
+        m.tap_xy(40,21)
+        self.assertIsNone(self.c.mission)
+        m.office.missions['Job 9']='Lost operator'
+        m.tap_xy(3,5)
+        self.assertEqual(self.c.mission.name,'Lost operator')
+
+    def test_blackout_counts_rotated_lamp_once_and_requires_new_fault(self):
+        from pnw import block_power
+        v=self.v
+        h=v.neighborhood
+        h.utility_sites=[(0.,10.)]
+        h.lamps=[(0.,0.,8.85,7.),(0.,0.,20.,7.),(0.,0.,30.,7.)]
+        v.time_mode=2
+        with patch.dict('os.environ',POCKET_MAYHEM_MODE='1'):
+            self.assertFalse(missions.start(v,'Blackout'))
+            m=self.c.mission
+            self.assertEqual(m.lamps,[(0.,10.),(0.,20.),(0.,30.)])
+            v.camera=(0.,10.,0.,0.)
+            m.update(v,2.)
+            self.assertEqual(m.down,{(0.,8.85)})
+            for i in range(block_power.MAX_CALLS):block_power.trip(v,500+i*25.,0.)
+            for z in (20.,30.):
+                v.camera=(0.,z,0.,0.)
+                m.update(v,2.)
+            self.assertIsNone(self.c.mission)
+            self.assertEqual(v.wallet,20)
+            self.assertIn('Dispatch full',missions.start(v,'Blackout'))
+            v.faults=()
+            v.camera=(0.,0.,0.,0.)
+            block_power.trip(v,0.,30.)
+            self.assertIn('already out',missions.start(v,'Blackout'))
+
     def test_nested_handset_and_equipment(self):
         self.choose('Pocket')
         m=self.menu

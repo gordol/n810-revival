@@ -28,6 +28,21 @@ class FieldRadioTests(unittest.TestCase):
         radio.incidents((4,0),traffic)
         self.assertNotIn('Tow',radio.message)
 
+    def test_power_calls_yield_to_road_incidents_then_clear(self):
+        radio=Scanner()
+        radio.tune(1,(0,0))
+        traffic=SimpleNamespace(wrecks={},tows={})
+        fault=SimpleNamespace(source=(100,0),crew=2,started=6.,clients=True,circuit=SimpleNamespace(assigned=False))
+        self.assertTrue(radio.incidents((0,0),traffic,[fault]))
+        self.assertIn('Crew 2 · Missions',radio.message)
+        self.assertFalse(radio.incidents((1,0),traffic,[fault]))
+        traffic.wrecks[4]=SimpleNamespace(x=80,z=0)
+        self.assertTrue(radio.incidents((0,0),traffic,[fault]))
+        self.assertIn('Wreck',radio.message)
+        traffic.wrecks.clear()
+        radio.incidents((0,0),traffic)
+        self.assertNotIn('Crew',radio.message)
+
     def test_search_on_mapped_walk_and_return_across_ridge(self):
         radio=Scanner()
         self.assertIsNone(search_site((0,0),(),0))

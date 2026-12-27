@@ -3,6 +3,7 @@ from collections import deque
 from itertools import product
 from pathlib import Path
 import sys
+import tempfile
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
@@ -28,6 +29,20 @@ class Contracts(unittest.TestCase):
         mode=patch.dict('os.environ',POCKET_MAYHEM_MODE='1',POCKET_KID_MODE='0')
         mode.start()
         self.addCleanup(mode.stop)
+
+    def use_profile(self):
+        from pnw.career import Career
+        folder=tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.view.career=Career()
+        self.view.career.path=Path(folder.name)/'profile.json'
+
+    def check_saved(self):
+        from pnw.career import Career
+        loaded=NS()
+        Career().load(loaded,self.view.career.path)
+        self.assertEqual(loaded.wallet,self.view.wallet)
+        self.assertEqual(loaded.completed_work,self.view.completed_work)
 
     def choose(self,prefix):
         offers=jobs.offers(self.view)
@@ -60,6 +75,7 @@ class Contracts(unittest.TestCase):
         self.assertTrue(any('Driving style' in r for r in menu.rows()))
 
     def test_express_requires_correct_branch(self):
+        self.use_profile()
         self.choose('Express')
         v=self.view
         v.road=None
@@ -68,9 +84,11 @@ class Contracts(unittest.TestCase):
         menu=CounterMenu(v,self.room)
         menu.activate_row(menu.lines(80).index('Hand over order'))
         self.assertEqual(v.wallet,3020)
+        self.check_saved()
         self.assertIsNone(v.food_order)
 
     def test_sale_needs_car_exit_clearance_and_pays_once(self):
+        self.use_profile()
         v=self.view
         self.choose('Chop shop')
         sale=v.sale
@@ -86,6 +104,7 @@ class Contracts(unittest.TestCase):
         car.pursuit='Clear'
         car.paint+=1
         self.assertIn('10250',sale.handover(v))
+        self.check_saved()
         sale.handover(v)
         self.assertEqual(v.wallet,10270)
         self.assertEqual(v.parked_cars,[])
@@ -125,6 +144,7 @@ class Contracts(unittest.TestCase):
         self.assertFalse(block_power.dark(v,402.,0.))
 
     def test_counter_challenge(self):
+        self.use_profile()
         v=self.view
         v.road=None
         for room in (self.room,Room('Shop','retail',0,200,0,1,2,((0,0),(1,0)),1)):
@@ -141,6 +161,7 @@ class Contracts(unittest.TestCase):
             self.assertIn(job,v.completed_work)
             self.assertEqual(job.finish(v),'Job closed')
         self.assertEqual(v.wallet,14020)
+        self.check_saved()
         self.assertEqual(v.patrol_owner.pursuit,'reported')
 
     def test_fill_only_when_stopped_with_wallet_and_tank_limits(self):

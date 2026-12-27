@@ -8,7 +8,7 @@ import tempfile
 
 from pnw.field_trips import Circle
 from pnw.street_jobs import Callout,accept
-from pnw import domestic,field_missions,town,world_edits
+from pnw import block_jobs,domestic,field_missions,town,world_edits
 from pnw.garage import Bays,paint_name,buy,inventory
 
 
@@ -281,7 +281,7 @@ class Office:
 
     def busy(self):
         v=self.view
-        return v.work_order or v.food_order or v.sale or self.c.target
+        return v.work_order or v.food_order or v.sale or self.c.target or self.c.household.order>=0
 
     def route(self):
         v=self.view
@@ -377,7 +377,7 @@ class Office:
             elif getattr(selected,'name',None)=='Restore power':
                 if selected.available(v):
                     lines.extend((f'{selected.event.circuit.buildings} buildings affected',
-                                  'Meet crew · check on neighbors · return',
+                                  'Meet crew · '+selected.stops[1].action.lower()+' · return',
                                   'Use Action or E at each outdoor marker'))
                 else:lines.append('Dispatch closed')
             elif selected=='Neighbor meal':
@@ -387,9 +387,25 @@ class Office:
                 if selected=='Moving day':
                     lines.extend(('Carry three boxes from the porch','Pause 1.5 s to pick up or unpack'))
                 else:lines.append('Face each fixture for 1.5 seconds')
-            else:lines.extend(('Follow moving cars · two for convoys',
-                               'Foot missions need mapped paths nearby',
-                               'Stay near the operator or intercept runners'))
+            elif isinstance(selected,block_jobs.Round):
+                first=selected.stops[0]
+                lines.extend((f'{first.destination()} · {round(math.dist(v.camera[:2],first.point))} m',
+                              'Start on foot · '+first.action,'Use Action or E at the marker'))
+            elif isinstance(selected,Callout):
+                lines.extend((selected.name,'Enter the bank and use the counter'))
+            elif selected in field_missions.CONVOYS:
+                lines.extend(('Follow moving traffic in your car',
+                              'Stay 5–110 m behind '+('one vehicle' if selected=='Courier escort' else 'two vehicles')))
+            elif selected in field_missions.RUNS:
+                lines.extend(('Enter a car and visit three stops','Park for two seconds at each marker'))
+            elif selected=='Blackout':
+                lines.extend(('Choose Night and approach on foot','Face three marked lights or poles for 2 s each'))
+            elif selected=='Relay recovery':
+                lines.extend(('Start near a walking path','Face each relay for 2 s on foot or by drone'))
+            elif selected=='Lost operator':
+                lines.extend(('Start near a walking path','Walk within 6 m of the operator'))
+            elif selected=='Hold the line':
+                lines.extend(('Reach the command post on foot','Move within 3 m of incoming runners'))
         else:lines.append(f'Projects {len(c.built)}   Net ${c.profit}   Claims left {c.policy}')
         if page=='Career':
             if c.open_mode:lines.append('Open · All shift levels available')

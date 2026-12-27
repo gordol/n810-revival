@@ -7,7 +7,8 @@ from pnw.vehicle_impact import Body, blocks_pull
 
 def landing(fault):
     if not fault.clients:return fault.source
-    return fault.clients[0].point(.95 if fault.crew%2 else -.95,-2)
+    site,point,_,_=fault.clients
+    return site.point(.95 if fault.crew%2 else -.95,-2) if site else point
 
 
 @dataclass

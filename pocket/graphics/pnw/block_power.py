@@ -41,6 +41,13 @@ def active(view):
     return view.faults
 
 
+def can_trip(view,point):
+    """Paid challenges require a fresh incident, even if dispatch changed mid-job."""
+    calls=active(view)
+    return len(calls)<MAX_CALLS and not any(math.dist(f.source,point)<1.5 or
+                                            f.dark(view.age,*point) for f in calls)
+
+
 def trip(view,x,z,*,ai=False,cause='local',circuit=None):
     from pnw.service_grid import Circuit
     calls=active(view)
@@ -105,7 +112,8 @@ def actors(view,x,z,ground,lights_on=True):
             a,b=f.fallen
             yield 80,a,ground(a,b),b,0.,view.age%1,0
         if f not in runs and f.clients and (f.circuit.assigned or view.age-f.started>=10):
-            a,b=f.clients[0].point(.95 if f.crew%2 else -.95,-2)
+            from pnw.line_crew import landing
+            a,b=landing(f)
             if math.hypot(a-x,b-z)>=60:continue
             heading=math.degrees(math.atan2(f.source[0]-a,f.source[1]-b))
             yield 67,a,ground(a,b),b,heading,1.,0

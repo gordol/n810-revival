@@ -66,6 +66,18 @@ def offers(view):
     return result
 
 
+def blackout_sites(hood,here):
+    # The bulb may hang over the roadway in any direction. Keep the actual
+    # bulb for lighting and count a post and its fixture as one objective.
+    sites={p:p for p in getattr(hood,'utility_sites',())}
+    for x,_,z,_ in getattr(hood,'lamps',()):
+        bulb=x,z
+        if bulb in getattr(hood,'solar_lamps',()):continue
+        pole=next((p for p in sites if math.dist(bulb,p)<=1.2),bulb)
+        sites[pole]=bulb
+    return sorted(sites,key=lambda p:(math.dist(p,here),p)),sites
+
+
 def start(view,name,client=None):
     if isinstance(name,block_jobs.Round):
         if view.career.target or view.sale or view.food_order or view.work_order or view.career.household.order>=0:
@@ -81,7 +93,8 @@ def start(view,name,client=None):
         from pnw import neighbors
         return neighbors.start(view)
     if name not in PAY or (name in RED and not mayhem_mode()):return 'Mission unavailable'
-    if view.career.target or view.sale or view.food_order or view.work_order:return 'Finish your current job first'
+    if view.career.target or view.sale or view.food_order or view.work_order or view.career.household.order>=0:
+        return 'Finish your current job first'
     if name in house_jobs.PAY:
         if not view.on_city_foot():return 'Continue on foot near houses'
         entry=house_jobs.nearby(view)
@@ -111,17 +124,13 @@ def start(view,name,client=None):
         mission.follow(view,0.)
     elif name=='Blackout':
         if view.time_mode!=2:return 'Choose Night under Time of day'
-        hood=view.neighborhood
-        sites=set(getattr(hood,'utility_sites',()))
-        for u,_,v,h in getattr(hood,'lamps',()):
-            if (u,v) in getattr(hood,'solar_lamps',()):continue
-            # Lamp coordinates are the bulb, sites are the base of the post.
-            if abs(h)>5.5 and (round(u-1.15,1),v) in sites:continue
-            sites.add((u,v))
-        lamps=sorted(sites,key=lambda p:math.dist(p,view.camera[:2]))
+        from pnw import block_power
+        lamps,bulbs=blackout_sites(view.neighborhood,view.camera[:2])
         if len(lamps)<3:return 'Find three street lights or poles'
+        if not block_power.can_trip(view,lamps[2]):return 'Dispatch full or power already out'
         mission=Mission(name,view.camera[:2])
         mission.lamps=lamps[:3]
+        mission.bulbs={p:bulbs[p] for p in mission.lamps}
         mission.target=('Grid prop 1/3',*lamps[0])
     else:
         path=path_near(view)
@@ -168,6 +177,7 @@ class Mission:
 
     def finish(self,v,won):
         if v.career.mission is not self:return
+        if not won and self.route:self.route.abandoned()
         v.career.mission=None
         v.traffic.formation=[]
         if won:
@@ -214,6 +224,7 @@ class Mission:
         if self.progress>=goal:self.finish(v,True)
 
     def update(self,v,dt):
+        if v.career.mission is not self:return
         if self.route:return self.route.update(self,v)
         if self.dinner:return self.dinner.update(self,v)
         if self.house:return self.house.update(self,v,dt)
@@ -284,14 +295,18 @@ class Mission:
             self.title=f'{prompt} · {self.hold:.1f}/2 s'
             if self.hold<2:return
             if self.name=='Blackout':
-                self.down.add(target)
-                self.down.add((target[0]+1.15,target[1]))
+                if not mayhem_mode() or v.time_mode!=2:return self.finish(v,False)
+                self.down.add(self.bulbs[target])
             self.stage+=1
             self.hold=0.
             if self.stage==3:
                 if self.name=='Blackout':
-                    from pnw.block_power import trip
-                    trip(v,*target,cause='damage')
+                    from pnw import block_power
+                    if not block_power.can_trip(v,target):
+                        self.finish(v,False)
+                        v.photo_hint='Blackout cancelled · dispatch full or power already out'
+                        return
+                    block_power.trip(v,*target,cause='damage')
                 return self.finish(v,True)
             if self.name=='Blackout':self.target=(f'Grid prop {self.stage+1}/3',*self.lamps[self.stage])
             else:self.target=(f'Relay {self.stage+1}/3',*self.point(self.station()))

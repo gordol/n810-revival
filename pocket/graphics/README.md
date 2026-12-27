@@ -326,7 +326,8 @@ sites, construction project, firm, coverage, equipment and garage setups
 persist. Traffic, active field missions and ordinary deliveries are temporary.
 Mayhem is a separate opt-in in either profile.
 
-**Pause → Missions** starts assignments in the 3D world.
+**Pause → Missions** starts assignments in the 3D world. Use up and down
+to move through long lists or tap **Prev** and **Next** to change pages.
 
 * **Moving day** pays $1,450. Start on foot near a mapped home with a
   bedroom, kitchen and basement bathroom. Pause on the front porch for
@@ -359,6 +360,8 @@ and shortcuts to the game menus. Open Pocket again inside it and choose
 and A, or tap. Back or Escape steps out.
 
 **Scanner** monitors simulated incidents and tow assignments on channel 01.
+When no crash takes priority, it reports a nearby outage, its bearing and
+distance, the crew number and whether a repair is available in **Missions**.
 Near a walking path, choose 02 to find a hiker or 03 to record Bigfoot knocks.
 Follow the signal on foot. For a recording, face the sound for three seconds.
 Return near your starting point with a clear signal to collect the reward.
@@ -1270,10 +1273,13 @@ The moving Auto resolution policy also applies during flight.
 
 On the regional map, choose **Pause → Time of day → Night** and **Weather →
 Downpour** near accessible buildings on a serviced street. After eight seconds
-the game looks for a local outage with two usable front approaches. Each eligible
+the game looks for a local outage with two usable front approaches. Where
+too few doors are available, two affected streetlights along the same
+walking path can serve as inspection points. Each eligible
 section can trip once per downpour, at least 35 seconds apart. On foot, open **Pause →
 Missions → Restore power**. Use **Action** or **E** to meet the crew, check
-on neighbors and return to confirm service. The newspaper reports active
+on neighbors or street lighting and return to confirm service. Residents
+at visited homes can remember the favor. The newspaper reports active
 outages and recent repairs. Ordinary play includes weather calls. Only
 Mayhem permits deliberate damage, and kid mode overrides it.
 
@@ -1285,7 +1291,8 @@ on foot. The driving simulation covers the final block near the appointment.
 
 Up to eight local incidents can run independently. Crews clear an unanswered fault after
 two simulation minutes. Taking the job extends the deadline to five minutes
-from the fault. Each call has a separate crew, repair and payout. A repair leaves overlapping
+from the fault. Abandoning the job restores the original deadline.
+Each call has a separate crew, repair and payout. A repair leaves overlapping
 faults active. Equipped facilities run on reserve for 75 seconds. Losing an
 exchange interrupts network services such as self-checkout in a fictional
 512 m district. Staffed registers can still work where power remains.

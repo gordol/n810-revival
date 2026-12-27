@@ -50,6 +50,13 @@ def remember(table,key,value):
     if len(table)>256:table.popitem(last=False)
 
 
+FAVORS={
+    'Moving day':"Every box is unpacked now. Thanks again!",
+    'Home inspection':"Thanks for checking the house. That was a relief!",
+    'Restore power':"You came by with the line crew! Thanks for checking on us.",
+}
+
+
 class StreetMemory:
     """Acquaintances survive visits. Short-lived news stays in simulation time."""
     def __init__(self,path=None):
@@ -90,7 +97,7 @@ class StreetMemory:
                     favors=rows.get('favors')
                     if isinstance(favors,dict):
                         for key,job in favors.items():
-                            if len(key)==24 and job in ('Moving day','Home inspection'):
+                            if len(key)==24 and isinstance(job,str) and job in FAVORS:
                                 remember(self.favors,key,job)
                     shifts=rows.get('shifts')
                     if isinstance(shifts,dict):
@@ -186,8 +193,7 @@ class StreetMemory:
             dish=self.locals[who][3]
             return Reply('back',f'I’m still thinking about that {dish.lower()} we shared.')
         if who in self.favors and self.people.get(who,(0,))[0]%2==0:
-            return Reply('back', "Every box is unpacked now. Thanks again!" if self.favors[who]=='Moving day'
-                         else "Thanks for checking the house. That was a relief!")
+            return Reply('back',FAVORS[self.favors[who]])
         if who in self.finds:
             count=self.people.get(who,(0,))[0]
             if count%2:return Reply('back',"Hey, it's the fox hunter! Ready for another round?")

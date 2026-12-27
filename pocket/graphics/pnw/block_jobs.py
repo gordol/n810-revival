@@ -55,6 +55,7 @@ class Round:
         self.employer=employer
         self.name=name
         self.stops=tuple(stops)
+        self.resident_stop=self.stops[-1] if isinstance(self.stops[-1].site,Entry) else None
         self.pay=rate*len(self.stops)+round(sum(math.dist(a.point,b.point)
                                                for a,b in zip(self.stops,self.stops[1:]))*.4)
 
@@ -110,7 +111,7 @@ class Round:
         for i,stop in enumerate(self.stops):
             e=stop.site
             a,b=stop.point
-            if math.hypot(a-x,b-z)>55:continue
+            if e is None or math.hypot(a-x,b-z)>55:continue
             angle=math.degrees(math.atan2(e.nx,e.nz))
             if i==stage and stop.station is not None and room==e and e.kind in ('warehouse','post_office') and self.name!='Robot technician':
                 a,b=e.point(stop.station*(e.width-.67),3.75)
@@ -128,6 +129,9 @@ class Round:
                 elif stop.action=='Take return' and e.floors==1:
                     a,b=e.point(.79,-.56)
                     yield 73,a,e.main-e.landing,b,angle,0,0
+
+    def abandoned(self):
+        pass
 
     def completed(self,v):
         return ''
@@ -148,10 +152,10 @@ class Round:
                 memory=v.street.memory
                 memory.delivered(self.employer,neighbors.staff(v,self.employer))
                 memory.save()
-            if isinstance(stop.site,Entry):
-                who=neighbors.settle(v,stop.site,level=stop.level)
-                neighbors.bond(v,who)
             note=self.completed(v)
+            if self.resident_stop:
+                who=neighbors.settle(v,self.resident_stop.site,level=self.resident_stop.level)
+                neighbors.bond(v,who)
             m.finish(v,True)
             if note:v.photo_hint+=' · '+note
         else:

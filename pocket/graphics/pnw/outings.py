@@ -1298,6 +1298,7 @@ class PauseMenu:
         self.selected=0
         self.guide_page=0
         self.site=None
+        self.mission_page=None
         self.query=''
         self.matches=[]
         self.search_message=''
@@ -1399,12 +1400,29 @@ class PauseMenu:
             elif self.page=='Choose route' and not self.choices:title='No mapped driving route'
         ink.label(1,.4,title,0xF6EFCE)
         rows=self.rows()
-        self.spacing=min(2.,(height-(8 if career else 2))/len(rows))
-        for i,label in enumerate(rows):
-            y=2+i*self.spacing
+        room=height-(8 if career else 2)
+        self.mission_page=None
+        first=0
+        if self.page=='Missions' and len(rows)*1.5>room:
+            count=max(1,int(room/2))
+            first=self.selected//count*count
+            self.mission_page=first,count,panel,len(rows)
+            ink.label(panel-23,.4,f'< Prev  {first//count+1}/{math.ceil(len(rows)/count)}  Next >',0xF0CC78)
+            rows=rows[first:first+count]
+        self.spacing=min(2.,room/len(rows))
+        for i,label in enumerate(rows,first):
+            y=2+(i-first)*self.spacing
             if i==self.selected:
                 ink.fill((.5,y,panel-1,self.spacing-.1),0x3E6159FF)
                 ink.fill((.5,y,.3,self.spacing-.1),0xF0CC78FF)
+            if self.page=='Missions':
+                # Keep distinct occupation codes in the selection keys only.
+                job=self.office.missions.get(label)
+                if getattr(job,'occupation',None):
+                    label=f'{job.name} · {job.employer.name}   +${job.pay}'
+                if len(label)>panel-3:
+                    name,sep,pay=label.rpartition('   +$')
+                    if sep and len(pay)<panel-10:label=name[:panel-8-len(pay)]+'…  +$'+pay
             ink.label(1.6,y+(self.spacing-1)/2,label[:panel-2],0xFFF6DA)
         hints=(('Left stick: roll / pitch','Right stick: look','A/D or LB/RB: rudder'),
                ('LT / RT: throttle','D-pad down/up: flaps out/in','D-pad left/right: glance'),
@@ -1419,7 +1437,7 @@ class PauseMenu:
             footer=(f'Wallet ${self.view.wallet}', 'Enter the shop and use Counter' if self.jobs else 'Try a busier shopping district')
             if mayhem_mode():footer+=('Chop shop · bring a taken car','Repaint bonus +$750','Exit at buyer, return to Jobs')
         if self.page=='Scanner':
-            footer=('01   Local wrecks and tows','02   Find the distress beacon','03   Face the sound for 3 seconds',
+            footer=('01   Wrecks, tows and power calls','02   Find the distress beacon','03   Face the sound for 3 seconds',
                     'Return within 30 m of your start','with clear reception to report.')
         if self.page=='Find destination':footer=('Type a place, city or street address','Enter to search')
         if self.page=='Controller':
@@ -1450,7 +1468,18 @@ class PauseMenu:
         index=math.floor((y-2)/getattr(self,"spacing",2))
         panel=64 if self.page in ('Find destination','Search results','Planning route','Choose route') else 36
         if self.office and self.page in self.office.pages:panel=52
-        if 0<=x<panel and 0<=index<len(self.rows()):
+        rows=self.rows()
+        if self.page=='Missions' and self.mission_page:
+            first,count,panel,total=self.mission_page
+            if total!=len(rows):return True
+            if panel-24<=x<panel and 0<=y<2:
+                pages=math.ceil(total/count)
+                step=-1 if x<panel-12 else 1
+                self.selected=(first//count+step)%pages*count
+                return True
+            if not 0<=index<count:return True
+            index+=first
+        if 0<=x<panel and 0<=index<len(rows):
             self.selected=index
             self.activate()
         return self.view.notebook is self

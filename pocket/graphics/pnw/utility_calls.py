@@ -4,6 +4,33 @@ from pnw import block_power
 from pnw.block_jobs import Round,Stop
 
 
+def street_checks(hood,center,circuit):
+    """When few buildings have doors, inspect two lights on one public walk."""
+    from bisect import bisect_right
+    from pnw.routines import project
+    from pnw.street_games import interpolate
+    lamps=[(x,z) for x,_,z,_ in getattr(hood,'lamps',())
+           if (x,z) not in getattr(hood,'solar_lamps',()) and
+           math.dist((x,z),center)<120 and circuit.dark(x,z)]
+    if len(lamps)<2:return
+    routes=getattr(hood,'foot_routes',())
+    if hasattr(routes,'nearby'):routes=routes.nearby(*center)
+    lamps=sorted(lamps,key=lambda p:math.dist(p,center))[:12]
+    for way,line,ends,*_ in routes:
+        if way<0 or not ends or ends[-1]<6:continue
+        checks=[]
+        for lamp in lamps:
+            gap,at=project(lamp,line,ends)
+            if gap>12:continue
+            i=min(len(line)-2,bisect_right(ends,at)-1)
+            point=interpolate(line[i],line[i+1],(at-ends[i])/max(.001,ends[i+1]-ends[i]))
+            if math.dist(point,center)<5:continue
+            for station,first in checks:
+                if abs(at-station)<=70 and math.dist(first,point)>=6:
+                    return None,first,None,point
+            checks.append((at,point))
+
+
 def clients(hood,center,circuit):
     # Work from existing, walkable front approaches. Never send a player to
     # the damaged prop itself. Keep the route stable over a tile reload.
@@ -17,6 +44,7 @@ def clients(hood,center,circuit):
     for i,(_,a,one) in enumerate(candidates):
         for _,b,two in candidates[i+1:]:
             if 6<=math.dist(a,b)<=70:return one,a,two,b
+    return street_checks(hood,center,circuit)
 
 
 def storm(v):
@@ -69,8 +97,9 @@ def offers(v):
         pair=event.clients
         if pair:
             one,a,two,b=pair
+            check='Check on neighbors' if two else 'Check street lighting'
             yield Restore(event,[Stop(one,'Meet line crew',a,path=True),
-                                 Stop(two,'Check on neighbors',b,path=True),
+                                 Stop(two,check,b,path=True),
                                  Stop(one,'Confirm crew repair',a,path=True)])
 
 
@@ -82,6 +111,12 @@ class Restore(Round):
     def __init__(self,event,stops):
         super().__init__('Restore power',stops,115)
         self.event=event
+        # A resident at the check-in or meeting point can remember the visit.
+        from pnw.home_interior import Entry
+        self.resident_stop=next((s for s in stops[:2][::-1] if isinstance(s.site,Entry)),None)
+
+    def abandoned(self):
+        self.event.circuit.assigned=False
 
     def available(self,v):
         return self.event in block_power.active(v)
@@ -116,5 +151,9 @@ class Restore(Round):
 
     def completed(self,v):
         block_power.restore(v,self.event)
-        if any(block_power.dark(v,s.site.x,s.site.z) for s in self.stops):return 'Repair confirmed · another outage remains'
+        if self.resident_stop:
+            from pnw.neighbors import address
+            v.street.memory.helped(address(self.resident_stop.site,self.resident_stop.level),self.name)
+        points=[(s.site.x,s.site.z) for s in self.stops[:2] if s.site] or [self.event.source]
+        if any(block_power.dark(v,*p) for p in points):return 'Repair confirmed · another outage remains'
         return 'Lights back on'
