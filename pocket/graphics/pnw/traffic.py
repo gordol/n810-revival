@@ -2136,7 +2136,10 @@ class Traffic:
                 gap=abs(ahead)-length-aligned*body.length-sideways*body.radius
                 speed=body.vx*sn+body.vz*cs
                 for i,center in enumerate(centers):
-                    if abs(offset-center)>1.25+lateral:continue
+                    # Match the forward scan across the whole lane. A bike
+                    # riding near the edge can otherwise limit our speed
+                    # indefinitely without ever appearing in the pass check.
+                    if abs(offset-center)>max(1.8,1.25+lateral):continue
                     if ahead>=0 and gap<front[i]:front[i],pace[i]=gap,speed
                     if ahead<0 and gap<rear[i]:rear[i],rear_pace[i]=gap,speed
         return front,pace,rear,rear_pace
@@ -2294,6 +2297,12 @@ class Traffic:
         # queue may pass between surviving lanes while there is still
         # room, with the same forward, rear and barrier checks.
         queue_pass=queued and taper<0. and not shift and not load and remaining>35. and target+1 in lanes
+        # A lane drop can put the entire approach in merge preparation.
+        # Allow a pass between two continuing lanes before the taper starts,
+        # with room for the steering sweep and a straight run afterwards.
+        through_pass=(pilot.vehicle_max and transition and not joined and not shift and not load
+                      and target in lanes and target+1 in lanes
+                      and remaining>max(95.,road.speed*6.,front[target]+35.))
         # A vehicle already bumper-to-bumper cannot turn out of its lane
         # without sweeping its nose through the stopped leader.
         boxed_in=road.speed<1. and pace[target]<1. and front[target]<7.
@@ -2320,7 +2329,7 @@ class Traffic:
                 if clear(adjacent):target=adjacent
             elif not transition and not shift and target>0 and (front[target-1]>horizon or pace[target-1]>=desired) and clear(target-1):
                 target-=1
-            elif ((not finishing or queue_pass) and target+1<count and (queued or settled) and
+            elif ((not finishing or queue_pass or through_pass) and target+1<count and (queued or settled) and
                   front[target]<horizon and pace[target]+advantage<desired and clear(target+1) and
                   (front[target+1]>horizon or pace[target+1]>pace[target]+advantage)):
                 target+=1

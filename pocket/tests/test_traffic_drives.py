@@ -1221,6 +1221,37 @@ class TrafficDriveTests(unittest.TestCase):
                 sim.choose_passing_lane(ride,0.,(leader,),2.3)
                 self.assertFalse(ride.autopilot.passing)
 
+    def test_vehicle_max_passes_offset_motorcycle_and_checks_receiving_lane(self):
+        from pnw.outings import StreetRide
+        from pnw.vehicle_impact import Body
+        for count,offset in ((2,1.68),(3,0.)):
+            with self.subTest(lanes=count):
+                ride=StreetRide('sports-car',planned=True)
+                ride.route=ride.shop_route=((0.,0.),(0.,350.),(0.,1200.))
+                ride.x,ride.z,ride.heading,ride.speed=(count-1)*1.8,210.,0.,17.88
+                ride.toggle_autopilot()
+                ride.toggle_autopilot_speed()
+                sim=traffic.Traffic()
+                first=traffic.make_route(ride.route[:2],lane_count=count,motorway=True)
+                second=traffic.make_route(ride.route[1:],lane_count=2,motorway=True)
+                sim.network={7:first,8:second}
+                sim.by_cell={cell:[7,8] for path in sim.network.values() for cell in path[2]}
+                bike=Body(ride.x+offset,244.,0.,0.,17.88,0.,260.,1.,.36)
+                rear=Body(ride.x-3.6,192.,0.,0.,30.,0.,1500.,2.3,.95)
+                sim.bodies={0:bike,1:rear}
+                sim.choose_passing_lane(ride,0.,(),2.25)
+                self.assertFalse(ride.autopilot.passing)
+                del sim.bodies[1]
+                sim.choose_passing_lane(ride,0.,(),2.25)
+                self.assertTrue(ride.autopilot.passing)
+                self.assertAlmostEqual(ride.autopilot.lane_target,ride.x-3.6)
+                for _ in range(240):
+                    ride.advance(.05,(0.,0.),sim.driving_speed_limit(ride,0.,()))
+                    bike.z+=bike.vz*.05
+                    if count==3:bike.x=3.6+sim.lane_taper(350.-bike.z,17.88,-1.8)
+                    self.assertIsNone(contact(Body(ride.x,ride.z,ride.heading,0.,0.,0.,1500.,2.25,.95),bike))
+                self.assertGreater(ride.z,bike.z+10.)
+
     def test_motorcycle_offset_in_the_merge_lane_is_detected_early(self):
         from pnw.outings import StreetRide
         from pnw.vehicle_impact import Body
