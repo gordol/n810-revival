@@ -786,7 +786,7 @@ class FlightHorizon:
                 if len(self.previous_flight_relief)>2:self.previous_flight_relief.popitem(last=False)
         return result
 
-    def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,aircraft=False,flight_speed=0.,velocity=(0.,0.),local_landmarks=()):
+    def update(self,x,z,field,setting,near_ground=False,*,allow_survey=True,aircraft=False,flight_speed=0.,velocity=(0.,0.),local_landmarks=(),pilot=None):
         now=time.monotonic()
         # macOS vm_stat can take seconds. Never wait for a system query
         # while selecting terrain. Keep the previous range until it returns.
@@ -817,7 +817,9 @@ class FlightHorizon:
             stream=False
         prediction=None
         if stream:
-            from pnw.stream_ground import MEDIUM_WIDTH,DRIVE_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,STREET_WIDTH,window_key,street_width,next_window,fine_available,baked_flight_window,street_window
+            from pnw.stream_ground import (MEDIUM_WIDTH,DRIVE_WIDTH,FLIGHT_WIDTH,FINE_WIDTH,STREET_WIDTH,
+                driving_focus,street_velocity,window_reach,window_key,street_width,next_window,
+                fine_available,baked_flight_window,street_window)
             close_flight=self.close_terrain if aircraft else None
             medium_width=street_width() if setting=='Street' else MEDIUM_WIDTH
             if aircraft and not close_flight:
@@ -838,7 +840,13 @@ class FlightHorizon:
                     max(abs(p-v*PATCH_STEP) for p,v in zip((x,z),resident_medium[0]))<DRIVE_WIDTH/4):
                 medium,medium_width=resident_medium
             else:
-                medium=window_key(x,z,medium_width,resident_medium)
+                # A parent swap invalidates its fine grid. While crossing
+                # town keep that pair until the normal boundary, even when
+                # the car starts to accelerate onto a ramp.
+                paired=(110 in self.resident and resident_medium and resident_medium[1]==DRIVE_WIDTH and
+                        max(abs(p-k*PATCH_STEP) for p,k in zip((x,z),resident_medium[0]))<window_reach(DRIVE_WIDTH))
+                focus=driving_focus(x,z,velocity,medium_width,resident_medium) if setting=='Street' and not paired else (x,z)
+                medium=window_key(*focus,medium_width,resident_medium)
             if medium_width==FLIGHT_WIDTH and (medium,medium_width)!=resident_medium:
                 # A plane may pass several 80 m anchors before the worker is
                 # ready. Accept the in-flight request while it covers us.
@@ -852,9 +860,12 @@ class FlightHorizon:
             # can be prepared. Keep the medium survey in view until approach.
             fine=None
             approaching=close_flight is not False and flight_speed*3<FINE_WIDTH/2
+            local_velocity=velocity
             if close_flight is not False:
+                if setting=='Street' and flight_speed*3<FINE_WIDTH/2 and pilot is not None:
+                    local_velocity=street_velocity(x,z,velocity,pilot)
                 candidate=((window_key(x,z,FINE_WIDTH,self.resident.get(110)),FINE_WIDTH)
-                           if aircraft else street_window(x,z,self.resident.get(110),driving=setting=='Street'))
+                           if aircraft else street_window(x,z,self.resident.get(110),driving=setting=='Street',velocity=local_velocity))
                 key,width=candidate
                 # Spend the wider street window on overlap. Raising the
                 # cruise threshold would queue expensive 1 m rebuilds faster
@@ -881,7 +892,8 @@ class FlightHorizon:
                     if entry is None:continue
                     current,width=entry
                     if slot==110 and not approaching:continue
-                    crossing=next_window(x,z,velocity,width,current)
+                    origin=driving_focus(x,z,velocity,width,entry) if setting=='Street' else (x,z)
+                    crossing=next_window(*origin,velocity,width,current)
                     if crossing is None:continue
                     arrival,key=crossing
                     if arrival>lead or arrival>=earliest:continue
@@ -889,7 +901,7 @@ class FlightHorizon:
                         if not aircraft:
                             # Predict the actual street key just beyond this window.
                             t=arrival+.1
-                            key,width=street_window(x+velocity[0]*t,z+velocity[1]*t,driving=setting=='Street')
+                            key,width=street_window(x+velocity[0]*t,z+velocity[1]*t,fine,driving=setting=='Street',velocity=velocity)
                             if (key,width)==fine:continue
                         if not fine_available(key,width):continue
                     prediction=(slot,(key,width))

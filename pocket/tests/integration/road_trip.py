@@ -136,6 +136,7 @@ class FrameSample:
         self.last_surface = None
         self.height_changes = 0
         self.worst_height_change = None
+        self.ground_bands = {}
         self.outside_detail = 0
         self.max_overrun = 0.
         self.overrun_leg = None
@@ -209,12 +210,26 @@ class FrameSample:
                 # measures ground under the sightline, including below bridges.
                 if callable(surface) and callable(previous):
                     sn, cs = math.sin(road.heading), math.cos(road.heading)
-                    for ahead in (0, 10, 25, 40):
-                        x, z = road.x + ahead*sn, road.z + ahead*cs
-                        delta = round(abs(surface(x,z) - previous(x,z)), 3)
-                        if self.worst_height_change is None or delta > self.worst_height_change['delta_m']:
-                            self.worst_height_change = dict(frame=len(self.frame), delta_m=delta, ahead_m=ahead,
-                                                            leg=getattr(road.autopilot, 'leg', None))
+                    def survey(grid, x, z):
+                        for slot in (110, 109):
+                            tile = getattr(grid, 'tiles', {}).get(slot)
+                            if tile and max(abs(x-tile[0]), abs(z-tile[1])) <= tile[2]:
+                                return tuple(round(k) for k in (*tile[:2], tile[2]*2))
+                        return None
+                    for ahead in (0, 10, 25, 40, 80, 160, 300, 450):
+                        for side in (0, -12, 12):
+                            x = road.x + ahead*sn + side*cs
+                            z = road.z + ahead*cs - side*sn
+                            delta = round(abs(surface(x,z) - previous(x,z)), 3)
+                            change = dict(frame=len(self.frame), delta_m=delta, ahead_m=ahead,
+                                          leg=getattr(road.autopilot, 'leg', None))
+                            if side == 0 and ahead <= 40 and (
+                                    not self.worst_height_change or delta > self.worst_height_change['delta_m']):
+                                self.worst_height_change = change
+                            band = 'near' if ahead <= 40 else 'middle' if ahead <= 160 else 'far'
+                            if band not in self.ground_bands or delta > self.ground_bands[band]['delta_m']:
+                                self.ground_bands[band] = dict(change, right_m=side, before=survey(previous,x,z),
+                                                               after=survey(surface,x,z))
         self.last_surface = surface
         self.scene_key = key
         i, j = neighborhood.cell[:2]
@@ -327,7 +342,7 @@ class FrameSample:
                     longest_frame_poll_ms=round(self.update[peak], 2),
                     longest_frame_present_ms=round(self.present[peak], 2),
                     scenery_handoffs=len(self.handoffs), height_handoffs=self.height_changes,
-                    worst_ground_change=self.worst_height_change,
+                    worst_ground_change=self.worst_height_change, ground_bands=self.ground_bands,
                     handoff_present_ms=summary(self.handoffs) if self.handoffs else None,
                     outside_detail_frames=self.outside_detail, max_overrun_m=round(self.max_overrun, 1),
                     max_overrun_leg=self.overrun_leg,

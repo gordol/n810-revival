@@ -162,6 +162,26 @@ class HousingTests(unittest.TestCase):
             self.assertEqual(len(squares(far)),64)
             self.assertGreaterEqual(len(squares(far[:1920//30])),63)
 
+            from pnw import regional_scenery as region
+            from unittest.mock import patch
+            import os
+            dense=region.silhouette_sets(path,1,0,0,True)[1]
+            self.assertEqual(dense[:len(near)],near)
+            self.assertGreater(len(dense),len(near))
+            with patch.dict(os.environ,XDG_CACHE_HOME=tmp):
+                def mesh(level,revision=1):
+                    vertices,lights=region.skyline_data(path,revision,0,0,lambda x,z:level,True)
+                    return bytes(vertices),tuple(lights)
+                original=mesh(5.)
+                self.assertTrue(original[0])
+                self.assertTrue(original[1])
+                with patch.object(region,'silhouette_sets',side_effect=AssertionError('reloaded')):
+                    self.assertEqual(mesh(5.),original)
+                self.assertNotEqual(mesh(7.),original)
+                with patch.object(region,'building_shell',wraps=region.building_shell) as build:
+                    mesh(7.,2)
+                    self.assertTrue(build.called)
+
     def test_flight_reuses_cells_and_tracks_samples_beyond_cell_edges(self):
         from unittest.mock import patch
         from pnw.regional_scenery import FlightTileCache,Neighborhood

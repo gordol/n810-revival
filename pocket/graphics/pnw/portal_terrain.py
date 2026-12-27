@@ -116,6 +116,16 @@ def approaches(path,revision,cx,cz):
     return traced+tuple(neighboring_lanes(path,cx,cz,mouths))
 
 
+@lru_cache(maxsize=1)
+def narrow_freeway_edges():
+    # Regional road tiles distinguish links from service roads by width.
+    # The baked network instead records one lane with the same half-width
+    # as a regional service road, so retain its actual classification.
+    from pnw.seattle_places import freeway_lines
+    return frozenset((a,b,w) for _,_,points,w,_ in freeway_lines() if w<4.2
+                     for a,b in zip(points,points[1:]))
+
+
 def surface_streets(path,left,bottom,width):
     """Ground-level streets overlapping a survey, from the baked and regional networks."""
     from pnw.seattle_places import survey_road_cells
@@ -274,7 +284,6 @@ def crossing_adjustments(profiles,links,crossings):
         if lead>2 or tail>2 or not ends or not all(ends):continue
         landings=[profiles[r][0][i] for r,i in ends]
         if not all(map(math.isfinite,landings)):continue
-        low=min(landings)
         dx,dz=b[0]-a[0],b[1]-a[1]
         for road,(levels,_) in profiles.items():
             p,q,_=road
@@ -291,14 +300,26 @@ def crossing_adjustments(profiles,links,crossings):
             k=t*(len(levels)-1)
             i=min(int(k),len(levels)-2)
             lower=levels[i]+(k-i)*(levels[i+1]-levels[i])
-            # Allow a small crown and reject discrepancies larger than
-            # a storey. A missing intermediate layer needs its own deck.
-            delta=lower+5.8-low
+            # Judge the missing clearance against the deck chord at the
+            # crossing. The downhill landing may be a storey lower already.
+            if len(ends)==2:
+                f=math.dist(pt,first)/(math.dist(pt,first)+math.dist(pt,last))
+                chord=landings[0]+f*(landings[1]-landings[0])
+            else:chord=landings[0]
+            delta=lower+5.8-chord
             if not .4<delta<=6.:continue
-            for r,j in ends:
-                limits[r][j]=max(limits[r].get(j,0.),.4*delta)
+            # Share the cut with the lower road. Lift each landing only
+            # enough to approach the resulting clearance at a normal grade.
+            cut=.6*delta
+            for (r,j),h in zip(ends,landings):
+                run=max(0.,math.dist(pt,r[1 if j else 0])-10.)
+                # Preserve a level crossing. Only spend grade where the
+                # surveyed deck already descends toward this landing.
+                descent=min(.075*run,max(0.,chord-h))
+                lift=min(4.,lower+5.8-cut-h-descent)
+                if lift>0.:limits[r][j]=max(limits[r].get(j,0.),lift)
             for j in (i,i+1):
-                limits[road][j]=min(limits[road].get(j,0.),-.6*delta)
+                limits[road][j]=min(limits[road].get(j,0.),-cut)
     return limits
 
 
@@ -385,7 +406,7 @@ def corridor_profiles(streets,sample,step,landings,crossings=()):
                         target=near+rise*(along-36.)
                         result[i]+=blend*max(0.,target-result[i])
         result=limit_grade(stations,result)
-        if stations[-1]>=72.:corridors.append((stations,targets))
+        if stations[-1]>=72. or crossings:corridors.append((stations,targets))
         for part,sign,start in targets:
             heights=profiles[part][0]
             heights[:]=result[start:start+len(heights)][::sign]
@@ -406,8 +427,14 @@ def corridor_profiles(streets,sample,step,landings,crossings=()):
         # Taper through way splits. Two parallel decks can cover the same
         # street, so use their envelope rather than excavating twice.
         if changes:
+            # A short approach may end at a fork before the normal
+            # taper runs out. Ease to zero by the next junction.
+            def correction(at,v,d):
+                run=min(72.,at if d<at else stations[-1]-at)
+                if d==at:run=min(72.,max(at,stations[-1]-at))
+                return math.copysign(min(abs(v),.075*run),v)*max(0.,1.-abs(d-at)/run)
             for i,d in enumerate(stations):
-                levels[i]+=max((v*max(0.,1.-abs(d-at)/72.) for at,v in changes),key=abs)
+                levels[i]+=max((correction(at,v,d) for at,v in changes),key=abs)
         result=limit_grade(stations,levels)
         for part,sign,start in targets:
             heights=profiles[part][0]
@@ -445,6 +472,37 @@ def approach_profile(sample,ax,az,dx,dz,width,length,n,direction):
     return heights
 
 
+def blend_parallel_edges(values,size,step,axes):
+    """Limit ridges where two parallel grade fits share a coarse triangle."""
+    edges=[]
+    for i,(dx,dz,offset,grade) in axes.items():
+        for j,along,across in ((i+1,dx,dz),(i+size,dz,dx)):
+            if j not in axes or (j==i+1 and j%size==0):continue
+            u,v,other,slope=axes[j]
+            # Leave the embankment alone when a full cell fits in the median.
+            if offset+other>step and min(offset,other)>0.:continue
+            # Don't blend a crossing street into a bridge approach.
+            if abs(dx*u+dz*v)<.94:continue
+            # Preserve the measured rise along a diagonal carriageway.
+            # Using an absolute grade limit on both axes permits the two
+            # slopes to add up sideways instead of along the road.
+            rise=step*.5*(along*grade+(u if j==i+1 else v)*slope)
+            limit=step*(.025*abs(along)+.04*abs(across))
+            edges.append((i,j,rise,limit))
+    # A small bounded relaxation shares cuts and fills. Most of the grid
+    # already meets the limits and exits on the first pass.
+    for _ in range(32):
+        changed=False
+        for i,j,rise,limit in edges:
+            delta=values[j]-values[i]-rise
+            if abs(delta)<=limit+.001:continue
+            adjust=.5*(delta-math.copysign(limit,delta))
+            values[i]+=adjust
+            values[j]-=adjust
+            changed=True
+        if not changed:break
+
+
 def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=(),landings=None,crossings=()):
     """Remove bank and overpass returns inside the pavement before building its mesh."""
     if not segments and not streets:return
@@ -472,6 +530,7 @@ def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=(),la
         profiles=corridor_profiles(streets,street_sample,step,landings,crossings)
         streets=profiles
     directions=dict(mouths)
+    axes={}
     nearest={}  # In overlapping shoulders, fit each pixel to its nearest lane.
     for (ax,az),(bx,bz),width,station in chain(segments,((*road,None) for road in streets)):
         # At a mouth a single survey triangle can span the pavement and the
@@ -519,3 +578,9 @@ def fit_approaches(values,size,step,left,bottom,segments,mouths=(),streets=(),la
                 if index in nearest and nearest[index]<=priority:continue
                 nearest[index]=priority
                 values[index]=old+(level-old)*weight
+                if profiles:
+                    if station is None and weight==1.:
+                        grade=(heights[k+1]-heights[k])*n/length
+                        axes[index]=dx,dz,gap-width,max(-.075,min(.075,grade))
+                    else:axes.pop(index,None)
+    if axes:blend_parallel_edges(values,size,step,axes)

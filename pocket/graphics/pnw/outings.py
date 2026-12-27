@@ -1124,7 +1124,9 @@ class StreetRide:
         if self.crossing:
             ship=self.crossing.ship
             speed=ship.crossing*ship.speed/self.crossing.duration
-        return speed*min(self.simulation_rate,self.effective_rate or self.simulation_rate)
+        # A stall can briefly lower achieved time below real time. Treating
+        # that as braking starts a fine survey rebuild at freeway speed.
+        return speed*min(self.simulation_rate,max(1.,self.effective_rate or self.simulation_rate))
 
     def measure_rate(self,wall,simulated):
         key=(self.autopilot,self.simulation_rate)

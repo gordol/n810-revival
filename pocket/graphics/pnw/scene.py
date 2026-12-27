@@ -3796,7 +3796,12 @@ class RainierView:
             tile=self.elevation.tiles.get(ix//2%5+5*(iz//2%5))
             if tile and tile[:3]==(ix*PATCH_STEP,iz*PATCH_STEP,PATCH_STEP):
                 local_landmarks.append((ix,iz))
-        removed,distant=self.flight_horizon.visible_updates(x,z,field,setting,low_flight,local_landmarks=tuple(local_landmarks),aircraft=airborne_flight,velocity=velocity,flight_speed=math.hypot(*velocity) if airborne_flight or self.road else 0.,allow_survey=self.ground_source=='Aerial' and (not airborne_flight or low_flight))
+        removed,distant=self.flight_horizon.visible_updates(
+            x,z,field,setting,low_flight,local_landmarks=tuple(local_landmarks),
+            pilot=self.road.autopilot if self.road and not self.road.crossing else None,
+            aircraft=airborne_flight,velocity=velocity,
+            flight_speed=math.hypot(*velocity) if airborne_flight or self.road else 0.,
+            allow_survey=self.ground_source=='Aerial' and (not airborne_flight or low_flight))
         changes=dict.fromkeys(removed)
         for tile in (patch,*distant):
             if tile is None:continue
@@ -4395,8 +4400,8 @@ class RainierView:
                 from pnw.world_edits import open_doors
                 doors=open_doors(self.edit_tile.entries,x,z) if self.edit_tile else ()
                 pantry=self.career.household
-                site=(self.home_site() or self.camp_site()) if pantry.servings else None
-                plating=(site,pantry.meal,pantry.servings) if site else None
+                meal_site=(self.home_site() or self.camp_site()) if pantry.servings else None
+                plating=(meal_site,pantry.meal,pantry.servings) if meal_site else None
                 preview=getattr(self.notebook,'finish_preview',None)
                 key=(self.career.edition,math.floor(x/128),math.floor(z/128),terrain,plating,preview,doors)
             changed=key!=self.edit_key

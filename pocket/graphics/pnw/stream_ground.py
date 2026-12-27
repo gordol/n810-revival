@@ -63,6 +63,51 @@ def window_key(x,z,width,resident=None):
     return tuple(round(v/stride)*stride/PATCH_STEP for v in (x,z))
 
 
+def driving_focus(x,z,velocity,width,resident):
+    """Move the survey handoff ahead by the time needed to rebuild the streets."""
+    if not resident or resident[1]!=width or width not in (STREET_WIDTH,DRIVE_WIDTH):
+        return x,z
+    # The incoming square still has to cover the car, including at a
+    # diagonal crossing. Leave at least 30 m behind in a street survey
+    # and 400 m in a driving survey. Never push across two anchors.
+    seconds,limit=(4.,40.) if width==STREET_WIDTH else (10.,240.)
+    scale=min(seconds,limit/max(1.,math.hypot(*velocity)))
+    reach=window_reach(width)
+    def focus(p,v,k):
+        center=k*PATCH_STEP
+        d=p-center
+        # After an early handoff the car may stop on the trailing half.
+        # Releasing the throttle must not immediately ask for the old grid.
+        if reach<abs(d)<=reach+limit and d*v<=0 and abs(d+v*scale)>=reach:
+            return center+math.copysign(window_stride(width)/2-1.,d)
+        return p+v*scale
+    aim=tuple(focus(p,v,k) for p,v,k in zip((x,z),velocity,resident[0]))
+    if width==STREET_WIDTH:
+        # A diagonal approach can otherwise enqueue two complete street
+        # rebuilds only a few metres apart. If both boundaries lie within
+        # one more build interval, go directly to the diagonal neighbour
+        # once it also has room behind us. Never wait past the normal edge.
+        offsets=tuple(p-k*PATCH_STEP for p,k in zip((x,z),resident[0]))
+        if (max(map(abs,offsets))<reach and
+                any(abs(d+v*scale)>=reach for d,v in zip(offsets,velocity)) and
+                all(d*v>0 and abs(d+2*v*scale)>=reach for d,v in zip(offsets,velocity))):
+            if min(map(abs,offsets))<10.:return x,z
+            return tuple((k*PATCH_STEP+math.copysign(reach+1.,d)) for k,d in zip(resident[0],offsets))
+    return aim
+
+
+def street_velocity(x,z,velocity,pilot):
+    """Aim the four-second survey lead along the mapped turn, even at a light."""
+    if pilot is None:return velocity
+    # Use the lane ahead as a displacement, without changing the physical
+    # speed used to decide when to retire the fine grid.
+    lane=pilot.lane_ahead(x,z,40.)
+    if not lane:return velocity
+    u,v,dx,dz,span,start=lane[-1]
+    run=min(span,40.-start)
+    return (u+dx*run-x)/4.,(v+dz*run-z)/4.
+
+
 def next_window(x,z,velocity,width,current):
     """Return travel time and tile across the first boundary on the velocity ray."""
     stride=width/2
@@ -134,7 +179,7 @@ def portal_window(path,revision,street_key):
     return tuple(v/PATCH_STEP for v in center),PORTAL_WIDTH
 
 
-def street_window(x,z,resident=None,*,driving=False):
+def street_window(x,z,resident=None,*,driving=False,velocity=(0.,0.)):
     from pnw.regional_scenery import database_path
     if resident and resident[1]==PORTAL_WIDTH:
         cx,cz=(v*PATCH_STEP for v in resident[0])
@@ -152,6 +197,7 @@ def street_window(x,z,resident=None,*,driving=False):
     if os.environ.get('TERRAIN_FINE_DEM') and os.environ.get('POCKET_TERMUX')!='1':
         if driving or (resident and resident[1]==STREET_WIDTH and
                        window_key(x,z,STREET_WIDTH,resident)==resident[0]):
+            if driving:x,z=driving_focus(x,z,velocity,STREET_WIDTH,resident)
             return window_key(x,z,STREET_WIDTH,resident),STREET_WIDTH
     return window_key(x,z,FINE_WIDTH,resident),FINE_WIDTH
 
@@ -440,6 +486,39 @@ def grade_crossings(roads,grid,values,parent):
             values[k]-=delta
 
 
+def fit_streets(path,values,size,step,left,bottom,width,fine,cx,cz):
+    from pnw.waterways import fit_culverts
+    fit_culverts(path,values,size,step,left,bottom)
+    if width in (MEDIUM_WIDTH, DRIVE_WIDTH):
+        # The ten-metre survey remains active at highway speed. Fit the
+        # carriageway here too, so slowing into a finer window does not
+        # suddenly remove a hillside's cross slope from the road.
+        from pnw.portal_terrain import surface_streets,fit_approaches,highway_landings,short_bridges,narrow_freeway_edges
+        bridges=short_bridges(path) if path.is_file() else {}
+        crossings=tuple(span for i in range(math.floor(left/256),math.floor((left+width)/256)+1)
+                   for j in range(math.floor(bottom/256),math.floor((bottom+width)/256)+1)
+                   for span in bridges.get((i,j),()))
+        streets=surface_streets(path if path.is_file() else None,left,bottom,width)
+        # Include narrower streets around short overpasses. A 10 m grid
+        # cell on the lower road must not inherit the freeway approach.
+        def relevant(road):
+            a,b,half=road
+            # Include single-lane ramps too. The regional pack stores links
+            # at 2.9 m and two marked lanes at 4.15 m rounded to decimetres.
+            if half>=4.1 or half==2.9 or road in narrow_freeway_edges():return True
+            return any(math.dist(a,s[2])<90. or math.dist(b,s[2])<90. for s in crossings)
+        fit_approaches(values,size,step,left,bottom,(),streets=filter(relevant,streets),
+                       landings=highway_landings(path) if path.is_file() else None,crossings=crossings)
+    if fine:
+        from pnw.portal_terrain import approaches,fit_approaches,local_mouths,surface_streets
+        segments,mouths=(),()
+        if path.is_file():
+            cell=(path,path.stat().st_mtime_ns,math.floor(cx/512),math.floor(cz/512))
+            segments,mouths=approaches(*cell),local_mouths(*cell)
+        else:path=None
+        fit_approaches(values,size,step,left,bottom,segments,mouths,surface_streets(path,left,bottom,width))
+
+
 def streamed_patch(key,parent,width,base=None,*,roads=None):
     from pnw.outings import terrain_grid_mesh
     from pnw.elevation import surface
@@ -467,36 +546,22 @@ def streamed_patch(key,parent,width,base=None,*,roads=None):
         values=cached_samples(key,width)
     step=width/(size-1)
     left,bottom=cx-width/2,cz-width/2
-    from pnw.waterways import fit_culverts
     from pnw.regional_scenery import database_path
     path=database_path().resolve()
-    fit_culverts(path,values,size,step,left,bottom)
-    if width in (MEDIUM_WIDTH, DRIVE_WIDTH):
-        # The ten-metre survey remains active at highway speed. Fit the
-        # carriageway here too, so slowing into a finer window does not
-        # suddenly remove a hillside's cross slope from the road.
-        from pnw.portal_terrain import surface_streets,fit_approaches,highway_landings,short_bridges
-        bridges=short_bridges(path) if path.is_file() else {}
-        crossings=tuple(span for i in range(math.floor(left/256),math.floor((left+width)/256)+1)
-                   for j in range(math.floor(bottom/256),math.floor((bottom+width)/256)+1)
-                   for span in bridges.get((i,j),()))
-        streets=surface_streets(path if path.is_file() else None,left,bottom,width)
-        # Include narrower streets around short overpasses. A 10 m grid
-        # cell on the lower road must not inherit the freeway approach.
-        def relevant(road):
-            a,b,half=road
-            if half>=4.2:return True
-            return half>=3.5 and any(math.dist(a,s[2])<90. or math.dist(b,s[2])<90. for s in crossings)
-        fit_approaches(values,size,step,left,bottom,(),streets=filter(relevant,streets),
-                       landings=highway_landings(path) if path.is_file() else None,crossings=crossings)
-    if fine:
-        from pnw.portal_terrain import approaches,fit_approaches,local_mouths,surface_streets
-        segments,mouths=(),()
-        if path.is_file():
-            cell=(path,path.stat().st_mtime_ns,math.floor(cx/512),math.floor(cz/512))
-            segments,mouths=approaches(*cell),local_mouths(*cell)
-        else:path=None
-        fit_approaches(values,size,step,left,bottom,segments,mouths,surface_streets(path,left,bottom,width))
+    # Cache the expensive map/DEM fit, never the taper or passage cuts.
+    # Those depend on the particular parent grid and the current bridge graph.
+    key_fit=packed=None
+    if source and width in (DRIVE_WIDTH,STREET_WIDTH) and path.is_file():
+        from pnw import scenery_cache
+        from hashlib import blake2s
+        key_fit=scenery_cache.cache_key('grade9',path,path.stat().st_mtime_ns,key,width,
+                                        blake2s(array('f',values)).digest())
+        packed=scenery_cache.read(key_fit)
+    if packed and len(packed)==size*size*4:
+        values=array('f',packed)
+    else:
+        fit_streets(path,values,size,step,left,bottom,width,fine,cx,cz)
+        if key_fit:scenery_cache.write(key_fit,array('f',values).tobytes())
     if roads and width!=FLIGHT_WIDTH:
         grid=SurveyWindow(size,size,Vec(left,0.,bottom),step,step,values,'meters')
         grade_crossings(roads,grid,values,parent)

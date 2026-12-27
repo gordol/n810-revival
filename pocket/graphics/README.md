@@ -657,7 +657,10 @@ A scenery handoff can be a new street cell, a photograph or a new elevation
 grid. `frames.height_handoffs` counts changes to the height sampler.
 `frames.worst_ground_change` compares the previous and new ground at the same
 world positions under the car and 10, 25 and 40 m straight ahead. The
-reported change is in metres. On a bridge this samples the ground below
+reported change is in metres. `frames.ground_bands` also measures 12 m
+to either side at those distances and at 80, 160, 300 and 450 m ahead.
+Each band reports its worst change and the active survey center and width
+on each side of the handoff. On a bridge this samples the ground below
 the deck. A zero `outside_detail_frames` count only confirms that the car
 stayed within the loaded street mesh.
 
@@ -1214,7 +1217,21 @@ can overlap or span multiple polygons. Indoor counts include stairs and
 lifts. Service estimates classify each building center once, with priority
 given to surveyed wires. They measure potential coverage in the game.
 
+Installed desktop driving surveys and distant building shells are prepared
+on demand. Workers reuse them across launches in
+`$XDG_CACHE_HOME/pocket/rainier-walk/scenery.sqlite` (under `~/.cache` when
+unset). The cache keeps up to 128 MiB of compressed tile data. It is
+disposable and needs no preparation command. A changed regional pack or
+survey invalidates the corresponding data. Roads still join the current
+parent elevation grid and bridge network at load time. Cached shells
+are checked against the current ground before use. Lighting and living
+actors are computed separately.
+
 On High, driving and flying load lightweight shells ahead of the camera.
+High desktop quality or a large flight cache reserves up to 12,000 extra
+vertices per district for mapped buildings. Local flight and distant
+skyline views use the same selection. Low quality and Termux keep the
+smaller selection.
 Aircraft can see a deeper ring with increasing altitude and speed. Termux
 limits these extra requests to 12 cells. The renderer holds the old and new
 versions of a district in spare GPU slots and dissolves between them over

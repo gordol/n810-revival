@@ -229,10 +229,12 @@ class TripTests(unittest.TestCase):
         view=SimpleNamespace(road=road,neighborhood=hood,elevation=lambda x,z:z)
         frames.scenery(view)
         road.z=100.
-        view.elevation=lambda x,z:z+(.6 if z==125. else 0.)
+        view.elevation=lambda x,z:z+(.6 if z==125. else 8. if (x,z)==(-12.,400.) else 0.)
         frames.present.append(12.)
         frames.scenery(view)
         self.assertEqual(frames.height_changes,1)
+        self.assertEqual(frames.ground_bands['far']['delta_m'],8.)
+        self.assertEqual(frames.ground_bands['far']['right_m'],-12.)
         self.assertEqual(frames.worst_height_change,dict(frame=0,delta_m=.6,ahead_m=25,leg=None))
 
     def test_edge_speeds_ignore_junction_waits_but_preserve_ferry_time(self):
@@ -322,6 +324,8 @@ class TripTests(unittest.TestCase):
         self.assertEqual(car.streaming_speed,130.)
         car.measure_rate(1.,5.)
         self.assertEqual(car.streaming_speed,50.)
+        car.measure_rate(2.,.5)
+        self.assertEqual(car.streaming_speed,10.)
         car.toggle_autopilot()
         self.assertEqual(car.streaming_speed,10.)
 

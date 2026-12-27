@@ -128,11 +128,49 @@ class StreamGroundTests(unittest.TestCase):
             with patch.dict(os.environ,POCKET_TERMUX='1'):
                 self.assertEqual(ground.street_window(0.,0.,driving=True)[1],ground.FINE_WIDTH)
 
+    def test_driving_handoff_leads_the_car_and_holds_through_a_stop(self):
+        for width,speed,distance in ((ground.DRIVE_WIDTH,29.,160.),(ground.STREET_WIDTH,12.,20.)):
+            for sign in (-1.,1.):
+                origin=((0.,0.),width)
+                def window(x,v,current):
+                    focus=ground.driving_focus(sign*x,0.,(sign*v,0.),width,current)
+                    return ground.window_key(*focus,width,current),width
+                self.assertEqual(window(distance-1,speed,origin),origin)
+                shifted=window(distance,speed,origin)
+                self.assertEqual(shifted[0][0]*ground.PATCH_STEP,sign*ground.window_stride(width))
+                # The outgoing survey covers a late mesh build and the road ahead.
+                self.assertGreater(width/2-distance-speed*4,40.)
+                for v in (speed,2.,0.,speed):
+                    self.assertEqual(window(distance,v,shifted),shifted)
+                self.assertEqual(window(distance,-speed,shifted),origin)
+
+    def test_diagonal_handoff_avoids_back_to_back_street_rebuilds(self):
+        width=ground.STREET_WIDTH
+        origin=((0.,0.),width)
+        def target(x,z,velocity,current):
+            focus=ground.driving_focus(x,z,velocity,width,current)
+            return ground.window_key(*focus,width,current),width
+        self.assertEqual(target(42.,-5.,(5.,-8.),origin),origin)
+        diagonal=target(46.,-12.,(5.,-8.),origin)
+        self.assertEqual(tuple(k*ground.PATCH_STEP for k in diagonal[0]),(100.,-100.))
+        self.assertEqual(target(46.,-12.,(0.,0.),diagonal),diagonal)
+        self.assertEqual(target(46.,-12.,(-5.,8.),diagonal),origin)
+
+    def test_lookahead_follows_turn_while_stopped_without_changing_manual_driving(self):
+        from unittest.mock import Mock
+        pilot=Mock()
+        pilot.lane_ahead.return_value=[(10.,0.,1.,0.,10.,0.),(20.,0.,0.,-1.,80.,10.)]
+        for velocity in ((0.,0.),(10.,0.)):
+            self.assertEqual(ground.street_velocity(10.,0.,velocity,pilot),(2.5,-7.5))
+            self.assertEqual(ground.street_velocity(10.,0.,velocity,None),velocity)
+
     def test_wider_overlap_preserves_highway_hysteresis(self):
         from pnw.terrain import FlightHorizon
         horizon=FlightHorizon()
         self.addCleanup(horizon.close)
-        horizon.resident[109]=((0.,0.),ground.DRIVE_WIDTH)
+        # Start with the highway survey ahead so a valid medium prefetch
+        # cannot mask an unexpected fine rebuild.
+        horizon.resident[109]=((640./ground.PATCH_STEP,0.),ground.DRIVE_WIDTH)
         horizon.resident[110]=((0.,0.),ground.STREET_WIDTH)
         with patch.dict(os.environ,POCKET_TERRAIN_STREAM='1',TERRAIN_MEDIUM_DEM='medium',
                         TERRAIN_FINE_DEM='fine',POCKET_TERMUX='0'), patch.object(
@@ -197,6 +235,39 @@ class StreamGroundTests(unittest.TestCase):
             self.assertAlmostEqual(heights[i+1]-heights[i-1],.8)
             self.assertEqual(heights[i+3],50.+j)
 
+    def test_downhill_bridge_uses_crossing_chord_and_short_approach(self):
+        from pnw.portal_terrain import corridor_profiles
+        first,last=(0.,0.),(60.,0.)
+        approach=((-120.,0.),first,8.)
+        exit=(last,(115.,0.),8.)
+        lower=((25.,-100.),(25.,100.),2.4)
+        def hillside(x,z):return 27.-.1*max(0.,min(60.,x))
+        def sample(crossings):
+            profiles=corridor_profiles([approach,exit,lower],hillside,10.,{},crossings)
+            return profiles[exit][0],profiles[lower][0]
+        original,street=sample([])
+        graded,under=sample([(first,last,first,last,1,1)])
+        self.assertGreater(graded[0],original[0]+1.)
+        self.assertAlmostEqual(graded[-1],original[-1])
+        self.assertLess(min(under),min(street)-1.)
+        self.assertGreater(graded[0]-min(under),original[0]-min(street)+3.)
+
+    def test_parallel_ramp_shares_terrain_without_flattening_a_distant_road(self):
+        from pnw.portal_terrain import fit_approaches
+        size=25
+        for direction in (1,-1):
+            heights=[.28*x+.03*z for z in range(0,250,10) for x in range(0,250,10)]
+            roads=[((65.,20.),(65.,220.),2.4),((80.,20.),(80.,220.),6.),
+                   ((150.,20.),(150.,220.),6.)]
+            if direction<0:roads[1]=roads[1][1],roads[1][0],6.
+            fit_approaches(heights,size,10.,0.,0.,(),streets=roads)
+            for j in range(6,18):
+                start=j*size
+                for i in (6,7):
+                    self.assertLess(abs(heights[start+i]-heights[start+i+1]),.5)
+                self.assertAlmostEqual(heights[start+15],42.+.3*j)
+                self.assertAlmostEqual(heights[start+11],30.8+.3*j)
+
     def test_stopped_car_with_residual_speed_has_no_upcoming_survey(self):
         from pnw.terrain import FlightHorizon
         horizon=FlightHorizon()
@@ -248,6 +319,40 @@ class StreamGroundTests(unittest.TestCase):
         self.assertTrue(horizon.select_flight_detail(85,23))
         self.assertFalse(horizon.select_flight_detail(100,20))
         self.assertTrue(horizon.select_flight_detail(0,45,ground_roll=True))
+
+    def test_cached_fit_tracks_dem_and_refits_parent_edges(self):
+        width=ground.STREET_WIDTH
+        size=width+1
+        samples=array('f',[51.])*(size*size)
+        def patch_at(height):
+            base=HeightField(2,2,Vec(-200,0,-200),400,400,(height,)*4)
+            return ground.streamed_patch((0,0),base,width)[1][0]
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,XDG_CACHE_HOME=tmp,TERRAIN_FINE_DEM='fine.vrt'), \
+             patch('pnw.regional_scenery.database_path',return_value=Path(__file__)), \
+             patch.object(ground,'window_raster'),patch.object(ground,'survey_image'), \
+             patch.object(ground,'raster_samples',side_effect=lambda *_:samples[:]), \
+             patch.object(ground,'fit_streets') as fit:
+            first=patch_at(44.)
+            second=patch_at(43.)
+            self.assertEqual(fit.call_count,1)
+            self.assertEqual((first.values[0],second.values[0]),(44.,43.))
+            samples[len(samples)//2]=53.
+            self.assertEqual(patch_at(43.).values[len(samples)//2],53.)
+            self.assertEqual(fit.call_count,2)
+
+    def test_disposable_cache_evicts_old_rows_and_ignores_damage(self):
+        from pnw import scenery_cache as cache
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,XDG_CACHE_HOME=tmp), \
+             patch.object(cache,'BUDGET',100):
+            cache.write('old',bytes(range(60)))
+            cache.write('new',bytes(range(61)))
+            self.assertIsNone(cache.read('old'))
+            self.assertEqual(cache.read('new'),bytes(range(61)))
+            db=cache.database()
+            try:
+                with db:db.execute("UPDATE tiles SET data=x'00'")
+            finally:db.close()
+            self.assertIsNone(cache.read('new'))
 
     def test_wide_installed_survey_keeps_sample_spacing_and_corrections(self):
         for width in (ground.FLIGHT_WIDTH,ground.DRIVE_WIDTH):

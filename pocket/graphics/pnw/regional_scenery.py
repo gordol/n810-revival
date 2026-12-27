@@ -89,6 +89,8 @@ class FlightCell(NamedTuple):
 
 
 POSITION_HEIGHT=Struct('=3d')
+SKYLINE_HEADER=Struct('=II')
+LIGHT_SITE=Struct('=4d')
 
 
 class FlightTileCache(OrderedDict):
@@ -210,6 +212,13 @@ def sidewalk_outline(path,revision,corners):
 
 # Reserve up to this many extra vertices for ordinary roofs in nearby cells.
 NEAR_BUILDING_VERTICES=3840
+SKYLINE_VERTICES=12000
+
+
+def dense_skyline():
+    return (os.environ.get('POCKET_TERMUX')!='1' and
+            os.environ.get('POCKET_RIVER_QUALITY','auto').lower()!='low' and
+            (flight_cache_limits().gpu_slots>98 or os.environ.get('POCKET_RIVER_QUALITY','').lower()=='high'))
 
 
 @lru_cache(maxsize=64)
@@ -243,7 +252,7 @@ def shell_cost(kind,row):
 
 
 @lru_cache(maxsize=128)
-def silhouette_sets(path,revision,tx,tz):
+def silhouette_sets(path,revision,tx,tz,dense=False):
     """Select a repeatable set of low-detail features for each 512 m cell."""
     from contextlib import closing
     buildings=[]
@@ -311,7 +320,7 @@ def silhouette_sets(path,revision,tx,tz):
     # Always keep the same base selection through horizon, road and flight
     # transitions. Local detail fills gaps after these shells have a slot.
     selected=landmarks[:1]+distributed+landmarks[1:]
-    # One read and decompression for all three rings. Cache the selected
+    # Share the read and decompression across rings. Cache the selected
     # rows only, never the full district's detailed outlines.
     base=tuple(selected)
     included.update(rowid for rowid,_,_ in landmarks)
@@ -325,6 +334,19 @@ def silhouette_sets(path,revision,tx,tz):
             selected.append((rowid,kind,row))
             remaining-=cost
             if remaining<21:break
+    # On capable desktops use the close selection even in the distance.
+    # Fill in missing blocks before adding sheds. A stable order keeps the
+    # same addresses visible in the skyline, outer ring and inner cells.
+    if dense:
+        seen={rid for rid,_,_ in selected}
+        remaining=SKYLINE_VERTICES
+        for _,rowid,kind,row in sorted(buildings,key=lambda item:(item[2]=='garage',item[0])):
+            if rowid in seen:continue
+            cost=shell_cost(kind,row)
+            if cost<=remaining:
+                selected.append((rowid,kind,row))
+                remaining-=cost
+                if remaining<21:break
     count=min(16,len(trees))
     for i in range(count):
         rowid,blob=trees[i*len(trees)//count]
@@ -348,13 +370,14 @@ def silhouette_sets(path,revision,tx,tz):
     mapped,extra=district(path,revision,tx,tz)
     lights=tuple(p.light() for p in lamp_sample(mapped+extra,80))
     lights+=tuple(site for _,site in sorted(sites.values())[:80])
-    return base+tuple(row for row in selected if row[1]=='tree'),tuple(selected),lights
+    trees=tuple(row for row in selected if row[1]=='tree')
+    return base+trees,tuple(selected),lights
 
 
 def flight_lights(mesh,path,revision,tx,tz,ground,*,pavement=False):
     # One camera-facing triangle per light at the end of the cached tile.
     # The shader expands these in screen space only after sunset.
-    light_points(mesh,silhouette_sets(path,revision,tx,tz)[2],ground,street=pavement)
+    light_points(mesh,silhouette_sets(path,revision,tx,tz,dense_skyline())[2],ground,street=pavement)
 
 
 def light_points(mesh,lights,ground,street=False):
@@ -572,18 +595,49 @@ def sightline_cells(cx,cz,bearing,zoom,aspect,radius=2,limit=48,lead=0):
     return tuple((u,v) for _,u,v in sorted(cells)[:limit])
 
 
-def sightline_tile(path,revision,tx,tz,ground):
+def skyline_data(path,revision,tx,tz,ground,dense):
+    """Reuse opaque shells and unlit sites after checking their foundations."""
+    from pnw import scenery_cache
     from pnw.pike_market import occupies_arcade
     from pnw.seattle_places import arcade_origin
+    key=scenery_cache.cache_key('skyline2',path,revision,tx,tz,dense)
+    saved=scenery_cache.read(key)
+    if saved and len(saved)>=SKYLINE_HEADER.size:
+        count,sites=SKYLINE_HEADER.unpack_from(saved)
+        end=SKYLINE_HEADER.size+count*POSITION_HEIGHT.size
+        cut=end+sites*LIGHT_SITE.size
+        if cut<=len(saved) and (len(saved)-cut)%(3*7*4)==0:
+            view=memoryview(saved)
+            samples=POSITION_HEIGHT.iter_unpack(view[SKYLINE_HEADER.size:end])
+            if all(ground(x,z)==h for x,z,h in samples):
+                return view[cut:],LIGHT_SITE.iter_unpack(view[end:cut])
+    heights={}
+    def sample(x,z):
+        if (x,z) not in heights:heights[x,z]=ground(x,z)
+        return heights[x,z]
     mesh=array('f')
     face=mesh_writer(mesh)
-    for _,kind,row in flight_silhouettes(path,revision,tx,tz):
+    far,expanded,lights=silhouette_sets(path,revision,tx,tz,dense)
+    for _,kind,row in (expanded if dense else far):
         if kind=='tree':continue
         h,outline,cx,cz=row[:4]
         ring=[((cx+i)/10,(cz+j)/10) for i,j in outline]
         if not occupies_arcade(ring,arcade_origin()):
-            building_shell(kind,h,cx,cz,ring,ground,face,row[5] if len(row)>5 else None,len(row)<5 or row[4],distant=True)
-    flight_lights(mesh,path,revision,tx,tz,ground)
+            building_shell(kind,h,cx,cz,ring,sample,face,row[5] if len(row)>5 else None,len(row)<5 or row[4],distant=True)
+    vertices=mesh.tobytes()
+    if vertices or lights:
+        samples=array('d',(v for (x,z),h in heights.items() for v in (x,z,h)))
+        sites=array('d',(v for site in lights for v in site))
+        header=SKYLINE_HEADER.pack(len(heights),len(lights))
+        scenery_cache.write(key,header+samples.tobytes()+sites.tobytes()+vertices)
+    return vertices,lights
+
+
+def sightline_tile(path,revision,tx,tz,ground):
+    vertices,lights=skyline_data(path,revision,tx,tz,ground,dense_skyline())
+    mesh=array('f')
+    mesh.frombytes(vertices)
+    light_points(mesh,lights,ground)
     tile=FlightTile(memoryview(mesh))
     tile.district=tx,tz
     return tile
@@ -2227,9 +2281,15 @@ class Neighborhood:
         for tx,tz in cells:
             if obsolete and obsolete.is_set():return None
             local=(tx,tz) in nearby
-            rows=flight_silhouettes(path,revision,tx,tz,near=local)
+            dense=airborne and dense_skyline()
+            rows=silhouette_sets(path,revision,tx,tz,dense)[int(dense or local)]
             budget=1320+1920+16*18
-            if local:budget+=NEAR_BUILDING_VERTICES
+            if local or dense:budget+=NEAR_BUILDING_VERTICES
+            if dense:budget+=SKYLINE_VERTICES
+            if flight_local is False:
+                # The outer flight cells use the exact skyline geometry.
+                mesh.frombytes(skyline_data(path,revision,tx,tz,ground,dense)[0])
+                rows=(row for row in rows if row[1]=='tree')
             for rowid,kind,row in rows:
                 if rowid in drawn:continue
                 if budget<12:break
