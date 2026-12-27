@@ -249,6 +249,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                              else [props.get('traffic_signals','')])
                     store(x,z,model,[x,z,name,*details])
                 elif kind in ('MultiPolygon','Polygon') and props.get('building:part') in (None,'no') and (layer=='building' or 'building' in props or props.get('subtype')=='building' or 'num_floors' in props or props.get('parking')=='multi-storey'):
+                    if props.get('building')=='no':continue
                     for polygon in coords if kind=='MultiPolygon' else [coords]:
                         ring=[project(*p[:2]) for p in polygon[0][:-1]]
                         if len(ring)<3:continue
@@ -269,6 +270,9 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                         row=[height,[[px-x,pz-z] for px,pz in ring],x,z,len(polygon)==1]
                         try:
                             clearance=metres(props.get('min_height')) or float(props.get('building:min_level',0))*3.15
+                            # Preserve the distinction between a physical dimension
+                            # and the old five-metre road clearance assumption.
+                            if clearance==5.:tags['measured_clearance']=True
                             if not clearance and int(props.get('layer',0))>0:clearance=5.
                             if 0<clearance<500:tags['clearance']=clearance
                         except (TypeError,ValueError):pass

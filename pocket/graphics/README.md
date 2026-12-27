@@ -1236,10 +1236,19 @@ a light. The renderer waits for the actual crossing and a matching street
 mesh before switching surfaces. Where parallel roads meet a cross street,
 the coarse grade fit resists raising the junction above its surveyed level.
 
+Along shorelines, a positive map layer alone can describe a roof over
+water. Where there is no street below, the renderer can show covered
+moorage with piles and floats. Older scenery packs cannot distinguish a
+measured five-meter clearance from the old layer default. Newly baked
+packs mark that explicit measurement.
+
 On High, driving and flying load lightweight shells ahead of the camera.
 High desktop quality or a large flight cache reserves up to 12,000 extra
-vertices per district for mapped buildings. Driving, flight and distant
-skyline views use the same selection. The outer street ring can reuse
+vertices per district for mapped buildings and another 12,000 for
+compact shells of buildings that would otherwise be omitted. Driving,
+flight and distant skyline views use the same selection. On High, the
+initial flight view fills in from the center as each outer district
+becomes ready and matches the current ground. The outer street ring can reuse
 unchanged district meshes and collision data across survey updates.
 Low quality and Termux keep the smaller selection.
 Aircraft can see a deeper ring with increasing altitude and speed. Termux

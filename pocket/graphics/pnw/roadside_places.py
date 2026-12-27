@@ -139,10 +139,10 @@ def delivery_pad(x,z,ground,face):
     return x,z
 
 
-def canopy(points,triangles,ground,face,height,station=None,lamps=None):
+def canopy(points,triangles,ground,face,height,station=None,lamps=None,*,moorage=False):
     """An open mapped roof, with dispensers only at a matching fuel POI."""
     if not triangles:return (),None
-    shade=(.76,.76,.72)
+    shade=(.39,.45,.48) if moorage else (.76,.76,.72)
     tone=fascia('fuel',station[4] or station[2]) if station else (.38,.41,.43)
     base=max(ground(*p) for p in points)
     top=base+max(4.2 if station else 2.5,height)
@@ -169,9 +169,25 @@ def canopy(points,triangles,ground,face,height,station=None,lamps=None):
                 face((*vs[:3],vs[0],*vs[2:]),color,.247)
             lettering(station[2].upper()[:18],0,-.274,.032,.24,panel,(.98,.97,.92),board_width=run)
     dx,dz,posts,pumps,pad=layout(points,station)
+    if moorage:
+        # Support long marina roofs between corners. Float a timber walk
+        # along each long side, leaving the short ends open for boats.
+        sides=sorted(edges,key=lambda edge:-math.dist(*edge))
+        for a,b in sides[:2]:
+            length=math.dist(a,b)
+            if length<4:continue
+            u,v=(b[0]-a[0])/length,(b[1]-a[1])/length
+            x,z=(a[0]+b[0])/2,(a[1]+b[1])/2
+            box=furniture(x,z,ground,face,u,v)
+            box(0,direction*.6,length,1.35,-.45,.42,(.37,.29,.20))
+            count=min(4,math.ceil(length/10))
+            for i in range(1,count):
+                posts.append((a[0]+u*length*i/count-v*direction*.6,a[1]+v*length*i/count+u*direction*.6))
     for x,z in posts:
         box=furniture(x,z,ground,face,dx,dz)
-        box(0,0,.25,.25,0,top-ground(x,z),shade)
+        if moorage:
+            box(0,0,.5,.5,-1.,top-ground(x,z),(.28,.24,.21))
+        else:box(0,0,.25,.25,0,top-ground(x,z),shade)
         if station:
             box(0,0,.37,.37,.03,.76,tone)
     if station:

@@ -26,6 +26,28 @@ TRIM=(((.85,.83,.74),(.81,.72,.53),(.27,.31,.25)),
 DOORS=((.25,.16,.09),(.44,.11,.08),(.09,.26,.22),(.08,.16,.24),(.60,.34,.09),(.35,.12,.16))
 
 
+def compact_house(points,triangles,ground,face,height,seed,tags):
+    """One wall quad and at most one roof triangle per surveyed edge."""
+    x=sum(a for a,b in points)/len(points)
+    z=sum(b for a,b in points)/len(points)
+    peak=ground(x,z)+height
+    edges=list(zip(points,points[1:]+points[:1]))
+    # A hip fan is safe only when the ridge point sees every edge.
+    # Fall back to footprint triangulation for re-entrant wings.
+    turns=[(a-x)*(d-z)-(b-z)*(c-x) for (a,b),(c,d) in edges]
+    hip=tags.get('roof')!='flat' and (min(turns)>0 or max(turns)<0)
+    top=peak-min(1.6,height*.23) if hip else peak
+    tone=building_styles.wall_color(tags,SIDING[seed%len(SIDING)])
+    roof=building_styles.roof_color(tags,ROOF[(seed//47)%len(ROOF)])
+    for a,b in edges:
+        l,r=((u,min(ground(u,v)-1.,top-.1),v) for u,v in (a,b))
+        s,t=(b[0],top,b[1]),(a[0],top,a[1])
+        face((l,r,s,l,s,t),tone,.313)
+        if hip:face((t,s,(x,peak,z)),roof,ROOF_MATERIAL)
+    if not hip:
+        for tri in triangles:face([(u,top,v) for u,v in tri],roof,ROOF_MATERIAL)
+
+
 def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visit=None,*,distant=False):
     edges=list(zip(points,points[1:]+points[:1]))
     a,b=max(edges,key=lambda e:math.dist(*e))

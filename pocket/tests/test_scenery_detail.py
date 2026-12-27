@@ -25,6 +25,98 @@ from pnw.shop_rooms import Room
 
 
 class SurveyTests(unittest.TestCase):
+    def test_marina_layers_do_not_create_airborne_floors(self):
+        from pnw import regional_scenery as region
+        ring=[[-90,-30],[90,-30],[90,30],[-90,30]]
+        row=[7.5,ring,0,0,True,{'clearance':5.}]
+        points=[(x/10,z/10) for x,z in ring]
+        with tempfile.TemporaryDirectory() as folder,patch('pnw.inland_water.wet',return_value=True):
+            path=Path(folder)/'port.sqlite'
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE features(tx,tz,model,data)')
+                for tags in ({'use':'no'},row[-1],{'use':'ship'}):
+                    blob=zlib.compress(json.dumps([*row[:-1],tags]).encode())
+                    db.execute("INSERT INTO features VALUES(0,0,'building',?)",(blob,))
+            road=((-1.,-8.),(1.,-8.),(1.,8.),(-1.,8.))
+            with patch('pnw.carriageways.footprints',return_value=[road]):
+                self.assertEqual(region.overhead_tags(row,path,1)['clearance'],5.)
+            measured=[*row[:-1],dict(row[-1],measured_clearance=True)]
+            self.assertEqual(region.overhead_tags(measured,path,1)['clearance'],5.)
+            with patch('pnw.carriageways.footprints',return_value=[]):
+                self.assertEqual([r[0] for r in region.district_features(path,1,0,0)],[2,3])
+                selected=region.silhouette_sets(path,1,0,0,True)[1]
+                self.assertEqual({r[0] for r in selected},{2,3})
+                for rid,kind,feature in selected:
+                    tags=feature[5]
+                    self.assertNotIn('clearance',tags)
+                    if rid==2:self.assertTrue(tags['moorage'])
+                    mesh=array('f')
+                    building_shell(kind,7.5,0,0,points,lambda *_:6.,region.mesh_writer(mesh),tags)
+                    self.assertLessEqual(min(mesh[1::7]),6.)
+                    self.assertGreater(max(mesh[1::7]),9.)
+                    self.assertLessEqual(len(mesh)//7,region.shell_cost(kind,feature))
+
+    def test_import_skips_non_buildings_and_preserves_actual_clearance(self):
+        data=BytesIO()
+        for value in ('no','yes'):
+            coords=[[[-122.1,47.1],[-122.1001,47.1],[-122.1,47.1001],[-122.1,47.1]]]
+            feature=dict(type='Feature',properties=dict(building=value,min_height='5',layer='1'),
+                         geometry=dict(type='Polygon',coordinates=coords))
+            data.write(json.dumps(feature).encode()+b'\n')
+        data.seek(0)
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'town.sqlite'
+            build([data],path)
+            with sqlite3.connect(path) as db:
+                [(blob,)]=db.execute("SELECT data FROM features WHERE model='building'")
+            tags=json.loads(zlib.decompress(blob))[5]
+            self.assertTrue(tags['measured_clearance'])
+            self.assertEqual(tags['clearance'],5.)
+
+    def test_dense_district_fills_missing_homes_with_bounded_geometry(self):
+        from pnw import regional_scenery as region
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'dense.sqlite'
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE features(tx,tz,model,data)')
+                for i in range(500):
+                    row=[8.,[[-50,-35],[50,-35],[50,35],[-50,35]],i%25*200,i//25*200,True,{'home':'house'}]
+                    db.execute("INSERT INTO features VALUES(0,0,'house',?)",(zlib.compress(json.dumps(row).encode()),))
+            dense=region.silhouette_sets(path,1,0,0,True)[1]
+            self.assertEqual(len(dense),len({r[0] for r in dense}))
+            extra=[r for r in dense if r[2][-1].get('infill')]
+            self.assertGreater(len(extra),200)
+            self.assertLessEqual(sum(region.shell_cost(k,r) for _,k,r in extra),region.INFILL_VERTICES)
+            self.assertFalse(any(r[-1].get('infill') for _,_,r in region.silhouette_sets(path,1,0,0)[1]))
+            _,kind,(h,ring,x,z,solid,tags)=extra[0]
+            points=[((x+a)/10,(z+b)/10) for a,b in ring]
+            mesh=array('f')
+            building_shell(kind,h,x,z,points,lambda *_:10.,region.mesh_writer(mesh),tags)
+            self.assertEqual(max(mesh[1::7]),18.)
+            self.assertEqual(len(mesh)//7,36)
+
+    def test_takeoff_only_shows_completed_outer_cells_on_same_survey(self):
+        hood=Neighborhood.__new__(Neighborhood)
+        hood.cell=(0,0,True)
+        hood.flight_radius=1
+        hood.pending=Future()
+        hood.pending_key=hood.loaded_key=(hood.cell,())
+        hood.obsolete=NS(is_set=lambda:False)
+        local,outer=NS(district=(1,0)),NS(district=(2,1))
+        hood.building_tiles=[local,outer]
+        self.assertEqual(hood.horizon(0,1.,None,0,0,True),[outer])
+        hood.pending_key=(hood.cell,(1,))
+        self.assertFalse(hood.horizon(0,1.,None,0,0,True))
+        from pnw.regional_scenery import FlightProgress
+        hood.building_tiles=FlightProgress()
+        outer.serial=7
+        hood.building_tiles.append(outer)
+        hood.building_tiles.surveys[7]=512,('a',)
+        ground=NS(cell_detail=lambda i,j,r:((),('a',)))
+        self.assertEqual(hood.horizon(0,1.,ground,0,0,True),[outer])
+        hood.building_tiles.surveys[7]=512,('b',)
+        self.assertFalse(hood.horizon(0,1.,ground,0,0,True))
+
     def test_two_regions_same_pipeline(self):
         for lon,lat in [(-117.42,47.66),(-86.82,33.52)]:
             with self.subTest(lon=lon),tempfile.TemporaryDirectory() as folder:

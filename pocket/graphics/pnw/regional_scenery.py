@@ -80,6 +80,13 @@ class FlightTile(array):
         return tile
 
 
+class FlightProgress(list):
+    """Upload queue plus the survey covered by each completed district."""
+    def __init__(self):
+        super().__init__()
+        self.surveys={}
+
+
 class FlightCell(NamedTuple):
     mesh: FlightTile
     radius: float
@@ -214,6 +221,7 @@ def sidewalk_outline(path,revision,corners):
 # Reserve up to this many extra vertices for ordinary roofs in nearby cells.
 NEAR_BUILDING_VERTICES=3840
 SKYLINE_VERTICES=12000
+INFILL_VERTICES=12000
 
 
 def dense_skyline():
@@ -238,9 +246,18 @@ def surface_parking(path,revision,tx,tz):
     return tuple(slots)
 
 
+def structure(row):
+    # Older packs also indexed polygons explicitly tagged building=no.
+    if len(row)>5:
+        return row[5].get('structure') or row[5].get('use')
+
+
 def shell_cost(kind,row):
     n=len(row[1])
     tags=row[5] if len(row)>5 else {}
+    if tags.get('infill'):return 9*n
+    if tags.get('moorage'):return 42*n+240
+    if structure(row)=='ship':return 18*n-12
     if tags.get('use')=='roof':return 120+12*n
     if (len(row)<5 or row[4]) and (kind=='house' or tags.get('home')):
         return n*(51 if tags.get('roof') in ('hipped','pyramidal','half-hipped','round','gambrel') else 27)
@@ -266,9 +283,10 @@ def silhouette_sets(path,revision,tx,tz,dense=False):
                 continue
             row=json.loads(zlib.decompress(blob))
             h,ring,cx,cz=row[:4]
+            if structure(row)=='no':continue
             if not 3<=len(ring)<=64 or authored_building(h,ring,cx,cz):continue
             tags=overhead_tags(row,path,revision)
-            if tags.get('clearance'):row=[h,ring,cx,cz,row[4] if len(row)>4 else True,tags]
+            if tags or len(row)>5:row=[h,ring,cx,cz,row[4] if len(row)>4 else True,tags]
             # Walk the closed outline without slicing two copies per house.
             a,b=ring[-1]
             area=0
@@ -341,13 +359,30 @@ def silhouette_sets(path,revision,tx,tz,dense=False):
     if dense:
         seen={rid for rid,_,_ in selected}
         remaining=SKYLINE_VERTICES
-        for _,rowid,kind,row in sorted(buildings,key=lambda item:(item[2]=='garage',item[0])):
+        ranked=sorted(buildings,key=lambda item:(item[2]=='garage',item[0]))
+        for _,rowid,kind,row in ranked:
             if rowid in seen:continue
             cost=shell_cost(kind,row)
             if cost<=remaining:
                 selected.append((rowid,kind,row))
                 remaining-=cost
                 if remaining<21:break
+        # Dense residential districts can exceed the detailed shell budget
+        # several times over. Spend at most 336 kB more per district on
+        # compact, closed homes, preserving the actual perimeter and peak.
+        remaining=INFILL_VERTICES
+        seen.update(rid for rid,_,_ in selected)
+        for _,rowid,kind,row in ranked:
+            if rowid in seen:continue
+            h,ring,x,z=row[:4]
+            tags=row[5] if len(row)>5 else {}
+            cost=9*len(ring)
+            if (cost>remaining or h>12 or (len(row)>4 and not row[4])
+                    or tags.get('parts') or tags.get('clearance') or tags.get('moorage')
+                    or (not tags.get('home') and kind!='house' and tags.get('use'))):continue
+            selected.append((rowid,kind,[h,ring,x,z,True,dict(tags,infill=True)]))
+            remaining-=cost
+            if remaining<27:break
     count=min(16,len(trees))
     for i in range(count):
         rowid,blob=trees[i*len(trees)//count]
@@ -358,7 +393,8 @@ def silhouette_sets(path,revision,tx,tz,dense=False):
     for _,_,kind,row in buildings:
         h,ring,x,z=row[:4]
         seed=(round(x)*73856093 ^ round(z)*19349663)&0xffffffff
-        if kind=='garage' or h<3 or seed%5<2:continue
+        if kind=='garage' or h<3 or seed%5<2 or structure(row)=='ship':continue
+        if len(row)>5 and row[5].get('moorage'):continue
         cell=x//480,z//480
         if cell in sites and sites[cell][0]<=seed:continue
         i=seed%len(ring)
@@ -437,8 +473,27 @@ def through_walls(points,start,end):
 
 def overhead_tags(row,path,revision):
     tags=row[5] if len(row)>5 else {}
-    if tags.get('clearance') or tags.get('use')=='roof':return tags
     _,ring,cx,cz=row[:4]
+    # Positive OSM layers order structures. At a marina they often mean
+    # above the water, with no road below. Older packs stored this as 5 m.
+    if (tags.get('clearance')==5. and not tags.get('measured_clearance')
+            and not tags.get('standalone_part') and ring):
+        from pnw.inland_water import wet
+        water=wet(cx/10,cz/10) or any(wet((cx+a)/10,(cz+b)/10) for a,b in ring)
+        if water or any(wet(cx/10+u,cz/10+v) for u,v in ((24,0),(-24,0),(0,24),(0,-24))):
+            from pnw.carriageways import footprints,overlaps
+            outline=[((cx+a)/10,(cz+b)/10) for a,b in ring]
+            # Use the conservative bounding box even for concave structures.
+            xs,zs=zip(*outline)
+            box=((min(xs),min(zs)),(max(xs),min(zs)),(max(xs),max(zs)),(min(xs),max(zs)))
+            if not any(overlaps(box,road) for road in footprints(box,path)):
+                tags=tags.copy()
+                del tags['clearance']
+                # An unclassified roof over water is usually covered moorage.
+                # Keep surveyed, occupied and addressed buildings intact.
+                if water and not any(tags.get(k) for k in ('number','use','levels','survey_height','parts','workplace')):
+                    tags['moorage']=True
+    if tags.get('clearance') or tags.get('use')=='roof':return tags
     cells=building_passages(path,revision)
     if not cells or not ring:return tags
     # Avoid a temporary iterator per vertex while streaming dense blocks.
@@ -538,9 +593,39 @@ def stepped_shell(tags,h,cx,cz,ground,face,kind):
     return podium,base
 
 
+def moored_ship(ring,ground,face,height,tags):
+    """Use the mapped hull outline and a stepped deckhouse for museum ships."""
+    x=sum(u for u,v in ring)/len(ring)
+    z=sum(v for u,v in ring)/len(ring)
+    water=ground(x,z)
+    deck=water+min(2.4,height*.32)
+    hull=building_styles.wall_color(tags,(.15,.19,.22))
+    triangles=tuple(roof_faces(ring))
+    def tier(scale,low,high,tone,cap,material):
+        def point(p,y):
+            return x+(p[0]-x)*scale,y,z+(p[1]-z)*scale
+        for a,b in zip(ring,ring[1:]+ring[:1]):
+            l,r,s,t=point(a,low),point(b,low),point(b,high),point(a,high)
+            face((l,r,s,l,s,t),tone,material)
+        for tri in triangles:face([point(p,high) for p in tri],cap,0.)
+    tier(1.,water-1.,deck,hull,(.45,.37,.29),0.)
+    tier(.52,deck,deck+min(3.,height*.5),(.84,.80,.71),(.37,.41,.42),.228)
+
+
 def building_shell(kind,h,cx,cz,ring,ground,face,tags=None,solid_roof=True,approaches=None,*,distant=False):
     from pnw.building_exteriors import warehouse
     tags=tags or {}
+    if tags.get('infill'):
+        from pnw.homes import compact_house
+        compact_house(ring,roof_faces(ring),ground,face,h,building_styles.feature_seed(tags,cx*73+cz*19),tags)
+        return
+    if tags.get('moorage') and not tags.get('clearance'):
+        from pnw.roadside_places import canopy
+        canopy(ring,roof_faces(ring),ground,face,h,moorage=tags.get('moorage',False))
+        return
+    if (tags.get('structure') or tags.get('use'))=='ship':
+        moored_ship(ring,ground,face,h,tags)
+        return
     if tags.get('use')=='roof':
         from pnw.roadside_places import canopy
         canopy(ring,roof_faces(ring),ground,face,h)
@@ -601,7 +686,7 @@ def skyline_data(path,revision,tx,tz,ground,dense):
     from pnw import scenery_cache
     from pnw.pike_market import occupies_arcade
     from pnw.seattle_places import arcade_origin
-    key=scenery_cache.cache_key('skyline2',path,revision,tx,tz,dense)
+    key=scenery_cache.cache_key('skyline5',path,revision,tx,tz,dense)
     saved=scenery_cache.read(key)
     if saved and len(saved)>=SKYLINE_HEADER.size:
         count,sites=SKYLINE_HEADER.unpack_from(saved)
@@ -851,7 +936,9 @@ def district_features(path,revision,tx,tz):
                 # Immutable point tuples are untracked after a young collection.
                 row[1]=tuple(map(tuple,row[1]))
             return row
-        return tuple((rowid,kind,decode(kind,blob)) for rowid,kind,blob in rows)
+        return tuple((rowid,kind,row) for rowid,kind,blob in rows
+                     for row in (decode(kind,blob),)
+                     if kind not in ('building','garage','house') or structure(row)!='no')
 
 
 @lru_cache(maxsize=64)
@@ -861,6 +948,7 @@ def building_outlines(path,revision,tx,tz):
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
         for blob, in db.execute("SELECT data FROM features WHERE tx=? AND tz=? AND model IN ('house','building','garage')",(tx,tz)):
             row=json.loads(zlib.decompress(blob))
+            if structure(row) in ('no','ship'):continue
             _,ring,cx,cz,*_=row
             points=Footprint(((cx+u)/10,(cz+v)/10) for u,v in ring)
             points.source=row[-1].get('osm') if isinstance(row[-1],dict) else None
@@ -1081,7 +1169,26 @@ class Neighborhood:
         # different squares, including the small first frame of a flight.
         if not self.cell:return []
         radius=self.flight_radius if self.cell[2] else 2
-        if self.cell[2] and radius==1:return []
+        if self.cell[2] and radius==1:
+            # During the initial 3x3 -> 7x7 expansion the worker already
+            # stages complete GPU districts. Reveal the outer districts on
+            # this same survey without replacing the local collision mesh.
+            if not high or not self.pending or self.obsolete.is_set():return []
+            cx,cz=self.cell[:2]
+            ready=self.building_tiles
+            detail=getattr(ground,'cell_detail',None)
+            visible=[]
+            for tile in tuple(ready):
+                tx,tz=tile.district
+                if not 1<max(abs(tx-cx),abs(tz-cz))<=3:continue
+                # A changed relief tile near the plane need not affect
+                # every outlying district. Check each against the live DEM.
+                if detail and isinstance(ready,FlightProgress):
+                    radius,surface=ready.surveys[tile.serial]
+                    if detail(tx,tz,radius)[1]!=surface:continue
+                elif self.pending_key!=self.loaded_key:continue
+                visible.append(tile)
+            return visible
         # Braking and shifting around a speed threshold used to evict
         # visible blocks only to request them again a few frames later.
         # Retain this cell's lookahead until we enter the next square.
@@ -1416,7 +1523,7 @@ class Neighborhood:
                 self.flight_tile_base=field
                 self.flight_tile_meshes=FlightTileCache()
             radius=1 if airborne and (not self.cell or not self.cell[2]) else 3
-            self.building_tiles=[]
+            self.building_tiles=FlightProgress() if airborne else []
             self.pending=self.loader.submit(partial(self.prepare_drive,ready=self.building_tiles),
                     *aim,ground,field,bridges,airborne,self.obsolete,self.flight_tile_meshes,radius,self.flight_detail)
         return result
@@ -1481,6 +1588,8 @@ class Neighborhood:
         combined={name:[] for name in names}
         parking={}
         cells=[(cx+i,cz+j) for i in range(-rings,rings+1) for j in range(-rings,rings+1)]
+        # Fill the next ring before the distant corners at takeoff.
+        cells.sort(key=lambda p:max(abs(p[0]-cx),abs(p[1]-cz)))
         resident={}
         self.flight_detail=frozenset((tx,tz) for tx,tz in cells
             if max(abs(cx-tx),abs(cz-tz))<=1 or
@@ -1500,6 +1609,9 @@ class Neighborhood:
                     radius=max(radius,abs(a-u),abs(b-v))
                     return ground(a,b)
                 if hasattr(ground,'cell_detail'):sample.cell_detail=ground.cell_detail
+                # Keep the real DEM available to the native pavement batcher.
+                # The tracking closure is still used for scalar seam clipping.
+                sample.pavement_surface=ground
                 self.loaded_key=None
                 mesh=self.update(u,v,sample,True,field,bridges=bridges,obsolete=obsolete,flight_local=local)
                 if mesh is None:return None
@@ -1513,6 +1625,8 @@ class Neighborhood:
             if entry.mesh:
                 entry.mesh.district=tx,tz
                 tiles.append(entry.mesh)
+                if isinstance(ready,FlightProgress):
+                    ready.surveys[entry.mesh.serial]=entry.radius,entry.surface
                 if ready is not None:ready.append(entry.mesh)
             for name in names:combined[name].extend(entry.features[name])
             parking.update(entry.parking)
@@ -1660,7 +1774,8 @@ class Neighborhood:
         detail_limit=12000 if flight_local is not None else (180000 if airborne else 219000)
         path=self.scenery_path
         from pnw.native_geometry import Pavement
-        pavement=Pavement(mesh,face,field,elevation,ground,airborne=airborne)
+        surface=getattr(elevation,'pavement_surface',elevation)
+        pavement=Pavement(mesh,face,field,surface,ground,airborne=airborne)
         # Give the flight shader room to filter a 15 cm stripe at subpixel
         # widths. Keep the ribbon inside the 24 cm motorway edge inset.
         half_paint=.23 if airborne else .075
@@ -1997,6 +2112,9 @@ class Neighborhood:
             px,pz=cx/10,cz/10
             if len(ring)>250:continue
             points=[(px+a/10,pz+b/10) for a,b in ring]
+            if structure(row)=='ship':
+                moored_ship(points,ground,face,height,metadata[0])
+                continue
             if village and len(points)==8 and math.dist((px,pz),front_street.GAZEBO)<1.:
                 self.lamps.append(front_street.gazebo(points,px,pz,ground,face))
                 continue
@@ -2020,6 +2138,10 @@ class Neighborhood:
             tags=overhead_tags(row,path,revision)
             if tags.get('clearance'):
                 if not authored:overhead_shell(points,ground,face,height,tags['clearance'],roof)
+                continue
+            if tags.get('moorage'):
+                from pnw.roadside_places import canopy
+                canopy(points,roof_faces(points),ground,face,height,moorage=True)
                 continue
             if authored and kind=='garage':continue
             if kind!='garage':
@@ -2298,7 +2420,7 @@ class Neighborhood:
             rows=silhouette_sets(path,revision,tx,tz,dense)[int(dense or local)]
             budget=1320+1920+16*18
             if local or dense:budget+=NEAR_BUILDING_VERTICES
-            if dense:budget+=SKYLINE_VERTICES
+            if dense:budget+=SKYLINE_VERTICES+INFILL_VERTICES
             if flight_local is False:
                 mesh.frombytes(skyline_data(path,revision,tx,tz,ground,dense)[0])
                 rows=(row for row in rows if row[1]=='tree')

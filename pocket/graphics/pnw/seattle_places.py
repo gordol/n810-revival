@@ -3388,12 +3388,14 @@ def bridge_sections(spans,height,quad,box,neighbors,detail_cells=None,roads=None
                     draw_edge(first/steps,j/steps,state)
                     first,state=j,following
             draw_edge(first/steps,1.,state)
-        if passage or coarse:
+        # The distant fascia also needs supports. Reuse the same stations
+        # and clearance tests so columns do not pop in over lower roads.
+        if passage:
             chain+=length
             while next_pier<chain:next_pier+=32.
             continue
         offsets=[]
-        if chain<=next_pier<chain+length:
+        while chain<=next_pier<chain+length:
             offsets.append(next_pier-chain)
             next_pier+=32.
         # Short, raised walkways often have no regular pier before the

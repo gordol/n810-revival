@@ -14,6 +14,18 @@ from pnw.vehicle_impact import Body,StreetObstacles,walk_past_obstacles
 
 
 class RoadSurfaceTests(unittest.TestCase):
+    def test_flight_retains_supports_and_skips_the_crossing_below(self):
+        from pnw.seattle_places import bridge_sections
+        span=(5,'motorway',6.,(0.,0.),(0.,90.),90.,12.,0.)
+        def crossing(x,z,*_):
+            if z==48.:yield (-20.,48.,40.,0.,1600.,4.)
+        with patch('pnw.seattle_places.driving_lanes',return_value={}),patch('pnw.regional_roads.nearby',crossing):
+            for detail in (None,{(0,0)},set()):
+                piers=[]
+                bridge_sections([span],lambda *_:0.,lambda *_:None,lambda x,z,*a,**kw:piers.append(z),
+                                {}.get,detail)
+                self.assertEqual(piers,[16.,16.,80.,80.])
+
     def test_grass_strip_does_not_bridge_a_streamed_road_cut(self):
         from geometry import HeightField,Vec
         from pnw.elevation import Elevation
