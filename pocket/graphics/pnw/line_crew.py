@@ -11,6 +11,15 @@ def landing(fault):
     return site.point(.95 if fault.crew%2 else -.95,-2) if site else point
 
 
+def walking_pose(start,meeting,walked,departing):
+    a,b=start
+    x,z=meeting
+    length=dist(start,meeting)
+    t=min(1.,walked/max(.01,length))
+    yaw=degrees(atan2(x-a,z-b))+(180 if departing else 0)
+    return a+t*(x-a),b+t*(z-b),yaw,1. if walked>=length else 2.+walked*7%12
+
+
 @dataclass
 class Visit:
     route:object
@@ -66,11 +75,50 @@ class Visit:
 
     def worker(self):
         if self.at!=self.stop:return
-        a,b=self.door()
-        x,z=self.meeting
-        t=min(1.,self.walked/max(.01,dist((a,b),(x,z))))
-        yaw=degrees(atan2(x-a,z-b))+(180 if self.departing else 0)
-        return a+t*(x-a),b+t*(z-b),yaw,1. if self.arrived() else 2.+self.walked*7%12
+        return walking_pose(self.door(),self.meeting,self.walked,self.departing)
+
+
+@dataclass
+class FootVisit:
+    """Last few metres on foot when there is no safe curb for the van."""
+    start:tuple
+    meeting:tuple
+    walked:float=0.
+    departing:bool=False
+    last:float|None=None
+    truck=None
+
+    def arrived(self):
+        return self.walked>=dist(self.start,self.meeting)
+
+    def move(self,dt,ground,walls,others,signals):
+        length=dist(self.start,self.meeting)
+        self.walked=min(length,self.walked+(-1 if self.departing else 1)*dt*1.55)
+        return self.walked>=0
+
+    def worker(self):
+        return walking_pose(self.start,self.meeting,self.walked,self.departing)
+
+
+def walk_in(fault,ground,walls,others):
+    # Follow the frontage, never cut through the building or a parked car.
+    site,a,_,b=fault.clients
+    x,z=landing(fault)
+    if site:dx,dz=site.nz,-site.nx
+    else:
+        length=max(.01,dist(a,b))
+        dx,dz=(b[0]-a[0])/length,(b[1]-a[1])/length
+    nearby=[o for o in others if abs(o.x-x)<o.length+10 and abs(o.z-z)<o.length+10]
+    for side in (1,-1):
+        y=ground(x,z)
+        for i in range(33):
+            u,v=x+side*dx*i*.25,z+side*dz*i*.25
+            h=ground(u,v)
+            if abs(h-y)>.2 or any(w.contact(u,v,h+.45,.32) for w in walls):break
+            if any(abs(o.elevation-h)<2 and (u-p)**2+(v-q)**2<(o.radius+.32)**2
+                   for o in nearby for p,q in o.discs()):break
+            y=h
+        else:return FootVisit((u,v),(x,z))
 
 
 def occupied(b,old,others):
@@ -133,16 +181,18 @@ def advance(v,age,dt,ground,walls,stationary,observer,signals=()):
         others.extend(t for t in (tow.truck,tow.winch_anchor) if t)
     if traffic.control.cruiser:others.append(traffic.control.cruiser)
     if observer:others.append(observer)
-    others.extend(run.truck for run in runs.values())
+    others.extend(run.truck for run in runs.values() if run.truck)
     # At most one curb search per tick. Never wait indefinitely for a
     # drivable approach on a pedestrian-only or disconnected street.
     for f in faults:
-        if f.dispatched or not traffic.by_cell or age-f.started>10:continue
+        if f.dispatched or f in runs:continue
+        if not traffic.by_cell and age-f.started<2:continue
         f.dispatched=True
         run=approach(traffic,landing(f),ground,walls,others)
+        if not run and f.clients:run=walk_in(f,ground,walls,others)
         if run:
             runs[f]=run
-            others.append(run.truck)
+            if run.truck:others.append(run.truck)
         break
     for fault,run in tuple(runs.items()):
         run.departing=fault not in faults
@@ -151,7 +201,7 @@ def advance(v,age,dt,ground,walls,stationary,observer,signals=()):
         # walking. Catch up in collision-sized steps, never across a pause.
         elapsed=dt if run.last is None else min(1.5,max(0.,age-run.last))
         run.last=age
-        keep=not distant and not (run.departing and run.at<run.stop)
+        keep=not distant and not (run.departing and run.truck and run.at<run.stop)
         blockers=[b for b in others if b is not run.truck]
         while keep and elapsed>1.e-6:
             step=min(.125,elapsed)
@@ -160,8 +210,9 @@ def advance(v,age,dt,ground,walls,stationary,observer,signals=()):
         if not keep:
             del runs[fault]
             continue
-        others.append(run.truck)
-        stationary.append(run.truck)
+        if run.truck:
+            others.append(run.truck)
+            stationary.append(run.truck)
 
 
 def truck_lights(packed,x,z,beams,fixtures):

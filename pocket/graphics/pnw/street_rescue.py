@@ -92,7 +92,7 @@ class Casualty:
             from pnw.street_map import road_route
             hospital=nearest('hospital',*point)
             self.destination=hospital[1]
-            station=hospital[2:4]
+            station=self.destination_point=hospital[2:4]
             route=road_route(station,point) if math.dist(station,point)<4200 else ()
             if len(route)<2 or math.dist(route[-1],point)>45:
                 route=road_approach(station,point)

@@ -101,6 +101,14 @@ def offers(v,rooms,homes):
     from pnw import service_work
     from pnw.opening_hours import interruption
     rooms=[r for r in rooms if not interruption(v,r)]
+    from pnw.emergency_room import ward_jobs
+    offered=set()
+    for hospital in sorted((r for r in rooms if getattr(r,'form','')=='hospital'),
+                           key=lambda r:math.dist(here,(r.x,r.z))):
+        for job in ward_jobs(v,hospital):
+            if job.name not in offered:
+                offered.add(job.name)
+                yield job
     # Keep the neighborhood list short. A counter asks for its own location.
     venues=sorted((r for r in rooms if (r.kind in ('school','office','farm','factory') or r.kind in service_work.PLACES) and r.width>=2.1),
                   key=lambda r:math.dist(here,(r.x,r.z)))

@@ -52,6 +52,7 @@ class Stop:
 
 class Round:
     def __init__(self,name,stops,rate,employer=None):
+        self.trail=[]
         self.employer=employer
         self.name=name
         self.stops=tuple(stops)
@@ -84,7 +85,28 @@ class Round:
             return car in v.parked_cars and math.dist((car.x,car.z),stop.point)<32 and car.parked_at>m.loaded_at
         return True
 
+    def guide_return(self,m,v):
+        """Retrace a walked out-and-back round, including turns around walls."""
+        m.guide=None
+        if not self.stops[0].path or self.stops[0].point!=self.stops[-1].point or not m.stage:return
+        trail=self.trail
+        if not v.on_city_foot() or not v.camera:
+            trail.clear()
+            return
+        here=v.camera[:2]
+        if m.stage<len(self.stops)-1:
+            gap=math.dist(here,trail[-1]) if trail else 0
+            if gap>3 or len(trail)>=384:trail.clear()
+            elif gap>=.55:trail.append(here)
+        else:
+            # Advance past samples within reach, without jumping over bends.
+            while trail and math.dist(here,trail[-1])<.38:trail.pop()
+            if trail and math.dist(here,trail[-1])>4:trail.clear()
+            if trail and math.dist(here,self.stops[-1].point)>1.45:
+                m.guide=('Retrace route',*trail[-1])
+
     def update(self,m,v):
+        self.guide_return(m,v)
         stop=self.stops[m.stage]
         m.target=(stop.destination(),*stop.point)
         action=stop.action
@@ -146,6 +168,7 @@ class Round:
             gardens=v.career.gardens
             gardens[stop.point]=True
             if len(gardens)>32:del gardens[next(iter(gardens))]
+        if not m.stage and v.camera:self.trail=[v.camera[:2]]
         m.stage+=1
         if m.stage==len(self.stops):
             if self.employer and isinstance(stop.site,Entry):

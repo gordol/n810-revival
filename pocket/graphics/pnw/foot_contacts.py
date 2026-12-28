@@ -36,7 +36,10 @@ class FootContacts:
         self.phases={}
         self.incidents={}
         self.admissions={}
+        self.destinations={}
         self.visited=set()
+        self.returned=set()
+        self.stocked={}
         self.status = ''
         self.dodges={}
         self.age=None
@@ -96,7 +99,10 @@ class FootContacts:
         if self.age is not None and age<self.age:
             self.incidents.clear()
             self.admissions.clear()
+            self.destinations.clear()
             self.visited.clear()
+            self.returned.clear()
+            self.stocked.clear()
             self.next_warning=0.
             self.reaction=None
         self.dodges={key:dodge for key,dodge in self.dodges.items() if age<=dodge[0]<=age+1.41}
@@ -118,10 +124,14 @@ class FootContacts:
                     if contact(probe,body):
                         self.hit(body,speed,math.atan2(vehicle.vx,vehicle.vz))
                         break
+        for site,until in tuple(self.stocked.items()):
+            if age>=until:del self.stocked[site]
         for key,(_,until) in tuple(self.admissions.items()):
             if age>=until:
                 del self.admissions[key]
+                self.destinations.pop(key,None)
                 self.visited.discard(key)
+                self.returned.discard(key)
         # Remove the authored walking pose while its owner is down or in care.
         seen={(p[0],p[6]) for p in poses if p[0] in (0,1)}
         poses[:]=[p for p in poses if (p[0],p[6]) not in self.incidents and (p[0],p[6]) not in self.admissions]
@@ -176,6 +186,7 @@ class FootContacts:
                 self.status, nearest_report = incident.status, distance
             if loaded and not responders and not incident.fatal and incident.destination:
                 self.admissions[key]=incident.destination,age+900.
+                self.destinations[key]=getattr(incident,'destination_point',None)
                 del self.incidents[key]
                 continue
             if loaded and not responders and key not in seen:

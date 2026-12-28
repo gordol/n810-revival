@@ -95,9 +95,9 @@ def damage(view,position):
 
 def actors(view,x,z,ground,lights_on=True):
     runs=getattr(view,'crew_runs',{})
-    for run in runs.values():
+    for fault,run in runs.items():
         body=run.truck
-        if math.hypot(body.x-x,body.z-z)<180:
+        if body and math.hypot(body.x-x,body.z-z)<180:
             blink=12 if view.age%1<.5 else 0
             # The roof accessory bit denotes the curb flood on a utility van.
             lamps=blink | (2 if lights_on else 0)
@@ -106,12 +106,12 @@ def actors(view,x,z,ground,lights_on=True):
         worker=run.worker()
         if worker:
             a,b,heading,gait=worker
-            if math.hypot(a-x,b-z)<65:yield 67,a,ground(a,b),b,heading,gait,0
+            if math.hypot(a-x,b-z)<65:yield 67,a,ground(a,b),b,heading,gait,fault.crew
     for f in active(view):
         if f.fallen and math.dist(f.fallen,(x,z))<100:
             a,b=f.fallen
             yield 80,a,ground(a,b),b,0.,view.age%1,0
-        if f not in runs and f.clients and (f.circuit.assigned or view.age-f.started>=10):
+        if f not in runs and f.clients and ((f.dispatched and f.circuit.assigned) or view.age-f.started>=10):
             from pnw.line_crew import landing
             a,b=landing(f)
             if math.hypot(a-x,b-z)>=60:continue

@@ -329,6 +329,18 @@ Mayhem is a separate opt-in in either profile.
 **Pause → Missions** starts assignments in the 3D world. Use up and down
 to move through long lists or tap **Prev** and **Next** to change pages.
 
+* **Hospital porter** starts near a mapped hospital with a fitted ward.
+  Walk through the entrance and press **E** at triage to collect supplies.
+  Restock bays 01 and 02, then check back in at the desk for payment.
+  Supplies last three simulation minutes. Staff walk rounds between the
+  desk and both beds. Check the local paper for admissions and restocks.
+* **Patient belongings** appears when a patient arrives by emergency
+  transport. Pick up the bag at triage and follow the bay number. It can
+  change if another patient goes home. Discharge ends an unfinished job.
+* On **Restore power** rounds a crew can approach on foot along a clear
+  frontage if the truck cannot reach a curb. After the neighborhood check,
+  the marker retraces your walk back to the crew. The distance shown is
+  straight-line distance to the final stop.
 * **Moving day** pays $1,450. Start on foot near a mapped home with a
   bedroom, kitchen and basement bathroom. Pause on the front porch for
   1.5 seconds to pick up each carton. Carry it into the indicated room

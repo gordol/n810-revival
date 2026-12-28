@@ -243,16 +243,19 @@ class CounterMenu(HikeMenu):
         v.notebook=None
         return False
 
+def bearing(u,v,x,z,yaw):
+    relative=math.atan2(u-x,v-z)-yaw
+    labels=('Ahead','Ahead right','Right','Back right','Behind','Back left','Left','Ahead left')
+    return labels[round(relative/(math.pi/4))%8]
+
+
 def delivery_guide(order,x,z,yaw,room=None,driving=False):
     name,u,v=order
     distance=math.hypot(u-x,v-z)
     if room and (room.x,room.z)==(u,v):action='Counter > Hand over order'
     elif driving and distance<15:action='Park and exit to deliver'
     elif distance<3:action='Enter the shop and use Counter'
-    else:
-        relative=math.atan2(u-x,v-z)-yaw
-        bearing=('Ahead','Ahead right','Right','Back right','Behind','Back left','Left','Ahead left')
-        action=f'{bearing[round(relative/(math.pi/4))%8]}  {distance:.0f} m'
+    else:action=f'{bearing(u,v,x,z,yaw)}  {distance:.0f} m'
     return name,action
 
 
@@ -263,6 +266,9 @@ def draw_delivery(ink,order,pay,x,z,yaw,room,driving,width,job=None):
             distance=math.dist((x,z),order[1:])
             _,guide=delivery_guide(order,x,z,yaw)
             action=job.title if distance<1 else job.title+(f' · {distance:.0f} m' if distance<3 else ' · '+guide)
+            if not driving and job.mission.guide:
+                _,u,v=job.mission.guide
+                action=f'{job.title} · {bearing(u,v,x,z,yaw)} · {distance:.0f} m'
         elif math.dist((x,z),order[1:])<=6:
             action='Park and exit' if driving else 'Career > Construction'
         else:action=job.title+' · '+action

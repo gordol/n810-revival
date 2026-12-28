@@ -1279,10 +1279,10 @@ class Neighborhood:
         self.pending=self.pending_walk=None
         self.building_tiles=[]
 
-    def walk(self,x,z,ground,field,bridges):
+    def walk(self,x,z,ground,field,bridges,*,destination=None):
         """Keep geometry, collision and shop state live until a matching swap."""
         from concurrent.futures import ThreadPoolExecutor
-        cell,room=self.walk_target(x,z)
+        cell,room=self.walk_target(x,z,destination)
         detail=getattr(ground,'cell_detail',None)
         key=cell,detail(*cell[:2])[1] if detail else ()
         first,self.first_drive=self.first_drive,None
@@ -1651,7 +1651,7 @@ class Neighborhood:
         return (self.loaded_key==key and (self.home or self.room)==room and
                 (not self.walk_focus or math.dist(self.walk_focus,(x,z))<32))
 
-    def walk_target(self,x,z):
+    def walk_target(self,x,z,destination=None):
         cell=(math.floor(x/512),math.floor(z/512),False)
         if self.walking_detail and self.cell and not self.cell[2]:
             cx,cz=self.cell[:2]
@@ -1664,6 +1664,14 @@ class Neighborhood:
             if isinstance(door,Entry):return door.distance(x,z)
             return math.hypot(door.x-x,door.z-z)
         room=min((*self.doors,*self.entries),key=distance,default=None)
+        # Start fitting a mission interior before reaching the door. Don't
+        # evict a room in use or replace the entrance directly underfoot.
+        if destination and (not room or distance(room)>2.5) and distance(destination)<22:
+            if destination in self.doors or destination in self.entries:return cell,destination
+        # Keep the current frontage across small changes in the nearest door.
+        resident=self.home or self.room
+        if resident and distance(resident)<9 and (not room or distance(room)+1.5>distance(resident)):
+            return cell,resident
         return cell,room if room and distance(room)<7 else None
 
     def update(self,x,z,ground,airborne=False,field=None,on_foot=False,bridges=None,obsolete=None,flight_local=None,target=None):
@@ -2028,6 +2036,9 @@ class Neighborhood:
             # Keep entrances available even where dense road geometry has
             # already exhausted the usual facade budget.
             detail_limit=max(detail_limit,vertex_count()+18000)
+        # Apply the same walking reserve to doors as to their buildings.
+        # Dense road decks can already exceed the default frontage budget.
+        frontage_limit=max(246000,detail_limit+27000) if on_foot else 246000
         if not airborne:rows=mesh.building_rows(rows)
         signal_nodes=set()
         for tx,tz,rowid,kind,row in rows:
@@ -2162,7 +2173,7 @@ class Neighborhood:
                 frontages.lamps.clear()
                 # Only the occupied building pays for shelf stock and staff fixtures.
                 allowance=110000 if room and room in (doors or ()) and room.sales_floor else 0
-                if doors and vertex_count()<=246000+allowance:
+                if doors and vertex_count()<=frontage_limit+allowance:
                     self.doors.extend(doors)
                     from pnw.classifieds import newsbox
                     for door in doors:
@@ -2179,7 +2190,7 @@ class Neighborhood:
                                 for d in (2.5,room.depth-2.):
                                     u,v=room.point(side*room.width,d)
                                     self.lamps.append((u,room.floor(ground,u,v)+3.12,v,-3.12))
-                if vertex_count()>246000+allowance:del mesh[start:]
+                if vertex_count()>frontage_limit+allowance:del mesh[start:]
                 storefront_vertices+=(len(mesh)-start)//7
                 if authored:continue
             tags=metadata[0] if metadata else {}

@@ -102,6 +102,7 @@ class StreetLife:
         self.last=None
         self.dt=0.
         self.previous={}
+        self.worker_steps={}
         self.alert_bank=None
         self.alert_active=False
         self.dialogue=Dialogue()
@@ -139,6 +140,7 @@ class StreetLife:
         self.companion=None
         self.target=self.partner=self.last=self.listener=self.door=None
         self.previous.clear()
+        self.worker_steps.clear()
         self.gestures.clear()
         self.delays.clear()
         self.quiet=0.
@@ -507,8 +509,23 @@ class StreetLife:
         if self.door!=room:
             self.door=room
             self.previous.clear()
+        workers={}
         for i,p in enumerate(poses):
-            if p[0]!=0 or p[5]>=14 or not int(p[6])&OUTDOOR_WALKER:continue
+            # Utility crews encode the walking cycle after their two stationary
+            # poses. Indoor staff use the ordinary cycle without the street flag.
+            if p[0]==67 or (p[0]==0 and not int(p[6])&OUTDOOR_WALKER):
+                phase=p[5]-2 if p[0]==67 else p[5]
+                if sound and 0<=phase<12 and abs(p[2]-level)<2:
+                    dx,dz=p[1]-x,p[3]-z
+                    if dx*dx+dz*dz>100:continue
+                    key=p[0],p[6]
+                    workers[key]=int(phase/6)
+                    if self.worker_steps.get(key,workers[key])!=workers[key]:
+                        gain,pan=spatial(dx,dz,yaw)
+                        if room and room.contains(x,z)!=room.contains(p[1],p[3]):gain*=.2
+                        if gain*.7>sum(steps)*.5:steps=(gain*.7*(1-pan),gain*.7*(1+pan))
+                continue
+            if p[0]!=0 or p[5]>=14:continue
             key=p[6]
             dx,dz=p[1]-x,p[3]-z
             if abs(dx)>12 or abs(dz)>12 or abs(p[2]-level)>2:continue
@@ -523,6 +540,7 @@ class StreetLife:
                     bell=(gain*(1-pan),gain*(1+pan))
             crowd[key]=(p,i,dist,gain,pan)
 
+        self.worker_steps=workers
         if age>=self.memory.next_observation:
             self.memory.observe(age,self.neighbors(crowd) if events else {},events,walls)
         speaking=sound and self.enabled and (self.bank or self.narrator)

@@ -146,6 +146,7 @@ class Mission:
     def __init__(self,name,origin,pay=None):
         self.name=name
         self.origin=origin
+        self.guide=None
         self.target=None
         self.pay=PAY[name] if pay is None else pay
         self.dinner=None
@@ -218,6 +219,8 @@ class Mission:
         self.progress+=min(distance,dt*max(0,car.speed),dt*math.hypot(lead.vx,lead.vz))
         goal=250 if len(group)==1 else 500
         self.title=f'Escort {int(self.progress)}/{goal} m'
+        if max(gaps)>85:self.title+=f' · Close gap ({max(gaps):.0f} m)'
+        elif min(gaps)<10:self.title+=' · Give space'
         if self.name=='Crew convoy' and self.progress>=goal/2 and not self.started:
             self.started=True
             car.alert_patrol(theft=True)

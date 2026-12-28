@@ -1431,7 +1431,7 @@ class RainierView:
     def service_bodies(self,x,z,reach):
         for run in self.crew_runs.values():
             b=run.truck
-            if math.hypot(x-b.x,z-b.z)<=reach+b.length:yield None,b
+            if b and math.hypot(x-b.x,z-b.z)<=reach+b.length:yield None,b
         for car in self.parked_cars:
             length=BODY_SIZE.get(car.actor_kind,(2.2,1.45))[0]
             if math.hypot(x-car.x,z-car.z)<=reach+length:
@@ -4379,7 +4379,11 @@ class RainierView:
                     pilot=self.road.autopilot if self.road and not self.road.crossing else None,
                     airborne=airborne,stream_canopy=airborne and self.ground_source=='Aerial' and not offline())
             elif self.on_city_foot():
-                stand,prepared_walls=self.neighborhood.walk(x,z,terrain,field,self.traffic_bridges)
+                task=self.career.mission
+                stop=task.route.stops[task.stage] if task and task.route else None
+                destination=stop.site if stop and not (stop.outside or stop.path) else None
+                stand,prepared_walls=self.neighborhood.walk(x,z,terrain,field,self.traffic_bridges,
+                                                            destination=destination)
             else:
                 stand=self.neighborhood.update(x,z,terrain,bool(airborne),field,False,self.traffic_bridges)
             previous=self.elevation
@@ -5611,7 +5615,7 @@ class RainierView:
             if order and (self.road or self.on_city_foot()) and not (self.lens or self.binoculars):
                 room=self.shop_counter()
                 if not self.road and (mission or not room):
-                    _,u,v=order
+                    _,u,v=(mission.guide if mission else None) or order
                     if math.hypot(u-camera_x,v-camera_z)<55:
                         height=1. if mission and not scouting and (mission.house or mission.route) else 2.4
                         marker=project_subject(*viewport,1.,('door',u,self.walk_height(u,v)-origin.y+height,v,1.))

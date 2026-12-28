@@ -67,6 +67,16 @@ def briefs(view,ads):
     places=sorted((d for d in getattr(view.neighborhood,'doors',()) if distance((d.x,d.z))<=RADIUS),
                   key=lambda d:distance((d.x,d.z)))
     for room in places:
+        if getattr(room,'form','')!='hospital':continue
+        from pnw.emergency_room import patients
+        count=len(patients(view,room))
+        if count:
+            yield 'Emergency admissions · '+room.name,f'{count} in care · Visits at triage'
+        stocked=view.foot_contacts.stocked.get((room.x,room.z),0)>view.age
+        if stocked:
+            yield 'Supplies delivered · '+room.name,'Both treatment bays restocked'
+        if count or stocked:break
+    for room in places:
         count=memory.deliveries(room)
         if count:
             yield 'Deliveries at '+room.name,f'{count} local delivery complete' if count==1 else f'{count} local deliveries complete'
