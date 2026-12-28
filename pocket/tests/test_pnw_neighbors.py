@@ -489,28 +489,205 @@ class NeighborTests(unittest.TestCase):
             self.assertIsNone(v.career.mission)
             self.assertFalse(route.work(m,v))
 
-    def test_sweeper_requires_slow_pickup_and_actual_curbs(self):
-        from pnw import trades
+        from pnw import yard_state
+        site=yard_state.get(v,e)
+        self.assertTrue(site.railing and site.painted)
+        self.assertFalse({6,7}.intersection(j.model for j in trades.calls(v,[e])))
+        self.hood.entries=[e]
+        self.assertEqual([a[5] for a in yard_state.actors(v,e.x,e.z,flat,False)][:3],[16,16,27])
+        key=neighbors.address(e,0)
+        self.assertEqual(yard_state.decode({key:[False,0,False,0,0]})[key],yard_state.EMPTY)
+
+    def test_brake_lift_needs_power_and_follows_work_order(self):
+        from pnw import repair_bay
+        from unittest.mock import patch
         v=self.v
-        a=replace(self.e,curb=(100.,110.))
-        b=replace(self.e,curb=(130.,110.))
-        run=next(r for r in trades.sanitation([a,b]) if isinstance(r,trades.Sweep))
-        field_missions.start(v,run)
+        r=self.hood.room=Room('Bay','garage',100,80,0,1,4.8,(),0,form='bay',depth=8.)
+        self.hood.home=None
+        job=repair_bay.LiftShift(r)
+        self.assertEqual(field_missions.start(v,job),'')
+        m=v.career.mission
+        def lift():
+            poses=list(repair_bay.actors(r,v.age,flat,r.walker(v.age,flat),True,m))
+            self.assertEqual(len(poses),2)
+            return poses[0][5]
+        for i,stop in enumerate(job.stops):
+            v.camera=(*stop.point,0.,0.)
+            self.assertTrue(job.work(m,v))
+            v.age+=1.2
+            if i==1:
+                self.assertAlmostEqual(lift(),.445)
+                with patch('pnw.block_power.dark',return_value=True):
+                    m.update(v,.1)
+                    self.assertEqual(m.title,'Lift needs power')
+                    self.assertIsNone(job.started)
+                self.assertTrue(job.work(m,v))
+            if i in (2,3):self.assertAlmostEqual(lift(),.89)
+            if i==4:self.assertAlmostEqual(lift(),.445)
+            v.age+=2.5
+            m.update(v,.1)
+        self.assertIsNone(v.career.mission)
+        self.assertEqual(v.wallet,80+job.pay)
+
+    def test_moving_takeover_calls_patrol_only_in_mayhem(self):
+        from pnw import municipal
+        from unittest.mock import patch
+        v=self.v
+        run=self.municipal_route(municipal.SWEEPER)
+        c=run.truck
+        c.speed=3
+        v.camera=c.x,c.z-2.,0.,0.
+        with patch('pnw.street_jobs.mayhem_mode',return_value=True),patch.object(c,'alert_patrol') as alert:
+            self.assertTrue(v.change_car())
+            self.assertIs(v.road,c)
+            self.assertIs(v.career.mission.route,run)
+            self.assertTrue(alert.call_args.kwargs['theft'])
+        v.career.mission.finish(v,False)
+        self.assertTrue(run.finished)
+        self.assertFalse(c.working)
+        self.assertEqual(v.wallet,80)
+
+    def test_commuter_drives_between_home_and_work_on_same_street(self):
+        from pnw import local_drives,traffic
+        v=self.v
+        e=replace(self.e,x=100,z=100,post=(100.,103.),floors=1)
+        room=Room('Parts','garage',300,100,0,1,4.,(),0)
+        self.hood.entries=[e]
+        self.hood.doors=[room]
+        who=neighbors.settle(v,e,workplace=room)
+        v.time_mode=3
+        roads=[traffic.make_route([(a,112.),(b,112.)]) for a,b in ((80,320),(320,80))]
+        v.traffic.network={1:roads[0],2:roads[1]}
+        v.traffic.by_cell={(0,0):[1,2],(1,0):[1,2]}
+        for inbound,departure in [(True,575.),(False,(4+int(who[0],16)%3)*30)]:
+            v.next_commute=0.
+            xs=[]
+            for i in range(320):
+                v.age=departure+i*.1
+                bodies=[]
+                local_drives.advance(v,200,120,v.age,.1,flat,[],bodies,None,[])
+                if bodies:
+                    self.assertIn(who,v.commuters)
+                    self.assertFalse(neighbors.home_now(v,who))
+                    self.assertIsNone(neighbors.staff(v,room))
+                    xs.append(bodies[0].x)
+            self.assertGreater(len(xs),200)
+            self.assertTrue(all(0<(b-a)*(1 if inbound else -1)<1 for a,b in zip(xs,xs[1:])))
+            self.assertFalse(v.commuters)
+            self.assertEqual(neighbors.home_now(v,who),not inbound)
+            self.assertEqual(neighbors.staff(v,room),who if inbound else None)
+
+    def municipal_route(self,kind):
+        from pnw import municipal,traffic
+        road=traffic.make_route([(80.,111.8),(170.,111.8)],local=True)
+        v=self.v
+        v.walk_height=v.terrain_height=flat
+        a=replace(self.e,post=(100.,102.))
+        b=replace(self.e,post=(130.,102.))
+        v.traffic.network={1:road}
+        v.traffic.by_cell={(0,0):[1]}
+        _,path,rows=municipal.beats(v.traffic,[b,a],(92.,105.))[0]
+        self.assertEqual([e for _,e in rows],[a,b])
+        job=municipal.Beat(kind,path,rows)
+        job.spawn(v)
+        return job
+
+    def test_help_wanted_stages_one_truck_and_rejects_duplicate_reservation(self):
+        from pnw import municipal,classifieds
+        v=self.v
+        r=self.municipal_route(municipal.REFUSE)
+        v.parked_cars.clear()
+        v.municipal.clear()
+        self.hood.entries=[e for _,e in r.rows]
+        self.hood.home=self.hood.room=None
+        v.camera=94.,104.,0.,0.
+        paper=classifieds.Classifieds(v)
+        self.assertFalse(v.parked_cars)
+        duplicate=next(municipal.offers(v))
+        paper.activate_row(1)
+        for _ in range(len(paper.ads)):
+            rows=paper.lines(80)
+            if any(label.startswith('Garbage truck') for label in rows):break
+            paper.activate_row(rows.index('Next page'))
+        self.assertFalse(paper.activate_row(next(i for i,s in enumerate(rows) if s.startswith('Garbage truck'))))
+        self.assertEqual(v.career.mission.target[0],'Assigned truck')
+        self.assertEqual(len(v.parked_cars),1)
+        self.assertIs(v.municipal[municipal.REFUSE].truck,v.parked_cars[0])
+        self.assertFalse(duplicate.available(v))
+
+    def test_sweep_requires_assigned_truck_correct_lane_and_speed(self):
+        from pnw import municipal
+        v=self.v
+        run=self.municipal_route(municipal.SWEEPER)
+        self.assertEqual(field_missions.start(v,run),'')
         m=v.career.mission
         before=v.wallet
-        v.road=car=SimpleNamespace(x=100.,z=110.,actor_kind=11,speed=2.,disabled=False,crossing=False)
+        car=run.truck
+        v.road=SimpleNamespace(x=100.,z=110.,actor_kind=17,speed=2.,disabled=False,crossing=False)
         m.update(v,.08)
         self.assertEqual(m.stage,0)
-        car.actor_kind=17
-        car.speed=14.
-        m.update(v,.08)
-        self.assertEqual(m.stage,0)
-        car.speed=2.
-        for i in range(170):
-            car.x=100.+.16*i
+        v.road=car
+        v.parked_cars.remove(car)
+        car.x=100.
+        for car.speed,car.z in ((14.,110.),(-2.,110.),(2.,113.6)):
+            m.update(v,.08)
+            self.assertEqual(m.stage,0)
+        car.z=110.
+        for i in range(255):
+            car.x=90.+.16*i
             m.update(v,.08)
         self.assertIsNone(v.career.mission)
         self.assertEqual(v.wallet,before+run.pay)
+        self.assertFalse(car.working)
+        self.assertIsNone(car.drive_guidance())
+        self.assertNotIn('Flowers',car.hint())
+
+    def test_refuse_relief_inherits_remaining_stops_and_restarts_lift(self):
+        from pnw import municipal
+        v=self.v
+        run=self.municipal_route(municipal.REFUSE)
+        car=run.truck
+        before=v.wallet
+        for i in range(200):
+            run.move(.1,flat,[],[],[])
+            if run.index:break
+        self.assertEqual(run.index,1)
+        self.assertEqual(v.wallet,before)
+        v.camera=car.x,car.z-2.,0.,0.
+        self.assertTrue(v.change_car())
+        self.assertIs(v.road,car)
+        m=v.career.mission
+        self.assertEqual((m.stage,m.pay),(1,93))
+        car.x=130.
+        for i in range(18):
+            v.age+=.1
+            m.update(v,.1)
+        self.assertTrue(car.working)
+        car.speed=1.
+        m.update(v,.1)
+        self.assertFalse(car.working)
+        car.speed=0.
+        for i in range(32):
+            v.age+=.1
+            m.update(v,.1)
+            if i==20:self.assertTrue(car.working)
+        self.assertIsNone(v.career.mission)
+        self.assertEqual(v.wallet,before+93)
+        self.assertFalse(run.available(v))
+
+    def test_municipal_driver_waits_and_resumes_without_paying_player(self):
+        from pnw import municipal
+        job=self.municipal_route(municipal.SWEEPER)
+        obstacle=municipal.pose(job.road,job.at+7,flat)
+        for i in range(40):job.move(.1,flat,[],[obstacle],[])
+        self.assertEqual(job.index,0)
+        self.assertGreater(job.blocked,0)
+        for i in range(200):
+            job.move(.1,flat,[],[],[])
+            if job.finished:break
+        self.assertTrue(job.finished)
+        self.assertEqual(job.index,2)
+        self.assertEqual(self.v.wallet,80)
 
     def test_commute_changes_paths_only_at_a_shared_vertex(self):
         from pnw.routines import sidewalk

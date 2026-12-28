@@ -2,6 +2,39 @@
 import math
 
 from pnw.shop_floor import fixtures
+from pnw.block_jobs import Stop
+from pnw.trades import TimedRound
+from pnw import block_power
+
+
+class LiftShift(TimedRound):
+    """Operate the customer lift, check each axle and sign the work order."""
+    def __init__(self,room):
+        steps=(('Collect tools',-.72,room.depth-1.38),('Raise lift',-.42,3.8),
+               ('Check front brakes',-.76,2.41),('Check rear brakes',-.76,5.19),
+               ('Lower lift',-.42,3.8),('Return tools',-.72,room.depth-1.38))
+        stops=[Stop(room,label,room.point(u,d)) for label,u,d in steps]
+        super().__init__('Brake inspection',stops,55,room)
+
+    def blocked(self,v):
+        from pnw.opening_hours import open_now
+        r=self.employer
+        if not open_now(v,r):return 'Shop closed'
+        if block_power.dark(v,r.x,r.z):return 'Lift needs power'
+
+    def available(self,v):return not self.blocked(v)
+
+    def at_site(self,m,v):
+        return self.available(v) and super().at_site(m,v) and math.dist(v.camera[:2],self.stops[m.stage].point)<.83
+
+    def update(self,m,v):
+        super().update(m,v)
+        message=self.blocked(v)
+        if message:m.title=message
+
+    def height(self,m,age):
+        t=0. if self.started is None else min(1.,max(0.,(age-self.started)/2.4))
+        return .89*(t if m.stage==1 else 1. if m.stage in (2,3) else 1.-t if m.stage==4 else 0.)
 
 
 def render(room,panel):
@@ -49,6 +82,11 @@ def render(room,panel):
     for s in (-1,1):
         box(s*w,d/2,0,.08,d,3.28,pale)
         box(s*(w-.05),d/2,1.86,.04,d,.68,blue)
+    # Lift controls on the aisle side of the column.
+    box(-1.13,3.8,.04,.13,.19,1.2,steel)
+    box(-1.03,3.8,1.,.14,.26,.35,yellow)
+    for i,tone in enumerate((red,(.09,.48,.21))):
+        box(-.95,3.8,1.07+i*.14,.035,.08,.08,tone)
     # Rolling tool chest and wall of sockets.
     for u in (-3.32,-1.55):
         box(u,d-.52,.15,1.42,.76,1.04,red)
@@ -76,9 +114,12 @@ def clearance(room,u,d):
     return room.point(u,d)
 
 
-def actors(room,age,ground,worker,open_now):
+def actors(room,age,ground,worker,open_now,mission=None):
     phase=(age+round(room.x))%36
     lift=min(1.,phase/5,(36-phase)/5)*.89 if open_now else 0.
+    route=mission.route if mission else None
+    operating=isinstance(route,LiftShift) and route.employer==room
+    if operating:lift=route.height(mission,age)
     x,z=room.point(-2.4,3.8)
     angle=math.degrees(math.atan2(room.nx,room.nz))
     yield 79,x,room.floor(ground,x,z)+.04,z,angle,lift,round(room.x)%10
@@ -87,6 +128,6 @@ def actors(room,age,ground,worker,open_now):
     a,b=room.point(-.88,2.41+2.78*t)
     walking=0<t<1
     heading=angle+(180 if phase<4 else 0) if walking else angle+90
-    yield 0,a,room.floor(ground,a,b),b,heading,phase*9%12 if walking else 12.5,worker[6]
+    if not operating:yield 0,a,room.floor(ground,a,b),b,heading,phase*9%12 if walking else 12.5,worker[6]
     u,v=room.point(2.3,room.depth-2.07)
     yield 0,u,room.floor(ground,u,v),v,angle+112,12.5,worker[6]^347

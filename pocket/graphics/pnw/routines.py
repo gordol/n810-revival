@@ -143,11 +143,27 @@ def candidates(v,hood,memory):
                 hood.commutes=None
                 hood.door_paths[who]=(*polyline(points),d)
                 break
+        # Prefer the walkable jobs. Match a few more residents to workplaces
+        # with a mapped drive in both directions, one candidate per tick.
+        if level or who in memory.locals or not v.traffic.network:continue
+        from pnw.local_drives import shared_street
+        origin=e.post or e.point(0,-2.)
+        distant=sorted((d for d in hood.doors if d.name and d.kind!='worship' and
+                        180<math.hypot(d.x-e.x,d.z-e.z)<460 and neighbors.business(d) not in used),
+                       key=lambda d:math.dist(origin,(d.x,d.z)))
+        for d in distant[:6]:
+            yield
+            if who in memory.locals or len(memory.locals)>=192:break
+            goal=d.point(0,-1.)
+            if shared_street(v.traffic,origin,goal) and shared_street(v.traffic,goal,origin):
+                if not any(row[0]==neighbors.business(d) for row in memory.locals.values()):
+                    neighbors.settle(v,e,level,d)
+                    break
 
 
 def populate(v):
     hood=v.neighborhood
-    if v.time_mode!=3 or not hood or not getattr(hood,'foot_routes',()):return
+    if v.time_mode!=3 or not hood or not (getattr(hood,'foot_routes',()) or v.traffic.network):return
     memory=v.street.memory
     state=getattr(hood,'staffing',None)
     layers=tuple(w for w in getattr(v,'wall_layers',()) if w)

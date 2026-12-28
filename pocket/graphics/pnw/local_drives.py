@@ -1,0 +1,135 @@
+"""Directed local-street travel for short shifts and resident commutes."""
+from math import floor, hypot, inf, sqrt
+
+from pnw.traffic import point, signal_clearance
+from pnw.vehicle_impact import Body, blocks_pull
+
+
+def frontages(traffic,location,*,both=False):
+    """Curb projections on the right side of two-way surface streets."""
+    a,b=location
+    for i in range(floor((a-32)/256),floor((a+32)/256)+1):
+        for j in range(floor((b-32)/256),floor((b+32)/256)+1):
+            for key in traffic.by_cell.get((i,j),()):
+                road=traffic.network[key]
+                if road.motorway or road.multilane or road.center_buffer:continue
+                spans,ends,index=road
+                for k in index[i,j]:
+                    x,z,dx,dz,start,count,deck=spans[k]
+                    if count or deck not in (None,-1):continue
+                    side=(a-x)*dz-(b-z)*dx
+                    if both:side=abs(side)
+                    if not 3.3<side<32:continue
+                    at=start+(a-x)*dx+(b-z)*dz
+                    if not start<=at<=ends[k] or at<13 or at>ends[-1]-6:continue
+                    yield side,key,at
+
+
+def pose(road,at,ground,length=2.8):
+    x,z,h=point(road,at,1.8)
+    return Body(x,z,h,0.,0.,0.,4600. if length>2.5 else 1500.,length,1.,elevation=ground(x,z))
+
+
+def obstructed(b,old,walls,others):
+    return (any(abs(o.x-b.x)<o.length+4 and abs(o.z-b.z)<o.length+4 and blocks_pull(old,b,o)
+                for o in others) or
+            any(w and w.contact(x,z,b.elevation+.65,b.radius) for x,z in b.discs() for w in walls))
+
+
+def drive(road,start,end,speed,maximum,dt,ground,walls,others,signals,length=2.8):
+    speed=min(maximum,speed+2*dt,sqrt(6*(end-start)))
+    old=pose(road,start,ground,length)
+    clearance=signal_clearance(signals,old.x,old.z,old.elevation,old.heading,
+                               speed,length,0.,0.,inf) if signals else inf
+    target=min(end,start+dt*speed,start+max(0.,clearance))
+    b=pose(road,target,ground,length)
+    if target>start and not obstructed(b,old,walls,others):return target,speed,b
+
+
+def shared_street(traffic,origin,goal):
+    """Stay on one directed street. A crossing or a nearby parallel road won't do."""
+    starts={key:at for _,key,at in frontages(traffic,origin,both=True)}
+    for _,key,end in frontages(traffic,goal,both=True):
+        start=starts.get(key)
+        if start is None or not 150<end-start<480:continue
+        road=traffic.network[key]
+        if all(s[6] in (None,-1) and not s[5] for s,b in zip(*road[:2]) if b>=start and s[4]<=end):
+            return road,start,end
+
+
+class Commute:
+    def __init__(self,path,age,ground):
+        self.road,self.at,self.end=path
+        self.body=pose(self.road,self.at,ground,2.2)
+        self.speed=0.
+        self.started=age
+
+    def move(self,dt,ground,walls,others,signals):
+        result=drive(self.road,self.at,self.end,self.speed,9.,dt,ground,walls,others,signals,2.2)
+        if result:self.at,self.speed,self.body=result
+        else:self.speed=0.
+        return self.at<self.end
+
+
+def residents(v):
+    """Cache the address join for this tile, invalidating on memory changes."""
+    from pnw import neighbors
+    hood=v.neighborhood
+    memory=v.street.memory.locals
+    key=tuple((who,row[0]) for who,row in memory.items())
+    old=getattr(hood,'motorists',None)
+    if old and old[0] is hood.entries and old[1] is hood.doors and old[2]==key:return old[3]
+    offices={neighbors.business(d):d for d in hood.doors}
+    matched=[]
+    for e in hood.entries:
+        for level in range(e.floors):
+            who=neighbors.address(e,level)
+            if who not in memory:continue
+            room=offices.get(memory[who][0])
+            if room and 180<hypot(room.x-e.x,room.z-e.z)<460:
+                matched.append((who,e,room))
+    hood.motorists=hood.entries,hood.doors,key,matched
+    return matched
+
+
+def departures(v):
+    """Use residents' saved employer and schedule in the advancing clock mode."""
+    from pnw import neighbors,opening_hours
+    if not v.street.memory.locals:return
+    hour=neighbors.hour(v)
+    for who,e,room in residents(v):
+        if who in v.commuters:continue
+        for start,end in opening_hours.shifts(v,who,room):
+            inbound=0<(start-hour)*30<=60
+            if not inbound and not 0<=(hour-end)*30<2:continue
+            origin,goal=e.post or e.point(0,-2.),room.point(0,-1.)
+            if not inbound:origin,goal=goal,origin
+            path=shared_street(v.traffic,origin,goal)
+            if not path:continue
+            _,a,b=path
+            until=(start-hour)*30-((b-a)/9+2.25)
+            if inbound and not -2<until<=0:continue
+            yield who,path
+
+
+def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals):
+    if v.time_mode!=3 or not v.neighborhood:
+        v.commuters.clear()
+        return
+    if not v.commuters and age<v.next_commute:return
+    others=list(v.traffic.bodies.values())
+    if observer:others.append(observer)
+    for who,trip in list(v.commuters.items()):
+        if (not 0<=age-trip.started<100 or hypot(trip.body.x-x,trip.body.z-z)>480 or
+                not trip.move(dt,ground,walls,stationary+others+
+                              [t.body for t in v.commuters.values() if t is not trip],signals)):
+            del v.commuters[who]
+    stationary.extend(t.body for t in v.commuters.values())
+    if age<v.next_commute or len(v.commuters)>=3:return
+    v.next_commute=age+1.
+    for who,path in departures(v):
+        trip=Commute(path,age,ground)
+        if obstructed(trip.body,None,walls,stationary+others):continue
+        v.commuters[who]=trip
+        stationary.append(trip.body)
+        if len(v.commuters)>=3:break

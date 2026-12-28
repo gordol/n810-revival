@@ -819,6 +819,7 @@ class StreetRide:
         maximum={5:33.,61:32.,11:25.,12:29.,17:40.,62:32.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
         if self.tunnel_drive and self.actor_kind==14:maximum=32.
         if self.kind=='motorcycle':maximum=16.
+        maximum=getattr(self,'service_limit',maximum)
         if self.tuned:maximum*=1.12
         return 0. if self.disabled else maximum*(1.-.60*self.damage**2)
 
@@ -1060,6 +1061,10 @@ class StreetRide:
         if self.shop_target or self.poi_target:
             name,point=self.shop_target or self.poi_target
             return point,name,math.dist(here,point)
+        if getattr(self,'service',0):
+            if not self.service_target:return None
+            name,x,z=self.service_target
+            return (x,z),name,math.dist(here,(x,z))
         if self.tunnel_drive:
             exit_point = self.route[-1]
             return exit_point, 'SR 99 exit', math.dist(here, exit_point)
@@ -1149,6 +1154,7 @@ class StreetRide:
             return f'Autopilot · {rate} · {mph(self.speed)}'
         if self.autopilot and self.autopilot.pickup:return 'Tow autopilot · backing to hook'
         if self.autopilot:return f'Autopilot · {mph(self.speed)}'
+        if getattr(self,'service',0):return f'{self.service_name} · {mph(self.speed)}'
         if self.trip:return f'{self.trip.name} · {mph(self.speed)}'
         if self.tunnel_drive:return f'SR 99 · {mph(self.speed)}'
         if self.scenic:return f'{self.scenic[0]} · {mph(self.speed)}'

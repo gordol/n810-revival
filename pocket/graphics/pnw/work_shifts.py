@@ -107,6 +107,11 @@ def offers(v,rooms,homes):
     from pnw import service_work
     from pnw.opening_hours import interruption
     rooms=[r for r in rooms if not interruption(v,r)]
+    from pnw.repair_bay import LiftShift
+    bays=[r for r in rooms if getattr(r,'service_bay',False)]
+    if bays:
+        shift=LiftShift(min(bays,key=lambda r:math.dist(here,(r.x,r.z))))
+        if shift.available(v):yield shift
     from pnw.emergency_room import ward_jobs
     offered=set()
     for hospital in sorted((r for r in rooms if getattr(r,'form','')=='hospital'),

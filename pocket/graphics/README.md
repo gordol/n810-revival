@@ -339,8 +339,8 @@ to move through long lists or tap **Prev** and **Next** to change pages.
   installer**, **Porch construction**, **Home maintenance** or **Pressure
   washing**. Press **E** and stay by each marker until the work finishes.
   Serviced condensers and cable boxes remain at that address. An outage
-  can interrupt the last test. Check again after service returns. Porch
-  and paint jobs still use temporary equipment.
+  can interrupt the last test. Check again after service returns. Finished
+  cedar rails and painted door trim also stay with the house.
 * **Garden carpenter** builds a cedar trellis on a fitted planter. Return
   to Missions at the same house for **Nursery gardener**. Face each
   marker, press **E** or Action and stay close until the step completes.
@@ -352,10 +352,24 @@ to move through long lists or tap **Prev** and **Next** to change pages.
   the path. Collect the kit, set both lights and test the sensors.
   Completed lights switch on at dusk and stay lit during grid outages.
   Your career saves fittings by address without changing the map files.
-* **Garbage truck** and **Street sweeping** use a pickup. Accept on foot.
-  Park within 26 m and walk to each bin to load the bags. For sweeping,
-  drive forward over the marked debris at 1–12 mph. Both jobs require
-  multiple eligible stops in the neighborhood.
+* **Garbage truck** and **Street sweeping** supply their own trucks. Walk
+  up and press **E** or **Action** to relieve a local driver. You get the
+  remaining stops and their pay. In Mayhem mode taking a moving truck
+  also triggers a theft alert. To reserve a shift on foot, use **Pause →
+  Missions** or the newspaper's **Help wanted** pages. Follow the marker
+  and enter the assigned vehicle. No license, application or owned truck
+  is required. Look on residential two-way streets with at least two
+  addresses on the same side and room to stage the truck.
+  * For refuse, face forward in the right lane and stop beside the bags
+    for three seconds. Moving away interrupts the pickup.
+  * Sweep the trail of leaves in order at 1–12 mph. The brushes engage
+    automatically. If you miss a patch the marker stays there.
+  * **E** lets you get out and resume in the same truck. Finish the last
+    stop to get paid or use **Missions → Abandon mission** to quit.
+* **Brake inspection** is available at open, powered repair shops with
+  a fitted service bay. Press **E** at the tools, lift control, front and
+  rear axles, lift control and tool bench. Stay close until each action
+  finishes. The lift follows the job while you work.
 * **Hospital porter** starts near a mapped hospital with a fitted ward.
   Walk through the entrance and press **E** at triage to collect supplies.
   Restock bays 01 and 02, then check back in at the desk for payment.
@@ -1249,7 +1263,10 @@ overnight service, closed days and `24/7`. Dynamic time starts at noon on
 Monday. Use **12-minute cycle** to watch nearby residents commute.
 The game pairs local homes and employers along mapped footways, checks
 door approaches against loaded walls and reuses resident identities on
-shift. Fixed lighting presets freeze the clock on Monday. Unknown rules keep the default
+shift. Some longer journeys use cars on a shared two-way surface street
+between home and work. Up to three nearby cars can commute together.
+Vehicle simulation covers the street segment between the two frontages.
+Fixed lighting presets freeze the clock on Monday. Unknown rules keep the default
 schedule. Emergency care remains available. An accepted delivery can still
 be dropped off after closing.
 

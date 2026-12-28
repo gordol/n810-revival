@@ -214,9 +214,10 @@ def offers(v,origin=None):
     if not v.on_city_foot() or not v.camera:return
     here=v.camera[:2]
     homes=[e for e in getattr(v.neighborhood,'entries',()) if e.post and math.dist(here,e.post)<120]
-    from pnw import work_shifts,utility_calls
+    from pnw import work_shifts,utility_calls,municipal
     yield from utility_calls.offers(v)
     yield from work_shifts.offers(v,getattr(v.neighborhood,'doors',()),homes)
+    yield from municipal.offers(v)
     if not homes:return
     route=[]
     while homes and len(route)<4:
@@ -228,7 +229,6 @@ def offers(v,origin=None):
     from pnw import trades
     yield from trades.calls(v,route)
     yield from trades.yard_jobs(v,route)
-    yield from trades.sanitation(route)
     if len(route)>1:
         yield Round('Mail route',[Stop(e,'Deliver letters',e.post) for e in route],32)
     if route[0].floors>1:

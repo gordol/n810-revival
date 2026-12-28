@@ -65,6 +65,10 @@ class HouseCall(TimedRound):
         if m.stage==2:m.title=self.outage(v) or m.title
 
     def completed(self,v):
+        if self.model in (6,7):
+            key='railing' if self.model==6 else 'painted'
+            yard_state.install(v,self.stops[0].site,**{key:True})
+            return 'Cedar rails installed' if self.model==6 else 'Door trim painted'
         if self.model in (4,5):
             e=self.stops[0].site
             slot=yard_state.sockets(e).index(self.stops[1].point)+1
@@ -80,7 +84,9 @@ class HouseCall(TimedRound):
         if math.hypot(a-x,b-z)>60:return
         angle=math.degrees(math.atan2(e.nx,e.nz))
         yield 73,a,ground(a,b),b,angle,self.model,stage+int(self.started is not None)*4
-        if stage:
+        if stage and self.model in (6,7):
+            yield from yard_state.porch(e,16 if self.model==6 else 27,stage)
+        elif stage:
             # Work in progress stays at the installation point during the test.
             u,w=self.stops[1].point
             yield 73,u,ground(u,w),w,angle,self.model+10,stage+int(self.started is not None)*4
@@ -106,56 +112,11 @@ def calls(v,homes):
         if model==4 and site.condenser:fixture=sides[site.condenser-1]
         elif model==5 and site.cable:continue
         elif model in (4,5) and space(fixture)<1.1:continue
+        if (model==6 and site.railing) or (model==7 and site.painted):continue
+        if model in (6,7):fixture=e.point(0,-1.25)
         if model==8:fixture=e.point(0,-2.6)
         call=HouseCall(e,model,(kit,fixture,kit))
         if not call.outage(v):yield call
-
-
-class TruckRun(Round):
-    def label(self):
-        return super().label()+' · pickup required'
-
-    def ready(self,m,v):
-        if not super().ready(m,v):return False
-        car=next((c for c in v.parked_cars if c.actor_kind==17
-                  and hasattr(c,'parked_at') and not getattr(c,'needs_tow',False)
-                  and math.dist((c.x,c.z),self.stops[m.stage].point)<26
-                  and abs(v.parked_level(c)-v.walk_height(c.x,c.z))<1.5),None)
-        return car is not None
-
-    def update(self,m,v):
-        super().update(m,v)
-        if not self.ready(m,v):m.title+=' · park pickup within 26 m'
-
-
-class Sweep(Round):
-    def label(self):
-        return super().label()+' · pickup required'
-
-    def update(self,m,v):
-        super().update(m,v)
-        car=v.road
-        m.title=f'Sweep {m.stage+1}/{len(self.stops)} · pickup · 1–12 mph'
-        if (car and car.actor_kind==17 and .44<=car.speed<=5.37 and
-                not car.disabled and not car.crossing and
-                math.dist((car.x,car.z),self.stops[m.stage].point)<5):
-            m.stage+=1
-            if m.stage==len(self.stops):m.finish(v,True)
-            else:super().update(m,v)
-
-    def ready(self,m,v):return False
-
-    def props(self,stage,x,z,ground,room):
-        for stop in self.stops[stage:]:
-            a,b=stop.point
-            if math.hypot(x-a,z-b)<65:yield 73,a,ground(a,b)+.03,b,0,9,0
-
-
-def sanitation(homes):
-    bins=[Stop(e,'Load bags',e.bins,path=True) for e in homes if e.bins]
-    if len(bins)>1:yield TruckRun('Garbage truck',bins,93)
-    curb=[Stop(e,'Sweep curb',e.curb,path=True) for e in homes if e.curb]
-    if len(curb)>1:yield Sweep('Street sweeping',curb,67)
 
 
 class YardWork(TimedRound):

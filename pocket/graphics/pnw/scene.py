@@ -20,7 +20,7 @@ from pnw.river_camp import CAMP, OVERLOOK, SUPPLIES, camp_materials, campsite, r
 from pnw.river_detail import RiverQuality, shade_tree
 from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spruce_sprays, trail_cover
 from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understory
-from pnw import fremont_troll, market_visit, town_walk
+from pnw import municipal, local_drives, fremont_troll, market_visit, town_walk
 from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,VEHICLE_MASS,MAX_DRIVE_STEP,traffic_step,vehicle_type,vehicle_paint,mirror_alerts,spray_flags
 from pnw.locomotion import FootGait
 from pnw.foot_traffic import rainwear
@@ -990,6 +990,10 @@ class RainierView:
         self.navigation_car=None
         self.trip_roaming=False
         self.parked_cars=[]
+        self.municipal={}
+        self.next_dispatch=0.
+        self.commuters={}
+        self.next_commute=0.
         self.parking_cell=None
         self.winch=None
         self.hook_retry=0.
@@ -1429,6 +1433,9 @@ class RainierView:
         return body
 
     def service_bodies(self,x,z,reach):
+        for trip in self.commuters.values():
+            b=trip.body
+            if math.hypot(b.x-x,b.z-z)<=reach+b.length:yield None,b
         for run in self.crew_runs.values():
             b=run.truck
             if b and math.hypot(x-b.x,z-b.z)<=reach+b.length:yield None,b
@@ -1556,7 +1563,16 @@ class RainierView:
             from pnw.hoops import Hoops
             self.hoops=Hoops(self,cabinet)
             return True
-        if self.on_city_foot() and self.camera:
+        relief=municipal.near(self) if self.on_city_foot() and self.camera else None
+        moving=relief and not relief.claimed and relief.truck.speed>.3
+        if relief and not relief.claimed:
+            from pnw import field_missions
+            message=field_missions.start(self,relief)
+            if message:
+                self.photo_hint=message
+                self.hint_until=self.age+3
+                return True
+        if not relief and self.on_city_foot() and self.camera:
             from pnw import block_jobs
             m=self.career.mission
             if m and m.route and m.route.work(m,self):
@@ -1696,7 +1712,7 @@ class RainierView:
                     if tow.driver is road:self.release_recovery(wreck,key)
             self.road=None
         elif self.camera and self.on_city_foot():
-            if self.sound and self.street.target and not self.near_rental() and self.street.begin(self):
+            if not relief and self.sound and self.street.target and not self.near_rental() and self.street.begin(self):
                 if getattr(self,'pause_owner',None):self.pause_owner.cancel_keys()
                 self.cruise=self.trail.guiding=False
                 self.destination=None
@@ -1721,7 +1737,17 @@ class RainierView:
             trucks=((min(math.hypot(u-x,v-z) for u,v in tow.truck.discs())-tow.truck.radius,tow,wreck,job_key)
                     for tow,wreck,job_key in self.recovery_trucks() if tow.truck and abs(level-tow.truck.elevation)<1.5)
             truck_dist,tow,wreck,job_key=min(trucks,key=lambda row:row[0],default=(math.inf,None,None,None))
-            if truck_dist<=min(5.,parked_dist,distance,patrol_dist):
+            if not relief and parked and getattr(parked,'service',0) and any(
+                    j.truck is parked and not j.finished for j in self.municipal.values()):
+                parked_dist=math.inf
+            if relief:
+                self.road=relief.truck
+                if moving and mayhem:
+                    new_theft=True
+                    self.road.taken_paint=self.road.paint
+                self.parked_cars.remove(self.road)
+                self.road.parked_motion=None
+            elif truck_dist<=min(5.,parked_dist,distance,patrol_dist):
                 truck=tow.truck
                 road=StreetRide('sports-car')
                 road.actor_kind,road.paint=62,2
@@ -2618,6 +2644,9 @@ class RainierView:
         self.hoops=None
         self.porch_motion={}
         self.age=0.
+        self.commuters.clear()
+        for job in self.municipal.values():job.idle=0.
+        self.next_commute=self.next_dispatch=0.
         self.storm_start=self.restored=None
         self.faults=()
         self.crew_runs={}
@@ -3106,6 +3135,7 @@ class RainierView:
             if player and player.autopilot and parked is player.autopilot.pickup:continue
             if self.winch and (parked is self.winch.load or parked is self.winch.truck and
                                (self.winch.load or self.winch.carrying)):continue
+            if getattr(parked,'service',0) and any(j.truck is parked and not j.finished for j in self.municipal.values()):continue
             if not hasattr(parked,'parked_at') or getattr(parked,'recovered',False):continue
             job=getattr(parked,'recovery',None)
             dispatch=parked.disabled or getattr(parked,'needs_tow',False) or getattr(parked,'tow_job',None)
@@ -3166,6 +3196,9 @@ class RainierView:
         if (self.faults or self.crew_runs) and not deep and altitude<80:
             from pnw.line_crew import advance
             advance(self,age,elapsed,terrain,walls,stationary,observer,signals)
+        if not deep and altitude<35 and (player or pedestrian):
+            municipal.advance(self,x,z,age,elapsed,terrain,walls,stationary,observer,signals)
+            local_drives.advance(self,x,z,age,elapsed,terrain,walls,stationary,observer,signals)
         if self.dispatch and self.traffic.curb:
             self.traffic.curb.begin(self.dispatch.work,age)
         cars=self.traffic.update(x,z,age,radius,self.road,lane_height,stationary,pedestrian,signals,observer.elevation if player else None,
@@ -4737,11 +4770,20 @@ class RainierView:
             if local_walk:reserved.extend(self.career.actors(x,z,pedestrian_ground,getattr(self.neighborhood,"room",None)))
             elif self.road and self.career.mission and self.career.mission.route:
                 route=self.career.mission.route
-                if route.name in ('Street sweeping','Garbage truck'):
+                if isinstance(route,municipal.Beat):
                     reserved.extend(route.props(self.career.mission.stage,x,z,pedestrian_ground,None))
-                    if self.road.actor_kind==17:
-                        reserved.append((73,x,ground(x,z),z,math.degrees(self.road.heading),
-                                         10 if route.name=='Street sweeping' else 11,self.career.mission.stage))
+            for who,commute in self.commuters.items():
+                body=commute.body
+                if not deep and math.hypot(body.x-x,body.z-z)<350:
+                    wheel_owners[10,body.x,body.z]=who
+                    reserved.append((10,body.x,body.elevation+.05,body.z,math.degrees(body.heading),
+                                     int(commute.speed<.1)+2*int(lights_on),int(who[-2:],16)%10))
+            for job in self.municipal.values():
+                if not job.claimed and not job.finished:
+                    reserved.extend(job.props(job.index,x,z,pedestrian_ground,None))
+                for actor in job.collector(x,z,pedestrian_ground):
+                    if actor[0]==0:uniforms[actor[6]]=6
+                    reserved.append(actor)
             craft=self.parked_helicopter
             if not deep and craft and math.hypot(craft.x-x,craft.z-z)<450:
                 reserved.append((20,craft.x,craft.altitude,craft.z,math.degrees(craft.heading),0.,-1))
@@ -4848,7 +4890,9 @@ class RainierView:
                 first_staff=len(reserved)
                 if trading and bay:
                     from pnw.repair_bay import actors as service_bay
-                    reserved.extend(service_bay(room,self.age,pedestrian_ground,worker or room.walker(self.age,pedestrian_ground),7<=neighbors.hour(self)<19))
+                    working=7<=neighbors.hour(self)<19 and not block_power.dark(self,room.x,room.z)
+                    staff=worker or room.walker(self.age,pedestrian_ground)
+                    reserved.extend(service_bay(room,self.age,pedestrian_ground,staff,working,self.career.mission))
                 elif room.form=='hospital':
                     from pnw.emergency_room import actors
                     reserved.extend(actors(self,room,pedestrian_ground,worker))
@@ -4874,8 +4918,10 @@ class RainierView:
                     settling=max(0.,self.age-getattr(car,'parked_at',-10.))
                     if settling<1.5:y+=.018*math.exp(-3*settling)*math.sin(11*settling)
                     wheel_owners[car.actor_kind,car.x,car.z]=id(car)
+                    flags=16*int(car.damage>.35)+256*int(car.disabled)
+                    flags|=municipal.flags(car,self.age,lights_on)
                     reserved.append((car.actor_kind,car.x,y+.05,car.z,math.degrees(car.heading),
-                                  -1. if car.actor_kind==9 else 16*int(car.damage>.35)+256*int(car.disabled),car.paint))
+                                     -1. if car.actor_kind==9 else flags,car.paint))
             protected=len(poses) if self.outing in ferries.SERVICES else 0
             # Allocate the shared actor budget by proximity across road traffic,
             # pedestrians and props. A distant ferry cannot evict a nearby car.
@@ -5025,6 +5071,7 @@ class RainierView:
             equipment=None
             wheel_owners[self.road.actor_kind,x,z]=id(self.road)
             lamps=int(self.road.braking)+2*int(lights_on or in_tunnel)
+            lamps|=municipal.flags(self.road,self.age)
             if self.radio_ride:lamps|=8192  # taxi roof light, above the spray intensity bits
             if self.road.damage>.35:lamps|=16
             if self.road.disabled:lamps|=256
@@ -5586,6 +5633,8 @@ class RainierView:
             if self.age<self.hint_until and self.photo_hint:
                 if self.on_city_foot():ink.fill((.5,5,min(w-2,len(self.photo_hint)+1),1.1),0x122024DA)
                 ink.label(1,5,self.photo_hint[:w-2],0xFFF6DA)
+            elif self.on_city_foot() and (relief:=municipal.near(self)):
+                ink.label(1,5,('E · '+('Resume ' if relief.claimed else 'Take over ')+relief.name)[:w-2],0xFFF6DA)
             elif self.foot_contacts.status and (self.road or self.on_city_foot()):
                 ink.label(1,5,self.foot_contacts.status[:w-2],0xFFF6DA)
             elif (self.lens or self.binoculars) and self.focus_key:

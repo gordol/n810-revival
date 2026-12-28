@@ -91,7 +91,7 @@ def staff(v,room):
     if not getattr(getattr(v,'street',None),'memory',None) or not v.street.memory.locals:return
     key=business(room)
     return next((who for who,row in v.street.memory.locals.items()
-                 if row[0]==key and shift(v,who,room)),None)
+                 if row[0]==key and who not in getattr(v,'commuters',()) and shift(v,who,room)),None)
 
 
 def actor_key(who):
@@ -238,4 +238,4 @@ def relative(who):
 
 def home_now(v,who):
     from pnw.routines import transit
-    return not at_work(v,who) and not any(key==who for key,_ in transit(v))
+    return who not in getattr(v,'commuters',()) and not at_work(v,who) and not any(key==who for key,_ in transit(v))

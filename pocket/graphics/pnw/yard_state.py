@@ -14,6 +14,8 @@ class Improvements:
     solar:bool=False
     condenser:int=0
     cable:int=0
+    railing:bool=False
+    painted:bool=False
 
     def growth(self):
         if not self.planted:return 0
@@ -28,9 +30,9 @@ def decode(rows):
     result={}
     for key,row in rows.items():
         if (len(key)!=24 or any(c not in '0123456789abcdef' for c in key)
-                or not isinstance(row,list) or len(row)!=5):raise ValueError
-        frame,stamp,solar,fan,box=row
-        if (type(frame)!=bool or type(solar)!=bool or type(stamp)!=int or not 0<=stamp<2**40
+                or not isinstance(row,list) or len(row) not in (5,7)):raise ValueError
+        frame,stamp,solar,fan,box=row[:5]
+        if (any(type(flag)!=bool for flag in row[5:]) or type(frame)!=bool or type(solar)!=bool or type(stamp)!=int or not 0<=stamp<2**40
                 or (stamp and not frame) or any(type(i)!=int or not 0<=i<=4 for i in (fan,box))
                 or (fan and fan==box)):raise ValueError
         result[key]=Improvements(*row)
@@ -64,6 +66,8 @@ def actors(v,x,z,ground,night):
         active=getattr(route,'model',None)
         if active and route.stops[0].site!=e:active=None
         angle=math.degrees(math.atan2(e.nx,e.nz))
+        if site.railing:yield from porch(e,16,2)
+        if site.painted:yield from porch(e,27,2)
         if site.trellis and e.bed:
             a,b=e.bed
             picked=(getattr(route,'tool',None)==24 and route.home==e and mission.stage==2)
@@ -76,3 +80,16 @@ def actors(v,x,z,ground,night):
             live=not block_power.dark(v,e.x,e.z)
             if model==5:live=live and not block_power.offline(v,e.x,e.z)
             yield 73,a,ground(a,b),b,angle,model+10,2 if live else 0
+
+
+def porch(e,model,state):
+    # Use the threshold rather than the yard elevation on split entries.
+    angle=math.degrees(math.atan2(e.nx,e.nz))
+    y=e.main-e.landing
+    if model==16:
+        for side in (-1,1):
+            x,z=e.point(side*.91,-.56)
+            yield 73,x,y,z,angle+90,16,state
+    else:
+        x,z=e.point(0,-.08)
+        yield 73,x,y,z,angle,27,state
