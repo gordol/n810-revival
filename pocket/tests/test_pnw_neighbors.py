@@ -295,6 +295,128 @@ class NeighborTests(unittest.TestCase):
             self.assertTrue(route.work(m,v))
             self.assertIsNone(v.career.mission)
 
+    def test_unmet_resident_commutes_around_fence_and_clocks_in(self):
+        from pnw import routines
+        from pnw.vehicle_impact import StreetObstacles
+        v,e=self.v,self.e
+        x,z=e.point(0,-2)
+        office=Room('Office','office',x+40,z+1,0,-1,3,(),0)
+        self.hood.doors=[office]
+        self.hood.foot_routes=((9,((x,z),(x+40,z)),(0.,40.)),)
+        self.hood.home=None
+        walls=StreetObstacles([],0)
+        walls.add_wall(x+18,z-2,x+18,z+2,49.,54.)
+        v.nearby_walls=walls
+        v.walk_height=flat
+        v.street.memory.locals.clear()
+        v.time_mode=3
+        for i in range(200):routines.populate(v)
+        who=neighbors.address(e,0)
+        self.assertEqual(v.street.memory.locals[who][0],neighbors.business(office))
+        line,ends,a,b,room=routines.links(v)[who]
+        self.assertEqual((line[0],line[-1]),(e.point(0,-.7),office.point(0,-.7)))
+        self.assertGreater(b,40.)
+        track=[]
+        for i in range(400):
+            v.age=560+i*.1
+            for key,pose in routines.transit(v):
+                self.assertEqual(key,who)
+                track.append(pose[:2])
+                self.assertFalse(walls.contact(*pose[:2],50.45,.32))
+        self.assertGreater(len(track),200)
+        self.assertLess(max(map(math.dist,track,track[1:])),.16)
+        v.age=600
+        self.assertEqual(neighbors.actor(v,flat,room)[-1],neighbors.actor_key(who))
+        self.assertFalse(neighbors.home_now(v,who))
+
+    def test_shop_orders_validate_product_and_leave_personal_basket_alone(self):
+        from pnw.shop_orders import Shopping
+        v=self.v
+        r=Room('Shop','market',100,110,0,-1,7,(),0,form='grocery',depth=11.,level=50.)
+        self.hood.room=r
+        self.hood.home=None
+        for ticket in range(4):
+            route=Shopping(r,ticket)
+            self.assertEqual(field_missions.start(v,route),'')
+            m=v.career.mission
+            for i,stop in enumerate(route.stops):
+                if i==0:
+                    v.camera=(*stop.point,math.pi/2,-.12)
+                    self.assertFalse(route.ready(m,v))
+                    self.assertTrue(route.work(m,v))
+                    self.assertEqual(m.stage,0)
+                v.camera=(*stop.point,(-math.pi/2,math.pi/2,0.,0.)[i],-.12)
+                self.assertTrue(route.ready(m,v),(i,ticket,m.title))
+                self.assertTrue(route.work(m,v))
+            self.assertFalse(self.h.basket)
+            self.assertIsNone(v.career.mission)
+
+    def test_mall_stalls_leave_passage_and_have_matching_pickup_stops(self):
+        from pnw import mall,storefronts
+        self.assertEqual(storefronts.style('shop=mall'),'retail')
+        r=Room('Shops','retail',80.,80.,0,-1,5.,(),0,form='mall',depth=9.,level=50.)
+        faces=[]
+        r.render(flat,lambda *args:faces.append(args))
+        self.assertGreater(len(faces),100)
+        for i in range(1,60):
+            p=r.point(0.,i/10)
+            self.assertLess(math.dist(p,r.aisle_clearance(*p)),.001)
+        self.hood.room=r
+        self.finish_shift(mall.pickup(r))
+
+    def test_house_calls_stop_when_leaving_and_pay_once(self):
+        from pnw import trades
+        v=self.v
+        self.hood.home=self.hood.room=None
+        e=replace(self.e,floors=1)
+        jobs=list(trades.calls(v,[e]))
+        self.assertEqual(len(jobs),5)
+        for route in jobs:
+            before=v.wallet
+            self.assertEqual(field_missions.start(v,route),'')
+            m=v.career.mission
+            v.camera=(*route.stops[0].point,0.,0.)
+            self.assertTrue(route.work(m,v))
+            v.camera=(*e.point(0,-12),0.,0.)
+            v.age+=3
+            m.update(v,.1)
+            self.assertEqual(m.stage,0)
+            self.assertIsNone(route.started)
+            for i,stop in enumerate(route.stops):
+                v.camera=(*stop.point,0.,0.)
+                self.assertTrue(route.work(m,v))
+                self.assertFalse(route.ready(m,v))
+                self.assertEqual(next(m.actors(e.x,e.z,flat))[5],route.model)
+                v.age+=2.5
+                m.update(v,.1)
+                self.assertEqual(m.stage,i+1)
+            self.assertEqual(v.wallet,before+route.pay)
+            self.assertIsNone(v.career.mission)
+            self.assertFalse(route.work(m,v))
+
+    def test_sweeper_requires_slow_pickup_and_actual_curbs(self):
+        from pnw import trades
+        v=self.v
+        a=replace(self.e,curb=(100.,110.))
+        b=replace(self.e,curb=(130.,110.))
+        run=next(r for r in trades.sanitation([a,b]) if isinstance(r,trades.Sweep))
+        field_missions.start(v,run)
+        m=v.career.mission
+        before=v.wallet
+        v.road=car=SimpleNamespace(x=100.,z=110.,actor_kind=11,speed=2.,disabled=False,crossing=False)
+        m.update(v,.08)
+        self.assertEqual(m.stage,0)
+        car.actor_kind=17
+        car.speed=14.
+        m.update(v,.08)
+        self.assertEqual(m.stage,0)
+        car.speed=2.
+        for i in range(170):
+            car.x=100.+.16*i
+            m.update(v,.08)
+        self.assertIsNone(v.career.mission)
+        self.assertEqual(v.wallet,before+run.pay)
+
     def test_commute_changes_paths_only_at_a_shared_vertex(self):
         from pnw.routines import sidewalk
         walks=[(7,[(0,0),(30,0)],[0,30]),(8,[(30,32),(30,0)],[0,32]),

@@ -53,6 +53,7 @@ class Stop:
 class Round:
     def __init__(self,name,stops,rate,employer=None):
         self.trail=[]
+        self.detour=None
         self.employer=employer
         self.name=name
         self.stops=tuple(stops)
@@ -71,7 +72,7 @@ class Round:
         # Only a vehicle the player has already parked can carry a manifest.
         x,z=v.camera[:2]
         return next((c for c in v.parked_cars if hasattr(c,'parked_at')
-                     and (self.name!='Fuel delivery' or c.actor_kind in (11,12,17))
+                     and (self.name!='Fuel delivery' or c.actor_kind in (12,17))
                      and c.kind not in ('bicycle','scooter','motorcycle')
                      and math.hypot(c.x-x,c.z-z)<3.6 and not getattr(c,'needs_tow',False)
                      and abs(v.parked_level(c)-v.walk_height(x,z))<1.5),None)
@@ -108,6 +109,22 @@ class Round:
     def update(self,m,v):
         self.guide_return(m,v)
         stop=self.stops[m.stage]
+        layers=tuple(w for w in getattr(v,'wall_layers',()) if w) if stop.path else ()
+        if layers and v.on_city_foot() and v.camera and 1.45<math.dist(v.camera[:2],stop.point)<120:
+            from pnw.walk_routes import Guide
+            here=v.camera[:2]
+            if not self.detour or self.detour.stale(here,stop.point,layers):
+                self.detour=Guide(here,stop.point,v.walk_height,layers)
+            sticks=getattr(v,'pad_sticks',None)
+            if sticks and math.hypot(*sticks[:2])>.5:
+                obstacle=self.detour.obstruction(here,v.age)
+                if obstacle:
+                    self.detour=Guide(here,stop.point,v.walk_height,layers,(*self.detour.avoid[-3:],obstacle))
+            else:self.detour.since=None
+            hint=self.detour.next(here)
+            if hint:m.guide=hint
+            elif self.detour.avoid and self.detour.path:m.guide=None
+        else:self.detour=None
         m.target=(stop.destination(),*stop.point)
         action=stop.action
         if stop.station is not None:
@@ -143,8 +160,8 @@ class Round:
                     yield 73,a,ground(a,b)+.03,b,angle,2,0
                 elif stop.action=='Meet dog':
                     yield 7,a,ground(a,b),b,angle,0,0
-                elif stop.action.startswith('Empty'):
-                    yield 73,a,ground(a,b)+1.02,b,angle,1 if stop.action=='Empty trash' else 2,0
+                elif stop.action.startswith('Empty') or stop.action=='Load bags':
+                    yield 73,a,ground(a,b)+1.02,b,angle,2 if stop.action=='Empty recycling' else 1,0
                 elif stop.action=='Collect parcel' and room==e:
                     a,b=e.point(-.72,3.76)
                     yield 73,a,e.floor(ground,a,b)+1.05,b,angle,0,0
@@ -208,6 +225,9 @@ def offers(v,origin=None):
         homes.remove(e)
         here=e.post
     yield from work_shifts.sidewalk_jobs(v,route)
+    from pnw import trades
+    yield from trades.calls(v,route)
+    yield from trades.sanitation(route)
     if len(route)>1:
         yield Round('Mail route',[Stop(e,'Deliver letters',e.post) for e in route],32)
     if route[0].floors>1:

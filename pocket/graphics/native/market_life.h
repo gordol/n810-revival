@@ -1514,6 +1514,8 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   const float *p=actors+9*i;
   int kind=(int)p[0];
   float pose=p[5],travel=i<s->wheel_count?s->wheel_travel[i]:0.f;
+  int duty=kind==0 && pose>=240.f && pose<334.f?(int)(pose-200.f)/20:0;
+  if(duty)pose-=200.f+20.f*duty;
   int active=(int)i==s->motion_actor;
   int road_vehicle=kind==5 || (kind>=10 && kind<=12) || kind==14 || kind==15 ||
                   (kind>=17 && kind<=19) || (kind>=22 && kind<=25) || kind==61 || kind==62;
@@ -1629,7 +1631,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     lod=walker_lod(depth-2.f,focal_pixels,fmaxf(width,size));
    }
    market_person_render(&s->people[kind==0 && (seed&1)],kind,pose,kind==1?coats[3+seed]:coat,
-                      kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,motion,rig,shell,lod);
+                      kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,motion,rig,shell,lod,duty,age);
    if(indoor)glPopAttrib();
    if(i+1<count && (int)actors[9*(i+1)]==7){
     float yaw=p[4]*.017453293f,gx=width*anchors[0][0],gz=size*anchors[0][2];
@@ -2328,7 +2330,87 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    practice_ball(s,p,eye_x,eye_y,eye_z,day,sun_angle,weather);
   }else if(kind==73){
    /* Service rounds. Props belong to the outstanding stop, never the map. */
-   if((int)pose==1){
+    /* Tools on the left of the walk, installation at the second marker. */
+   if((int)pose==4){
+    market_panel(0,0,0,.29f,.12f,.14f,.08f,.14f,.19f);
+    for(int i=-1;i<=1;i+=2){
+     market_panel(i*.13f,.12f,0,.022f,.16f,.025f,.69f,.56f,.23f);
+     market_body(i*.13f,.31f,0,.10f,.10f,.037f,i>0?.91f:.08f,.22f,i>0?.11f:.92f);
+     market_body(i*.13f,.31f,.03f,.077f,.077f,.02f,.94f,.94f,.89f);
+     glPushMatrix();glTranslatef(i*.13f,.31f,.05f);glRotatef(43.f*i,0,0,1);
+     market_panel(0,0,0,.006f,.065f,.004f,.12f,.14f,.17f);glPopMatrix();
+    }
+   }else if((int)pose==14){
+    market_panel(0,0,0,.44f,.07f,.41f,.33f,.35f,.37f);
+    market_panel(0,.07f,0,.39f,.85f,.36f,.64f,.66f,.63f);
+    for(int i=0;i<16;i++)
+     market_panel(0,.17f+.039f*i,.36f,.33f,.027f,.01f,.16f,.21f,.22f);
+    glPushMatrix();glTranslatef(0,.93f,0);
+    if((int)p[6]&2)glRotatef(age*430.f,0,1,0);
+    for(int i=0;i<3;i++){
+     glRotatef(120,0,1,0);market_panel(.16f,0,0,.14f,.02f,.072f,.13f,.16f,.16f);
+    }
+    glPopMatrix();
+    for(int i=-4;i<=4;i++)market_panel(.072f*i,.96f,0,.008f,.012f,.32f,.41f,.45f,.45f);
+   }else if((int)pose==5){
+    for(int i=0;i<24;i++){
+     glPushMatrix();glTranslatef(0,.33f,0);glRotatef(i*15.f,0,0,1);
+     for(int s=-1;s<=1;s+=2)market_panel(0,0,s*.15f,.045f,.32f,.019f,.72f,.48f,.23f);
+     market_panel(0,0,0,.04f,.24f,.14f,.09f,.12f,.14f);
+     glPopMatrix();
+    }
+   }else if((int)pose==15){
+    market_panel(0,0,0,.035f,.95f,.035f,.13f,.15f,.16f);
+    market_panel(0,.75f,0,.16f,.36f,.10f,.69f,.72f,.76f);
+    for(int i=-1;i<=1;i++)market_panel(i*.048f,.93f,.105f,.014f,.02f,.008f,.12f,.87f,.53f);
+   }else if((int)pose==6 || (int)pose==16){
+    float height=pose>10?.96f:.64f;
+    for(int i=-1;i<=1;i+=2)market_panel(i*.54f,0,0,.046f,height,.055f,.56f,.29f,.14f);
+    if(pose>10)for(int j=-4;j<=4;j++)market_panel(j*.109f,.08f,0,.018f,.87f,.018f,.27f,.16f,.09f);
+    market_panel(0,height,0,.64f,.065f,.093f,.83f,.55f,.29f);
+    market_panel(0,.08f,0,.56f,.05f,.045f,.65f,.39f,.18f);
+   }else if((int)pose==7 || (int)pose==17){
+    market_panel(0,0,0,.23f,.09f,.3f,.17f,.19f,.23f);
+    market_panel(0,.09f,0,.20f,.01f,.27f,.36f,.65f,.76f);
+    market_panel(.15f,.12f,0,.019f,.34f,.018f,.82f,.69f,.25f);
+    market_body(0,.46f,0,.17f,.049f,.049f,.87f,.88f,.84f);
+   }else if((int)pose==8){
+    market_panel(0,.13f,0,.22f,.38f,.19f,.92f,.62f,.06f);
+    for(int s=-1;s<=1;s+=2){
+     market_body(.23f*s,.13f,0,.056f,.14f,.14f,.095f,.108f,.12f);
+     market_panel(.14f*s,.5f,0,.018f,.35f,.018f,.17f,.18f,.2f);
+    }
+    market_panel(0,.85f,0,.16f,.044f,.02f,.16f,.18f,.18f);
+   }else if((int)pose==18){
+    if((int)p[6]&4)for(int i=0;i<25;i++){
+     float t=fmodf(age*3.f+i*.161f,1.f);
+     market_body((i%5-2)*.105f*t,.52f*(1-t),.57f*t,.017f,.028f,.031f,.68f,.88f,.98f);
+    }
+   }else if((int)pose==12){
+    /* Folded top on the merchant's counter, collar and swing tag. */
+    int garment=(int)p[6];
+    float thick=garment==1?.085f:.042f;
+    market_panel(0,0,0,.17f,thick,.20f,garment==0?.63f:.13f,.26f,garment==2?.51f:.14f);
+    market_panel(0,thick,.14f,.062f,.013f,.042f,.08f,.14f,.18f);
+    market_panel(.09f,thick,.055f,.03f,.006f,.05f,.93f,.87f,.69f);
+   }else if((int)pose==10){
+    market_panel(0,.35f,2.62f,1.12f,.12f,.10f,.88f,.50f,.08f);
+    for(int i=-1;i<=1;i+=2){
+     glPushMatrix();glTranslatef(i*1.13f,0,2.62f);glRotatef(i*age*308,0,1,0);
+     market_panel(0,.18f,0,.25f,.06f,.25f,.92f,.57f,.08f);
+     for(int j=0;j<12;j++){
+      glRotatef(30,0,1,0);market_panel(0,.03f,.22f,.046f,.15f,.105f,.16f,.17f,.19f);
+     }
+     glPopMatrix();
+    }
+   }else if((int)pose==11){
+    for(int side=-1;side<=1;side+=2)
+     market_panel(side*.76f,1.07f,-1.54f,.04f,.62f,.81f,.14f,.37f,.24f);
+    for(int i=0;i<(int)p[6] && i<4;i++)
+     market_body((i%2-.5f)*.64f,1.33f,-1.84f+.61f*(i/2),.31f,.36f,.27f,.11f,.13f,.15f);
+   }else if((int)pose==9){
+    for(int i=0;i<17;i++)market_body(.39f*sinf(i*3.6f),.01f,.44f*cosf(i*2.6f),.08f,.018f,.035f,.68f,.38f,.12f);
+   }else if((int)pose==1){
     market_body(0,.135f,0,.215f,.201f,.19f,.10f,.12f,.13f);
     market_body(.02f,.344f,0,.062f,.06f,.066f,.16f,.19f,.21f);
    }else if((int)pose==2){

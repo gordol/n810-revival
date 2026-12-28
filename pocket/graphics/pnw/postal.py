@@ -235,4 +235,6 @@ def furnish(e,ground,face,blocked,segments):
             box(u,d,y+.14,.104,.094,.098,metal)
             box(u,d,y+.238,.086,.076,.014,glass,.2935)
             fixture(u,d,y+.26,UPLIGHT)
-    return replace(e,post=post,bins=bins,bed=bed,fixtures=tuple(fixtures))
+    edge=verge(e,0.,segments)
+    curb=e.point(0,-edge-1.2) if edge and 2.5<edge<24 else ()
+    return replace(e,post=post,bins=bins,bed=bed,fixtures=tuple(fixtures),curb=curb)

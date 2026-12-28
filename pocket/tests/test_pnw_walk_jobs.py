@@ -239,3 +239,28 @@ class WalkJobs(unittest.TestCase):
         self.assertFalse(v.faults)
         self.assertIsNone(v.career.mission)
         self.assertEqual(v.wallet,before+m.pay)
+
+
+    def test_follow_marker_around_fence_without_overriding_movement(self):
+        from pnw import block_power
+        v=self.view
+        v.nearby_walls.add_wall(104.,93.,104.,97.,49.,52.)
+        event=block_power.trip(v,100.,90.,cause='storm')
+        event.clients=None,(100.,95.),None,(109.,95.)
+        m=self.accept('Restore power')
+        self.assertTrue(v.change_car())
+        detours=[]
+        for _ in range(180):
+            if m.route.ready(m,v):break
+            marker=m.guide or m.target
+            if m.guide:detours.append(marker[1:])
+            x,z=v.camera[:2]
+            d=math.dist((x,z),marker[1:])
+            v.pad_sticks=((marker[1]-x)/d,(z-marker[2])/d,0.,0.)
+            self.time+=.08
+            v.poll(self.owner)
+            self.assertLess(math.dist((x,z),v.camera[:2]),.4)
+            self.assertFalse(v.nearby_walls.contact(*v.camera[:2],50.45,.31))
+        self.assertTrue(detours)
+        self.assertTrue(v.change_car())
+        self.assertEqual(m.stage,2)

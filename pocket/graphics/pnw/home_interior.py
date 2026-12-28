@@ -30,6 +30,7 @@ class Entry:
     fixtures:tuple=field(default=(),compare=False)
     sides:tuple=field(default=(),compare=False)
     approach:tuple=field(default=(),compare=False)
+    curb:tuple=field(default=(),compare=False)
 
     @property
     def label(self):

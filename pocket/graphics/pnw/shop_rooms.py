@@ -87,6 +87,9 @@ class Room:
         return self.form=='bay'
 
     def aisle_clearance(self,x,z):
+        if self.form=='mall':
+            from pnw.mall import clearance
+            return clearance(self,x,z)
         if self.service_bay:
             from pnw.repair_bay import clearance
             return clearance(self,*self.local(x,z))
@@ -282,6 +285,10 @@ class Room:
         wall(-w,w,2.55,3.28,0,fascia(self.kind,self.brand or self.name))
         from pnw.market_visit import lettering
         if sign:lettering(self.name.upper()[:32],-w+.12,2.71,-.03,.37,panel,(.97,.95,.82),board_width=2*w-.24)
+        if self.form=='mall':
+            from pnw.mall import render
+            render(self,panel)
+            return
         if self.form=='hospital':
             from pnw.emergency_room import render
             render(self,panel)

@@ -329,6 +329,20 @@ Mayhem is a separate opt-in in either profile.
 **Pause → Missions** starts assignments in the 3D world. Use up and down
 to move through long lists or tap **Prev** and **Next** to change pages.
 
+* **Personal shopper** uses fitted grocery and convenience stores. Follow the
+  order to the marked shelf, look directly at the named product and press
+  **E**. Take the customer basket to **Checkout 1**. **Grocery pickup**
+  adds a final handoff at the customer's car when one is available.
+  A large enough mapped mall can fit a small indoor arcade. **Mall runner**
+  collects a shirt and lunch from the kiosks for the pickup desk.
+* Look near a furnished single-family house for **HVAC service**, **Cable
+  installer**, **Porch construction**, **Home maintenance** or **Pressure
+  washing**. Press **E** and stay by each marker until the work finishes.
+  The gear is temporary and these rounds leave the underlying house intact.
+* **Garbage truck** and **Street sweeping** use a pickup. Accept on foot.
+  Park within 26 m and walk to each bin to load the bags. For sweeping,
+  drive forward over the marked debris at 1–12 mph. Both jobs require
+  multiple eligible stops in the neighborhood.
 * **Hospital porter** starts near a mapped hospital with a fitted ward.
   Walk through the entrance and press **E** at triage to collect supplies.
   Restock bays 01 and 02, then check back in at the desk for payment.
@@ -339,7 +353,8 @@ to move through long lists or tap **Prev** and **Next** to change pages.
   change if another patient goes home. Discharge ends an unfinished job.
 * On **Restore power** rounds a crew can approach on foot along a clear
   frontage if the truck cannot reach a curb. After the neighborhood check,
-  the marker retraces your walk back to the crew. The distance shown is
+  the marker retraces your walk back to the crew. Outdoor markers can
+  detour around walls recorded in the collision mesh. The distance shown is
   straight-line distance to the final stop.
 * **Moving day** pays $1,450. Start on foot near a mapped home with a
   bedroom, kitchen and basement bathroom. Pause on the front porch for
@@ -1218,7 +1233,10 @@ stairs and room layouts remain procedural.
 Mapped opening hours govern counter service, nearby shifts, commutes and
 delivery offers. Supported rules include weekday ranges, split shifts,
 overnight service, closed days and `24/7`. Dynamic time starts at noon on
-Monday. Fixed lighting presets use Monday. Unknown rules keep the default
+Monday. Use **12-minute cycle** to watch nearby residents commute.
+The game pairs local homes and employers along mapped footways, checks
+door approaches against loaded walls and reuses resident identities on
+shift. Fixed lighting presets freeze the clock on Monday. Unknown rules keep the default
 schedule. Emergency care remains available. An accepted delivery can still
 be dropped off after closing.
 

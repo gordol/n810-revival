@@ -514,12 +514,12 @@ class HomeTests(unittest.TestCase):
         from pnw.work_shifts import offers
         v=self.view
         v.neighborhood.room=r=replace(self.room,width=7.,depth=11.,form='grocery',level=5.)
-        self.assertFalse(list(offers(v,[r],[])))
+        self.assertEqual([job.name for job in offers(v,[r],[])],['Personal shopper'])
         slot=('surface',1230,-90)
         car=NS(x=123,z=-9,garage_slot=slot)
         v.parked_cars.append(car)
         v.neighborhood.parking={slot:(123,-9,0,'lot')}
-        route,=offers(v,[r],[])
+        route,=(job for job in offers(v,[r],[]) if job.name=='Grocery pickup')
         for stop in route.stops:
             v.camera=(*stop.point,0.,0.)
             self.assertTrue(stop.ready(v))

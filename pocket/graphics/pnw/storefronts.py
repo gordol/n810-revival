@@ -8,6 +8,7 @@ from pnw.market_visit import lettering
 # Structure-only hints for unmapped tenants. A surveyed business wins.
 LOBBIES={
     'commercial':('office','Business centre',''),'office':('office','Business centre',''),
+    'mall':('retail','Shopping centre','mall'),
     'retail':('retail','Local goods',''),'supermarket':('market','Supermarket','grocery'),
     'warehouse':('warehouse','Parcel depot',''),'factory':('factory','Factory office',''),
     'farm':('farm','Farm office',''),'school':('school','School',''),
@@ -57,7 +58,7 @@ def style(category):
     if value in ('hotel','motel','hostel'):return 'lodging'
     if value in ('car_repair','tyres','car_parts'):return 'garage'
     if value in ('bank','credit_union'):return 'bank'
-    if key=='shop' and value not in ('vacant','no','mall'):return 'retail'
+    if key=='shop' and value not in ('vacant','no'):return 'retail'
     return ''
 
 
@@ -79,7 +80,7 @@ class Frontages:
         # Service and shelving behavior stays shared. Keep the survey subtype
         # separately so a corner shop doesn't acquire a supermarket entrance.
         subtype=category.partition('=')[2]
-        form={'supermarket':'grocery','grocery_store':'grocery','grocery':'grocery',
+        form={'mall':'mall','supermarket':'grocery','grocery_store':'grocery','grocery':'grocery',
               'convenience':'corner','garden_centre':'garden','florist':'flowers',
               'fuel':'corner','services':'corner','hospital':'hospital'}.get(subtype,'')
         tenants=self.cells[math.floor(x/64),math.floor(z/64)]
@@ -177,7 +178,7 @@ class Frontages:
                 if all(self.accessible(a[0]+dx*t,a[1]+dz*t,nx,nz) for t,*_ in pair):rows=pair
             for index,(t,name,kind,cuisine,brand,form,mapped,category,hours) in enumerate(rows):
                 span=length/len(rows)
-                width=min(7.2 if kind in ('market','hardware') else 4.8,span*.46)
+                width=min(7.2 if form=='mall' or kind in ('market','hardware') else 4.8,span*.46)
                 if mapped:
                     width=min(width,t-.1,length-t-.1,*(abs(t-other[0])*.48 for other in rows if other[0]!=t))
                 else:t=max(span*index+width,min(t,span*(index+1)-width))
@@ -190,17 +191,17 @@ class Frontages:
                         u,v=x+ux*offset,z+uz*offset
                         pts.append((u+nx*depth,door_level+h,v+nz*depth))
                     face((pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]),color,material)
-                special=form and form!='hospital' and width>=2.1
+                special=form and form not in ('hospital','mall') and width>=2.1
                 opened=False
                 if doors is not None and width>=1.65 and kind!='worship' and self.accessible(x,z,nx,nz):
                     from pnw.shop_rooms import Room
                     room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine,brand,category=category,hours=hours,
                               interior=interior)
                     if kind=='garage' and category!='shop=car_parts' and width>=4.6:form='bay'
-                    if form in ('corner','grocery','hospital','bay') and width>=3.65:
+                    if form in ('corner','grocery','hospital','bay','mall') and width>=3.65:
                         from dataclasses import replace
                         limit=room_depth(room)
-                        for depth in ((11.,9.,7.) if form in ('grocery','hospital') else (8.,) if form=='bay' else (8.,7.)):
+                        for depth in ((11.,9.,7.) if form in ('grocery','hospital','mall') else (8.,) if form=='bay' else (8.,7.)):
                             if depth<=limit+.1 and room.fits(points,depth):
                                 # A single level slab above the highest terrain sample.
                                 level=max(ground(*room.point(width*i/4,depth*j/6))

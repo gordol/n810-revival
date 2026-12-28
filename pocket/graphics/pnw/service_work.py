@@ -69,6 +69,7 @@ class ServiceShift(Round):
         if menu:item=menu[number%len(menu)][0]
         elif room.kind=='clothing':item=('tee','sweater','shirt')[number%3]
         else:item='order'
+        self.item=item
         stops=[]
         def add(place,action):
             i,point=fixture(room,place,side,steps)
@@ -123,4 +124,6 @@ class ServiceShift(Round):
                 yield 0,a,room.floor(ground,a,b),b,angle,12.5,shopper(room.name,48)
             if visible:
                 a,b=room.point(.46,3.73)
-                yield 73,a,room.floor(ground,a,b)+1.06,b,angle,2,0
+                if room.kind=='clothing':
+                    yield 73,a,room.floor(ground,a,b)+1.06,b,angle,12,{'tee':0,'sweater':1}.get(self.item,2)
+                else:yield 73,a,room.floor(ground,a,b)+1.06,b,angle,2,0

@@ -44,7 +44,7 @@ def keep_customer(v):
     if request and request.who in memory.locals:memory.locals.move_to_end(request.who)
 
 
-def settle(v,e,level=None):
+def settle(v,e,level=None,workplace=None):
     who=address(e,unit(v,e) if level is None else level)
     memory=v.street.memory
     if who not in memory.locals:
@@ -57,6 +57,7 @@ def settle(v,e,level=None):
                        for d in v.neighborhood.doors if d.name and d.kind!='worship')
         choices=[(key,name[:48]) for distance,name,_,_,key in options if distance<=500 and key not in used]
         job,place=choices[int(who[-2:],16)%min(4,len(choices))] if choices else ('','Home studio')
+        if workplace:job,place=business(workplace),workplace.name[:48]
         remember(memory.locals,who,(job,place,0,''))
         memory.dirty=True
     if who not in memory.professions:

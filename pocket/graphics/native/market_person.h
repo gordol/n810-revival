@@ -75,7 +75,7 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
  if(model->program)return 0;
  const char *vs="#version 120\n"
   "uniform float blend,face,skinTile;uniform int outfit,pantCut;uniform vec4 shape;varying vec3 body,uv;varying float light;"
-  "uniform int seated,player;uniform vec4 motion;uniform vec2 toes;uniform float nod;uniform vec3 ankle[2];"
+  "uniform vec2 task;uniform int seated,player;uniform vec4 motion;uniform vec2 toes;uniform float nod;uniform vec3 ankle[2];"
   "uniform int fallen;uniform vec2 joints[11];"
   "vec2 bone(vec2 p,int a,int b,float h,float f,float endH,float endF){"
   "vec2 rest=normalize(vec2(endH-h,endF-f)),dir=normalize(joints[b]-joints[a]+vec2(.00001,0));"
@@ -121,6 +121,16 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "pos.z+=(body.z-.02)*.30*shape.x*thigh;"
   "float hand=smoothstep(.145,.18,abs(x))*(1.-smoothstep(.84,.99,y))*smoothstep(.60,.70,y);"
   "pos=mix(pos,unshaped+vec3(sign(x)*.080*shape.x,0.,0.),hand);"
+  // Rotate around the upper arm and bend the elbow, using rest-space
+  // weights so the wrist and cuff move together. Feet remain planted.
+  "if(task.x>0.){float side=step(0.,body.x);float f=mix(task.x,task.y,side);"
+  "float sleeve=smoothstep(.14,.205,abs(body.x))*(1.-smoothstep(1.32,1.445,body.y));"
+  "if(gl_MultiTexCoord0.z<.5 && body.y<1.06)sleeve=1.;else sleeve*=smoothstep(.61,.75,body.y);"
+  "if(gl_MultiTexCoord0.z>1.5)sleeve=0.;"
+  "vec2 arm=pos.yz-vec2(1.12,0.);"
+  "pos.yz+=sleeve*(1.-smoothstep(1.065,1.18,body.y))*(swivel(arm,.90*f)-arm);"
+  "arm=pos.yz-vec2(1.37,0.);pos.yz+=sleeve*(swivel(arm,.52*f)-arm);"
+  "pos.z+=.062*task.x*smoothstep(.85,1.52,body.y);}"
   "if(gl_MultiTexCoord0.z>1.5&&gl_MultiTexCoord0.z<2.5){float leg=1.-smoothstep(.49,.78,body.y);"
   "if(pantCut==2||pantCut==4)pos+=n*(.010*leg*smoothstep(.10,.19,body.y));}"
   "if(gl_MultiTexCoord0.z>.5&&gl_MultiTexCoord0.z<1.5){"
@@ -208,6 +218,18 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "float metal=(1.-smoothstep(.0015,.0015+aa,chain))*(1.-smoothstep(.071,.076,abs(x)));"
   "if(necklace==2)metal=max(metal,1.-smoothstep(.009,.012,length(vec2(x,(y-1.376)*.74))));"
   "paint=mix(paint,necklace==2?vec3(.87,.66,.28):vec3(.78,.80,.82),metal);}"
+  // Scrubs, security, shop apron, kitchen whites and reflective workwear.
+  "bool uniformSleeve=tile==skinTile && abs(body.x)>.105 && body.y>.96 && body.y<1.435;"
+  "if(worker>=2 && ((uv.z>.5 && uv.z<2.5)||uniformSleeve)){float y=body.y*(skinTile==5.?1.06:1.),x=abs(body.x);"
+  "bool shirt=uniformSleeve || uv.z<1.5;vec3 dye=shirt?vec3(.06,.48,.51):vec3(.045,.26,.31);"
+  "if(worker==3)dye=shirt?vec3(.12,.22,.35):vec3(.06,.09,.16);"
+  "if(worker==4 || worker==5){dye=shirt?vec3(.92,.89,.78):vec3(.10,.13,.16);"
+  "if(body.z>0. && x<.165 && y<1.31 && (y<1.09 || x<.12))dye=worker==4?vec3(.04,.35,.21):vec3(.17,.19,.22);}"
+  "if(worker==6){dye=shirt && x<.18?vec3(.99,.47,.045):vec3(.1,.15,.21);"
+  "if(shirt && x<.18 && (abs(y-1.08)<.032 || (y>1.08 && abs(x-.097)<.023)))dye=vec3(.94,.98,.69);}"
+  "if(shirt && body.z>.04 && abs(body.x-.081)<.042 && abs(y-1.255)<.029)dye=y>1.265?vec3(.14,.24,.35):vec3(.98,.96,.88);"
+  "if(shirt && worker==2 && y>1.31 && abs(y-1.32-x)<.011)dye*=.42;"
+  "paint=dye*(.42+.71*c.r);}"
   "if(uv.z>.5 && uv.z<2.5){vec2 weave=fract(uv.xy*4.)*vec2(230.,360.);"
   "vec2 fade=1.-smoothstep(vec2(.12),vec2(.50),fwidth(uv.xy)*4.*vec2(230.,360.));"
   "paint*=1.+.040*fade.x*cos(6.283*weave.x)+.035*fade.y*cos(6.283*weave.y);}"
@@ -257,7 +279,7 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
  return 0;
 }
 
-static void market_person_render(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion,const float *rig,int shell,unsigned lod){
+static void market_person_render(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion,const float *rig,int shell,unsigned lod,int duty,float clock){
  if(!model->program)return;
  /* Strides wrap. The standing keys share planted feet. A throw or
     catch starts from its own resting stance; pose 18 settles from a stride. */
@@ -351,7 +373,7 @@ static void market_person_render(struct posed_person *model,int kind,float pose,
   glUniform3fv(glGetUniformLocation(model->program,"ankle[0]"),2,&ankles[0][0]);
  }
  glUniform1f(glGetUniformLocation(model->program,"blend"),weight);
- glUniform1i(glGetUniformLocation(model->program,"outfit"),shell?12:kind==1?0:market_choice(identity,1,12));
+ glUniform1i(glGetUniformLocation(model->program,"outfit"),shell?12:kind==1 || duty?0:market_choice(identity,1,12));
  glUniform1f(glGetUniformLocation(model->program,"complexion"),market_choice(identity,7,16)/15.f);
  glUniform1i(glGetUniformLocation(model->program,"hair"),shell?1:kind==0 && anchors?market_choice(identity,8,MARKET_HEAD_LOOKS):0);
  glUniform1f(glGetUniformLocation(model->program,"skinTile"),(float)model->skin_tile);
@@ -366,14 +388,17 @@ static void market_person_render(struct posed_person *model,int kind,float pose,
              shopper?((int)market_choice(identity,16,101)-46)/96.f:0.f);
  glUniform1i(glGetUniformLocation(model->program,"glasses"),shopper?market_choice(identity,17,6):0);
  glUniform1i(glGetUniformLocation(model->program,"wristwatch"),shopper && !shell && market_choice(identity,19,4)==0);
- glUniform1i(glGetUniformLocation(model->program,"necklace"),shopper && !shell?market_choice(identity,18,5)%3:0);
+ glUniform1i(glGetUniformLocation(model->program,"necklace"),shopper && !shell && !duty?market_choice(identity,18,5)%3:0);
  glUniform1f(glGetUniformLocation(model->program,"face"),face);
  glUniform1i(glGetUniformLocation(model->program,"pantCut"),market_choice(identity,3,6));
  glUniform1i(glGetUniformLocation(model->program,"shoeCut"),market_choice(identity,5,6));
  glUniform3fv(glGetUniformLocation(model->program,"trousers"),1,market_dyes[market_choice(identity,4,20)]);
  glUniform3fv(glGetUniformLocation(model->program,"footwear"),1,market_dyes[market_choice(identity,6,20)]);
  glUniform3fv(glGetUniformLocation(model->program,"coat"),1,coat);
- glUniform1i(glGetUniformLocation(model->program,"worker"),kind==1);
+ float effort=duty && duty!=3 && pose>=12.f && pose<14.f && !rig?1.f:0.f;
+ float beat=clock*(duty==6?5.f:3.2f)+identity%13;
+ glUniform2f(glGetUniformLocation(model->program,"task"),effort*(.76f+.23f*sinf(beat)),effort*(.68f+.27f*cosf(beat)));
+ glUniform1i(glGetUniformLocation(model->program,"worker"),duty?duty:kind==1);
  if(lod && model->walk_mesh){
   size_t offset=lod==2?model->walk_count[0]*sizeof(uint32_t):0;
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,model->walk_mesh);
@@ -384,5 +409,5 @@ static void market_person_render(struct posed_person *model,int kind,float pose,
 }
 
 static void market_person_draw(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion,const float *rig,int shell){
- market_person_render(model,kind,pose,coat,face,identity,anchors,motion,rig,shell,0);
+ market_person_render(model,kind,pose,coat,face,identity,anchors,motion,rig,shell,0,0,0);
 }

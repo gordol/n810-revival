@@ -4124,6 +4124,7 @@ class RainierView:
         return x,ground-origin.y+1.25+(self.jump_height() if self.on_city_foot() else 0.),z
 
     def draw_rainier(self,ctx):
+        uniforms={}
         self.pixel_dirty=False
         from pnw.shop_counter import CounterMenu,draw_delivery
         from pnw.domestic import LifeMenu
@@ -4692,7 +4693,9 @@ class RainierView:
                     if curb and index in curb.fleet and distance<75:
                         lamps|=curb.fleet[index]<<14
                         if index in curb.handoff and abs(speed)<.6:
-                            poses.extend(curb.actors(index,px,pz,angle,pedestrian_ground))
+                            team=list(curb.actors(index,px,pz,angle,pedestrian_ground))
+                            uniforms.update((p[6],6) for p in team if p[0]==0)
+                            poses.extend(team)
                     if (car_lights and distance<145 and len(headlamps)<32 and
                         self.traffic_bridges.shares_light(viewer_deck,deck,x,z,px,pz)):
                         sn,cs=math.sin(angle),math.cos(angle)
@@ -4729,6 +4732,13 @@ class RainierView:
             reserved=crossing_walkers
             if not deep:reserved.extend(block_power.actors(self,x,z,pedestrian_ground,lights_on))
             if local_walk:reserved.extend(self.career.actors(x,z,pedestrian_ground,getattr(self.neighborhood,"room",None)))
+            elif self.road and self.career.mission and self.career.mission.route:
+                route=self.career.mission.route
+                if route.name in ('Street sweeping','Garbage truck'):
+                    reserved.extend(route.props(self.career.mission.stage,x,z,pedestrian_ground,None))
+                    if self.road.actor_kind==17:
+                        reserved.append((73,x,ground(x,z),z,math.degrees(self.road.heading),
+                                         10 if route.name=='Street sweeping' else 11,self.career.mission.stage))
             craft=self.parked_helicopter
             if not deep and craft and math.hypot(craft.x-x,craft.z-z)<450:
                 reserved.append((20,craft.x,craft.altitude,craft.z,math.degrees(craft.heading),0.,-1))
@@ -4744,7 +4754,12 @@ class RainierView:
                 if altitude<120:
                     if civic:
                         from pnw.civic_life import outdoors
-                        reserved.extend(outdoors(self,x,z,pedestrian_ground))
+                        if not local_walk and self.road and self.time_mode==3 and self.camera:
+                            from pnw import routines
+                            reserved.extend(routines.walkers(self,pedestrian_ground))
+                        crew=list(outdoors(self,x,z,pedestrian_ground))
+                        uniforms.update((p[6],6) for p in crew if p[0]==0)
+                        reserved.extend(crew)
                     from pnw.neighborhood_visits import actors as visitors
                     if self.golf and math.dist((x,z),self.golf.origin)<145:
                         bx,bz,lift=self.golf.position(self.age)
@@ -4781,10 +4796,20 @@ class RainierView:
             if local_walk:
                 from pnw import neighbors
                 household=self.career.household
-                reserved.extend(household.actors(self,x,z,yaw,ground))
-                if household.store and household.basket:
+                from pnw.shop_orders import Shopping
+                task=self.career.mission
+                order=task.route if task and isinstance(task.route,Shopping) else None
+                shopping=order and self.shop_counter()==order.employer
+                reserved.extend(p for p in household.actors(self,x,z,yaw,ground) if not shopping or p[0]!=70)
+                carrier,names=household.carrier,household.basket if household.store else ()
+                if shopping:
+                    carrier,names='Basket',order.items[:task.stage]
+                    a,b=order.employer.constrain(x+.34*math.sin(yaw)+.31*math.cos(yaw),
+                                                 z+.34*math.cos(yaw)-.31*math.sin(yaw))
+                    reserved.append((70,a,order.employer.floor(ground,a,b)+.025,b,math.degrees(yaw),1.,len(names)))
+                if names:
                     from pnw.field_trips import IDENTITIES
-                    load=(household.carrier,tuple(household.basket),IDENTITIES[self.career.circle.look])
+                    load=(carrier,tuple(names),IDENTITIES[self.career.circle.look])
                     if load!=getattr(self,'uploaded_cart',None):
                         from pnw.shop_goods import carried_mesh
                         mesh,solid=carried_mesh(*load[:2])
@@ -4817,6 +4842,7 @@ class RainierView:
                 bay=room.service_bay
                 from pnw.opening_hours import open_now
                 trading=open_now(self,room)
+                first_staff=len(reserved)
                 if trading and bay:
                     from pnw.repair_bay import actors as service_bay
                     reserved.extend(service_bay(room,self.age,pedestrian_ground,worker or room.walker(self.age,pedestrian_ground),7<=neighbors.hour(self)<19))
@@ -4827,6 +4853,8 @@ class RainierView:
                     from pnw.shop_floor import employees
                     reserved.extend(employees(room,neighbors.hour(self),pedestrian_ground,worker,room.kiosks_online(self)))
                 elif trading:reserved.append(worker or room.walker(self.age,pedestrian_ground))
+                from pnw.work_shifts import dress_staff
+                dress_staff(uniforms,room,reserved[first_staff:])
                 if trading and local_walk and not bay and room.form!='hospital':
                     from pnw.shop_floor import visits
                     clock=self.age-street.delays.get(room,0.)
@@ -5282,6 +5310,11 @@ class RainierView:
                     if dwelling and dwelling.contains(pose[1],pose[3]):indoors=True
                     outfit=key if indoors else rainwear(key,pose[1],pose[3],self.weather)
                     pose=(*pose[:6],outfit|street.gestures.get(key,0))
+                # Uniform codes travel in a private pose range only after
+                # animation, collision, rainwear and identity matching.
+                if uniforms and pose[0]==0 and 0<=pose[5]<14:
+                    duty=uniforms.get(int(pose[6])&0x3ffff)
+                    if duty:pose=(*pose[:5],200+20*duty+pose[5],pose[6])
                 packed.extend((*pose,*slopes))
             market=(C.c_float*len(packed))(*packed)
         if sound_region and not deep and spans and self.neighborhood and self.outing not in market_visit.FLOORS:

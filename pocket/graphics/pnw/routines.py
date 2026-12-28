@@ -1,4 +1,4 @@
-"""Local, clock-driven walks for known residents on connected mapped footways."""
+"""Local, clock-driven walks for local residents on connected mapped footways."""
 from bisect import bisect_right
 import math
 
@@ -87,6 +87,78 @@ def connected_walk(routes,starts,home,work):
         return line,ends,0.,ends[-1]
 
 
+def to_doors(path,e,d):
+    line,ends,a,b=path
+    def at(t):
+        i=min(len(line)-2,bisect_right(ends,t)-1)
+        u=(t-ends[i])/max(.001,ends[i+1]-ends[i])
+        return tuple(x+(y-x)*u for x,y in zip(line[i],line[i+1]))
+    middle=[p for p,t in zip(line,ends) if min(a,b)<t<max(a,b)]
+    points=[e.point(0,-.7),at(a),*(middle if a<b else reversed(middle)),at(b),d.point(0,-.7)]
+    return polyline(points)
+
+
+def polyline(points):
+    line=[points[0]]
+    ends=[0.]
+    for p in points[1:]:
+        distance=math.dist(line[-1],p)
+        if distance>.01:
+            line.append(p)
+            ends.append(ends[-1]+distance)
+    return line,ends,0.,ends[-1]
+
+
+def candidates(v,hood,memory):
+    # Never evict a player relationship just to populate a sidewalk.
+    from pnw.walk_routes import planner
+    layers=tuple(w for w in getattr(v,'wall_layers',()) if w)
+    here=v.camera[:2]
+    homes=sorted(hood.entries,key=lambda e:math.dist(here,(e.x,e.z)))
+    for index,e,level in ((i,e,level) for i,e in enumerate(homes) for level in range(e.floors)):
+        who=neighbors.address(e,level)
+        job=memory.locals.get(who)
+        if not job and (level or index>=24 or len(memory.locals)>=192):continue
+        yield
+        used={row[0] for row in memory.locals.values()}
+        choices=sorted((d for d in hood.doors if d.name and d.kind!='worship' and
+                        math.dist((e.x,e.z),(d.x,d.z))<155 and
+                        (neighbors.business(d)==job[0] if job else neighbors.business(d) not in used)),
+                       key=lambda d:math.dist((e.x,e.z),(d.x,d.z)))
+        for d in choices[:4]:
+            yield
+            path=sidewalk(hood.foot_routes,e.point(0,-2),d.point(0,-1))
+            if not path:continue
+            line=to_doors(path,e,d)[0]
+            points=[line[0]]
+            for p in line[1:]:
+                part=(yield from planner(points[-1],p,v.walk_height,layers,limit=220)) if layers else [p]
+                if not part:break
+                points.extend(part)
+            else:
+                if not job:
+                    if who in memory.locals:break
+                    if any(row[0]==neighbors.business(d) for row in memory.locals.values()):continue
+                    neighbors.settle(v,e,level,d)
+                hood.commutes=None
+                hood.door_paths[who]=(*polyline(points),d)
+                break
+
+
+def populate(v):
+    hood=v.neighborhood
+    if v.time_mode!=3 or not hood or not getattr(hood,'foot_routes',()):return
+    memory=v.street.memory
+    state=getattr(hood,'staffing',None)
+    layers=tuple(w for w in getattr(v,'wall_layers',()) if w)
+    if (not state or state[0] is not hood.entries or state[1] is not hood.foot_routes
+            or state[2] is not memory or state[4]!=layers or state[5] is not hood.doors):
+        hood.door_paths={}
+        hood.staffing=hood.entries,hood.foot_routes,memory,candidates(v,hood,memory),layers,hood.doors
+        hood.commutes=None
+    next(hood.staffing[3],None)
+
+
 def links(v):
     hood=v.neighborhood
     memory=v.street.memory
@@ -102,8 +174,11 @@ def links(v):
             if not job or job[0] not in doors:continue
             d=doors[job[0]]
             if math.hypot(d.x-e.x,d.z-e.z)>180:continue
-            path=sidewalk(hood.foot_routes,e.point(0,-2),d.point(0,-1))
-            if path:paths[who]=(*path,d)
+            saved=getattr(hood,'door_paths',{}).get(who)
+            if saved and saved[-1]==d:paths[who]=saved
+            elif not any(getattr(v,'wall_layers',())):
+                path=sidewalk(hood.foot_routes,e.point(0,-2),d.point(0,-1))
+                if path:paths[who]=(*to_doors(path,e,d),d)
     hood.commutes=hood.entries,hood.foot_routes,memory,paths
     return paths
 
@@ -137,6 +212,7 @@ def transit(v,with_direction=False):
 
 
 def walkers(v,ground):
+    populate(v)
     x,z=v.camera[:2]
     for who,(a,b,yaw,phase),inbound in transit(v,True):
         if math.hypot(a-x,b-z)>90:continue

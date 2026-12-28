@@ -39,6 +39,12 @@ def worker(room,age,ground,identity):
     """Visit the same stations as a paid shift. Spend the spare time working."""
     from pnw import service_work
     if room.width<2.1:return
+    if room.form=='mall':
+        from pnw.mall import counters
+        points=[room.point(u,d+.66) for u,d,*_ in counters(room)]
+        # Stay behind the collection desk rather than cutting through kiosks.
+        x,z=points[-1]
+        return 0,x,room.floor(ground,x,z),z,math.degrees(math.atan2(room.nx,room.nz)),12.5,identity
     if room.kind in ('office','farm','factory','school'):
         sides=(0,-1,1,0) if identity%2 else (0,1,-1,0)
         points=[room.point(i*.44*room.width,2.9) for i in sides]
@@ -110,7 +116,7 @@ def offers(v,rooms,homes):
                 offered.add(job.name)
                 yield job
     # Keep the neighborhood list short. A counter asks for its own location.
-    venues=sorted((r for r in rooms if (r.kind in ('school','office','farm','factory') or r.kind in service_work.PLACES) and r.width>=2.1),
+    venues=sorted((r for r in rooms if r.form!='mall' and (r.kind in ('school','office','farm','factory') or r.kind in service_work.PLACES) and r.width>=2.1),
                   key=lambda r:math.dist(here,(r.x,r.z)))
     seen=set()
     for room in venues:
@@ -144,6 +150,12 @@ def offers(v,rooms,homes):
             job=Utility('AI blackout',panels(((1,'Claim violet'),(-1,'Claim orange'),(0,'Play glitch card'))),63,room)
             if job.available(v):yield job
         break
+    from pnw.mall import pickup
+    mall=min((r for r in rooms if r.form=='mall'),key=lambda r:math.dist(here,(r.x,r.z)),default=None)
+    if mall:yield pickup(mall)
+    from pnw.shop_orders import Shopping
+    store=min((r for r in rooms if r.sales_floor),key=lambda r:math.dist(here,(r.x,r.z)),default=None)
+    if store:yield Shopping(store,int(neighbors.business(store)[:6],16)+int(v.age//90))
     from pnw.shop_floor import customers
     for room in rooms:
         if getattr(room,'form','')=='grocery':
@@ -151,11 +163,8 @@ def offers(v,rooms,homes):
             if not cars:continue
             _,slot,car=cars[-1]
             u,d=room.local(car.x,car.z)
-            stops=[Stop(room,'Pick apples',room.point(-.85,4.55)),
-                   Stop(room,'Pick milk',room.point(.85,4.55)),
-                   Stop(room,'Bag order',room.point(0,.94)),
-                   Stop(room,'Curbside pickup',room.point(u,d+2.7),path=True,slot=slot)]
-            yield Round('Grocery pickup',stops,12,employer=room)
+            curb=Stop(room,'Curbside pickup',room.point(u,d+2.7),path=True,slot=slot)
+            yield Shopping(room,int(neighbors.business(room)[:6],16)+int(v.age//90),curb)
         if room.kind=='warehouse':
             site=min((e for e in getattr(v.neighborhood,'counters',()) if getattr(e,'delivery',None)),
                      key=lambda e:math.dist(e.delivery,(room.x,room.z)),default=None)
@@ -230,3 +239,18 @@ def sidewalk_jobs(v,homes):
                     Stop(e,'Turn back',points[-1],path=True),
                     Stop(e,'Return dog',start,path=True)],44)
         return
+
+
+def dress_staff(uniforms,room,poses):
+    """Use the IDs of the actual shift roster, excluding customers and patients."""
+    if room.form=='hospital':
+        # Ward rounds and reception precede the staff-only door guard.
+        people=[p[6] for p in poses if p[0]==0]
+        for i,key in enumerate(people):uniforms[key]=3 if i==2 else 2
+        return
+    if room.kind in ('restaurant','cafe','bakery'):duty=5
+    elif room.service_bay or room.kind in (*POST,'factory','farm','hardware'):duty=6
+    elif room.sales_floor or room.kind in (*CLEAN,'retail','clothing','garden'):duty=4
+    else:return
+    for pose in poses:
+        if pose[0]==0:uniforms[pose[6]]=duty
