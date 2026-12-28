@@ -54,6 +54,21 @@ def briefs(view,ads):
         elif left>0:yield 'Greenhouse report',f'Tomatoes, eggs and milk ready in {left}s'
         else:yield 'Harvest ready at home','Collect tomatoes, eggs and milk at home'
 
+    if getattr(view.career,'frontages',None):
+        from pnw import yard_state
+        picker=next((job for job in ads if job.name=='Produce picker'),None)
+        if picker:
+            yield 'Ripe tomatoes · '+picker.home.label,f'Produce picker · ${picker.pay} · See Help wanted'
+        else:
+            crops=[(yard_state.get(view,e).planted,e.label) for e in getattr(view.neighborhood,'entries',())
+                   if e.bed and distance(e.bed)<=RADIUS]
+            now=int(time.time())
+            growing=[(start+world_edits.CROP_TIME-now,label) for start,label in crops
+                     if start and start+world_edits.CROP_TIME>now]
+            if growing:
+                seconds,label=min(growing)
+                yield 'Growing · '+label,f'Tomatoes ready in {seconds//60}:{seconds%60:02d}'
+
     # Use the frozen shift offers for this issue so pay and availability
     # match what the reader will find under Help wanted.
     jobs=[job for job in ads if job.name!="AI blackout" and job.employer and job.pay and distance(job.stops[0].point)<=RADIUS]

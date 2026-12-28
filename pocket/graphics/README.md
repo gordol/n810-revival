@@ -338,7 +338,20 @@ to move through long lists or tap **Prev** and **Next** to change pages.
 * Look near a furnished single-family house for **HVAC service**, **Cable
   installer**, **Porch construction**, **Home maintenance** or **Pressure
   washing**. Press **E** and stay by each marker until the work finishes.
-  The gear is temporary and these rounds leave the underlying house intact.
+  Serviced condensers and cable boxes remain at that address. An outage
+  can interrupt the last test. Check again after service returns. Porch
+  and paint jobs still use temporary equipment.
+* **Garden carpenter** builds a cedar trellis on a fitted planter. Return
+  to Missions at the same house for **Nursery gardener**. Face each
+  marker, press **E** or Action and stay close until the step completes.
+  Tomatoes ripen in three real minutes, including time away. Reopen the
+  local paper for updated growing times or the **Produce picker** ad.
+  Deliver the crate to the porch and keep one tomato for cooking if
+  there's space. The trellis stays up for another crop.
+* **Solar installer** fits two lights at homes with clear spots beside
+  the path. Collect the kit, set both lights and test the sensors.
+  Completed lights switch on at dusk and stay lit during grid outages.
+  Your career saves fittings by address without changing the map files.
 * **Garbage truck** and **Street sweeping** use a pickup. Accept on foot.
   Park within 26 m and walk to each bin to load the bags. For sweeping,
   drive forward over the marked debris at 1–12 mph. Both jobs require

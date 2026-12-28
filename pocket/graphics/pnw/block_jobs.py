@@ -227,6 +227,7 @@ def offers(v,origin=None):
     yield from work_shifts.sidewalk_jobs(v,route)
     from pnw import trades
     yield from trades.calls(v,route)
+    yield from trades.yard_jobs(v,route)
     yield from trades.sanitation(route)
     if len(route)>1:
         yield Round('Mail route',[Stop(e,'Deliver letters',e.post) for e in route],32)

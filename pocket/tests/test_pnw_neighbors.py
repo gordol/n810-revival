@@ -364,6 +364,101 @@ class NeighborTests(unittest.TestCase):
         self.hood.room=r
         self.finish_shift(mall.pickup(r))
 
+    def test_front_yard_jobs_survive_reload_and_feed_a_recipe(self):
+        from pnw import trades,postal,yard_state
+        from unittest.mock import patch
+        v=self.v
+        self.hood.home=self.hood.room=None
+        def fitted(x):
+            return postal.furnish(replace(self.e,x=x,floors=1),flat,lambda *a:None,lambda *a:False,())
+        e=next(entry for entry in map(fitted,range(30)) if len(entry.stakes)==2)
+        self.hood.entries=[e]
+        def tasks():
+            return {r.name:r for r in trades.yard_jobs(v,[e])}
+        def finish(route):
+            before=v.wallet
+            self.assertEqual(field_missions.start(v,route),'')
+            m=v.career.mission
+            for i,s in enumerate(route.stops):
+                a,b=s.point
+                v.camera=a,b-1,math.pi,0.
+                self.assertFalse(route.ready(m,v))
+                v.camera=a,b-1,0.,0.
+                self.assertTrue(route.work(m,v))
+                v.age+=2.5
+                m.update(v,.1)
+                self.assertEqual(m.stage,i+1)
+            self.assertEqual(v.wallet,before+route.pay)
+            self.assertIsNone(v.career.mission)
+        path=v.street.memory.path.parent/'career.json'
+        v.career.load(v,path)
+        self.assertEqual(set(tasks()),{'Garden carpenter','Solar installer'})
+        carpenter=tasks()['Garden carpenter']
+        finish(carpenter)
+        self.assertFalse(carpenter.available(v))
+        finish(tasks()['Solar installer'])
+        with patch('time.time',return_value=1000):finish(tasks()['Nursery gardener'])
+        v.career.frontages.clear()
+        v.career.load(v,path)
+        self.assertFalse(v.career.warning)
+        self.assertTrue(yard_state.get(v,replace(e,main=e.main+1)).trellis)
+        self.assertFalse(yard_state.get(v,replace(e,x=e.x+1)).trellis)
+        from pnw.local_news import briefs
+        with patch('time.time',return_value=1090):
+            self.assertIn('Tomatoes ready in 1:30',dict(briefs(v,[])).values())
+            self.assertFalse(tasks())
+            props=list(yard_state.actors(v,e.x,e.z,flat,True))
+            self.assertEqual([p[5] for p in props],[20,21,21])
+            self.assertEqual(props[0][6],50)
+            dark={(a,b) for a,y,b in e.stakes}
+            lamps=postal.exterior_lights(v,e.x,e.z,8,dark)
+            self.assertEqual({(a,b) for _,a,y,b,kind in lamps if kind==postal.PATH},dark)
+        with patch('time.time',return_value=1180):
+            self.assertTrue(any('Ripe tomatoes' in title for title,_ in briefs(v,list(tasks().values()))))
+            finish(tasks()['Produce picker'])
+            self.assertEqual(v.career.household.count('Tomato'),1)
+            self.assertEqual(set(tasks()),{'Nursery gardener'})
+            self.assertFalse(yard_state.get(v,e).planted)
+
+    def test_yard_service_outage_and_profile_validation(self):
+        from pnw import yard_state
+        from unittest.mock import patch
+        v=self.v
+        e=replace(self.e,floors=1)
+        self.hood.entries=[e]
+        yard_state.install(v,e,condenser=1,cable=2)
+        def props():return list(yard_state.actors(v,e.x,e.z,flat,False))
+        self.assertEqual([p[6] for p in props()],[2,2])
+        with patch('pnw.block_power.offline',return_value=True):
+            self.assertEqual([p[6] for p in props()],[2,0])
+        with patch('pnw.block_power.dark',return_value=True):
+            self.assertEqual([p[6] for p in props()],[0,0])
+        self.assertFalse(list(yard_state.actors(v,e.x+100,e.z,flat,True)))
+        for row in ([True,0,False,1,1],[False,44,False,0,0],[True,0,False,-1,0],[]):
+            with self.assertRaises(ValueError):yard_state.decode({neighbors.address(e,0):row})
+
+    def test_power_cut_interrupts_condenser_sign_off(self):
+        from pnw import trades
+        from unittest.mock import patch
+        v=self.v
+        self.hood.home=self.hood.room=None
+        e=replace(self.e,floors=1)
+        job=next(trades.calls(v,[e]))
+        self.assertEqual(job.name,'HVAC service')
+        field_missions.start(v,job)
+        m=v.career.mission
+        m.stage=2
+        v.camera=(*job.stops[2].point,0.,0.)
+        self.assertTrue(job.work(m,v))
+        with patch('pnw.block_power.dark',return_value=True):
+            v.age+=3
+            m.update(v,.1)
+            self.assertIn('power',m.title)
+            self.assertFalse(job.ready(m,v))
+            self.assertIsNone(job.started)
+            self.assertFalse(v.career.frontages)
+        self.assertTrue(job.ready(m,v))
+
     def test_house_calls_stop_when_leaving_and_pay_once(self):
         from pnw import trades
         v=self.v

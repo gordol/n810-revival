@@ -4731,6 +4731,9 @@ class RainierView:
         if sound_region and self.outing not in market_visit.FLOORS:
             reserved=crossing_walkers
             if not deep:reserved.extend(block_power.actors(self,x,z,pedestrian_ground,lights_on))
+            if self.neighborhood and (local_walk or self.road) and not deep:
+                from pnw import yard_state
+                reserved.extend(yard_state.actors(self,x,z,pedestrian_ground,daylight<.64))
             if local_walk:reserved.extend(self.career.actors(x,z,pedestrian_ground,getattr(self.neighborhood,"room",None)))
             elif self.road and self.career.mission and self.career.mission.route:
                 route=self.career.mission.route

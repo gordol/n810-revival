@@ -56,6 +56,17 @@ class DispatchTests(unittest.TestCase):
         self.assertFalse(d.poll(v,0,0))
         self.assertIsNone(d.pending)
 
+    def test_gardener_faces_planter_and_saves_water_in_rain(self):
+        v=self.v
+        v.dispatch=SimpleNamespace(poll=lambda *_:{'garden':((1.,2.),(2.,2.))})
+        worker,tool=civic_life.outdoors(v,0,0,flat)
+        self.assertAlmostEqual(worker[4],90.)
+        self.assertEqual(tool[6],5)
+        v.weather=2
+        self.assertEqual(list(civic_life.outdoors(v,0,0,flat))[1][6],4)
+        v.career=SimpleNamespace(mission=SimpleNamespace(route=SimpleNamespace(home=SimpleNamespace(bed=(2.,2.)))))
+        self.assertFalse(list(civic_life.outdoors(v,0,0,flat)))
+
     def test_shift_and_connected_route(self):
         args=civic_life.snapshot(self.homes,[self.depot],self.hood.foot_routes,0,0,False,6)
         plan=civic_dispatch.plan(*args)

@@ -10,7 +10,7 @@ from pnw import neighbors
 
 
 def snapshot(entries,doors,routes,x,z,snow,hour):
-    homes=[(e.point(0,-2),e.post,e.bins,e.point(e.local(*e.bed)[0]-.85,-1.65) if e.bed else (),e.approach) for e in entries[:16] if e.post]
+    homes=[(e.point(0,-2),e.post,e.bins,(e.point(e.local(*e.bed)[0]-.85,-1.65),e.bed) if e.bed else (),e.approach) for e in entries[:16] if e.post]
     shops=[]
     for d in doors:
         if d.kind in ('warehouse','post_office') and math.hypot(d.x-x,d.z-z)<=80:
@@ -101,10 +101,18 @@ def outdoors(v,x,z,ground):
             if not trip:continue
             a,b,yaw,gait=trip
             tool=1 if job=='paper' else 2
+        elif job=='garden':
+            (a,b),(u,w)=points
+            # Face the actual planter. Let the player tend a contracted bed.
+            route=getattr(getattr(getattr(v,'career',None),'mission',None),'route',None)
+            if route and getattr(getattr(route,'home',None),'bed',())==(u,w):continue
+            yaw=math.degrees(math.atan2(u-a,w-b))
+            gait=12.5
+            tool=4 if v.weather in (2,5) else 5
         else:
             a,b=points
             yaw,gait=math.sin(v.age*.8)*34,12.5
-            tool=3 if job=='shovel' else 4
+            tool=3
         if math.hypot(a-x,b-z)>55:continue
         y=ground(a,b)
         yield 0,a,y,b,yaw,gait,131072+1391*tool

@@ -1505,6 +1505,83 @@ static void traffic_lights(const float **cars,int count,float ex,float ey,float 
  glEnd();glPopAttrib();
 }
 
+/* A serviceable container garden. Growth is 0 for bare cedar, 100 when ripe. */
+static void market_trellis(int growth,float age){
+ for(int s=-1;s<=1;s+=2)
+  market_panel(s*.318f,-.06f,-.16f,.021f,1.25f,.021f,.49f,.27f,.12f);
+ for(int j=0;j<6;j++){
+  market_panel(0,.18f+.192f*j,-.14f,.365f,.032f,.013f,.74f,.46f,.23f);
+  if(j<4)market_panel(-.207f+.138f*j,.18f,-.168f,.012f,.99f,.014f,.61f,.38f,.17f);
+ }
+ if(!growth)return;
+ float t=growth*.01f;
+ for(int s=-1;s<=1;s+=2){
+  glPushMatrix();glTranslatef(.16f*s,0,.035f);
+  glRotatef(2.f*s+sinf(age*1.5f+s),0,0,1);
+  float height=.32f+.76f*t;
+  market_panel(0,0,0,.012f,height,.012f,.15f,.36f,.12f);
+  for(int i=0;i<4+(int)(6*t);i++){
+   float y=.15f+.10f*i;
+   glPushMatrix();glTranslatef(0,y,0);glRotatef(i*141.f,0,1,0);
+   glRotatef(14.f+7.f*sinf(i+age),0,0,1);
+   market_body(.092f,0,0,.123f,.019f,.049f,.14f,.34f+.02f*i,.064f);
+   glPopMatrix();
+  }
+  for(int i=0;i<3;i++){
+   if(growth<35+12*i)continue;
+   float size=.026f+.034f*t,y=.29f+i*.207f;
+   float red=growth==100?1.f:fmaxf(0.f,(t-.72f)*2.4f);
+   for(int k=-1;k<=1;k+=2){
+    float x=k*.061f;
+    market_body(x,y+x*.38f,.082f,size,size*.9f,size,.36f+.58f*red,.58f-.49f*red,.045f);
+    market_body(x,y+x*.38f+size*.82f,.082f,.034f,.01f,.029f,.18f,.34f,.06f);
+   }
+  }
+  glPopMatrix();
+ }
+}
+
+static void market_garden(int model,int state,float age){
+ if(model==20){market_trellis(state,age);return;}
+ if(model==21){
+  market_panel(0,-.06f,0,.028f,.49f,.028f,.12f,.15f,.16f);
+  market_panel(0,.405f,0,.082f,.025f,.082f,.15f,.17f,.20f);
+  market_panel(0,.43f,0,.062f,.118f,.062f,state?1.f:.71f,state?.85f:.74f,state?.51f:.70f);
+  for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)
+   market_panel(.067f*i,.43f,.067f*j,.007f,.12f,.007f,.12f,.14f,.15f);
+  market_panel(0,.55f,0,.102f,.028f,.102f,.11f,.14f,.15f);
+  for(int i=-1;i<=1;i++)market_panel(i*.054f,.578f,0,.025f,.005f,.079f,.13f,.23f,.36f);
+ }else if(model==22){
+  for(int i=0;i<6;i++)market_panel(0,.03f+i%3*.05f,(i/3-.5f)*.11f,.56f,.043f,.049f,.69f,.41f+.02f*i,.19f);
+  market_panel(-.19f,.18f,0,.02f,.046f,.18f,.92f,.63f,.14f);
+  market_panel(-.19f,.18f,.15f,.085f,.062f,.027f,.20f,.22f,.22f);
+ }else if(model==26){
+  /* Brass mister clipped to the lattice with a riser down to the soil. */
+  market_panel(.315f,-.01f,-.09f,.012f,.63f,.012f,.15f,.20f,.16f);
+  market_panel(.07f,.586f,-.09f,.26f,.021f,.017f,.60f,.43f,.21f);
+  for(int j=-1;j<=1;j++){
+   market_body(.18f*j,.575f,-.09f,.031f,.029f,.032f,.77f,.56f,.22f);
+   for(int i=0;i<10;i++){
+    float t=fmodf(age*2.4f+i*.19f+.13f*j,1.f);
+    market_body(.18f*j+.08f*t*sinf(i),.55f*(1-t*t),-.09f+.26f*t,.007f,.023f,.008f,.54f,.81f,1.f);
+   }
+  }
+ }else{
+  market_panel(0,.015f,0,.30f,.025f,.21f,.41f,.22f,.12f);
+  for(int s=-1;s<=1;s+=2)for(int i=0;i<3;i++){
+   market_panel(0,.035f+i*.058f,s*.21f,.30f,.048f,.012f,.75f,.48f,.26f);
+   market_panel(s*.29f,.035f+i*.058f,0,.012f,.048f,.21f,.65f,.37f,.15f);
+  }
+  if(model==25)market_panel(0,.2f,0,.28f,.08f,.193f,.10f,.23f,.39f);
+  if(model==23 && !state)for(int i=-1;i<=1;i++){
+   market_panel(i*.18f,.04f,0,.075f,.18f,.08f,.59f,.26f,.14f);
+   for(int s=-1;s<=1;s+=2)market_body(i*.18f+s*.035f,.255f,0,.044f,.078f,.067f,.19f,.51f,.14f);
+  }
+  if(model==24 && state==2)for(int i=-2;i<=2;i++)for(int j=-1;j<=1;j++)
+   market_body(i*.107f,.18f+.03f*cosf(i+j),j*.112f,.054f,.052f,.054f,.88f,.12f,.06f);
+ }
+}
+
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,float haze,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  struct traffic_batch batch;batch.count=0;
@@ -2262,6 +2339,25 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
      market_panel(.26f,1.f,.09f*i,.08f,.10f,.033f,.86f,.85f,.79f);
      if(tool==1)market_panel(.26f,1.055f,.09f*i,.081f,.021f,.034f,.13f,.21f,.32f);
     }
+   }else if(tool==5){
+    /* Tilt a galvanized watering can and pour only at the bottom of the stroke. */
+    float pour=.5f+.5f*sinf(age*1.85f);
+    glPushMatrix();glTranslatef(.14f,.93f,.40f);
+    glRotatef(6.f+29.f*pour,1,0,0);
+    market_body(0,-.125f,0,.123f,.133f,.146f,.20f,.50f,.50f);
+    for(int j=-1;j<=1;j++)market_panel(0,-.09f,j*.095f,.013f,.15f,.014f,.30f,.56f,.55f);
+    market_panel(0,.06f,0,.014f,.023f,.102f,.32f,.57f,.55f);
+    glRotatef(-20.f,1,0,0);
+    market_panel(0,-.16f,.24f,.019f,.04f,.18f,.23f,.45f,.47f);
+    market_body(0,-.14f,.42f,.042f,.042f,.025f,.62f,.68f,.64f);
+    if(pour>.62f){
+     glTranslatef(0,-.14f,.42f);glRotatef(14.f-29.f*pour,1,0,0);
+     for(int i=0;i<9;i++){
+      float t=fmodf(age*2.1f+i*.17f,1.f);
+      market_body(.02f*sinf(i),-.30f*t*t,.16f*t,.007f,.017f,.008f,.55f,.84f,1.f);
+     }
+    }
+    glPopMatrix();
    }else{
     glPushMatrix();glTranslatef(.27f,.97f,.18f);
     glRotatef(-34.f-18.f*sinf(pose*3.14159f),1,0,0);
@@ -2329,9 +2425,9 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   }else if(kind==75){
    practice_ball(s,p,eye_x,eye_y,eye_z,day,sun_angle,weather);
   }else if(kind==73){
-   /* Service rounds. Props belong to the outstanding stop, never the map. */
-    /* Tools on the left of the walk, installation at the second marker. */
-   if((int)pose==4){
+   if(pose>=20 && pose<=26){
+    market_garden((int)pose,(int)p[6],age);
+   }else if((int)pose==4){
     market_panel(0,0,0,.29f,.12f,.14f,.08f,.14f,.19f);
     for(int i=-1;i<=1;i+=2){
      market_panel(i*.13f,.12f,0,.022f,.16f,.025f,.69f,.56f,.23f);

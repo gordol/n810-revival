@@ -50,10 +50,14 @@ def exterior_lights(view,x,z,slots,dark):
     hood=view.neighborhood
     street=sorted((math.hypot(u-x,v-z),u,y,v,h) for u,y,v,h in hood.lamps
                   if abs(u-x)<100 and abs(v-z)<100 and (u,v) not in dark)
+    from pnw import yard_state
     homes=[]
     active={}
     for e in hood.entries[:16]:
         if abs(e.x-x)>24 or abs(e.z-z)>24:continue
+        if getattr(e,'stakes',()) and yard_state.get(view,e).solar:
+            for u,y,v in e.stakes:
+                homes.append((math.hypot(u-x,v-z),u,y+.50,v,PATH))
         for u,y,v,h in e.fixtures:
             distance=math.hypot(u-x,v-z)
             if distance>20:continue
@@ -215,16 +219,19 @@ def furnish(e,ground,face,blocked,segments):
         box(-.86,-1.14,threshold+2.2,.19,.07,.13,metal)
         box(-.86,-1.20,threshold+2.19,.15,.04,.09,glass)
         fixture(-.86,-1.23,threshold+2.22,MOTION)
-    if seed%5>=3:
-        for u in (-1.65,1.65):
-            d=-2.14
-            x,z=e.point(u,d)
-            if blocked(x,z,.23) or abs(ground(x,z)-threshold+e.drop)>.55:continue
-            y=ground(x,z)
+    stakes=[]
+    for u in (-1.65,1.65):
+        d=-2.14
+        x,z=e.point(u,d)
+        if blocked(x,z,.23) or abs(ground(x,z)-threshold+e.drop)>.55:continue
+        y=ground(x,z)
+        if seed%5>=3:
             box(u,d,y-.06,.023,.023,.4,metal)
             box(u,d,y+.34,.056,.056,.085,glass,.2935)
             box(u,d,y+.425,.08,.08,.026,metal)
             fixture(u,d,y+.38,PATH)
+        elif e.floors==1 and all(math.dist((x,z),p)>1.0 for p in (bins,bed,post) if p):
+            stakes.append((x,y,z))
     if seed%7>=5:
         # Ground-mounted solar uplight close to the siding, away from stairs.
         u,d=-min(2.8,e.width-.30),-.48
@@ -237,4 +244,4 @@ def furnish(e,ground,face,blocked,segments):
             fixture(u,d,y+.26,UPLIGHT)
     edge=verge(e,0.,segments)
     curb=e.point(0,-edge-1.2) if edge and 2.5<edge<24 else ()
-    return replace(e,post=post,bins=bins,bed=bed,fixtures=tuple(fixtures),curb=curb)
+    return replace(e,post=post,bins=bins,bed=bed,fixtures=tuple(fixtures),stakes=tuple(stakes),curb=curb)

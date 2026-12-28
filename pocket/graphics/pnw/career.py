@@ -1,5 +1,5 @@
 """Local career, worksites and vehicle service. No network or map writes."""
-from dataclasses import asdict,dataclass
+from dataclasses import asdict,astuple,dataclass
 import os
 import json
 import math
@@ -8,7 +8,7 @@ import tempfile
 
 from pnw.field_trips import Circle
 from pnw.street_jobs import Callout,accept
-from pnw import block_jobs,domestic,field_missions,town,world_edits
+from pnw import block_jobs,domestic,field_missions,yard_state,town,world_edits
 from pnw.garage import Bays,paint_name,buy,inventory
 
 
@@ -91,6 +91,7 @@ class Career:
         self.garage={}
         self.bays=Bays()
         self.gardens={}
+        self.frontages={}
         self.waypoint=None
         self.mission=None
         self.warning=''
@@ -101,6 +102,7 @@ class Career:
             data=json.loads(path.read_text())
             if not isinstance(data,dict):raise ValueError
             edits=world_edits.decode(data.get("edits","W1"))
+            frontages=yard_state.decode(data.get("frontages",{}))
             circle=Circle(data.get("circle"))
             household=domestic.Household(data.get("household"))
             numbers=[data[k] for k in ('wallet','policy','claims','profit')]
@@ -131,6 +133,7 @@ class Career:
             return
         view.wallet,self.policy,self.claims,self.profit=numbers
         self.repair_certificate=certificate
+        self.frontages=frontages
         self.edits=edits
         self.circle=circle
         self.household=household
@@ -143,6 +146,7 @@ class Career:
         self.bays.sync(view)
         if not self.path:return
         data=dict(repair_certificate=self.repair_certificate,circle=self.circle.record(),household=self.household.record(),edits=world_edits.encode(self.edits),wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
+                  frontages={k:astuple(s) for k,s in self.frontages.items()},
                   profit=self.profit,garage=self.garage,bays=self.bays.records(),homes=self.bays.homes,
                   order=asdict(self.bays.order) if self.bays.order else None,gear=sorted(self.gear),
                   built=sorted(self.built),project=asdict(self.project) if self.project else None,
@@ -387,6 +391,10 @@ class Office:
                 if selected=='Moving day':
                     lines.extend(('Carry three boxes from the porch','Pause 1.5 s to pick up or unpack'))
                 else:lines.append('Face each fixture for 1.5 seconds')
+            elif isinstance(selected,block_jobs.Round) and hasattr(selected,'benefit'):
+                first=selected.stops[0]
+                lines.extend((f'{first.action} · {round(math.dist(v.camera[:2],first.point))} m',
+                              'Face marker · Action or E · stay close',selected.benefit))
             elif isinstance(selected,block_jobs.Round):
                 first=selected.stops[0]
                 lines.extend((f'{first.destination()} · {round(math.dist(v.camera[:2],first.point))} m',
