@@ -10,6 +10,7 @@ from unittest.mock import patch
 pocket = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(pocket/'graphics'), str(pocket/'shell')]
 from pnw import traffic
+from pnw.road_signals import RED,GREEN
 from pnw.seattle_places import BridgeRoads, bridge_spans, freeway_data
 from pnw.terrain import location
 from pnw.vehicle_impact import contact
@@ -24,6 +25,53 @@ def distance_on_route(route, x, z):
 
 
 class TrafficDriveTests(unittest.TestCase):
+    def test_blocked_green_requires_space_for_the_tail_at_wide_junctions(self):
+        signals=[(0.,20.,math.pi/2,(RED,GREEN,10.),0.)]
+        def room(gap,z=0.,height=0.):
+            return traffic.junction_storage(signals,0.,z,height,0.,2.,gap)
+        self.assertEqual(room(25.),8.)
+        self.assertEqual(room(40.),40.)
+        self.assertEqual(room(25.,z=12.),25.)
+        self.assertEqual(room(25.,height=5.),25.)
+        red=[(0.,20.,math.pi/2,(GREEN,RED,10.),0.)]
+        self.assertEqual(traffic.signal_clearance(red,0.,0.,0.,0.,8.,2.,0.,0.,50.),8.)
+
+    def test_commuter_and_mail_van_wait_for_exit_then_keep_bumper_room(self):
+        from pnw import local_drives,municipal
+        from pnw.vehicle_impact import Body
+        road=traffic.make_route([(0.,0.),(0.,100.)],lane_count=1)
+        signals=[(0.,20.,math.pi/2,(RED,GREEN,10.),0.)]
+        for cab,length in ((None,2.),(municipal.Chassis(municipal.MAIL),2.8)):
+            at,speed=0.,6.
+            for distance in (30.,49.):
+                other=Body(0.,distance,0.,0.,0.,0.,1500.,2.3,.95,elevation=0.)
+                for _ in range(120):
+                    result=local_drives.drive(road,at,80.,speed,9.,.1,lambda *_:0.,[],[other],signals,length,cab)
+                    if result:at,speed,_=result
+                    else:speed=0.
+                expected=10. if distance==30. else distance-other.length-2.25
+                self.assertAlmostEqual(at+length,expected,delta=.2)
+
+    def test_merge_checks_projected_corners_and_motorcycles_without_blocking_adjacent_lanes(self):
+        from pnw import local_drives
+        from pnw.vehicle_impact import Body
+        road=traffic.make_route([(0.,0.),(0.,100.)],lane_count=1)
+        def ground(*_):return 0.
+        def run(other):
+            car=local_drives.Commute((road,0.,90.),0.,ground)
+            for _ in range(100):car.move(.1,ground,[],[other],[])
+            return car
+        bike=Body(0.,18.,0.,0.,0.,0.,260.,1.02,.5)
+        car=run(bike)
+        self.assertGreaterEqual(bike.z-bike.length-car.at-car.length,2.24)
+        self.assertAlmostEqual(car.body.vz,0.,delta=.02)
+        trailer=Body(3.5,22.,0.,0.,0.,0.,10500.,5.83,1.25)
+        car=run(trailer)
+        self.assertGreater(car.at,40.)
+        self.assertAlmostEqual(car.body.vz,9.)
+        trailer.heading=-.42
+        self.assertLess(run(trailer).at,14.)
+
     @unittest.skipUnless(traffic._native_point,'native traffic extension unavailable')
     def test_native_lanes_match_reference_through_bends_and_lane_drops(self):
         route=traffic.make_route([(0.,0.),(5.,35.),(6.,55.),(-20.,60.),(-19.,20.),(0.,0.)])

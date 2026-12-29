@@ -38,6 +38,26 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   three. The same actions are available by radio when you are close.
   Rowan lends a tent and stove, and Jules highlights a route to the top
   in pink during a climb. **Rescue to base camp** returns you to the clearing.
+* **Pocket field radio → Expeditions** tracks one optional solo outing at
+  a time. Reopen it for directions and actions. **End trip** keeps your
+  completed log. The two valley trips start with a shelter at base camp.
+  * **Three knocks** follows clues along the berry trail. Face the figure
+    for three uninterrupted seconds, then return to camp. File the survey
+    for a one-time payment and follow up on **Pause → Scanner → 03** near
+    a mapped walking path in town. Keeping the location private instead
+    earns an invitation from Rowan when you are hiking alone.
+  * **Walk out** gives you two portions at the berry patch. **Eat berries**
+    restores up to 50 supply points per portion. Rain and snow increase
+    supply use per metre. At the ridge, call for a lift or hike back to
+    camp. Running out ends the challenge. You can keep exploring.
+  * **Sea to summit** checks in at Tacoma’s Ruston waterfront, then the
+    Paradise meadows on the Rainier map. Raise the flag in **Mountain
+    sports → Climb summit ice** to finish.
+  * **Sound to desert** checks in at the Seattle ferry terminal, Snoqualmie
+    Pass and Vantage in order. Use the road map or walk to the checkpoints.
+    The two regional trips track milestones across map changes. They do
+    not plan transport for you.
+* **Explore → Trail and leisure rides** includes an ATV, dirt bike and dune buggy.
 * Choose **Map**, tap a waypoint and choose **Walk here**. The valley
   guide prefers surveyed trails and checks the slope and river on the
   way. If it cannot find a dry route, choose a closer point on your bank.
@@ -196,8 +216,8 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
 * Talk in the living room or at the counter with street voices on. Gifts
   of flowers and shared meals build friendship. Locals remember the last
   meal and their workplace across visits. They can work from home when
-  there is no available shop. Some households include a partner, cousin
-  or sibling. After making friends, visit the living room and
+  there is no available shop. You may meet a partner, housemate, parent,
+  cousin or sibling at home. After making friends, visit the living room and
   choose **Shoot hoops outside** to join your friend in the yard.
   The game needs level space clear of the road. Face the hoop and press
   **E** or **Shoot**. Take three shots each to build friendship. Walk
@@ -273,6 +293,25 @@ Older packs still work using road widths and nearby development.
 The opt-in walk and ski games use one player's device as host. Use a
 trusted local network. UDP packets contain game state and a plaintext
 join code. The sandbox, console, saves and local edits are single-player.
+
+### Regional households
+
+For mapped homes with a matching postcode, fictional households use the
+[2020–24 American Community Survey](https://www.census.gov/programs-surveys/acs)
+five-year estimates for ZIP Code Tabulation Areas in Washington and Alabama.
+B11001 weights living alone, sharing with a nonrelative, married couples and
+other families. The scene can show one additional resident. Independent
+draws use B05002 for birthplace context in optional conversations and
+B19001 for a small change in the odds of cheaper or costlier meal requests.
+These are area statistics. No real household records are used. Missing codes
+and samples with fewer than 100 estimated residents or households keep the
+default generation rules.
+
+The game reads the small bundled table offline. To regenerate it from
+Census Reporter, run `python3 tools/compile_households.py 01 53 > /tmp/households.tsv`
+from `pocket/` and compare with `graphics/assets/households.tsv`. Run
+`make regional-scenery` once to refresh older maps with the latest
+manufactured-home defaults and available postal tags.
 
 ### Jobs, scanner and driving
 

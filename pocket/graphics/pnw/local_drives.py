@@ -2,7 +2,7 @@
 from bisect import bisect_left
 from math import cos, sin, floor, hypot, inf, remainder, sqrt, tau
 
-from pnw.traffic import point, signal_clearance, vehicle_type, BODY_SIZE, VEHICLE_MASS
+from pnw.traffic import point, junction_storage, signal_clearance, vehicle_type, BODY_SIZE, VEHICLE_MASS
 from pnw.vehicle_impact import Body, blocks_pull
 
 
@@ -52,32 +52,38 @@ def drive(road,start,end,speed,maximum,dt,ground,walls,others,signals,length=2.8
                                speed,length,0.,0.,inf) if signals else inf
     # Leave a turning gap behind queued traffic. Bumper-to-bumper stops
     # can prevent the lead vehicle rotating into a connecting street.
-    if chassis:
-        sn,cs=sin(old.heading),cos(old.heading)
-        margin=0.
-        for other in others:
-            dx,dz=other.x-old.x,other.z-old.z
-            if abs(dx)>18 or abs(dz)>18 or abs(other.elevation-old.elevation)>=2.7:continue
-            along=dx*sn+dz*cs
-            if other.length<1.4:continue
-            across=dx*cs-dz*sn
-            heading=old.heading-other.heading
-            aligned=cos(heading)
-            if along>0 and abs(across)<1.6 and aligned>.85:
-                clearance=min(clearance,along-old.length-other.length-1.75)
-            # Stop short of a crossing car's swept width so its driver can
-            # finish crossing without finding our bumper in its lane.
-            if along>0 and abs(aligned)<.45:
-                reach=abs(sin(heading))
-                if abs(across)<old.radius+other.length*reach+other.radius*abs(aligned):
-                    clearance=min(clearance,along-old.length-other.radius*reach-other.length*abs(aligned)-1.25)
-            # Project an oncoming car's corners onto the cross-street axis.
-            # Leave room for its nose at diagonal intersections.
-            if aligned<-.45 and -4.<across+offset<-.55 and -6<along<12:
-                extent=other.radius*abs(aligned)+other.length*abs(sin(heading))
-                margin=max(margin,min(1.38,across+offset+extent+old.radius+.32))
-        chassis.queued=clearance<.05
-        speed=min(speed,sqrt(6*max(0.,clearance)))
+    sn,cs=sin(old.heading),cos(old.heading)
+    margin=0.
+    for other in others:
+        dx,dz=other.x-old.x,other.z-old.z
+        if abs(dx)>36 or abs(dz)>36 or abs(other.elevation-old.elevation)>=2.7:continue
+        along=dx*sn+dz*cs
+        across=dx*cs-dz*sn
+        heading=old.heading-other.heading
+        aligned=cos(heading)
+        reach=abs(sin(heading))
+        width=other.radius*abs(aligned)+other.length*reach
+        depth=other.length*abs(aligned)+other.radius*reach
+        if along>0 and abs(across)<old.radius+width+.15:
+            gap=along-old.length-depth
+            if aligned>.85:
+                pace=max(0.,other.vx*sn+other.vz*cs)
+                if signals and pace<1.:
+                    clearance=min(clearance,junction_storage(signals,old.x,old.z,old.elevation,old.heading,length,gap))
+                clearance=min(clearance,gap-2.25)
+                # Solve for the safe speed including a .75s reaction time.
+                # Using the last tick's speed here causes stop/start oscillation.
+                buffer=3.*.75
+                speed=min(speed,sqrt(buffer**2+pace**2+6.*max(0.,gap-2.25))-buffer)
+            elif abs(aligned)<.45 and along<18:
+                clearance=min(clearance,gap-1.25)
+        # Only borrow the shoulder on a single-lane approach. Check the
+        # actual walls and vehicles again at the shifted pose below.
+        if chassis and aligned<-.45 and -4.<across+offset<-.55 and -6<along<12:
+            edge=.7 if road.multilane else 1.38
+            margin=max(margin,min(edge,across+offset+width+old.radius+.32))
+    if chassis:chassis.queued=clearance<.05
+    speed=min(speed,sqrt(6*max(0.,clearance)))
     target=min(end,start+dt*speed,start+max(0.,clearance))
     if target<=start:return
     if chassis and (margin or offset):
@@ -136,6 +142,8 @@ class Commute:
             self.at,self.speed,self.body=result
             self.body.mass=VEHICLE_MASS.get(self.kind,1500.)
         else:self.speed=0.
+        self.body.vx=self.speed*sin(self.body.heading)
+        self.body.vz=self.speed*cos(self.body.heading)
         return self.at<self.end
 
 

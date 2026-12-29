@@ -242,7 +242,7 @@ def family_actor(v):
     if not e or not e.wings or v.neighborhood.downstairs:return
     level=neighbors.unit(v,e)
     host=neighbors.settle(v,e)
-    relative=neighbors.relative(host)
+    relative=neighbors.relative(host,e)
     if not relative:return
     role,who=relative
     memory=v.street.memory

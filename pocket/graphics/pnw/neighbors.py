@@ -4,6 +4,7 @@ import math
 
 from pnw.foot_traffic import OUTDOOR_WALKER
 from pnw.home_interior import STOREY
+from pnw.households import background
 from pnw.residents import resident
 from pnw.street_memory import identity,remember
 
@@ -160,6 +161,11 @@ class Dinner:
         self.lunch=at_work(v,who)
         options=((1,5,8,9) if v.weather in (2,5,6) else
                  (2,4,8,10) if 6<=hour(v)<13 else (0,3,6,7,9))
+        profile=background(who,e.postcode)
+        if profile and profile.budget!=1:
+            # Tilt the order pool by one ticket, keeping every meal possible.
+            price=lambda i:sum(GOODS[item] for item in RECIPES[i][1])
+            options+=((min if profile.budget==0 else max)(options,key=price),)
         self.index=options[(int(who[2:6],16)+n)%len(options)]
         self.dish,self.items=RECIPES[self.index]
         self.pay=Labor('35-2013.00',45,min(2,n//2)).quote(v).pay+sum(GOODS[p] for p in self.items)
@@ -242,9 +248,10 @@ def share(v,who,*,counter=None):
     return 'Shared '+dish+' with '+resident(who).name
 
 
-def relative(who):
+def relative(who,home=None):
     """Stable household composition without generating a family tree per tile."""
-    role=('', 'Sibling', 'Partner', 'Cousin')[int(who[-1],16)%4]
+    profile=background(who,getattr(home,'postcode',''))
+    role=profile.companion if profile else ('', 'Sibling', 'Partner', 'Cousin')[int(who[-1],16)%4]
     if role:
         # Change both the 15-bit appearance key and the first-name index.
         other=int(who,16)^(1<<80)

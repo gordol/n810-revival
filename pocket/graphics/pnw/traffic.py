@@ -780,6 +780,33 @@ def clear_of_turn(path,body,other):
     return True
 
 
+def stop_setback(phase,alignment):
+    # The mast spans the widest road. Crossing approaches have to stop
+    # outside that road even when it is wider than a standard intersection.
+    if isinstance(phase,tuple) and len(phase)>2 and abs(alignment)<=.707:
+        return max(5.,phase[2])
+    return 1.8 if phase is None else 5.
+
+
+def junction_storage(signals,x,z,height,angle,length,gap):
+    """Distance to the near edge when a downstream queue leaves no exit.
+
+    Gap is nose to rear bumper along the lane. Leave room for the entire
+    vehicle beyond the far side, plus two metres to the stationary leader.
+    Never strand a vehicle which has already entered the junction.
+    """
+    sn,cs=math.sin(angle),math.cos(angle)
+    for u,v,bearing,phase,y in signals:
+        if not isinstance(phase,tuple) or abs(y-height)>2.5:continue
+        dx,dz=u-x,v-z
+        if abs(dx*cs-dz*sn)>6.5:continue
+        nose=dx*sn+dz*cs-length
+        edge=stop_setback(phase,math.cos(bearing-angle))
+        if edge-.05<=nose<55. and nose-edge<gap<nose+edge+2.*length+2.:
+            gap=nose-edge
+    return gap
+
+
 def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,clearance,*,clear_red=None):
     if not signals:return clearance
     # Reject distant junctions before testing their phase. This box contains
@@ -806,7 +833,7 @@ def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,cl
             if not (aligned if red is None else aligned==red):continue
         # Stop behind the mouth. Traffic already inside clears
         # the junction when the phase changes.
-        bar=length+(1.8 if red is None else 5.)
+        bar=length+stop_setback(red,cosine)
         # Vehicles too close for comfortable braking clear the amber.
         if amber and along-bar<speed*speed/7.+.5*speed:continue
         if bar-.15<along:
@@ -1838,7 +1865,12 @@ class Traffic:
                                 standstill=4.
                                 target=min(target,1.)
                         target=min(target,math.sqrt(max(0.,front_speed**2+12.*(front-standstill-speed*.9))))
-                        clearance=min(clearance,front-1.)
+                        if incident_signals and front_speed<1. and front<75.:
+                            room=junction_storage(incident_signals,px,pz,py,angle,length,front)
+                            if room<front:
+                                clearance=min(clearance,room)
+                                target=min(target,math.sqrt(7.*max(0.,room-.5)))
+                        clearance=min(clearance,front-2.)
                     # Pace moving through traffic to our left. A stopped
                     # vehicle or a separate branch at a fork may be passed.
                     if fast and current_lane+1<lane_count and not (pulling_over or siren_near):
@@ -2514,7 +2546,11 @@ class Traffic:
                         if (enter>min(3.,(start+along+extent)/closing) or
                                 leave<(start+along-extent)/closing):continue
                     buffer=9. if pace<1. and pilot.pass_section else 4.
-                    gap=start+along-length-(aligned*body.length+sideways*body.radius)-buffer
+                    gap=start+along-length-(aligned*body.length+sideways*body.radius)
+                    if self.signals and pace<1. and gap<75.:
+                        room=junction_storage(self.signals,road.x,road.z,height,road.heading,length,gap)
+                        if room<gap:limit=min(limit,math.sqrt(7.*max(0.,room-.5)))
+                    gap-=buffer
                     # Match a moving leader. Open a short following gap gradually
                     # when speeds already match, and brake for actual closure.
                     limit=min(limit,following_speed(road.speed,pace,gap))

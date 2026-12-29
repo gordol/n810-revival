@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import tempfile
 
+from pnw.expeditions import Journal
 from pnw.field_trips import Circle
 from pnw.street_jobs import Callout,accept
 from pnw import block_jobs,domestic,field_missions,yard_state,town,world_edits
@@ -97,6 +98,7 @@ class Career:
         self.edits=[]
         self.household=domestic.Household()
         self.circle=Circle()
+        self.journal=Journal()
         self.edition=0
         self.project=None
         self.built=set()
@@ -126,6 +128,7 @@ class Career:
             edits=world_edits.decode(data.get("edits","W1"))
             frontages=yard_state.decode(data.get("frontages",{}))
             circle=Circle(data.get("circle"))
+            journal=Journal(data.get("expeditions"))
             household=domestic.Household(data.get("household"))
             numbers=[data[k] for k in ('wallet','policy','claims','profit')]
             if any(type(n)!=int or n<0 for n in numbers) or data['policy']>3:raise ValueError
@@ -163,6 +166,8 @@ class Career:
         self.frontages=frontages
         self.edits=edits
         self.circle=circle
+        self.journal=journal
+        journal.resume(view)
         self.household=household
         self.edition+=1
         self.bays=bays
@@ -172,7 +177,7 @@ class Career:
     def save(self,view):
         self.bays.sync(view)
         if not self.path:return
-        data=dict(earnings=self.earnings,wage_region=self.wage_region,repair_certificate=self.repair_certificate,circle=self.circle.record(),household=self.household.record(),edits=world_edits.encode(self.edits),wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
+        data=dict(expeditions=self.journal.record(),earnings=self.earnings,wage_region=self.wage_region,repair_certificate=self.repair_certificate,circle=self.circle.record(),household=self.household.record(),edits=world_edits.encode(self.edits),wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
                   frontages={k:astuple(s) for k,s in self.frontages.items()},
                   profit=self.profit,garage=self.garage,bays=self.bays.records(),homes=self.bays.homes,
                   order=asdict(self.bays.order) if self.bays.order else None,gear=sorted(self.gear),

@@ -285,7 +285,11 @@ class StreetLife:
             home=neighbors.inside(view) if view and getattr(view,'neighborhood',None) else None
             if home:
                 host=neighbors.address(home,neighbors.unit(view,home))
-                kin=neighbors.relative(host)
+                kin=neighbors.relative(host,home)
+                background=neighbors.background(host,home.postcode)
+                if background and self.person==host:
+                    self.setting+=(' Born in this state.' if background.local_birth else ' Born outside this state.')
+                    if not kin:self.setting+=' You live alone.'
                 if kin and self.person in (host,kin[1]):
                     other=kin[1] if self.person==host else host
                     self.setting+=f' You share this home with your {kin[0].lower()} {neighbors.resident(other).name}.'

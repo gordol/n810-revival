@@ -422,7 +422,7 @@ class LifeMenu(HikeMenu):
                 yield 'Kitchen · recipes and pantry','page','Kitchen'
             if h.servings:yield f'Eat {RECIPES[h.meal][0]} · {h.servings} left','eat',None
             if job:yield 'Supper list · '+job.dish,'ingredients',job.index
-            relative=neighbors.relative(self.who)
+            relative=neighbors.relative(self.who,e)
             if relative and self.location in ('Kitchen','Living room'):
                 role,key=relative
                 name=neighbors.resident(key).name

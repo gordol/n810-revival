@@ -38,13 +38,31 @@ def campsite(height,face):
 
     x,z=LEGEND
     y=height(x,z)
-    fur=(79,57,43)
+    # A heavy brow, sloping shoulders and long forearms read in silhouette.
+    def coat(dx,dy,dz,w,h,d,tone,lean=0.):
+        ellipsoid(face,x+dx,y+dy,z+dz,w,h,d,tone,.59,lean)
+    fur=(69,46,35)
+    mantle=(93,65,46)
+    skin=(49,35,31)
+    coat(0,1.08,0,.39,.45,.27,fur)
+    coat(0,1.52,0,.52,.54,.33,mantle)
+    coat(0,1.46,-.14,.40,.43,.22,fur)
+    coat(0,1.95,.04,.31,.39,.29,mantle)
+    coat(0,2.02,-.17,.22,.26,.17,skin)
+    coat(0,1.94,-.31,.14,.11,.075,(91,65,50))
+    coat(0,2.,-.38,.085,.047,.035,skin)
     for side in (-1,1):
-        ellipsoid(face,x+side*.20,y+.51,z,.18,.53,.21,fur,.59)
-        ellipsoid(face,x+side*.48,y+1.15,z,.17,.63,.18,fur,.59,-side*.12)
-    ellipsoid(face,x,y+1.33,z,.49,.66,.28,fur,.59)
-    ellipsoid(face,x,y+2.01,z,.24,.30,.22,(85,64,46),.59)
-    ellipsoid(face,x,y+1.99,z-.17,.17,.14,.09,(112,88,65),.59)
+        stride=.12*side
+        coat(side*.21,.52,stride,.19,.51,.21,fur,-.04*side)
+        coat(side*.22,.09,stride-.09,.16,.095,.27,skin)
+        coat(side*.48,1.48,0,.19,.42,.22,mantle,-side*.105)
+        coat(side*.59,.99,-stride,.14,.34,.16,fur,side*.035)
+        coat(side*.55,.69,-stride,.12,.16,.11,skin)
+        coat(side*.10,2.12,-.31,.13,.055,.065,fur,side*.025)
+        coat(side*.084,2.067,-.332,.031,.018,.013,(161,114,68))
+        for i in range(5):
+            coat(side*(.30+i*.063),1.63-i*.045,-.18,.058,.21,.052,
+                 (106-i*5,75-i*4,52-i*3),-side*.07)
 
 
 def river_stones(channel,face,height):

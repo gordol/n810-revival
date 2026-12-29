@@ -3185,7 +3185,7 @@ class RainierView:
                     if lamp==RED:meters.append((lx,lz,bearing,'meter',level))
                 else:
                     phase=junction_phase(clock)
-                    signals.append((lx,lz,bearing,phase,level))
+                    signals.append((lx,lz,bearing,(*phase,abs(reach)),level))
                     lamp=phase[0]+3*phase[1]
                 poses.append((64 if portal else 63 if meter else 16,px,py,pz,
                               math.degrees(bearing),float(lamp),reach))
@@ -3784,6 +3784,8 @@ class RainierView:
                 self.gait.advance(camera[0]-self.camera[0],camera[1]-self.camera[1],camera[2],elapsed,camera[3])
             if not self.notebook:self.career.tick(elapsed)
             self.camera=camera;self.age=age;self.pixel_dirty=True
+            if self.career.journal.trip and not (self.notebook or self.travel_job or self.party):
+                self.career.journal.tick(self,step,elapsed)
             if self.auto_weather:
                 from pnw.weather import front
                 self.weather=front(self.season,age)
@@ -5013,6 +5015,12 @@ class RainierView:
                                 (candidates[i][1]-focus_x)**2+(candidates[i][3]-focus_z)**2)
                 candidates=[candidates[i] for i in sorted(priority[:slots])]
             poses=poses[:protected]+candidates
+        journal=self.career.journal
+        if journal.sighting and not self.regional and not (paused or book) and self.sound and self.age>=journal.next_knock:
+            from pnw.field_radio import burst
+            from pnw.street_life import submit
+            submit(ctx,burst(3),.48,0.,(0.,0.),(0.,0.))
+            journal.next_knock=self.age+3.2
         radio=self.scanner
         scanning=radio.channel and (local_walk or self.road) and not (paused or book)
         if scanning:
@@ -5020,11 +5028,13 @@ class RainierView:
                 chirp=radio.incidents((x,z),self.traffic,block_power.active(self))
             else:
                 walls=tuple(w for w in self.wall_layers if w)
+                survey=radio.channel==3
                 reward=radio.update((x,z),yaw,self.age,local_walk,pedestrian_ground,walls)
                 if reward:
                     self.wallet+=reward
+                    report='Knocks confirmed' if survey and journal.confirm() else 'Report received'
                     self.career.save(self)
-                    self.photo_hint=f'Report received · +${reward} · Wallet ${self.wallet}'
+                    self.photo_hint=f'{report} · +${reward} · Wallet ${self.wallet}'
                     self.hint_until=self.age+5.
                 chirp=self.age>=radio.next_audio
                 if radio.channel==2 and not radio.captured and len(poses)<actor_limit:
@@ -5565,11 +5575,15 @@ class RainierView:
         if self.lighting_quality=='High' and sound_region and not pixels:render_flags|=32
         if in_tunnel:render_flags|=64
         render_flags|=alerts<<7
+        camp=1+int(self.story) if self.tent else 0
+        if journal.sighting and not self.regional:
+            from pnw.expeditions import LISTEN
+            if math.dist((x,z),LISTEN)<5:camp=2
         start_draw=time.perf_counter()
         result=draw(ctx.handle,*rect,data.buffer_info()[0] if self.upload else None,self.counts[0],terrain_count if high or self.regional else base_count,
                        indices.buffer_info()[0] if self.upload else None,self.counts[1],commands,len(commands),
                        camera_x,eye,camera_z,yaw,pitch,self.age,mask,direction,self.trail.fed,render_flags,
-                       C.addressof(C.c_ubyte.from_buffer(shadows)) if upload_shade and shadows is not None else None,hikers_buffer,len(hikers)//3,marker,ripple,-2 if sound_region else -1 if self.regional else int(self.lens or self.binoculars),pixels,photo_index,focal, ((1+int(self.story) if self.tent else 0)+4*self.supplies+32*int(self.camp_built)) if not self.regional else 0,self.season,self.weather+(8 if inside_shop or shelter else 0),origin.y,daylight,sun_angle,*center,stand_ptr,self.stand_count if self.regional else 0,0 if self.regional else 6*(len(channel().rows)-1),omit_first,omit_end,equipment,market,actor_count,
+                       C.addressof(C.c_ubyte.from_buffer(shadows)) if upload_shade and shadows is not None else None,hikers_buffer,len(hikers)//3,marker,ripple,-2 if sound_region else -1 if self.regional else int(self.lens or self.binoculars),pixels,photo_index,focal, (camp+4*self.supplies+32*int(self.camp_built)) if not self.regional else 0,self.season,self.weather+(8 if inside_shop or shelter else 0),origin.y,daylight,sun_angle,*center,stand_ptr,self.stand_count if self.regional else 0,0 if self.regional else 6*(len(channel().rows)-1),omit_first,omit_end,equipment,market,actor_count,
                        anchors.buffer_info()[0] if anchors else None,len(anchors)//4 if anchors else 0)
         # CPU time inside the GL entry point, including driver waits.
         # Forcing GPU completion here would change the pacing being measured.
@@ -5807,6 +5821,12 @@ class RainierView:
                 bearing=('ahead','right','behind','left')[round(angle/(math.pi/2))%4]
                 tip=f'{name.capitalize()}  {dist:.0f} m {bearing}'
                 ink.fill((1,7,len(tip)+1,1.3),0x254137EE)
+                ink.label(1.5,7,tip,0xFFF6DA)
+            elif (journal.trip and not (self.career.target or self.work_order or self.food_order or self.sale
+                    or self.career.waypoint or self.radio_ride or scanning or self.debug_overlay or self.notebook
+                    or self.lens or self.binoculars or self.glider or self.climb or self.career.household.order>=0)):
+                tip=journal.hint(self)[:w-6]
+                ink.fill((1,7,len(tip)+1,1.3),0x173B32EE)
                 ink.label(1.5,7,tip,0xFFF6DA)
             if self.debug_overlay:
                 place='Terrain pack' if self.outing=='terrain-pack' else 'Summit' if self.regional else 'Ohanapecosh'

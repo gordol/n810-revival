@@ -316,7 +316,8 @@ def facade(tags,x,z,height,kind):
 
 
 def cottage(kind,tags,points,height):
-    if kind=='house' or tags.get('home'):return True
+    from pnw.building_profile import MANUFACTURED
+    if kind=='house' or tags.get('home') or tags.get('use') in MANUFACTURED or tags.get('use')=='farm':return True
     if height<=16 and tags.get('use') in ('residential','apartments','townhouse','terrace','semidetached_house','duplex'):
         return True
     if kind!='building' or tags.get('use') or not 3.6<=height<=9:return False

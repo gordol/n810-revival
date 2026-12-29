@@ -11,7 +11,8 @@ STOREYS={
     'retail':4.35,'supermarket':5.,'commercial':3.8,'office':3.65,
     'school':3.6,'hospital':3.8,'college':3.6,'university':3.6,'library':4.,'hotel':3.5,'garage':2.8,'shed':2.5,'barn':4.,
 }
-LOW_RISE={'detached','house','semidetached_house','cabin','bungalow','terrace','barn'}
+MANUFACTURED={'static_caravan','mobile_home','manufactured_home'}
+LOW_RISE={'farm','detached','house','semidetached_house','cabin','bungalow','terrace','barn'}
 MATERIALS={'cement_block':'concrete','concrete_block':'concrete','sandstone':'stone',
            'limestone':'stone','brick_facade':'brick','steel':'metal','aluminium':'metal',
            'timber_framing':'timber','roof_tiles':'tiles','clay_tiles':'tiles',
@@ -42,6 +43,11 @@ def dimensions(props,ring,tags,use):
         if k in tags:
             value=str(tags[k]).strip().lower().replace(' ','_')
             tags[k]=MATERIALS.get(value,value)
+    if use in MANUFACTURED:
+        tags.setdefault('basement','no')
+        tags.setdefault('wall_material','metal')
+        if not (props.get('roof:height') or props.get('roof:angle') or tags.get('roof_levels')):
+            tags.setdefault('roof','flat')
     levels=number(props.get('building:levels') or props.get('num_floors'),150)
     height=metres(props.get('height')) or metres(props.get('building:height'))
     if height and height<=1:height=None
@@ -74,6 +80,7 @@ def dimensions(props,ring,tags,use):
     if not height:
         if walls:height=walls+(rise or 0.)
         elif rise:height=min(499.,(pitch if use in LOW_RISE else 5.)+rise)
+        elif use in MANUFACTURED:height=3.35
         else:height={'roof':4.8,'shed':2.5,'garage':3.,'garages':3.}.get(use,7.5)
     return round(max(1.,height),2),surveyed
 

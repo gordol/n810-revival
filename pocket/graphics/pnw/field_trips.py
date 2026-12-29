@@ -248,6 +248,7 @@ def guide_step(v,x,z):
                 return
             v.path_steps.pop(0)
         if not v.path_steps:
+            if v.career.journal.trip and v.hint_until>v.age:return
             v.photo_hint='Reached '+v.path_name+' · Explore for field radio'
             v.hint_until=v.age+4
             return
@@ -255,10 +256,15 @@ def guide_step(v,x,z):
 
 
 class FieldRadio(HikeMenu):
+    journal_open=False
+
     def rows(self):
         v=self.view
         here=v.camera[:2]
         circle=v.career.circle
+        if self.journal_open:
+            yield from v.career.journal.rows(v)
+            return
         if circle.offer:
             i,plan=circle.offer
             yield f'Join {NEIGHBORS[i]} · {plan}','join',None
@@ -315,12 +321,18 @@ class FieldRadio(HikeMenu):
         for i,name in enumerate(NEIGHBORS):
             if circle.guest is None and circle.memories[i]:
                 yield 'Invite '+name+' along','invite',i
+        if not v.party:yield 'Expeditions','trips',None
         if not v.regional:yield 'Change walker · '+LOOKS[circle.look],'look',None
         yield 'Back','back',None
 
     def lines(self,width):
         v=self.view
         if v.travel_job:return ('Ride requested','Preparing your destination…')
+        if self.journal_open:
+            from pnw.expeditions import TITLES
+            journal=v.career.journal
+            title=(TITLES[journal.trip]+' · '+journal.hint(v))[:width-2] if journal.trip else 'Expeditions'
+            return (title,*(r[0][:width-2] for r in self.rows()))
         title='Pocket · Field radio'
         if v.career.circle.guest is not None:title+=' · with '+NEIGHBORS[v.career.circle.guest]
         return (title,*(r[0] for r in self.rows()),v.travel_error[:width])
@@ -334,6 +346,14 @@ class FieldRadio(HikeMenu):
         name,action,value=rows[int(y)-1]
         club=v.career.circle
         v.travel_error=''
+        if action in ('trips','return'):
+            self.journal_open=action=='trips'
+            self.selected_row=None
+            return True
+        if self.journal_open:
+            if action=='log':return True
+            v.career.journal.select(v,action,value)
+            return False
         if action=='join':return club.join(v)
         if action=='defer':
             club.defer()

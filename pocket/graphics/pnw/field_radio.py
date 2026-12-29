@@ -12,9 +12,9 @@ ASSIGNMENTS={2:('Lost hiker',Labor('33-2011.00',60)),
 
 @lru_cache(maxsize=3)
 def burst(channel):
-    """Short, windowed receiver chirps or a pair of hollow wood knocks."""
+    """Short, windowed receiver chirps or three hollow wood knocks."""
     samples=array('h')
-    for i in range(3308):
+    for i in range(4961 if channel==3 else 3308):
         t=i/11025
         if channel==3:
             u=t%0.15
@@ -58,7 +58,10 @@ class Scanner:
         if self.link:
             job='Hiker rescue' if self.channel==2 else 'Bigfoot recording'
             return ('Track '+job,'Abandon assignment','Back')
-        jobs=tuple(f'{channel:02}  {name:23}+${labor.quote(view).pay}' for channel,(name,labor) in ASSIGNMENTS.items()) if site else ('Move closer to a walking path',)
+        journal=getattr(getattr(view,'career',None),'journal',None)
+        def label(channel,name):
+            return 'Verify valley knocks' if channel==3 and journal and journal.follow_up else name
+        jobs=tuple(f'{channel:02}  {label(channel,name):23}+${labor.quote(view).pay}' for channel,(name,labor) in ASSIGNMENTS.items()) if site else ('Move closer to a walking path',)
         return ('01  Road and power calls',*jobs,'Switch off','Back')
 
     def tune(self,channel,position,site=None,view=None):

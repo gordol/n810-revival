@@ -69,6 +69,8 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
     from pnw import town
     area,era,typical,garden,detached,low=town.local(*a)
     accent=town.accent(*a,tags.get('osm'))
+    manufactured=tags.get('use') in building_profile.MANUFACTURED
+    if manufactured and not shape:shape='flat'
     if not shape and typical and seed%3:shape=typical
     if not year and tags.get('home')!='bungalow' and area:
         if seed%100<low*70:style=1
@@ -77,6 +79,7 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
         style={'historic':0,'mid':1,'new':2}[era]
     if not year and tags.get('home')!='bungalow' and length/(2*half)>2.1 and height<=8:
         style=1
+    if manufactured:style=1
     multi=tags.get('use') in ('apartments','residential','terrace','townhouse')
     if not shape and multi:shape='hipped' if height<10 else 'flat'
     if not shape and style==2 and seed%5==0:shape='skillion'
@@ -87,7 +90,7 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
     bays=max(1,min(8,int(length/3)))
     entry=length*(bays//2+.5)/bays
     entry_ground=ground(a[0]+dx*entry,a[1]+dz*entry)
-    basement=tags.get('basement')
+    basement=tags.get('basement','no' if manufactured else None)
     below=basement not in ('no','0','none','crawl_space')
     # A raised ranch has its door on the landing between two half flights.
     # Reserve headroom before inferring this layout on wide postwar houses.
@@ -107,7 +110,7 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
     opened=plan=None
     apartments=tags.get('use')=='apartments'
     from pnw.home_interior import STOREY
-    stories=min(5,levels or 5) if multi else 1 if split else min(3,levels or 2)
+    stories=min(5,levels or 5) if multi else 1 if split or manufactured else min(3,levels or 2)
     if apartments:stories=min(stories,max(1,1+int((eave-floor-2.42)/STOREY)))
     if entries is not None and eave-floor>=2.42:
         from pnw.home_interior import fit
@@ -322,6 +325,14 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
                                    ((-outer,far,y),(outer,far,y),(outer,far,y-drop/steps),(-outer,far,y-drop/steps))):
                         l,r,s,t=[canopy(u+center,d,h) for u,d,h in coords]
                         face((l,r,s,l,s,t),(.53,.51,.46),0.)
+                if manufactured:
+                    # A shallow metal porch awning below the low eave.
+                    l,r,s,t=(canopy(center+u,d,h) for u,d,h in
+                             ((-outer-.14,.02,2.43),(outer+.14,.02,2.43),
+                              (outer+.14,1.1,2.32),(-outer-.14,1.1,2.32)))
+                    face((l,r,s,l,s,t),roof,ROOF_MATERIAL)
+                    entry_panel(center-outer-.14,center+outer+.14,2.23,2.32,1.10,trim)
+                    continue
                 for side in (-outer-.14,outer+.14):
                     l=canopy(center+side,.02,2.32);r=canopy(center+side,1.08,2.32)
                     m=canopy(center,.02,2.90);n=canopy(center,1.08,2.90)
