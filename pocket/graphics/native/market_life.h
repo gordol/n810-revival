@@ -211,8 +211,9 @@ static void rolling_wheel(float x,float radius,float z,float half_width,float tr
 /* Compact municipal cab-over on the van collision envelope. The side brooms
    deploy only in working gear. The side loader follows the pickup timer in curb_cart. */
 static void city_truck(struct gpu_scene *s,float day,int lamps,float travel,float age){
- int sweep=(lamps>>14)==5,live=lamps&8192;
+ int sweep=(lamps>>14)==5,mail=(lamps>>14)==6,live=lamps&8192;
  float r=sweep?.92f:.08f,g=sweep?.42f:.39f,b=sweep?.055f:.29f;
+ if(mail){r=.86f;g=.89f;b=.91f;}
  body_finish(s,day,0);
  market_panel(0,.36f,0,.78f,.42f,2.62f,.14f,.17f,.18f);
  market_panel(0,.84f,1.72f,.98f,1.61f,.86f,.87f,.88f,.81f);
@@ -223,7 +224,16 @@ static void city_truck(struct gpu_scene *s,float day,int lamps,float travel,floa
  for(int i=0;i<4;i++)market_panel(0,.96f+i*.088f,2.63f,.49f,.023f,.01f,.57f,.58f,.55f);
  market_panel(0,.85f,-.75f,.98f,sweep?1.28f:1.81f,1.53f,r,g,b);
  market_panel(0,sweep?2.13f:2.66f,-.75f,.91f,.085f,1.53f,.68f,.73f,.67f);
- if(sweep){
+ if(mail){
+  /* Roll-up door with centre latch, step and postal bands. */
+  market_panel(0,.78f,-2.32f,.87f,1.83f,.04f,.18f,.23f,.29f);
+  for(int j=0;j<11;j++)
+   market_panel(0,.82f+j*.156f,-2.37f,.81f,.146f,.022f,.77f,.80f,.82f);
+  market_panel(0,1.58f,-2.40f,.83f,.14f,.02f,.03f,.16f,.41f);
+  market_panel(0,1.76f,-2.40f,.83f,.054f,.02f,.83f,.11f,.08f);
+  market_panel(0,.95f,-2.43f,.17f,.065f,.05f,.12f,.14f,.17f);
+  market_panel(0,.48f,-2.44f,.98f,.17f,.24f,.22f,.24f,.26f);
+ }else if(sweep){
   market_panel(0,1.01f,-2.34f,.86f,.99f,.09f,.22f,.25f,.26f);
   for(int i=0;i<8;i++)market_panel(0,1.11f+i*.102f,-2.45f,.65f,.044f,.028f,.09f,.12f,.13f);
   market_panel(0,.24f,-.23f,.85f,.22f,.33f,.21f,.23f,.25f);
@@ -244,7 +254,23 @@ static void city_truck(struct gpu_scene *s,float day,int lamps,float travel,floa
   market_panel(i*1.18f,1.66f,2.27f,.055f,.32f,.095f,.13f,.15f,.16f);
   rolling_wheel(i*.88f,.44f,1.76f,.17f,travel);
   rolling_wheel(i*.88f,.44f,-1.67f,.17f,travel);
-  if(!sweep)rolling_wheel(i*.88f,.44f,-.73f,.17f,travel);
+  if(!sweep && !mail)rolling_wheel(i*.88f,.44f,-.73f,.17f,travel);
+  if(mail){
+   market_panel(i*.99f,1.58f,-.74f,.018f,.14f,1.52f,.03f,.16f,.41f);
+   market_panel(i*.99f,1.76f,-.74f,.018f,.054f,1.52f,.83f,.11f,.08f);
+   market_panel(i*1.01f,1.31f,-.65f,.022f,.79f,.63f,.025f,.13f,.32f);
+   market_panel(i*1.04f,1.47f,-.65f,.018f,.48f,.43f,.99f,.98f,.92f);
+   for(int j=-1;j<=1;j+=2){
+    glPushMatrix();glTranslatef(i*1.063f,1.80f,-.65f+j*.20f);
+    glRotatef(-j*30.f,1,0,0);
+    market_panel(0,-.023f,0,.009f,.046f,.247f,.05f,.19f,.42f);
+    glPopMatrix();
+   }
+   market_panel(i*.998f,1.30f,1.69f,.018f,.08f,.62f,.033f,.13f,.35f);
+   market_panel(i*1.01f,1.04f,2.20f,.02f,.06f,.12f,.13f,.15f,.17f);
+   market_panel(i*.91f,.76f,-2.42f,.11f,1.48f,.16f,.22f,.24f,.26f);
+   continue;
+  }
   market_panel(i*.99f,1.16f,-.74f,.02f,.11f,1.52f,.91f,.92f,.82f);
   for(int j=0;j<5;j++)market_panel(i*.99f,1.27f,.62f-j*.68f,.025f,sweep?.8f:1.34f,.035f,r*.75f,g*.75f,b*.75f);
   market_panel(i*.92f,.65f,-2.46f,.095f,sweep?1.4f:1.91f,.14f,r,g,b);
@@ -265,7 +291,7 @@ static void city_truck(struct gpu_scene *s,float day,int lamps,float travel,floa
   float blink=fmodf(age,.82f)<.37f?1.f:.31f;
   float flash=lamps&(i<0?4:8)?1.f:.14f;
   market_panel(i*.943f,.94f,2.622f,.036f,.15f,.023f,flash,.52f*flash,.015f);
-  market_panel(i*.71f,2.51f,1.71f,.17f,.12f,.11f,blink,.58f*blink,.025f);
+  if(!mail)market_panel(i*.71f,2.51f,1.71f,.17f,.12f,.11f,blink,.58f*blink,.025f);
   market_panel(i*.79f,.88f,2.61f,.14f,.18f,.02f,lamps&2?1.f:.72f,lamps&2?.97f:.74f,lamps&2?.8f:.69f);
   market_panel(i*.92f,.86f,-2.61f,.074f,.14f,.02f,lamps&1?1.f:.6f,.04f,.03f);
   market_panel(i*.92f,1.78f,-2.61f,.074f,.14f,.02f,flash,.55f*flash,.02f);
@@ -1736,11 +1762,11 @@ static void counter_ticket(int model,int step){
   }
   market_panel(.15f,.008f,.122f,.014f,.03f,.005f,.16f,.88f,.47f);
  }else if(model==37){
-  for(int i=0;i<3;i++){
+  for(int i=0;i<(step==1?1:3);i++){
    float h=.014f*i;
    market_panel(.015f*i,h,0,.153f,.013f,.084f,.96f,.89f,.72f);
    market_panel(.015f*i,h+.013f,.01f,.055f,.001f,.022f,.99f,.98f,.94f);
-   if(step>1)market_panel(.12f+.015f*i,h+.013f,-.05f,.018f,.001f,.02f,.19f,.36f,.62f);
+   if(step)market_panel(.12f+.015f*i,h+.013f,-.05f,.018f,.001f,.02f,.19f,.36f,.62f);
   }
  }else{
   market_panel(0,0,0,.15f,.024f,.195f,.27f,.19f,.12f);

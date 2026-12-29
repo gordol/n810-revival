@@ -122,6 +122,7 @@ def actor(v,ground,room=None):
         e=inside(v)
         if not e or not e.wings or v.neighborhood.downstairs:return
         who=settle(v,e)
+        if who in getattr(getattr(v,"post",None),"walks",()):return
         if not home_now(v,who):return
         x,z=e.point(-1.58,e.depth-.72)
         pose=0,x,e.main+unit(v,e)*STOREY,z,math.degrees(math.atan2(e.nx,e.nz)),12.5,0

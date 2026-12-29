@@ -577,6 +577,161 @@ class NeighborTests(unittest.TestCase):
             self.assertEqual(neighbors.home_now(v,who),not inbound)
             self.assertEqual(neighbors.staff(v,room),who if inbound else None)
 
+    def test_letter_from_household_to_truck_and_recipient(self):
+        from pnw import mail_service as mail,municipal,traffic
+        v=self.v
+        v.time_mode=0
+        v.terrain_height=v.walk_height=flat
+        v.camera=90.,100.,0.,0.
+        road=traffic.make_route([(80.,111.8),(170.,111.8)],local=True)
+        v.traffic.network={1:road}
+        v.traffic.by_cell={(0,0):[1]}
+        self.hood.room=self.hood.home=None
+        self.hood.entries[:]=[replace(self.e,x=x,z=95.,nx=0.,nz=1.,floors=1,post=(x,106.))
+                              for x in (100.,130.)]
+        letters=v.street.memory.letters
+        states=set()
+        for tick in range(250):
+            v.age=tick*.5
+            v.post.update(v,*v.camera[:2],v.age)
+            states.update(row[1] for row in letters.values())
+            if municipal.MAIL in v.municipal:break
+        self.assertEqual(states,{mail.POSTED,mail.BRANCH,mail.SORTED})
+        job=v.municipal[municipal.MAIL]
+        self.assertEqual(len(job.rows),2)
+        first,second=job.letters
+        self.assertEqual(letters[first],[second,mail.SORTED])
+        for _ in range(300):
+            job.move(.1,flat,[],[],[])
+            if job.truck.working:break
+        person,envelope=job.props(0,100.,100.,flat,None)
+        self.assertEqual((person[0],envelope[5]),(0,37))
+        self.assertEqual(letters[first][1],mail.SORTED)
+        job.move(job.dwell(),flat,[],[],[])
+        self.assertEqual(letters[first][1],mail.DELIVERED)
+        v.commuters[first]=object()
+        for _ in range(15):
+            v.age+=1
+            v.post.update(v,*v.camera[:2],v.age)
+        self.assertNotIn(first,v.post.walks)
+        del v.commuters[first]
+        v.age+=1
+        v.post.update(v,*v.camera[:2],v.age)
+        self.assertIn(first,v.post.walks)
+        v.age+=10
+        v.post.update(v,*v.camera[:2],v.age)
+        self.assertEqual(letters[first][1],mail.READ)
+        self.assertEqual(letters[second][1],mail.SORTED)
+        job.infer(80.)
+        self.assertTrue(job.finished)
+        self.assertEqual(letters[second][1],mail.DELIVERED)
+        v.street.memory.save()
+        self.assertEqual(StreetMemory(v.street.memory.path).letters,letters)
+        self.assertFalse(mail.advance(v.street.memory,first,mail.SORTED))
+        self.assertEqual(v.wallet,80)
+
+    def test_mailroom_pickup_and_player_sort_share_the_same_letter(self):
+        from pnw import mail_service as mail,work_shifts,workrooms
+        v=self.v
+        v.time_mode=0
+        r=Room('Test branch','post_office',160,80,.6,-.8,4.8,(),0,depth=11.)
+        self.hood.room=self.hood.home=None
+        self.hood.doors=[r]
+        a=replace(self.e,post=self.e.point(0,-3.),floors=1)
+        b=replace(a,x=120.,post=(120.,90.))
+        self.hood.entries[:]=[a,b]
+        sender,to=neighbors.address(a,0),neighbors.address(b,0)
+        self.assertTrue(mail.send(v.street.memory,sender,to))
+        self.assertFalse(mail.send(v.street.memory,sender,to))
+        row=v.street.memory.letters[to]
+        def start(name):
+            job=next(j for j in work_shifts.offers(v,[r],[a,b]) if j.name==name)
+            self.assertEqual(field_missions.start(v,job),'')
+            return job,v.career.mission
+        v.camera=(*a.post,0.,0.)
+        job,m=start('Collect outgoing mail')
+        self.assertTrue(job.work(m,v))
+        self.assertEqual(row[1],mail.POSTED)
+        self.hood.room=r
+        v.camera=(*workrooms.stand(r,'Scale'),0.,0.)
+        self.assertTrue(job.work(m,v))
+        self.assertEqual(row[1],mail.BRANCH)
+        job,m=start('Letter sorter')
+        for key in ('Scale','Heavy','Local'):
+            x,z=workrooms.stand(r,key)
+            u,w=r.point(*workrooms.fixtures(r)[key])
+            v.camera=x,z,math.atan2(u-x,w-z),0.
+            v.age+=20.
+            v.post.update(v,x,z,v.age)
+            self.assertEqual(row[1],mail.BRANCH)
+            self.assertTrue(job.work(m,v))
+        self.assertEqual(row,[sender,mail.SORTED])
+        self.assertIsNone(v.career.mission)
+
+    def test_visible_branch_clerk_files_a_letter_only_after_the_walk(self):
+        from pnw import mail_service as mail,workrooms
+        v=self.v
+        v.time_mode=0
+        room=self.hood.room=Room('Branch','post_office',110,80,.6,-.8,4.8,(),0,depth=11.)
+        v.camera=(*room.point(0,1.),0.,0.)
+        self.hood.doors=[room]
+        key=neighbors.address(self.e,0)
+        self.assertTrue(mail.send(v.street.memory,'a'*24,key))
+        for age in (0.,9.,10.,13.):
+            v.post.update(v,*v.camera[:2],age)
+        self.assertEqual(v.street.memory.letters[key][1],mail.BRANCH)
+        self.assertEqual(v.post.sorting[:2],(room,key))
+        clerk,item=workrooms.sort_letter(room,3.,flat,101)
+        self.assertEqual(item[5],37)
+        self.assertLess(math.dist((item[1],item[3]),(clerk[1],clerk[3])),.5)
+        v.post.update(v,*v.camera[:2],16.)
+        self.assertEqual(v.street.memory.letters[key][1],mail.SORTED)
+
+    def test_counter_customer_posts_once_and_carrier_keeps_a_clear_stop(self):
+        from pnw import mail_service as mail,municipal
+        from pnw.market_life import shopper
+        v=self.v
+        v.time_mode=0
+        room=Room('Branch','post_office',110,80,.6,-.8,4.8,(),0,depth=11.)
+        v.post.homes={neighbors.address(self.e,n):self.e for n in (0,1)}
+        age=19-shopper(room.name,3)%13
+        for t in (age,age+.3):v.post.branch(v,room,t,None,set())
+        self.assertEqual(len(v.street.memory.letters),1)
+        row,=v.street.memory.letters.values()
+        self.assertEqual(row[1],mail.BRANCH)
+        job=self.municipal_route(municipal.REFUSE)
+        end=job.rows[-1][0]
+        for _ in range(500):
+            job.move(.1,flat,[],[],[])
+            if job.finished and job.departure is None:break
+        self.assertGreater(job.at,end+6)
+        self.assertEqual(job.index,2)
+        self.assertEqual(job.truck.speed,0)
+
+    def test_library_hold_requires_pickup_and_apartment_delivery(self):
+        from pnw import workrooms,work_shifts
+        v=self.v
+        v.time_mode=0
+        self.hood.home=None
+        r=self.hood.room=Room('Library','library',160,80,.6,-.8,4.8,(),0,depth=11.)
+        self.hood.doors=[r]
+        v.camera=(*workrooms.stand(r,'Returns'),0.,0.)
+        job=next(j for j in work_shifts.offers(v,[r],[self.e]) if j.name.startswith('Book delivery'))
+        self.assertEqual(field_missions.start(v,job),'')
+        m=v.career.mission
+        book,=job.props(0,*v.camera[:2],flat,r)
+        self.assertEqual(book[5],33)
+        self.assertTrue(job.work(m,v))
+        self.assertFalse(job.work(m,v))
+        self.hood.home,self.hood.room=self.e,None
+        self.place(0,.82)
+        v.apartment=(self.e.x,self.e.z),1
+        self.assertFalse(job.work(m,v))
+        v.apartment=(self.e.x,self.e.z),0
+        self.assertTrue(job.work(m,v))
+        self.assertEqual(v.wallet,80+job.pay)
+        self.assertFalse(job.work(m,v))
+
     def municipal_route(self,kind):
         from pnw import municipal,traffic
         road=traffic.make_route([(80.,111.8),(170.,111.8)],local=True)

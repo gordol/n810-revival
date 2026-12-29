@@ -39,7 +39,7 @@ class Stop:
         if not isinstance(e,Entry):
             return v.neighborhood.room==e and e.contains(x,z)
         home=neighbors.inside(v)
-        if self.action in ('Deliver parcel','Deliver clothes'):
+        if self.action in ('Deliver parcel','Deliver clothes','Deliver book'):
             return home and (home.x,home.z)==(e.x,e.z) and not v.neighborhood.downstairs and neighbors.unit(v,e)==self.level
         if self.point==e.post and e.contains(*e.post):
             return home and (home.x,home.z)==(e.x,e.z) and not v.neighborhood.downstairs and neighbors.unit(v,e)==0 and e.local(x,z)[0]>.45
@@ -117,7 +117,7 @@ class Round:
     def update(self,m,v):
         self.guide_return(m,v)
         stop=self.stops[m.stage]
-        letters=stop.action=='Deliver letters' and not stop.site.contains(*stop.point)
+        letters=stop.action in ('Deliver letters','Pick up letter') and not stop.site.contains(*stop.point)
         goal=stop.point
         if letters:
             # Plan to open pavement in front of a wall-mounted box. A route
@@ -146,7 +146,7 @@ class Round:
         action=stop.action
         if stop.station is not None:
             action+=(' · left' if stop.station<0 else ' · right' if stop.station else ' · center')
-        if action in ('Deliver parcel','Deliver clothes'):
+        if action in ('Deliver parcel','Deliver clothes','Deliver book'):
             action+=f' F{stop.level+1}'
             home=neighbors.inside(v)
             if home and (home.x,home.z)==(stop.site.x,stop.site.z) and neighbors.unit(v,home)!=stop.level:
@@ -169,10 +169,14 @@ class Round:
             a,b=stop.point
             if e is None or math.hypot(a-x,b-z)>55:continue
             angle=math.degrees(math.atan2(e.nx,e.nz))
+            if i==stage and stop.action=='Pick up library hold' and room==e:
+                from pnw import workrooms
+                yield workrooms.prop(e,ground,workrooms.fixtures(e)['Returns'],.99,33,1)
+                continue
             if i==stage and mailroom(e) and room==e and (stop.station is not None or stop.action in ('Collect parcel','Collect letter bag')):
                 from pnw import workrooms
                 key='Local' if stop.station==-1 else 'Scale'
-                model=37 if stop.action=='Collect letter bag' else 0
+                model=37 if stop.action in ('Collect letter bag','Drop at scale') else 0
                 yield workrooms.prop(e,ground,workrooms.fixtures(e)[key],.98 if key=='Local' else 1.15,model,2)
                 continue
             if i==stage and stop.station is not None and room==e and e.kind in ('warehouse','post_office') and self.name!='Robot technician':
@@ -201,6 +205,9 @@ class Round:
     def work(self,m,v):
         if v.career.mission is not m or not self.ready(m,v):return False
         stop=self.stops[m.stage]
+        if stop.action=='Deliver letters':
+            from pnw.mail_service import walking_delivery
+            walking_delivery(v,stop.site,self.employer)
         if stop.outside:
             m.cargo_car=self.vehicle(v)
             m.loaded_at=m.cargo_car.parked_at
@@ -333,3 +340,29 @@ class Carrier(Round):
             if not self.available(v):m.title='Mailroom closed'
             elif not self.ready(m,v):m.title='Use staff aisle on right · Collect letters by scale'
             else:m.title='E · Collect letters at scale'
+
+
+class Collection(Carrier):
+    """A cancelled pickup leaves the letter available for the next round."""
+    def __init__(self,room,to,home):
+        from pnw.workrooms import stand
+        self.letters=(to,)
+        super().__init__('Collect outgoing mail',[Stop(home,'Pick up letter',home.post),
+                         Stop(room,'Drop at scale',stand(room,'Scale'),station=0)],Labor('43-5052.00',10),room)
+
+    def available(self,v):
+        from pnw.mail_service import POSTED
+        row=v.street.memory.letters.get(self.letters[0])
+        return bool(row and row[1]==POSTED and super().available(v))
+
+    def update(self,m,v):
+        Round.update(self,m,v)
+
+    def ready(self,m,v):
+        return self.available(v) and Round.ready(self,m,v)
+
+    def completed(self,v):
+        from pnw.mail_service import advance,POSTED
+        advance(v.street.memory,self.letters[0],POSTED)
+        neighbors.log_shift(v,self.employer)
+        return 'Letter ready for sorting'

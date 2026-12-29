@@ -359,3 +359,64 @@ def catalog_lookup(view,room,book=None):
     title,number=book
     section=next(s for s in SECTIONS if int(s[:3])<=number<=int(s[-3:]))
     return f'{title} · {number} · Range {section}'
+
+
+class LetterSort(Shift):
+    """Reserve a real piece of inbound mail until the player files or cancels."""
+    role='Letter sorter'
+    start='Scale'
+    first='Check the address on the envelope'
+    wage=Labor('43-5053.00',6)
+
+    def __init__(self,v,room,to,home):
+        super().__init__(v,room)
+        self.memory=v.street.memory
+        self.letters=(to,)
+        self.address=home.label
+        self.collected=self.filed=False
+
+    def available(self,v):
+        from pnw.mail_service import BRANCH
+        row=self.memory.letters.get(self.letters[0])
+        return bool(row and row[1]==BRANCH and super().available(v))
+
+    def request(self):
+        return 'Local · '+self.address if self.collected else self.first
+
+    def prompt(self,key):
+        return 'Sort into '+key if key in BINS else self.first
+
+    def act(self,key):
+        from pnw.mail_service import advance,BRANCH
+        if not self.collected:
+            if key!=self.start:return self.first
+            self.collected=True
+            return 'For '+neighbors.resident(self.letters[0]).name
+        if key!='Local':return 'Check the delivery district'
+        self.filed=advance(self.memory,self.letters[0],BRANCH)
+        return 'Ready for dispatch'
+
+    def done(self):return self.filed
+
+    def props(self,stage,x,z,ground,room):
+        if room!=self.employer:return
+        if self.collected:yield self.in_hand(room,x,z,ground,37)
+        else:yield prop(room,ground,fixtures(room)[self.start],1.15,37,1)
+
+
+def sort_letter(room,elapsed,ground,identity):
+    """Pick up the tracked envelope at the scale, then carry it to Local."""
+    a,b=stand(room,'Scale'),stand(room,'Local')
+    returning=elapsed>=6
+    if returning:a,b=b,a
+    t=max(0.,min(1.,(elapsed-6.)/3 if returning else (elapsed-1.)/4.5))
+    x,z=(u+(v-u)*t for u,v in zip(a,b))
+    y=room.floor(ground,x,z)
+    yaw=math.atan2(b[0]-a[0],b[1]-a[1])
+    yield 0,x,y,z,math.degrees(yaw),elapsed*10%12 if 0<t<1 else 12.5,identity
+    if returning:return
+    if t==0:yield prop(room,ground,fixtures(room)['Scale'],1.15,37,1)
+    elif t==1:yield prop(room,ground,fixtures(room)['Local'],.98,37,1)
+    else:
+        dx,dz=math.sin(yaw),math.cos(yaw)
+        yield 73,x+.19*dx+.26*dz,y+.91,z+.19*dz-.26*dx,math.degrees(yaw),37,1

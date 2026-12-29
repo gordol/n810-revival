@@ -92,6 +92,7 @@ def outdoors(v,x,z,ground):
     work=v.dispatch.poll(v,x,z)
     for job,points in work.items():
         if job in ('plow','bins','parcels'):continue
+        if job=='mail' and getattr(v,'post',None):continue
         if job=='drone':
             from pnw.parcel_flight import flight
             yield from flight(v,points,x,z,ground)

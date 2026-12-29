@@ -6,7 +6,7 @@ from pnw.block_jobs import Round, Stop
 from pnw.traffic import point
 from pnw.local_drives import inferred_seconds, turn_signal, drive, frontages, pose, obstructed
 
-REFUSE,SWEEPER=4,5
+REFUSE,SWEEPER,MAIL=4,5,6
 
 
 class Chassis:
@@ -16,7 +16,9 @@ class Chassis:
         self.empty=5800. if self.sweep else 9100.
         self.payload=0.
         self.wheelbase=3.43 if self.sweep else 2.96  # tandem centre
+        self.mail=kind==MAIL
         self.limit=14. if self.sweep else 21.
+        if self.mail:self.empty,self.wheelbase,self.limit=3300.,3.43,24.
 
     @property
     def mass(self):return self.empty+self.payload
@@ -35,10 +37,13 @@ class Chassis:
     def brakes(self):return (5.9 if self.sweep else 5.2)*self.empty/self.mass
 
     def load(self):
+        if self.mail:
+            self.payload=max(0.,self.payload-1.)
+            return
         self.payload=min(self.payload+(16. if self.sweep else 58.),1200. if self.sweep else 3600.)
 
 
-def beats(traffic,entries,here,*,reach=150):
+def beats(traffic,entries,here,*,reach=150,single=False):
     """Project frontages onto the right side of a continuous surface street."""
     groups={}
     for e in entries:
@@ -51,12 +56,12 @@ def beats(traffic,entries,here,*,reach=150):
     for key,rows in groups.items():
         road=traffic.network[key]
         rows.sort(key=lambda row:row[0])
-        for i,(at,_) in enumerate(rows[:-1]):
+        for i,(at,_) in enumerate(rows if single else rows[:-1]):
             stops=[rows[i]]
             for pos,e in rows[i+1:]:
                 if pos-stops[-1][0]>52 or len(stops)==4:break
                 if pos-stops[-1][0]>=10:stops.append((pos,e))
-            if len(stops)<2:continue
+            if len(stops)<2 and not single:continue
             end=stops[-1][0]
             if any(s[6] not in (None,-1) or s[5] for s,b in zip(*road[:2]) if b>=at-12 and s[4]<=end+5):continue
             start=point(road,at-10,1.8)[:2]
@@ -96,9 +101,17 @@ class Beat(Round):
         self.hold=0.
         self.last=None
         self.finished=False
+        self.departure=None
         self.blocked=0.
         self.idle=0.
         self.remote_since=None
+        if kind==MAIL:
+            from pnw.neighbors import address
+            self.planned=True
+            self.letters=[address(e,0) for _,e in rows]
+            super().__init__('Mail truck',[Stop(e,'Deliver letters',point(road,d,1.8)[:2]) for d,e in rows],
+                             self.estimate())
+            return
         refuse=kind==REFUSE
         super().__init__('Garbage truck' if refuse else 'Street sweeping',
                          [Stop(e,'Collect' if refuse else 'Sweep',point(road,d,1.8)[:2]) for d,e in rows],
@@ -109,6 +122,7 @@ class Beat(Round):
         rows=self.rows[self.index:]
         if not rows:return None
         minutes=round((rows[-1][0]-rows[0][0])/250)
+        if self.kind==MAIL:return Labor('43-5052.00',minutes+4*len(rows))
         if self.kind==REFUSE:return Labor('53-7081.00',minutes+4*len(rows))
         return Labor('47-4051.00',minutes+3*len(rows))
 
@@ -133,6 +147,9 @@ class Beat(Round):
         car.service=self.kind
         car.service_name=self.name
         car.chassis=Chassis(self.kind)
+        if self.kind==MAIL:
+            self.memory=v.street.memory
+            car.chassis.payload=float(len(self.rows))
         car.service_target=None
         car.working=False
         car.delivery_goal=None
@@ -144,14 +161,32 @@ class Beat(Round):
         if key is not None:self.key=key
         v.municipal[self.key]=self
 
+    def dwell(self):
+        if self.kind!=MAIL:return 3. if self.claimed else 4.5
+        from pnw.mail_service import duration,drop
+        return 2*duration(*drop(self))+1.1
+
     def loaded(self):
+        if self.kind==MAIL:
+            from pnw.mail_service import advance,SORTED
+            advance(self.memory,self.letters[self.index],SORTED)
         self.truck.chassis.load()
         self.index+=1
         if not self.claimed:
             self.labor=self.estimate()
             self.pay=self.labor.pay if self.labor else 0
         self.hold=0.
-        if self.index==len(self.rows):self.abandoned()
+        if self.index==len(self.rows):
+            self.abandoned()
+            # Don't park the first service truck in the next driver's stop.
+            if not self.claimed and not hasattr(self.road,'bends'):
+                self.departure=min(self.at+24,self.road[1][-1]-3)
+                for seg,end in zip(*self.road[:2]):
+                    if end<self.at:continue
+                    if seg[4]>=self.departure:break
+                    if seg[5] or seg[6] not in (None,-1):
+                        self.departure=seg[4]-3
+                        break
 
     def pace(self,end):
         transfer=self.index>0 and end-self.rows[self.index-1][0]>60 and self.at<end-18
@@ -174,13 +209,14 @@ class Beat(Round):
             c.working=self.kind==SWEEPER and not transfer
             if self.kind==SWEEPER:self.cleaned=self.at
             if self.at>=end:
-                if self.kind==REFUSE:
+                if self.kind in (REFUSE,MAIL):
+                    c.x,c.z,c.heading=point(self.road,self.at,1.8)
                     c.speed=0.
                     c.working=True
-                    hold=min(4.5-self.hold,seconds)
+                    hold=min(self.dwell()-self.hold,seconds)
                     self.hold+=hold
                     seconds-=hold
-                    if self.hold<4.5:break
+                    if self.hold<self.dwell():break
                     c.working=False
                 self.loaded()
         c.x,c.z,c.heading=point(self.road,self.at,1.8)
@@ -192,16 +228,20 @@ class Beat(Round):
         if c.disabled or c.parked_motion:
             self.abandoned()
             return
-        at=self.rows[self.index][0]
-        if self.kind==REFUSE and self.at==at:
+        if self.finished and (self.departure is None or self.at>=self.departure or self.blocked>12):
+            self.departure=None
+            c.speed=0.
+            return
+        at=self.departure if self.finished else self.rows[self.index][0]
+        if self.kind in (REFUSE,MAIL) and self.at==at:
             c.speed=0.
             self.hold+=dt
-            c.working=self.kind==REFUSE
-            if self.hold>=4.5:
+            c.working=True
+            if self.hold>=self.dwell():
                 c.working=False
                 self.loaded()
             return
-        transfer,maximum=self.pace(at)
+        transfer,maximum=(True,5.) if self.finished else self.pace(at)
         result=drive(self.road,self.at,at,c.speed,maximum,
                      dt,ground,walls,others,signals,chassis=c.chassis)
         c.braking=not result or result[1]<c.speed-.01
@@ -219,11 +259,12 @@ class Beat(Round):
         c.speed=speed
         c.working=self.kind==SWEEPER and not transfer
         self.at=target
-        if self.kind==SWEEPER:
+        if self.kind==SWEEPER and not self.finished:
             self.cleaned=target
             if target==at:self.loaded()
 
     def abandoned(self):
+        self.departure=None
         self.finished=True
         if not self.claimed:self.truck.speed=0.
         self.truck.working=False
@@ -273,11 +314,13 @@ class Beat(Round):
         aligned=(not car.crossing and getattr(car.bridge_roads,'deck',None) in (None,-1)
                  and cos(car.heading-heading)>.76 and abs(dx*cos(heading)-dz*sin(heading))<1.65)
         close=aligned and hypot(dx,dz)<2.8
-        if self.kind==REFUSE:
+        if self.kind in (REFUSE,MAIL):
             car.working=close and abs(car.speed)<.3
             self.hold=self.hold+dt if car.working else 0.
             action=f'Loading {self.hold:.1f}/3 s' if car.working else 'Stop by bin'
-            complete=self.hold>=3.
+            if self.kind==MAIL:
+                action=f'Delivering · {max(0,self.dwell()-self.hold):.0f}s' if car.working else 'Stop by mailbox'
+            complete=self.hold>=self.dwell()
         else:
             car.working=aligned and hypot(dx,dz)<10 and .44<=car.speed<=5.37
             action='Sweep curb · 1–12 mph'
@@ -286,15 +329,16 @@ class Beat(Round):
         if m.target[1:]!=(a,b):action='Follow route'
         m.title=f'{m.stage+1}/{len(self.stops)} {action}'
         if complete:
-            car.chassis.load()
+            self.loaded()
             car.working=False
-            self.hold=0.
-            m.stage+=1
-            if m.stage==len(self.stops):
-                self.abandoned()
-                m.finish(v,True)
+            m.stage=self.index
+            if self.finished:m.finish(v,True)
 
     def props(self,stage,x,z,ground,room):
+        if self.kind==MAIL:
+            from pnw.mail_service import handoff
+            yield from handoff(self,ground)
+            return
         if self.kind==SWEEPER:
             c=self.truck
             for pos,u,w,h,seed in self.leaves:
@@ -311,10 +355,13 @@ class Beat(Round):
         # A single wheeled cart stays at each stop, including after emptying.
         # During a stop the actual dwell timer drives the entire hydraulic cycle.
         c=self.truck
-        for i,(pos,_) in enumerate(self.rows):
+        for i,(pos,site) in enumerate(self.rows):
             a,b,h=point(self.road,pos,1.8)
             if hypot(x-a,z-b)>65:continue
             u,w=a+2.13*cos(h),b-2.13*sin(h)
+            if site.post and dist((u,w),site.post)<1.55:
+                u+=1.75*sin(h)
+                w+=1.75*cos(h)
             if c and c.working and i==stage:
                 phase=min(1.,self.hold/(3. if self.claimed else 4.5))
                 reach=max(1.51,(u-c.x)*cos(h)-(w-c.z)*sin(h))
@@ -390,13 +437,13 @@ def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals):
             if c in v.parked_cars:v.parked_cars.remove(c)
             del fleet[kind]
             continue
-        if job.finished:
+        if job.finished and job.departure is None:
             if not hasattr(c,'parked_at'):c.parked_at=age
             continue
         if job.idle>age:continue
         previous=c.x,c.z
         # A pedestrian at the cab can flag down a driver for a legal handoff.
-        if (not v.road and gap<4.2 and not mayhem_mode() and not v.career.target
+        if (not job.finished and not v.road and gap<4.2 and not mayhem_mode() and not v.career.target
                 and abs(v.walk_height(x,z)-v.parked_level(c))<1.5):
             c.speed=0.
             c.working=False

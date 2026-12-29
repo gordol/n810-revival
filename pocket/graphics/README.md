@@ -396,6 +396,8 @@ to move through long lists or tap **Prev** and **Next** to change pages.
     book's Dewey number to the range on a shelf. Reshelve three books.
     At a large branch, face a catalog terminal and press **E** to find
     the range for the book in hand or browse titles without a book.
+  * **Book delivery** — pick up a library hold at the returns cart, then
+    bring it inside the named resident’s front door on the indicated floor.
   * **Postal clerk** — weigh each parcel at the scale. Parcels over 20 lb
     go to Heavy. Use Local or Outbound for the others as marked.
   * **PO box clerk** — in a full mailroom, collect letters at the scale.
@@ -405,6 +407,24 @@ to move through long lists or tap **Prev** and **Next** to change pages.
     hours, then visit up to four delivery addresses in order. You can
     finish after closing. **Mail route** still starts in the neighborhood
     without a branch pickup.
+  * **Collect outgoing mail** and **Letter sorter** appear at a full post
+    office when there is corresponding local mail. Pick up an outgoing
+    letter at the sender’s box and take it to the staff scale. For sorting,
+    read the address at the scale and file the envelope in **Local**.
+  * **Mail truck** — during daytime, look for a white truck with an envelope
+    on its side. Pick its round in **Missions** or approach the cab and
+    press **E** to take over. Stop beside each mailbox and wait for the
+    carrier to return. Relief pay covers the remaining stops.
+    Use **Check mail** at a box to see the incoming letter’s status.
+
+    Local mail uses a bounded ledger in the existing resident save. Each address
+    tracks one incoming letter for the ground-floor household. Pickup from the
+    outgoing box and sorting away from the branch are simulated. A visible clerk
+    sorts mail in fitted branches. Trucks operate on nearby eligible street
+    segments, with walking service for addresses without a route. Residents
+    collect delivered mail when home. The separate PO box and parcel jobs
+    still use their own manifests.
+
 * **Cinema usher**, **License clerk**, **Gallery registrar** and **Museum
   technician** still use timed counter stations. Press **E** at the marker
   and stay nearby until each step finishes.

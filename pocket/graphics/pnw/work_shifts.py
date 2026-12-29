@@ -147,9 +147,25 @@ def offers(v,rooms,homes):
             yield workrooms.JOBS[room.kind](v,room)
             if room.kind=='post_office' and room.depth>=9:
                 yield workrooms.BoxClerk(v,room)
-                from pnw.block_jobs import carrier
+                from pnw.block_jobs import carrier,Collection
+                from pnw.mail_service import POSTED,BRANCH
+                addresses={neighbors.address(e,0):e for e in homes}
+                for to,(sender,state) in v.street.memory.letters.items():
+                    if state==BRANCH and to in addresses:
+                        yield workrooms.LetterSort(v,room,to,addresses[to])
+                        break
+                for to,(sender,state) in v.street.memory.letters.items():
+                    if state==POSTED and sender in addresses:
+                        yield Collection(room,to,addresses[sender])
+                        break
                 route=carrier(room,homes)
                 if route:yield route
+            if room.kind=='library' and homes:
+                home=min(homes,key=lambda e:math.dist(e.post,(room.x,room.z)))
+                who=neighbors.address(home,0)
+                yield Round('Book delivery to '+neighbors.resident(who).name,
+                            [Stop(room,'Pick up library hold',workrooms.stand(room,'Returns')),
+                             Stop(home,'Deliver book',home.point(0,.82))],Labor('43-5021.00',18),room)
         else:yield CounterShift(room)
     from pnw.repair_bay import LiftShift
     bays=[r for r in rooms if getattr(r,'service_bay',False)]

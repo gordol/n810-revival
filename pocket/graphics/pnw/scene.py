@@ -991,6 +991,8 @@ class RainierView:
         self.trip_roaming=False
         self.parked_cars=[]
         self.municipal={}
+        from pnw.mail_service import Post
+        self.post=Post()
         self.next_dispatch=0.
         self.commuters={}
         self.next_commute=0.
@@ -2652,6 +2654,8 @@ class RainierView:
         self.porch_motion={}
         self.age=0.
         self.commuters.clear()
+        from pnw.mail_service import Post
+        self.post=Post()
         for job in self.municipal.values():job.idle=0.
         self.next_commute=self.next_dispatch=0.
         self.storm_start=self.restored=None
@@ -3203,6 +3207,8 @@ class RainierView:
         if (self.faults or self.crew_runs) and not deep and altitude<80:
             from pnw.line_crew import advance
             advance(self,age,elapsed,terrain,walls,stationary,observer,signals)
+        if altitude<35 and (player or pedestrian) and self.neighborhood:
+            self.post.update(self,x,z,age)
         if not deep and altitude<35 and (player or pedestrian):
             from pnw import district_drives,city_shifts
             municipal.advance(self,x,z,age,elapsed,terrain,walls,stationary,observer,signals)
@@ -4807,6 +4813,10 @@ class RainierView:
                     reserved.extend(job.props(job.index,x,z,pedestrian_ground,None))
                 elif job.finished and job.kind==municipal.REFUSE:
                     reserved.extend(job.props(len(job.rows),x,z,pedestrian_ground,None))
+            if not deep and (local_walk or self.road):
+                from pnw.mail_service import CARRIER
+                uniforms[CARRIER]=3
+                reserved.extend(self.post.actors(self,x,z,pedestrian_ground))
             craft=self.parked_helicopter
             if not deep and craft and math.hypot(craft.x-x,craft.z-z)<450:
                 reserved.append((20,craft.x,craft.altitude,craft.z,math.degrees(craft.heading),0.,-1))
@@ -4935,7 +4945,10 @@ class RainierView:
                             reserved.append(workrooms.layout.pose(room,pedestrian_ground,shopper(room.name,33),u-1.36,d+.95,0,-1))
                         if not (getattr(route,"employer",None)==room and
                                 (isinstance(route,workrooms.Shift) or room.kind=='post_office')):
-                            reserved.extend(workrooms.pieces(room,self.age,pedestrian_ground,staff))
+                            sorting=self.post.sorting
+                            if sorting and sorting[0]==room:
+                                reserved.extend(workrooms.sort_letter(room,self.age-sorting[2],pedestrian_ground,staff[6]))
+                            else:reserved.extend(workrooms.pieces(room,self.age,pedestrian_ground,staff))
                     elif ticket:
                         # The player covers the desk during a shift. Don't put
                         # the regular clerk or a second prop at the same station.
@@ -4956,6 +4969,11 @@ class RainierView:
                     elif room.front_desk and isinstance(route,service_work.ServiceShift) and route.employer==room:
                         shoppers=()
                     else:shoppers=(room.customer(clock,pedestrian_ground),)
+                    if room.kind=='post_office' and room.depth>=9 and workrooms.fitted(room):
+                        _,t=workrooms.layout.counter_clock(room,clock)
+                        if 2.1<t<7:
+                            u,d,_,_=workrooms.layout.desk(room)
+                            reserved.append(workrooms.prop(room,pedestrian_ground,(u-1.36,d),1.06,37,1))
                     for customer in shoppers:
                         street.activity[customer[6]]=('shop',0,room)
                         reserved.append(customer)

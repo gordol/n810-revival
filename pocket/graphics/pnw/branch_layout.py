@@ -87,6 +87,11 @@ def pose(room,ground,identity,u,d,du,dd,phase=12.5):
     return 0,x,room.floor(ground,x,z)+.025+offset,z,math.degrees(yaw),phase,identity
 
 
+def counter_clock(room,age):
+    from pnw.market_life import shopper
+    return divmod(age+shopper(room.name,3)%13,13.)
+
+
 def visitors(room,age,ground,serving=None):
     from pnw.market_life import shopper
     def person(i,*args):return pose(room,ground,shopper(room.name,i%8+51),*args)
@@ -112,7 +117,7 @@ def visitors(room,age,ground,serving=None):
     # 13 seconds, but a teller keeps the same customer throughout a ticket.
     lane=max(.95-room.width,u-(1.14 if room.kind=='bank' else 1.36))
     ahead=d-1.04
-    n,t=divmod(age+shopper(room.name,3)%13,13.)
+    n,t=counter_clock(room,age)
     if serving is not None:
         n=int((serving+shopper(room.name,3)%13)//13)
         t=8.

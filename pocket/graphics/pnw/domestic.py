@@ -300,6 +300,7 @@ class LifeMenu(HikeMenu):
         job=neighbors.meal_job(self.view)
         if self.mailbox:
             yield 'Local paper · Help wanted','paper',None
+            yield 'Check mail','check-mail',None
             for route in self.routes:yield route.label(),'round',route
             yield 'Household directory','directory',None
         elif self.page in AISLES:
@@ -493,6 +494,10 @@ class LifeMenu(HikeMenu):
         if self.mailbox:
             from pnw import block_jobs,field_missions
             if block_jobs.near_box(v)!=self.mailbox:return False
+            if action=='check-mail':
+                from pnw.mail_service import describe
+                self.note=describe(v,self.mailbox)
+                return True
             if action=='paper':
                 from pnw.classifieds import Classifieds
                 v.notebook=Classifieds(v)
