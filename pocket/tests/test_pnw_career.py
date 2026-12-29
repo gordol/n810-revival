@@ -100,15 +100,16 @@ class CareerTest(unittest.TestCase):
             self.assertEqual(copy.career.project,self.c.project)
             self.c.tick(8.)
             self.choose('Sign')
-            self.assertEqual(v.wallet,5020)
+            self.assertEqual(v.wallet,136)
             self.assertFalse(self.c.project)
+            v.wallet+=4500  # Registration capital
             self.choose('Register')
             self.choose('Your firm')
             v.camera=(0,80,0,0)
             self.choose('Send crew')
             self.c.tick(20.)
             self.choose('Sign')
-            self.assertEqual(v.wallet,7320)
+            self.assertEqual(v.wallet,219)
             copy.career.load(copy,path)
             self.assertTrue(copy.career.owner)
             self.assertEqual(len(copy.career.built),2)
@@ -181,7 +182,7 @@ class CareerTest(unittest.TestCase):
             m.update(v,.5)
         self.assertIsNone(self.c.mission)
         m.finish(v,True)
-        self.assertEqual(v.wallet,6420)
+        self.assertEqual(v.wallet,75)
 
     def test_defense_and_lost_operator(self):
         v=self.v
@@ -191,13 +192,13 @@ class CareerTest(unittest.TestCase):
         v.camera=(0,43,0,0)
         for _ in range(80):
             if self.c.mission:self.c.mission.update(v,.5)
-        self.assertEqual(v.wallet,4820)
+        self.assertEqual(v.wallet,38)
         self.assertFalse(missions.start(v,'Lost operator'))
         for _ in range(80):
             if not self.c.mission:break
             v.camera=(*self.c.target[1:],0,0)
             self.c.mission.update(v,.5)
-        self.assertEqual(v.wallet,10020)
+        self.assertEqual(v.wallet,95)
 
     def test_aim_hold_needs_clear_view_and_mayhem_opt_in(self):
         v=self.v
@@ -211,14 +212,14 @@ class CareerTest(unittest.TestCase):
         for z in (-5,25,55):
             v.camera=(0,z,0,0)
             for _ in range(4):self.c.mission.update(v,.5)
-        self.assertEqual(v.wallet,4420)
+        self.assertEqual(v.wallet,66)
         with patch.dict('os.environ',POCKET_MAYHEM_MODE='1'):
             v.time_mode=2
             self.assertFalse(missions.start(v,'Blackout'))
             for _ in range(3):
                 v.camera=(0,self.c.target[2]-4,0,0)
                 for _ in range(4):self.c.mission.update(v,.5)
-            self.assertEqual(v.wallet,11220)
+            self.assertEqual(v.wallet,6866)
 
     def test_mission_list_touch_and_dpad_on_small_display(self):
         labels=[]
@@ -486,7 +487,7 @@ class CareerTest(unittest.TestCase):
         for z in (0.,30.,60.):
             d.z=z
             for _ in range(4):m.update(v,.5)
-        self.assertEqual(v.wallet,4600)
+        self.assertEqual(v.wallet,246)
         self.assertIsNone(self.c.mission)
         self.assertEqual(v.camera[:2],(0.,0.))
 
@@ -577,9 +578,9 @@ class CareerTest(unittest.TestCase):
             car.speed=0
             job.update(v,2)
         self.assertFalse(self.c.mission)
-        self.assertEqual(v.wallet,5420)
+        self.assertEqual(v.wallet,34)
         self.assertFalse(missions.start(v,'Dealer transfer'))
         car.damage=.1
         self.c.mission.update(v,.1)
         self.assertFalse(self.c.mission)
-        self.assertEqual(v.wallet,5420)
+        self.assertEqual(v.wallet,34)

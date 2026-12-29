@@ -1,10 +1,12 @@
 """Small paid jobs in currently mapped houses. Never accept a room by XZ alone."""
+from pnw.professions import Labor
 import math
 
 from pnw.home_interior import FOYER,HALF
 from pnw.residents import resident
 
-PAY={'Moving day':1450,'Home inspection':950}
+LABOR={'Moving day':Labor('53-7062.00',90),'Home inspection':Labor('47-4011.00',120)}
+PAY={name:job.pay for name,job in LABOR.items()}
 # Name, floor, wing, task. Each supply run starts at the same porch.
 CHECKS=(('Kitchen',False,1,'Test faucet'),('Bedroom',False,-1,'Check lamp'),
         ('Laundry',True,-1,'Check washer'),('Bathroom',True,1,'Test tub'))

@@ -12,9 +12,23 @@ class Occupation(NamedTuple):
     cents:tuple
     activities:tuple
 
-    def rate(self,tier):
-        # One station earns roughly one game hour.
-        return max(1,round(self.cents[tier]/100))
+
+class Labor(NamedTuple):
+    """A fixed estimate in game minutes. Round cents only on the whole ticket."""
+    code:str
+    minutes:int
+    tier:int=1
+
+    @property
+    def hourly(self):
+        return catalog()[self.code].cents[self.tier]
+
+    @property
+    def pay(self):
+        return max(1,(self.hourly*self.minutes+3000)//6000)
+
+    def label(self):
+        return f'${self.hourly/100:.2f}/h · {self.minutes} min'
 
 
 @lru_cache(maxsize=1)

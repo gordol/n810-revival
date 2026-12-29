@@ -1,5 +1,6 @@
 """Small emergency departments inside mapped hospital entrances."""
 from functools import lru_cache
+from pnw.professions import Labor
 import math
 from pnw.shop_floor import fixtures,INK,WHITE,STEEL
 from pnw.market_life import shopper
@@ -175,7 +176,7 @@ class WardRun(Round):
     def __init__(self,room,stops,key=None):
         self.patient=key
         self.index=None
-        super().__init__('Patient belongings' if key else 'Hospital porter',stops,42,room)
+        super().__init__('Patient belongings' if key else 'Hospital porter',stops,Labor('31-1132.00',20),room)
 
     def available(self,v):
         contacts=v.foot_contacts

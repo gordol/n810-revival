@@ -893,7 +893,7 @@ class NeighborTests(unittest.TestCase):
         self.assertTrue(v.change_car())
         self.assertIs(v.road,car)
         m=v.career.mission
-        self.assertEqual((m.stage,m.pay),(1,93))
+        self.assertEqual((m.stage,m.pay),(1,2))
         car.x=130.
         for i in range(18):
             v.age+=.1
@@ -908,7 +908,7 @@ class NeighborTests(unittest.TestCase):
             m.update(v,.1)
             if i==20:self.assertTrue(car.working)
         self.assertIsNone(v.career.mission)
-        self.assertEqual(v.wallet,before+93)
+        self.assertEqual(v.wallet,before+2)
         self.assertFalse(run.available(v))
 
     def test_municipal_driver_waits_and_resumes_without_paying_player(self):
@@ -1561,6 +1561,74 @@ class NeighborTests(unittest.TestCase):
         for code,name,places,keys in occupations.ROLES:
             self.assertTrue(set(keys)<=service_work.ACTIONS.keys())
             for kind in places:self.assertIn((code,name,kind),seen)
+
+    def test_pay_is_for_labor_minutes_once_per_job(self):
+        from pnw import block_jobs
+        from pnw.professions import Labor
+        rate=Labor('41-2011.00',30)
+        self.assertEqual(rate.label(),'$15.81/h · 30 min')
+        self.assertEqual(rate.pay,8)
+        self.assertEqual(Labor(rate.code,60).pay,16)
+        stops=[block_jobs.Stop(None,'Scan',(0.,i*400.)) for i in range(8)]
+        for count in (1,8):
+            self.assertEqual(block_jobs.Round('Checkout',stops[:count],rate).pay,8)
+        self.assertEqual(block_jobs.Round('Training',stops,None).pay,0)
+
+    def test_counter_shifts_match_employee_stations_and_pay_once(self):
+        from pnw import counter_trades,work_shifts
+        v=self.v
+        self.hood.home=None
+        v.time_mode=0
+        for n,(kind,job) in enumerate(counter_trades.TICKETS.items()):
+            with self.subTest(kind=kind):
+                room=self.hood.room=Room('Test '+kind,kind,100+n*10,80,0,1,4.8,(),0)
+                self.hood.doors=[room]
+                v.camera=(*room.point(0,1),0.,0.)
+                route=next(r for r in work_shifts.offers(v,[room],[]) if isinstance(r,counter_trades.CounterShift))
+                self.assertEqual(field_missions.start(v,route),'')
+                m=v.career.mission
+                wallet=v.wallet
+                for i,stop in enumerate(route.stops):
+                    pose=work_shifts.worker(room,i*10,flat,0)
+                    prop=counter_trades.item(room,flat,work_shifts.station_index(i*10,0,len(job.steps)))
+                    self.assertAlmostEqual(room.local(prop[1],prop[3])[0],room.local(*stop.point)[0])
+                    self.assertEqual((pose[1],pose[3]),stop.point)
+                    self.assertEqual(pose[5],12.5)
+                    self.assertEqual(tuple(route.props(i,0,0,flat,room)),(prop,))
+                    self.assertEqual(v.wallet,wallet)
+                    v.camera=(*stop.point,0.,0.)
+                    self.assertTrue(v.change_car())
+                    v.age+=2.5
+                    m.update(v,.1)
+                self.assertIsNone(v.career.mission)
+                self.assertFalse(route.work(m,v))
+                self.assertEqual(v.wallet,wallet+job.labor.pay)
+                self.assertEqual(v.street.memory.shifts[neighbors.business(room)],1)
+
+    def test_clocking_out_mid_task_pauses_counter_shift_until_reopened(self):
+        from pnw.counter_trades import CounterShift
+        v=self.v
+        self.hood.home=None
+        room=self.hood.room=Room('Branch','library',100,80,0,1,4.8,(),0,hours='Mo 11:00-15:00')
+        route=CounterShift(room)
+        v.camera=(*route.stops[0].point,0.,0.)
+        v.time_mode=1
+        self.assertEqual(field_missions.start(v,route),'Dispatch closed')
+        v.time_mode=0
+        self.assertEqual(field_missions.start(v,route),'')
+        m=v.career.mission
+        self.assertTrue(route.work(m,v))
+        v.time_mode=1
+        v.age+=3
+        m.update(v,.1)
+        self.assertEqual(m.stage,0)
+        self.assertIsNone(route.started)
+        self.assertFalse(route.work(m,v))
+        v.time_mode=0
+        self.assertTrue(route.work(m,v))
+        v.age+=3
+        m.update(v,.1)
+        self.assertEqual(m.stage,1)
 
     def test_office_all_occupations_have_completable_shifts(self):
         from pnw import placements,professions

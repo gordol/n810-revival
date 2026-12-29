@@ -1,4 +1,5 @@
 """Local dispatch tickets, shared by weather, street damage and the jobs board."""
+from pnw.professions import Labor
 import math
 from pnw import block_power
 from pnw.block_jobs import Round,Stop
@@ -109,7 +110,7 @@ def offer(v):
 
 class Restore(Round):
     def __init__(self,event,stops):
-        super().__init__('Restore power',stops,115)
+        super().__init__('Restore power',stops,Labor('49-9051.00',120))
         self.event=event
         # A resident at the check-in or meeting point can remember the visit.
         from pnw.home_interior import Entry

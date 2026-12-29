@@ -60,7 +60,7 @@ class ResidentTests(unittest.TestCase):
         st.offer='Moving day'
         self.ask('Odd jobs?')
         self.assertIsNone(v.career.mission)
-        self.ask('Move $1450')
+        self.ask('Move $29')
         m=v.career.mission
         self.assertIsNone(st.partner)
         wallet=v.wallet
@@ -78,7 +78,7 @@ class ResidentTests(unittest.TestCase):
             for _ in range(3):m.update(v,.5)
         self.assertIsNone(v.career.mission)
         m.update(v,.5)
-        self.assertEqual(v.wallet,wallet+1450)
+        self.assertEqual(v.wallet,wallet+29)
         with tempfile.TemporaryDirectory() as tmp:
             st.memory.path=Path(tmp)/'people.json'
             st.memory.save()
@@ -107,7 +107,7 @@ class ResidentTests(unittest.TestCase):
             v.neighborhood.home=self.e
             for _ in range(3):m.update(v,.5)
             self.assertEqual(m.stage,i+1)
-        self.assertEqual(v.wallet,wallet+950)
+        self.assertEqual(v.wallet,wallet+72)
 
     def test_no_offer_without_fitted_house(self):
         self.v.neighborhood.entries=[]

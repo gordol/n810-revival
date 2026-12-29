@@ -1,5 +1,6 @@
 """Shared workstations for neighborhood staff and paid shifts."""
 from dataclasses import dataclass
+from pnw.professions import Labor
 import math
 from pnw.block_jobs import Round,Stop
 
@@ -9,7 +10,7 @@ class Shift:
     role:str
     places:tuple
     steps:tuple
-    rate:int
+    labor:Labor
     carry:bool=False
 
 
@@ -19,11 +20,11 @@ class Shift:
 POST=('warehouse','post_office')
 CLEAN=('cleaners','laundry')
 SHIFTS=(
-    Shift('Parcel sorter',POST,((-1,'Scan incoming'),(1,'Weigh parcel'),(0,'Seal carton'),(-1,'Sort to dispatch')),54),
-    Shift('Robot technician',('warehouse',),((1,'Read fault'),(-1,'Collect drive belt'),(0,'Refit sorter'),(1,'Test rollers')),81),
-    Shift('Laundry attendant',CLEAN,((-1,'Tag garments'),(1,'Run washer'),(0,'Fold and wrap')),42),
-    Shift('Parcel driver',POST,((0,'Collect manifest'),(-1,'Pick up carton')),92,True),
-    Shift('Dry cleaning delivery',CLEAN,((1,'Check ticket'),(0,'Collect order')),58,True),
+    Shift('Parcel sorter',POST,((-1,'Scan incoming'),(1,'Weigh parcel'),(0,'Seal carton'),(-1,'Sort to dispatch')),Labor('43-5053.00',30)),
+    Shift('Robot technician',('warehouse',),((1,'Read fault'),(-1,'Collect drive belt'),(0,'Refit sorter'),(1,'Test rollers')),Labor('49-9041.00',90)),
+    Shift('Laundry attendant',CLEAN,((-1,'Tag garments'),(1,'Run washer'),(0,'Fold and wrap')),Labor('51-6011.00',45)),
+    Shift('Parcel driver',POST,((0,'Collect manifest'),(-1,'Pick up carton')),Labor('53-3033.00',40),True),
+    Shift('Dry cleaning delivery',CLEAN,((1,'Check ticket'),(0,'Collect order')),Labor('53-3031.00',30),True),
 )
 
 
@@ -35,9 +36,13 @@ def shifts(room):
     return tuple(s for s in SHIFTS if room.kind in s.places and room.width>=2.1)
 
 
+def station_index(age,identity,count):
+    return int((age+identity%37)//10)%count
+
+
 def worker(room,age,ground,identity):
     """Visit the same stations as a paid shift. Spend the spare time working."""
-    from pnw import service_work
+    from pnw import service_work,counter_trades
     if room.width<2.1:return
     if room.form=='mall':
         from pnw.mall import counters
@@ -45,7 +50,10 @@ def worker(room,age,ground,identity):
         # Stay behind the collection desk rather than cutting through kiosks.
         x,z=points[-1]
         return 0,x,room.floor(ground,x,z),z,math.degrees(math.atan2(room.nx,room.nz)),12.5,identity
-    if room.kind in ('office','farm','factory','school'):
+    counter=counter_trades.ticket(room)
+    if counter:
+        points=[counter_trades.station(room,side) for side,_ in counter.steps]
+    elif room.kind in ('office','farm','factory','school'):
         sides=(0,-1,1,0) if identity%2 else (0,1,-1,0)
         points=[room.point(i*.44*room.width,2.9) for i in sides]
     elif room.kind in service_work.PLACES:
@@ -56,7 +64,7 @@ def worker(room,age,ground,identity):
         job=jobs[identity%len(jobs)]
         points=[station(room,side) for side,_ in job.steps]
     clock=age+identity%37
-    slot=int(clock//10)%len(points)
+    slot=station_index(age,identity,len(points))
     a,b=points[slot],points[(slot+1)%len(points)]
     length=math.dist(a,b)
     remaining=max(0.,length-(10.-clock%10)*1.12)
@@ -107,6 +115,13 @@ def offers(v,rooms,homes):
     from pnw import service_work
     from pnw.opening_hours import interruption
     rooms=[r for r in rooms if not interruption(v,r)]
+    from pnw.counter_trades import CounterShift,ticket as counter_ticket
+    counters={}
+    for room in rooms:
+        if counter_ticket(room) and (room.kind not in counters or
+                math.dist(here,(room.x,room.z))<math.dist(here,(counters[room.kind].x,counters[room.kind].z))):
+            counters[room.kind]=room
+    for room in counters.values():yield CounterShift(room)
     from pnw.repair_bay import LiftShift
     bays=[r for r in rooms if getattr(r,'service_bay',False)]
     if bays:
@@ -136,7 +151,7 @@ def offers(v,rooms,homes):
                 if v.career.open_mode or not v.career.repair_certificate:
                     steps=((-1,'Inspect demo unit'),(0,'Fit practice belt'),(1,'Test conveyor'))
                     stops=[Stop(room,action,station(room,i),station=i) for i,action in steps]
-                    yield Training('Repair class',stops,0,room)
+                    yield Training('Repair class',stops,None,room)
             else:yield from service_work.offers(v,room)
     from pnw.parcel_flight import offer
     from pnw.street_jobs import mayhem_mode
@@ -152,9 +167,9 @@ def offers(v,rooms,homes):
         if room.kind=='post_office':continue
         def panels(actions):
             return [Stop(room,label,station(room,i),station=i) for i,label in actions]
-        yield Utility('Utility shift',panels(((-1,'Read meter'),(1,'Check status'),(0,'Confirm service'))),46,room)
+        yield Utility('Utility shift',panels(((-1,'Read meter'),(1,'Check status'),(0,'Confirm service'))),Labor('49-9051.00',30),room)
         if mayhem_mode():
-            job=Utility('AI blackout',panels(((1,'Claim violet'),(-1,'Claim orange'),(0,'Play glitch card'))),63,room)
+            job=Utility('AI blackout',panels(((1,'Claim violet'),(-1,'Claim orange'),(0,'Play glitch card'))),Labor('15-1232.00',60),room)
             if job.available(v):yield job
         break
     from pnw.mall import pickup
@@ -178,7 +193,7 @@ def offers(v,rooms,homes):
             if site:
                 yield Round('Fuel delivery',[Stop(room,'Collect manifest',room.point(0,2.9)),
                       Stop(room,'Load delivery truck',room.point(0,-1),outside=True),
-                      Stop(site,'Deliver fuel',site.delivery)],75,employer=room)
+                      Stop(site,'Deliver fuel',site.delivery)],Labor('53-3032.00',75),employer=room)
     for job in SHIFTS:
         room=min((d for d in rooms if d.kind in job.places and d.width>=2.1),
                  key=lambda d:(math.dist(here,(d.x,d.z)),d.x,d.z),default=None)
@@ -207,12 +222,12 @@ def offers(v,rooms,homes):
             stops.append(Stop(e,'Deliver parcel' if driver else 'Deliver clothes',e.point(0,.82),level))
         if job.role=='Robot technician':
             if v.career.open_mode or not v.career.repair_certificate:
-                yield Training('Robot technician · trainee',stops,38,room)
+                yield Training('Robot technician · trainee',stops,Labor('49-9041.00',60,0),room)
             if v.career.open_mode or v.career.repair_certificate:
                 checks=[Stop(room,'Calibrate sorter',station(room,-1),station=-1),
                         Stop(room,'Sign off repair',station(room,0),station=0)]
-                yield Round(job.role,stops+checks,job.rate,room)
-        else:yield Round(job.role,stops,job.rate,employer=room)
+                yield Round(job.role,stops+checks,job.labor,room)
+        else:yield Round(job.role,stops,job.labor,employer=room)
 
 
 def sidewalk_jobs(v,homes):
@@ -240,11 +255,11 @@ def sidewalk_jobs(v,homes):
             i=max(0,min(len(line)-2,bisect_right(ends,s)-1))
             points.append(interpolate(line[i],line[i+1],(s-ends[i])/max(.001,ends[i+1]-ends[i])))
         if math.dist(points[-1],start)<18:continue
-        yield Round('Sidewalk cleanup',[Stop(e,'Collect litter',p,path=True) for p in points],39)
+        yield Round('Sidewalk cleanup',[Stop(e,'Collect litter',p,path=True) for p in points],Labor('37-2011.00',30))
         yield Round('Dog walking',[Stop(e,'Meet dog',start,path=True),
                     Stop(e,'Walk to the bend',points[0],path=True),
                     Stop(e,'Turn back',points[-1],path=True),
-                    Stop(e,'Return dog',start,path=True)],44)
+                    Stop(e,'Return dog',start,path=True)],Labor('39-2021.00',30))
         return
 
 
@@ -257,7 +272,7 @@ def dress_staff(uniforms,room,poses):
         return
     if room.kind in ('restaurant','cafe','bakery'):duty=5
     elif room.service_bay or room.kind in (*POST,'factory','farm','hardware'):duty=6
-    elif room.sales_floor or room.kind in (*CLEAN,'retail','clothing','garden'):duty=4
+    elif room.sales_floor or room.kind in ('library','bank','dmv','gallery','museum','cinema',*CLEAN,'retail','clothing','garden'):duty=4
     else:return
     for pose in poses:
         if pose[0]==0:uniforms[pose[6]]=duty

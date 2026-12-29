@@ -1,4 +1,5 @@
 """Local household economy. Only paid goods and committed activities persist."""
+from pnw.professions import Labor
 import math
 from pnw.hiking import HikeMenu
 from pnw.field_trips import NEIGHBORS,FLOWERS,MEAL,SUPPER,ROWAN
@@ -134,7 +135,7 @@ class Household:
         if family:
             self.served=min(1000000,self.served+1)
             if self.meal==self.order:
-                pay=15+sum(GOODS[n] for n in RECIPES[self.meal][1])
+                pay=Labor('35-2013.00',40).pay+sum(GOODS[n] for n in RECIPES[self.meal][1])
                 view.wallet+=pay
                 self.order=-1
                 self.jobs=min(1000000,self.jobs+1)

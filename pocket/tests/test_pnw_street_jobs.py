@@ -51,7 +51,7 @@ class Contracts(unittest.TestCase):
     def test_mayhem_opt_in_and_kid_override(self):
         for mayhem,kid in [('0','0'),('1','1')]:
             with patch.dict('os.environ',POCKET_MAYHEM_MODE=mayhem,POCKET_KID_MODE=kid):
-                self.assertEqual(list(jobs.offers(self.view)),['Express 400 m   +$3000'])
+                self.assertEqual(list(jobs.offers(self.view)),['Express 400 m   +$13'])
                 self.assertFalse(any('Vault' in r for r in CounterMenu(self.view,self.room).lines(80)))
 
     def test_driver_controls_and_occupied_cars_default_to_family_play(self):
@@ -83,7 +83,7 @@ class Contracts(unittest.TestCase):
         self.assertNotIn('Hand over order',CounterMenu(v,other).lines(80))
         menu=CounterMenu(v,self.room)
         menu.activate_row(menu.lines(80).index('Hand over order'))
-        self.assertEqual(v.wallet,3020)
+        self.assertEqual(v.wallet,33)
         self.check_saved()
         self.assertIsNone(v.food_order)
 
@@ -160,7 +160,7 @@ class Contracts(unittest.TestCase):
             self.assertIsNone(v.work_order)
             self.assertIn(job,v.completed_work)
             self.assertEqual(job.finish(v),'Job closed')
-        self.assertEqual(v.wallet,14020)
+        self.assertEqual(v.wallet,12043)
         self.check_saved()
         self.assertEqual(v.patrol_owner.pursuit,'reported')
 

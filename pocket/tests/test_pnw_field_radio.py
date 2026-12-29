@@ -56,7 +56,7 @@ class FieldRadioTests(unittest.TestCase):
         ridge=lambda x,z:10 if 8<z<12 else 0
         self.assertEqual(radio.update((0,20),math.pi,3,True,ridge,()),0)
         self.assertIn('blocked',radio.message)
-        self.assertEqual(radio.update((0,6),math.pi,4,True,ridge,()),35)
+        self.assertEqual(radio.update((0,6),math.pi,4,True,ridge,()),29)
         self.assertIsNone(radio.link)
         self.assertEqual(radio.channel,1)
 
@@ -68,4 +68,4 @@ class FieldRadioTests(unittest.TestCase):
             self.assertFalse(radio.captured)
         radio.update((0,60),0,7,True,flat,())
         self.assertTrue(radio.captured)
-        self.assertEqual(radio.update((0,25),math.pi,8,True,flat,()),25)
+        self.assertEqual(radio.update((0,25),math.pi,8,True,flat,()),28)

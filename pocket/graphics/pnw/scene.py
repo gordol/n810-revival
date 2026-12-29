@@ -4912,7 +4912,18 @@ class RainierView:
                 elif trading and room.sales_floor:
                     from pnw.shop_floor import employees
                     reserved.extend(employees(room,neighbors.hour(self),pedestrian_ground,worker,room.kiosks_online(self)))
-                elif trading:reserved.append(worker or room.walker(self.age,pedestrian_ground))
+                elif trading:
+                    from pnw import counter_trades,work_shifts
+                    staff=worker or room.walker(self.age,pedestrian_ground)
+                    route=self.career.mission.route if self.career.mission else None
+                    ticket=counter_trades.ticket(room)
+                    if ticket:
+                        # The player covers the desk during a shift. Don't put
+                        # the regular clerk or a second prop at the same station.
+                        if not (isinstance(route,counter_trades.CounterShift) and route.employer==room):
+                            slot=work_shifts.station_index(self.age,staff[6],len(ticket.steps))
+                            reserved.extend((staff,counter_trades.item(room,pedestrian_ground,slot)))
+                    else:reserved.append(staff)
                 from pnw.work_shifts import dress_staff
                 dress_staff(uniforms,room,reserved[first_staff:])
                 if trading and local_walk and not bay and room.form!='hospital':

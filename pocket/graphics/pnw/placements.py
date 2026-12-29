@@ -3,7 +3,7 @@ from functools import lru_cache
 
 from pnw import neighbors
 from pnw.block_jobs import Round,Stop
-from pnw.professions import catalog,profession
+from pnw.professions import Labor,catalog,profession
 
 FIELDS={
     '11':'Management','13':'Business and finance','15':'Computing and math',
@@ -55,7 +55,7 @@ class Placement(Round):
         side=1 if count%2 else -1
         stops=[Stop(room,label,room.point(i*.44*room.width,2.9),station=i)
                for i,label in ((0,'Clock in'),(-side,actions[0]),(side,actions[1]),(0,'Hand over shift'))]
-        super().__init__(job.role,stops,job.rate(self.tier),room)
+        super().__init__(job.role,stops,Labor(job.code,60,self.tier),room)
 
     def label(self):
         return f'{self.name} · {self.occupation}   +${self.pay}'

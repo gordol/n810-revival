@@ -1,5 +1,6 @@
 """Local contract board. Jobs live in the current game, never in the map."""
 from dataclasses import dataclass
+from pnw.professions import Labor
 import math
 import os
 
@@ -23,7 +24,8 @@ def offers(view):
     doors=list(getattr(district,'doors',()))+list(getattr(district,'counters',()))
     # Use the exact entrance since two branches can share a name.
     stops=sorted((math.dist(here,(d.x,d.z)),d.name,d.x,d.z) for d in doors if not interruption(view,d))
-    for radius,pay in ((150,1500),(350,3000)):
+    for radius,minutes in ((150,25),(350,40)):
+        pay=Labor('43-5021.00',minutes).pay
         stop=next((row for row in stops if radius<=row[0]<radius+200),None)
         if stop:choices[f'Express {stop[0]:.0f} m   +${pay}']=stop[1:],pay
     for d in sorted(getattr(district,'doors',()),key=lambda d:math.dist(here,(d.x,d.z))):
@@ -127,7 +129,7 @@ class Callout:
 
     @property
     def pay(self):
-        return 12000 if self.vault else 2000
+        return 12000 if self.vault else Labor('47-2111.00',45).pay
 
     @property
     def blackout(self):

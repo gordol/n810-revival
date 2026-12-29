@@ -1708,6 +1708,51 @@ static void gutter_leaves(unsigned state,float day,float grade){
  glEnd();
 }
 
+/* Work tickets share a counter-relative anchor with the clerk's animation. */
+static void counter_ticket(int model,int step){
+ if(model==33){
+  int books=step==3?1:3;
+  for(int i=0;i<books;i++){
+   glPushMatrix();glTranslatef(0,i*.065f,0);glRotatef(i*9.f-8.f,0,1,0);
+   for(int j=0;j<=1;j++)
+    market_panel(0,j*.055f,0,.13f,.008f,.17f,.12f+.23f*i,.29f,.34f-.11f*i);
+   market_panel(0,.008f,0,.122f,.047f,.163f,.91f,.84f,.68f);
+   market_panel(-.126f,.004f,0,.008f,.056f,.17f,.12f+.23f*i,.29f,.34f-.11f*i);
+   market_panel(-.083f,.063f,-.12f,.028f,.002f,.031f,.96f,.92f,.85f);
+   glPopMatrix();
+  }
+ }else if(model==34 && step<3){
+  for(int i=-1;i<=1;i++){
+   float x=i*.188f,h=.036f+.012f*i;
+   market_panel(x,0,0,.083f,h,.047f,.48f,.62f,.48f);
+   market_panel(x,h,0,.074f,.002f,.038f,.72f,.78f,.64f);
+   market_panel(x,0,0,.017f,h+.004f,.05f,.92f,.75f,.36f);
+  }
+ }else if(model==35){
+  market_panel(0,0,0,.18f,.085f,.12f,.09f,.11f,.16f);
+  for(int i=0;i<4;i++){
+   market_panel(.12f-.08f*i,.086f,.02f,.039f,.008f,.075f,.97f,.68f,.23f);
+   market_panel(.12f-.08f*i,.095f,.05f,.026f,.002f,.011f,.32f,.15f,.11f);
+  }
+  market_panel(.15f,.008f,.122f,.014f,.03f,.005f,.16f,.88f,.47f);
+ }else if(model==37){
+  for(int i=0;i<3;i++){
+   float h=.014f*i;
+   market_panel(.015f*i,h,0,.153f,.013f,.084f,.96f,.89f,.72f);
+   market_panel(.015f*i,h+.013f,.01f,.055f,.001f,.022f,.99f,.98f,.94f);
+   if(step>1)market_panel(.12f+.015f*i,h+.013f,-.05f,.018f,.001f,.02f,.19f,.36f,.62f);
+  }
+ }else{
+  market_panel(0,0,0,.15f,.024f,.195f,.27f,.19f,.12f);
+  market_panel(0,.024f,0,.132f,.003f,.18f,.99f,.97f,.88f);
+  market_panel(0,.027f,-.155f,.065f,.014f,.023f,.56f,.61f,.64f);
+  for(int i=0;i<5;i++)
+   market_panel(-.015f,.027f,-.08f+i*.04f,.088f,.002f,.004f,.27f,.34f,.39f);
+  if(step>=2)market_panel(.075f,.028f,.135f,.038f,.003f,.018f,.22f,.49f,.34f);
+  market_panel(.175f,0,0,.008f,.015f,.105f,.11f,.24f,.41f);
+ }
+}
+
 /* Wheeled curb cart. A mast lifts the clamp before the rotary head tips
    it over the hopper. The loose lid swings away from the opening. */
 static void curb_cart(struct gpu_scene *s,float day,float pose,float reach){
@@ -2600,7 +2645,8 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   }else if(kind==75){
    practice_ball(s,p,eye_x,eye_y,eye_z,day,sun_angle,weather);
   }else if(kind==73){
-   if(pose>=30 && pose<=32)curb_cart(s,day,pose,p[6]);
+   if(pose>=33 && pose<=37)counter_ticket((int)pose,(int)p[6]);
+   else if(pose>=30 && pose<=32)curb_cart(s,day,pose,p[6]);
    else if(pose==28 || pose==29){
     /* Low caster tray and the equipment for the current service ticket. */
     for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)

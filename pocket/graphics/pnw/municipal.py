@@ -1,6 +1,7 @@
 """Mapped curb rounds shared by municipal workers and relief drivers."""
 from math import cos, sin, dist, degrees, hypot, pi
 
+from pnw.professions import Labor
 from pnw.block_jobs import Round, Stop
 from pnw.traffic import point
 from pnw.local_drives import inferred_seconds, turn_signal, drive, frontages, pose, obstructed
@@ -66,7 +67,6 @@ def beats(traffic,entries,here,*,reach=150):
 class Beat(Round):
     def __init__(self,kind,road,rows):
         self.key=self.kind=kind
-        self.rate=93 if kind==REFUSE else 67
         self.road=road
         self.rows=rows
         self.at=max(0.,rows[0][0]-10)
@@ -102,12 +102,19 @@ class Beat(Round):
         refuse=kind==REFUSE
         super().__init__('Garbage truck' if refuse else 'Street sweeping',
                          [Stop(e,'Collect' if refuse else 'Sweep',point(road,d,1.8)[:2]) for d,e in rows],
-                         self.rate)
+                         self.estimate())
+
+    def estimate(self):
+        # Credit only unfinished addresses, plus driving between those stops.
+        rows=self.rows[self.index:]
+        if not rows:return None
+        minutes=round((rows[-1][0]-rows[0][0])/250)
+        if self.kind==REFUSE:return Labor('53-7081.00',minutes+4*len(rows))
+        return Labor('47-4051.00',minutes+3*len(rows))
 
     def remaining(self):
-        stops=self.stops[self.index:]
-        return len(stops)*self.rate+round(sum(
-            dist(a.point,b.point) for a,b in zip(stops,stops[1:]))*.4)
+        work=self.estimate()
+        return work.pay if work else 0
 
     def label(self):
         return f'{self.name} · {len(self.stops)-self.index} left · truck supplied   +${self.remaining()}'
@@ -140,6 +147,9 @@ class Beat(Round):
     def loaded(self):
         self.truck.chassis.load()
         self.index+=1
+        if not self.claimed:
+            self.labor=self.estimate()
+            self.pay=self.labor.pay if self.labor else 0
         self.hold=0.
         if self.index==len(self.rows):self.abandoned()
 

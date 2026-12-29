@@ -1,4 +1,5 @@
 """Residents of fitted homes and their shifts at walkable businesses."""
+from pnw.professions import Labor
 import math
 
 from pnw.foot_traffic import OUTDOOR_WALKER
@@ -83,6 +84,18 @@ def bond(v,who,dish=''):
     memory.save()
 
 
+def log_shift(v,room):
+    memory=v.street.memory
+    key=business(room)
+    count=min(255,memory.shifts.get(key,0)+1)
+    remember(memory.shifts,key,count)
+    memory.dirty=True
+    who=staff(v,room)
+    if who:bond(v,who)
+    else:memory.save()
+    return count
+
+
 def at_work(v,who):
     return bool(v.street.memory.locals[who][0]) and shift(v,who)
 
@@ -147,8 +160,8 @@ class Dinner:
                  (2,4,8,10) if 6<=hour(v)<13 else (0,3,6,7,9))
         self.index=options[(int(who[2:6],16)+n)%len(options)]
         self.dish,self.items=RECIPES[self.index]
-        self.pay=65+sum(GOODS[p] for p in self.items)+min(n,5)*10
-        if self.lunch and self.work:self.pay+=30+round(math.hypot(self.work.x-e.x,self.work.z-e.z)/5)
+        self.pay=Labor('35-2013.00',45,min(2,n//2)).pay+sum(GOODS[p] for p in self.items)
+        if self.lunch and self.work:self.pay+=Labor('43-5021.00',20).pay
         self.store=min((d for d in v.neighborhood.doors if d.kind in ('market','fuel','travel_center')),
                        key=lambda d:math.hypot(d.x-e.x,d.z-e.z),default=None)
 

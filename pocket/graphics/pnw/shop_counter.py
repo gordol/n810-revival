@@ -1,4 +1,5 @@
 """Counter menus and a single active local delivery for the current game."""
+from pnw.professions import Labor
 import math
 from pnw.hiking import HikeMenu
 from pnw.domestic import LifeMenu,SHOPS
@@ -62,9 +63,10 @@ class CounterMenu(HikeMenu):
         # One job per distance band. Keep the closest short job and rotate
         # among nearby doors as the player completes deliveries.
         options=[(math.hypot(d.x-room.x,d.z-room.z),d) for d in view.neighborhood.doors if not interruption(view,d)]
-        for low,high,pay in ((18,100,8),(100,220,13),(220,400,20)):
+        for low,high,minutes in ((18,100,15),(100,220,25),(220,400,35)):
             band=[(dist,d) for dist,d in options if low<dist<=high]
             if not cargo or not band:continue
+            pay=Labor('43-5021.00',minutes).pay
             nearest=min(dist for dist,_ in band)
             dist,d=min(((dist,d) for dist,d in band if dist<=nearest+50),
                        key=lambda pair:(street.memory.deliveries(pair[1]) if street else 0,pair[0]))

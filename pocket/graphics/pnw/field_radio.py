@@ -3,7 +3,11 @@ from array import array
 from functools import lru_cache
 import math
 
+from pnw.professions import Labor
 from pnw.street_games import FoxHunt,interpolate
+
+ASSIGNMENTS={2:('Lost hiker',Labor('33-2011.00',60)),
+             3:('Bigfoot knocks',Labor('19-1023.00',45))}
 
 
 @lru_cache(maxsize=3)
@@ -54,7 +58,7 @@ class Scanner:
         if self.link:
             job='Hiker rescue' if self.channel==2 else 'Bigfoot recording'
             return ('Track '+job,'Abandon assignment','Back')
-        jobs=('02  Lost hiker             +$35','03  Bigfoot knocks         +$25') if site else ('Move closer to a walking path',)
+        jobs=tuple(f'{channel:02}  {name:23}+${labor.pay}' for channel,(name,labor) in ASSIGNMENTS.items()) if site else ('Move closer to a walking path',)
         return ('01  Road and power calls',*jobs,'Switch off','Back')
 
     def tune(self,channel,position,site=None):
@@ -102,7 +106,7 @@ class Scanner:
         if self.captured:
             self.message='Relay blocked · return to base' if blocked else 'Move toward base'
             if on_foot and (distance<=4 or (not blocked and distance<=30)):
-                pay=35 if self.channel==2 else 25
+                pay=ASSIGNMENTS[self.channel][1].pay
                 self.completed+=1
                 self.tune(1,position)
                 return pay

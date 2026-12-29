@@ -1,5 +1,6 @@
 """Assignments on live roads and walking paths. No separate simulation clock."""
 from bisect import bisect_right
+from pnw.professions import Labor
 import math
 
 from pnw import house_jobs,block_jobs
@@ -8,8 +9,12 @@ from pnw.street_jobs import mayhem_mode,callout
 
 GEAR={'Motion sensor':1200,'Night vision':2800,'Scout drone':4800}
 RUNS={'Title courier':('dealer','dmv','garage'),'Dealer transfer':('garage','dealer','dealer')}
-PAY={**house_jobs.PAY,'Title courier':5400,'Dealer transfer':8500,'Courier escort':3600,'Police convoy':6400,'Lost operator':5200,'Hold the line':4800,
-     'Relay recovery':4400,'Crew convoy':7200,'Blackout':6800}
+LABOR={**house_jobs.LABOR,'Title courier':Labor('43-5021.00',45),'Dealer transfer':Labor('53-3033.00',60),
+       'Courier escort':Labor('33-9032.00',60),'Police convoy':Labor('33-3051.00',90),
+       'Lost operator':Labor('33-2011.00',120),'Hold the line':Labor('33-9032.00',60),
+       'Relay recovery':Labor('49-2022.00',90)}
+PAY={name:job.pay for name,job in LABOR.items()}
+PAY.update({'Crew convoy':7200,'Blackout':6800})  # Mayhem prizes
 CONVOYS=('Courier escort','Police convoy','Crew convoy')
 RED=('Crew convoy','Blackout')
 

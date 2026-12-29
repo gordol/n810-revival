@@ -2,6 +2,7 @@
 from dataclasses import asdict,astuple,dataclass
 import os
 import json
+from pnw.professions import Labor
 import math
 from pathlib import Path
 import tempfile
@@ -51,10 +52,23 @@ class Project:
         return 'Impact cleanup' if self.loss else 'Storefront retrofit'
 
     @property
-    def gross(self):return (4600 if self.trade else 9200 if self.loss else 6500)+(4200 if self.owner else 0)
+    def labor(self):
+        if self.trade in ('garage','dealer'):return Labor('49-3023.00',60)
+        if self.trade=='hardware':return Labor('47-2081.00',120)
+        if self.trade=='garden':return Labor('47-2051.00',180)
+        return Labor('47-2061.00',240) if self.loss else Labor('47-2031.00',240)
 
     @property
-    def expenses(self):return (2200 if self.loss else 1500)+(2400 if self.crew else 0)
+    def materials(self):
+        return {'garage':150,'dealer':240,'hardware':35,'garden':110}.get(self.trade,75 if self.loss else 300)
+
+    @property
+    def gross(self):
+        subtotal=self.materials+self.labor.pay
+        return subtotal+round(subtotal*.20) if self.owner else subtotal
+
+    @property
+    def expenses(self):return self.materials+(self.labor.pay if self.crew else 0)
 
     @property
     def pay(self):return self.gross-self.expenses
@@ -215,7 +229,7 @@ class Career:
             depot=next((d for d in nearby if locations[d] in suppliers),nearby[0]) if trade else nearby[0]
             choices[category]=Project(client,depot,loss,self.owner,trade=trade)
             if len(choices)==2+len(TRADES):break
-        return sorted(choices.values(),key=lambda job:-job.pay)
+        return sorted(choices.values(),key=lambda job:(not job.loss,-job.pay))
 
     def tick(self,elapsed):
         p=self.project
@@ -322,7 +336,7 @@ class Office:
             if c.project:
                 p=c.project
                 rows=['Pick up '+kit for _,kit,_ in TRADES.values()] if p.trade and p.stage==1 else [p.action]
-                if p.owner and not p.stage:rows.append('Send crew instead   -$2400')
+                if p.owner and not p.stage:rows.append(f'Send crew instead   -${p.labor.pay}')
                 rows.append('Cancel project')
             else:
                 rows=[f'{p.company}   +${p.pay}   {p.client[0]}' for p in self.offers]
@@ -352,7 +366,7 @@ class Office:
             p=c.project or (self.offers[index] if index<len(self.offers) else None)
             if p:
                 lines.extend((p.scope+' · '+p.company,f'Invoice ${p.gross}   Costs ${p.expenses}   Net ${p.pay}',
-                              p.action+' · '+p.target[0],'On foot within 6 m · use this page'))
+                              p.action+' · '+p.target[0],p.labor.label()+' · On foot within 6 m'))
             elif self.busy():lines.append('Finish your active job first')
             elif not self.offers:lines.append('Look for a district with more shops')
             lines.append('Owners get bigger bids and can send crews' if c.built else 'Complete a project to start your firm')
@@ -414,6 +428,9 @@ class Office:
                 lines.extend(('Start near a walking path','Walk within 6 m of the operator'))
             elif selected=='Hold the line':
                 lines.extend(('Reach the command post on foot','Move within 3 m of incoming runners'))
+            if selected and not c.mission and not self.busy():
+                labor=field_missions.LABOR.get(selected) if isinstance(selected,str) else getattr(selected,'labor',None)
+                if labor:lines.append(labor.label())
         else:lines.append(f'Projects {len(c.built)}   Net ${c.profit}   Claims left {c.policy}')
         if page=='Career':
             if c.open_mode:lines.append('Open · All shift levels available')

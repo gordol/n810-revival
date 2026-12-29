@@ -188,6 +188,7 @@ class Classifieds(HikeMenu):
                 info=f'{metres} m · {stop.destination()}'
                 if hasattr(job,'tier'):
                     info=f'Tier {job.tier+1} · {job.title}' if self.office else 'Desk · '+info
+                if job.labor:info=job.labor.label()+' · '+info
                 price=f'+${job.pay}' if job.pay else 'FREE'
                 ink.label(left+2,y+.15,job.name[:w-len(price)-5],dark)
                 ink.label(left+w-2-len(price),y+.15,price,red)

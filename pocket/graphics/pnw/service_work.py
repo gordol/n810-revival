@@ -5,7 +5,7 @@ from pnw import neighbors
 from pnw.block_jobs import Round,Stop
 from pnw.residents import resident
 from pnw.occupations import ROLES
-from pnw.professions import catalog
+from pnw.professions import Labor
 
 DINING=('restaurant','cafe','bakery')
 PLACES={kind for _,_,places,_ in ROLES for kind in places}
@@ -87,23 +87,15 @@ class ServiceShift(Round):
             add('left','Check supplies')
             add('till','Reconcile till')
         self.customer='receive' not in steps
-        super().__init__(name,stops,catalog()[code].rate(rank),room)
+        super().__init__(name,stops,Labor(code,(30,45,60)[rank],rank),room)
 
     def label(self):
         return f'{self.name} · {self.employer.name}   +${self.pay}'
 
     def completed(self,v):
-        from pnw.street_memory import remember
-        room=self.employer
-        memory=v.street.memory
-        count,_=standing(v,room)
-        remember(memory.shifts,neighbors.business(room),min(255,count+1))
-        memory.dirty=True
-        who=neighbors.staff(v,room)
-        if who:neighbors.bond(v,who)
-        else:memory.save()
-        if count==3:return 'Shift lead available'
-        if count<2:return 'Ask about more work'
+        count=neighbors.log_shift(v,self.employer)
+        if count==4:return 'Shift lead available'
+        if count<=2:return 'Ask about more work'
         return ''
 
     def props(self,stage,x,z,ground,room):

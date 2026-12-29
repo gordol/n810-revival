@@ -1,4 +1,5 @@
 """Depot to porch service, operated by a pilot or by the local dispatch."""
+from pnw.professions import Labor
 import math
 
 from pnw import neighbors
@@ -12,7 +13,7 @@ def offer(room,homes):
     e=min(choices,key=lambda h:math.dist(launch,h.point(0,-2)))
     return DroneRun('Drone delivery',[Stop(room,'Scan parcel',room.point(0,2.9),station=0),
                     Stop(room,'Launch drone',launch,path=True),
-                    Stop(e,'Porch',e.point(0,-2),path=True)],48,room)
+                    Stop(e,'Porch',e.point(0,-2),path=True)],Labor('53-2012.00',30),room)
 
 
 class DroneRun(Round):

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import math
 
 from pnw import neighbors
+from pnw.professions import Labor
 from pnw.home_interior import Entry
 
 
@@ -51,15 +52,15 @@ class Stop:
 
 
 class Round:
-    def __init__(self,name,stops,rate,employer=None):
+    def __init__(self,name,stops,labor,employer=None):
         self.trail=[]
         self.detour=None
         self.employer=employer
         self.name=name
         self.stops=tuple(stops)
         self.resident_stop=self.stops[-1] if isinstance(self.stops[-1].site,Entry) else None
-        self.pay=rate*len(self.stops)+round(sum(math.dist(a.point,b.point)
-                                               for a,b in zip(self.stops,self.stops[1:]))*.4)
+        self.labor=labor
+        self.pay=labor.pay if labor else 0
 
     def available(self,v):return True
 
@@ -207,7 +208,7 @@ class Round:
 
 def locker_run(room,e):
     return Round('Locker transfer · '+e.label,[Stop(room,'Collect at left locker',room.locker()),
-                 Stop(e,'Deliver to lobby locker',e.post)],62)
+                 Stop(e,'Deliver to lobby locker',e.post)],Labor('43-5021.00',20))
 
 
 def offers(v,origin=None):
@@ -230,7 +231,7 @@ def offers(v,origin=None):
     yield from trades.calls(v,route)
     yield from trades.yard_jobs(v,route)
     if len(route)>1:
-        yield Round('Mail route',[Stop(e,'Deliver letters',e.post) for e in route],32)
+        yield Round('Mail route',[Stop(e,'Deliver letters',e.post) for e in route],Labor('43-5052.00',10+4*len(route)))
     if route[0].floors>1:
         store=min((d for d in v.neighborhood.doors if d.locker()),
                   key=lambda d:math.dist(route[0].post,d.locker()),default=None)
@@ -243,16 +244,16 @@ def offers(v,origin=None):
         level=int(neighbors.address(e,0)[:4],16)%e.floors
         recipient=neighbors.resident(neighbors.address(e,level)).name
         yield Round('Parcel for '+recipient,[Stop(depot,'Collect parcel',depot.point(0,2.85)),
-                    Stop(e,'Deliver parcel',e.point(0,.82),level)],75)
+                    Stop(e,'Deliver parcel',e.point(0,.82),level)],Labor('43-5021.00',25))
         yield Round('Ship a return',[Stop(e,'Take return',e.post),
-                    Stop(depot,'Ship at counter',depot.point(0,2.85))],60)
+                    Stop(depot,'Ship at counter',depot.point(0,2.85))],Labor('43-5021.00',20))
     for side,name in ((-1,'trash'),(1,'recycling')):
         stops=[Stop(e,'Empty '+name,e.point(e.local(*e.bins)[0]+side*.375,e.local(*e.bins)[1]))
                for e in route if e.bins]
-        if stops:yield Round(name.title()+' collection',stops,44)
+        if stops:yield Round(name.title()+' collection',stops,Labor('53-7081.00',5+5*len(stops)))
     task='Prune plants' if v.weather in (2,5,6) else 'Water flowers'
     beds=[Stop(e,task,e.bed) for e in route if e.bed]
-    if beds:yield Round('Garden care',beds,55)
+    if beds:yield Round('Garden care',beds,Labor('37-3011.00',15*len(beds)))
 
 
 def near_box(v):

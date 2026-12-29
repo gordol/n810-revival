@@ -476,8 +476,10 @@ class Room:
             wall(-w,w,2.41,2.47,4.14,(.74,.23,.16))
             lettering('PARCELS',-w+.12,2.60,4.12,.32,panel,(.97,.93,.83),board_width=2*w-.24)
             # Scale, customer display and packing tape.
-            wall(.34,1.23,1.06,1.24,3.54,(.29,.33,.37))
-            wall(.31,1.26,1.24,1.29,3.52,(.70,.72,.71))
+            from pnw.shop_floor import fixtures
+            box,_=fixtures(panel)
+            box(.785,3.77,1.05,.89,.46,.19,(.29,.33,.37))
+            box(.785,3.77,1.24,.95,.50,.05,(.70,.72,.71))
             wall(.54,.91,1.11,1.21,3.53,(.29,.70,.59))
             for i in range(3):
                 a=-.2+i*.13

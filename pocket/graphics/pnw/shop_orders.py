@@ -1,4 +1,5 @@
 """Paid shopping uses the actual shelf hit test and a separate customer basket."""
+from pnw.professions import Labor
 import math
 from pnw import shop_floor,shop_goods
 from pnw.block_jobs import Round,Stop
@@ -23,7 +24,7 @@ class Shopping(Round):
         stops.append(Stop(room,'Bag order' if curb else 'Hand over basket',room.point(u,.60)))
         if curb:stops.append(curb)
         self.items=tuple(items)
-        super().__init__('Grocery pickup' if curb else 'Personal shopper',stops,24,room)
+        super().__init__('Grocery pickup' if curb else 'Personal shopper',stops,Labor('53-7065.00',25 if curb else 20),room)
 
     def ready(self,m,v):
         if not super().ready(m,v):return False

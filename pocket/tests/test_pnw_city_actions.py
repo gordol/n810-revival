@@ -58,7 +58,7 @@ class CityActionTests(unittest.TestCase):
         self.assertEqual(v.food_order,(end.name,end.x,end.z))
         self.assertNotIn('Hand over order',CounterMenu(v,origin).lines(80))
         choose(end,'Hand over order')
-        self.assertEqual(v.wallet,25)
+        self.assertEqual(v.wallet,22)
         self.assertNotIn('Hand over order',CounterMenu(v,end).lines(80))
 
     def test_parcel_uses_the_same_single_delivery_slot_as_food(self):
@@ -66,11 +66,11 @@ class CityActionTests(unittest.TestCase):
         end=Room('Library','library',27,0,1,0,2,(),0)
         v=SimpleNamespace(neighborhood=SimpleNamespace(doors=[origin,end]),wallet=0,food_order=None,age=1)
         menu=CounterMenu(v,origin)
-        menu.tap_xy(0,menu.lines(80).index('Deliver a parcel to Library (+$8)'))
+        menu.tap_xy(0,menu.lines(80).index('Deliver a parcel to Library (+$5)'))
         self.assertEqual(v.food_order,('Library',27,0))
         menu=CounterMenu(v,end)
         menu.tap_xy(0,menu.lines(80).index('Hand over order'))
-        self.assertEqual(v.wallet,8)
+        self.assertEqual(v.wallet,5)
         self.assertIsNone(v.food_order)
 
 

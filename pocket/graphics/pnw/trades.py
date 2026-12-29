@@ -1,4 +1,5 @@
 """House calls use fitted yards and work equipment. Work pauses away from the fixture."""
+from pnw.professions import Labor
 import math
 import time
 
@@ -8,11 +9,11 @@ from pnw.block_jobs import Round,Stop
 
 # Native service models 4 through 8. The last step returns to the equipment.
 TRADES=(
-    ('HVAC service',86,'Collect gauge set','Replace condenser fan','Test airflow'),
-    ('Cable installer',67,'Unwind cable reel','Connect house drop','Check signal'),
-    ('Porch construction',92,'Cut timber','Fit porch railing','Finish top rail'),
-    ('Home maintenance',62,'Mix paint','Coat entry trim','Seal trim'),
-    ('Pressure washing',55,'Start washer','Wash front walk','Rinse path'),
+    ('HVAC service',Labor('49-9021.00',90),'Collect gauge set','Replace condenser fan','Test airflow'),
+    ('Cable installer',Labor('49-9052.00',60),'Unwind cable reel','Connect house drop','Check signal'),
+    ('Porch construction',Labor('47-2031.00',180),'Cut timber','Fit porch railing','Finish top rail'),
+    ('Home maintenance',Labor('47-2141.00',90),'Mix paint','Coat entry trim','Seal trim'),
+    ('Pressure washing',Labor('37-2011.00',60),'Start washer','Wash front walk','Rinse path'),
 )
 
 
@@ -49,8 +50,8 @@ class TimedRound(Round):
 class HouseCall(TimedRound):
     def __init__(self,home,model,sites):
         self.model=model
-        name,rate,*tasks=TRADES[model-4]
-        super().__init__(name,[Stop(home,label,p,path=True) for label,p in zip(tasks,sites)],rate)
+        name,labor,*tasks=TRADES[model-4]
+        super().__init__(name,[Stop(home,label,p,path=True) for label,p in zip(tasks,sites)],labor)
 
     def outage(self,v):
         e=self.stops[0].site
@@ -121,10 +122,10 @@ def calls(v,homes):
 
 class YardWork(TimedRound):
     """Work from a supply box to fitted anchors. Install only after sign-off."""
-    def __init__(self,e,name,rate,steps,tool):
+    def __init__(self,e,name,labor,steps,tool):
         self.tool=tool
         self.home=e
-        super().__init__(name,[Stop(e,action,p,path=True) for action,p in steps],rate)
+        super().__init__(name,[Stop(e,action,p,path=True) for action,p in steps],labor)
 
     def label(self):
         return f'{self.name} · {self.home.label or "Front yard"}   +${self.pay}'
@@ -206,16 +207,16 @@ def yard_jobs(v,homes):
             steps=[('Collect solar kit',kit),('Set left light',e.stakes[0][::2]),
                    ('Set right light',e.stakes[1][::2]),('Test both sensors',kit)]
             offered.add(21)
-            yield YardWork(e,'Solar installer',84,steps,21)
+            yield YardWork(e,'Solar installer',Labor('47-2231.00',60),steps,21)
         if not e.bed:continue
         if not site.trellis:
-            job=YardWork(e,'Garden carpenter',75,[('Collect cedar',kit),('Set posts',e.bed),
+            job=YardWork(e,'Garden carpenter',Labor('47-2031.00',90),[('Collect cedar',kit),('Set posts',e.bed),
                           ('Fasten lattice',e.bed)],22)
         elif not site.planted:
-            job=YardWork(e,'Nursery gardener',58,[('Take seedlings',kit),('Plant tomatoes',e.bed),
+            job=YardWork(e,'Nursery gardener',Labor('45-2092.00',30),[('Take seedlings',kit),('Plant tomatoes',e.bed),
                           ('Water roots',e.bed)],23)
         elif site.growth()==100:
-            job=YardWork(e,'Produce picker',51,[('Take crate',kit),('Pick tomatoes',e.bed),
+            job=YardWork(e,'Produce picker',Labor('45-2092.00',20),[('Take crate',kit),('Pick tomatoes',e.bed),
                           ('Deliver to porch',e.point(0,-.9))],24)
         else:continue
         if job.tool not in offered:

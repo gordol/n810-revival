@@ -276,8 +276,8 @@ join code. The sandbox, console, saves and local edits are single-player.
 ### Jobs, scanner and driving
 
 Regular play is family friendly by default. Press Escape or Start, or tap
-**Pause**. Use **Jobs** to pick an express delivery ($1,500 or $3,000) or a
-lighting repair ($2,000). Follow the name, bearing and distance. Park, get out,
+**Pause**. Use **Jobs** to pick an express delivery ($8 or $13) or a
+lighting repair ($23). Follow the name, bearing and distance. Park, get out,
 walk through the marked entrance and use **Counter**. A delivery to an outdoor
 counter can be completed beside it. For repairs, cycle pairs of lights until
 all three are green. Each location pays once per profile. Jobs use nearby
@@ -296,7 +296,7 @@ mapped locations, so availability varies.
   garage. Select its bay for directions, then collect it on foot there.
   **Store and exit** returns your registered car to that garage. To release
   a registration, take that vehicle back to vehicle licensing.
-  **Title courier** ($5,400) and **Dealer transfer** ($8,500) use mapped
+  **Title courier** ($14) and **Dealer transfer** ($22) use mapped
   service locations where coverage permits.
 * **Insurance** sells one roadside repair for $400 or three for $900. Enroll
   in a vehicle with less than 15% damage. Stop in an eligible vehicle with at
@@ -306,7 +306,8 @@ mapped locations, so availability varies.
   to install them, resume for eight seconds and sign off. Use this page within
   six metres or visit the counter. Costs come out of the invoice. After one
   project, $4,500 registers your own firm for larger jobs. At the site, you can
-  send a crew for $2,400 from the invoice. Return for sign-off after 20 seconds
+  send a crew for the quoted labor cost. Your firm adds 20% to materials
+  and labor. Return for sign-off after 20 seconds
   of gameplay (10 after three projects). Work orders track completed sites
   without permanently editing the scenery.
 * **Equipment** sells a runner alert sensor ($1,200), low-light boost ($2,800)
@@ -382,6 +383,12 @@ to move through long lists or tap **Prev** and **Next** to change pages.
   refill and check the level, then recycle the used oil to get paid.
   Technician pay is per completed ticket ($12 for inspection, $10 for
   rotation and $15 for oil service). The amount shown is your earnings.
+* **Library assistant**, **Bank teller**, **Cinema usher**, **License clerk**,
+  **Gallery registrar**, **Museum technician** and **Postal clerk** shifts
+  appear at open locations with a fitted counter. Find one in **Missions**
+  or ask at the business. Staff work through the same stations until you
+  take over. Press **E** at each marker and stay nearby until the step
+  finishes. If the business closes, come back during opening hours.
 * **Hospital porter** starts near a mapped hospital with a fitted ward.
   Walk through the entrance and press **E** at triage to collect supplies.
   Restock bays 01 and 02, then check back in at the desk for payment.
@@ -395,11 +402,11 @@ to move through long lists or tap **Prev** and **Next** to change pages.
   the marker retraces your walk back to the crew. Outdoor markers can
   detour around walls recorded in the collision mesh. The distance shown is
   straight-line distance to the final stop.
-* **Moving day** pays $1,450. Start on foot near a mapped home with a
+* **Moving day** pays $29. Start on foot near a mapped home with a
   bedroom, kitchen and basement bathroom. Pause on the front porch for
   1.5 seconds to pick up each carton. Carry it into the indicated room
   and pause there to unpack. Follow the next prompt back to the porch.
-* **Home inspection** pays $950. Follow the prompts through both floors
+* **Home inspection** pays $72. Follow the prompts through both floors
   of the same home. Face each fixture for 1.5 seconds to check it.
 * Pedestrians close to eligible homes also offer these jobs. With speech
   synthesis, choose **Odd jobs?** to hear the request. Select the priced
@@ -545,7 +552,7 @@ can remember it as hearsay. Walls block both checks. Reports stay within
 Only pedestrians simulated near the player take part.
 
 Open **Counter** in a participating shop to choose a delivery. Offers show
-the destination, distance and pay ($8, $13 or $20 for longer runs). Follow
+the destination, distance and pay ($5, $8 or $11 for longer runs). Follow
 the bearing and gold marker, then enter the destination and choose
 **Counter → Hand over order**. You can cancel at another counter. Cash and
 the active job last for the current game.
@@ -1202,11 +1209,19 @@ links use assignment review and logging. Residents draw a stable role from
 the occupations associated with their workplace. Neighborhood memory stores
 a code, so conversations and the office staff listing can use the same role.
 
-New office and service shifts use the [BLS May 2025 national OEWS](https://www.bls.gov/oes/tables.htm)
-25th, 50th and 75th hourly wage percentiles as game dollars per station,
-rounded to whole dollars, plus the usual travel allowance. Of 1,016 codes,
-904 match a detailed SOC wage series, 93 use the major group and 19 use
-all occupations. The listed amount is the total for that shift.
+Ordinary jobs use [BLS May 2025 national OEWS](https://www.bls.gov/oes/tables.htm)
+hourly wages. Fixed jobs use the median. Tiered shifts use the 25th, 50th
+and 75th percentiles. Of 1,016 occupations, 904 match a detailed SOC wage
+series, 93 use the major group and 19 use all occupations.
+
+Each job credits an estimated amount of work in minutes. These are game
+estimates. Time spent waiting or walking in circles does not increase pay.
+For instance, HVAC service credits 90 minutes at $29.33/hour, rounded once
+to $44 for the entire job. Desk assignments credit one hour. Municipal
+routes credit remaining addresses and travel between them. Check the
+selected mission or classified ad for the rate and minutes. Meal orders
+reimburse ingredients separately. Mayhem prizes and vehicle sales follow
+their own rules.
 
 Regenerate from `pocket/` with Python 3 and `openpyxl==3.1.5` for the workbook.
 Keep both downloads outside the repository.

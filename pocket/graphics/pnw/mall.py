@@ -1,4 +1,5 @@
 """A compact indoor arcade for surveyed shopping centres with no floor plan."""
+from pnw.professions import Labor
 from pnw.shop_floor import fixtures,merchandise,INK,CREAM,OAK,WHITE,APPLE,GREEN,AMBER,BLUE
 from pnw.block_jobs import Round,Stop
 
@@ -11,7 +12,7 @@ def counters(room):
 def pickup(room):
     stops=[Stop(room,'Collect shirt' if u<0 else 'Collect lunch' if u else 'Hand over order',
                 room.point(u,d-.83)) for u,d,name,color in counters(room)]
-    return Round('Mall runner',stops,46,room)
+    return Round('Mall runner',stops,Labor('43-5021.00',30),room)
 
 
 def clearance(room,x,z):
