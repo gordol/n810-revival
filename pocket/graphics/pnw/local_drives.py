@@ -1,4 +1,5 @@
-"""Directed local-street travel for short shifts and resident commutes."""
+"""Local and cross-district traffic for shifts and resident commutes."""
+from bisect import bisect_left
 from math import floor, hypot, inf, sqrt
 
 from pnw.traffic import point, signal_clearance
@@ -36,8 +37,12 @@ def obstructed(b,old,walls,others):
             any(w and w.contact(x,z,b.elevation+.65,b.radius) for x,z in b.discs() for w in walls))
 
 
-def drive(road,start,end,speed,maximum,dt,ground,walls,others,signals,length=2.8):
-    speed=min(maximum,speed+2*dt,sqrt(6*(end-start)))
+def drive(road,start,end,speed,maximum,dt,ground,walls,others,signals,length=2.8,chassis=None):
+    bends=getattr(road,'bends',())
+    i=bisect_left(bends,start-9)
+    if i<len(bends):maximum=min(maximum,sqrt(9+5*max(0.,bends[i]-start)))
+    acceleration=chassis.acceleration(speed) if chassis else 2.
+    speed=min(maximum,speed+acceleration*dt,sqrt(6*max(0.,end-start)))
     old=pose(road,start,ground,length)
     clearance=signal_clearance(signals,old.x,old.z,old.elevation,old.heading,
                                speed,length,0.,0.,inf) if signals else inf
@@ -63,8 +68,10 @@ class Commute:
         self.body=pose(self.road,self.at,ground,2.2)
         self.speed=0.
         self.started=age
+        self.remote_since=None
 
     def move(self,dt,ground,walls,others,signals):
+        if dt<=0:return self.at<self.end
         result=drive(self.road,self.at,self.end,self.speed,9.,dt,ground,walls,others,signals,2.2)
         if result:self.at,self.speed,self.body=result
         else:self.speed=0.
@@ -97,6 +104,13 @@ def departures(v):
     from pnw import neighbors,opening_hours
     if not v.street.memory.locals:return
     hour=neighbors.hour(v)
+    for who,(room,there,back) in getattr(v.neighborhood,'city_routes',{}).items():
+        if (who in v.commuters or who not in v.street.memory.locals or
+                v.street.memory.locals[who][0]!=neighbors.business(room)):continue
+        duration=there[2]/9.+len(there[0].bends)*1.7+2.25
+        for start,end in opening_hours.shifts(v,who,room):
+            if -2<(start-hour)*30-duration<=0:yield who,there
+            if 0<=(hour-end)*30<2:yield who,back
     for who,e,room in residents(v):
         if who in v.commuters:continue
         for start,end in opening_hours.shifts(v,who,room):
@@ -112,24 +126,58 @@ def departures(v):
             yield who,path
 
 
+def flat(x,z):return 0.
+
+
+def inferred_seconds(vehicle,nearby,age,dt):
+    """Use game time even when the local physics step is capped at low FPS."""
+    if vehicle.remote_since is None:
+        if nearby:return 0.
+        vehicle.remote_since=age-dt
+    # Leave this frame's detailed physics step to the caller on re-entry.
+    elapsed=age-vehicle.remote_since-(dt if nearby else 0.)
+    if not nearby and 0<=elapsed<1.:return 0.
+    vehicle.remote_since=None if nearby else age
+    return max(0.,elapsed)
+
+
 def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals):
     if v.time_mode!=3 or not v.neighborhood:
         v.commuters.clear()
         return
     if not v.commuters and age<v.next_commute:return
-    others=list(v.traffic.bodies.values())
-    if observer:others.append(observer)
+    def obstacles():
+        result=list(v.traffic.bodies.values())
+        if observer:result.append(observer)
+        return result
+    others=None
+    active=[]
     for who,trip in list(v.commuters.items()):
-        if (not 0<=age-trip.started<100 or hypot(trip.body.x-x,trip.body.z-z)>480 or
-                not trip.move(dt,ground,walls,stationary+others+
-                              [t.body for t in v.commuters.values() if t is not trip],signals)):
-            del v.commuters[who]
-    stationary.extend(t.body for t in v.commuters.values())
+        nearby=hypot(trip.body.x-x,trip.body.z-z)<480
+        elapsed=inferred_seconds(trip,nearby,age,dt)
+        if elapsed:
+            trip.at=min(trip.end,trip.at+9.*elapsed)
+            trip.speed=9.
+            body=trip.body
+            body.x,body.z,body.heading=point(trip.road,trip.at,1.8)
+            if nearby:body.elevation=ground(body.x,body.z)
+        arrived=trip.at>=trip.end or not 0<=age-trip.started<trip.end/5+100
+        if nearby and not arrived:
+            if others is None:others=obstacles()
+            arrived=not trip.move(dt,ground,walls,stationary+others+
+                                  [t.body for t in v.commuters.values() if t is not trip],signals)
+        if arrived:del v.commuters[who]
+        elif nearby:active.append(trip.body)
+    stationary.extend(active)
     if age<v.next_commute or len(v.commuters)>=3:return
     v.next_commute=age+1.
     for who,path in departures(v):
-        trip=Commute(path,age,ground)
-        if obstructed(trip.body,None,walls,stationary+others):continue
+        a,b,_=point(path[0],path[1],1.8)
+        nearby=hypot(a-x,b-z)<480
+        trip=Commute(path,age,ground if nearby else flat)
+        if nearby:
+            if others is None:others=obstacles()
+            if obstructed(trip.body,None,walls,stationary+others):continue
         v.commuters[who]=trip
-        stationary.append(trip.body)
+        if nearby:stationary.append(trip.body)
         if len(v.commuters)>=3:break

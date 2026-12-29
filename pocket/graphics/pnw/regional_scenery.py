@@ -1127,6 +1127,7 @@ class Neighborhood:
         self.loaded_key=None
         self.render_tiles=[]
         self.optic_tiles=OrderedDict()
+        self.drive_planner=None
         self.optic_previous={}
         self.optic_detail=None
         self.optic_job=None
@@ -1155,6 +1156,7 @@ class Neighborhood:
         self.foot_routes=()
 
     def close(self):
+        if self.drive_planner:self.drive_planner.shutdown(wait=False,cancel_futures=True)
         if self.pending:self.obsolete.set()
         if self.bore_job:self.bore_job.cancel()
         if self.canopy:self.canopy.close()

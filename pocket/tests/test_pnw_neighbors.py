@@ -615,6 +615,155 @@ class NeighborTests(unittest.TestCase):
         self.assertIs(v.municipal[municipal.REFUSE].truck,v.parked_cars[0])
         self.assertFalse(duplicate.available(v))
 
+    def test_cab_over_load_and_gearing(self):
+        from pnw import municipal
+        trucks=[self.municipal_route(k).truck for k in (municipal.REFUSE,municipal.SWEEPER)]
+        refuse,sweeper=trucks
+        for car in trucks:
+            car.advance(.1,(0.,-1.,0.,0.))
+            self.assertGreater(car.speed,0)
+            self.assertLess(car.speed,.22)
+            self.assertLess(car.rpm,2700)
+            self.assertLess(car.steering_geometry(12)[1],car.steering_geometry(0)[1])
+            mass=car.chassis.mass
+            stop=car.chassis.brakes()
+            car.chassis.load()
+            self.assertGreater(car.chassis.mass,mass)
+            self.assertLess(car.chassis.brakes(),stop)
+            self.v.parked_level=lambda c:0.
+            self.assertEqual(self.v.parked_body(car).mass,car.chassis.mass)
+            car.working=True
+            car.driveline(.1,0.,0.)
+            self.assertGreaterEqual(car.rpm,1350.)
+        self.assertGreater(refuse.chassis.mass,sweeper.chassis.mass)
+        self.assertLess(refuse.speed,sweeper.speed)
+        self.assertNotEqual(refuse.cabin_camera(0,0,0,0,0),sweeper.cabin_camera(0,0,0,0,0))
+
+    def test_remote_collection_skips_terrain_keeps_dwell_and_flushes_on_approach(self):
+        from pnw import municipal
+        v=self.v
+        run=self.municipal_route(municipal.REFUSE)
+        before=v.wallet
+        v.next_dispatch=1e5
+        def distant(i):
+            municipal.advance(v,1500.,0.,i/10,.1,lambda *_:self.fail('distant terrain'),[],[],None,[])
+        start=run.at
+        for i in range(1,10):distant(i)
+        self.assertEqual(run.at,start)
+        municipal.advance(v,450.,110.,1.,.1,flat,[],[],None,[])
+        self.assertIsNone(run.remote_since)
+        self.assertGreater(run.at,start+5.)
+        for i in range(11,41):distant(i)
+        self.assertGreater(run.hold,0.)
+        self.assertEqual(run.index,0)
+        distant(180)  # No intervening frames. The capped physics dt is still .1.
+        self.assertTrue(run.finished)
+        self.assertEqual(run.index,2)
+        self.assertEqual(run.truck.chassis.payload,116.)
+        self.assertEqual(v.wallet,before)
+
+    def test_leaf_scatter_stays_put_and_clears_progressively(self):
+        from pnw import municipal,traffic
+        run=self.municipal_route(municipal.SWEEPER)
+        def visible():return list(run.props(0,100,110,flat,None))
+        patches=visible()
+        self.assertEqual(visible(),patches)
+        self.assertEqual(len(set(p[6] for p in patches)),len(run.strips))
+        self.assertFalse(list(run.props(0,500,500,flat,None)))
+        c=run.truck
+        c.x,c.z,c.heading=traffic.point(run.road,run.strips[0],1.8)
+        c.working=True
+        partial=visible()[0][6]
+        self.assertEqual(partial&65535,patches[0][6])
+        self.assertTrue(0<partial>>16<200)
+        c.working=False
+        run.cleaned=run.strips[-1]
+        self.assertFalse(visible())
+
+    def test_connected_neighborhoods_keep_stops_off_the_transfer(self):
+        from pnw import municipal,traffic,district_drives as dd
+        a=traffic.make_route([(0,0),(150,0)])
+        b=traffic.make_route([(150,0),(150,800)])
+        c=traffic.make_route([(150,800),(350,800)])
+        start=[(25,self.e),(60,self.e)]
+        finish=[(60,dd.Address('East',(210,790))),(90,dd.Address('West',(240,790)))]
+        for broken in (traffic.make_route([(150,-5),(150,805)]),
+                       traffic.make_route([(150,0),(150,800)],motorway=True),
+                       traffic.make_route([(150,800),(150,0)]),
+                       traffic.make_route([(150,0),(150,800)],decks={((150,0),(150,800)):1})):
+            graph=dd.Streets({1:a,2:broken,3:c})
+            self.assertIsNone(dd.extend(graph,a,start,[(0,c,finish)]))
+        graph=dd.Streets({1:a,2:b,3:c})
+        road,rows=dd.extend(graph,a,start,[(0,c,finish)])
+        self.assertEqual(len(road.bends),2)
+        self.assertGreater(rows[2][0]-rows[1][0],800)
+        for kind in (municipal.REFUSE,municipal.SWEEPER):
+            job=municipal.Beat(kind,road,rows)
+            self.assertFalse(any(60<p<800 for p in job.strips))
+            job.spawn(self.v)
+            old=job.truck.x,job.truck.z
+            for _ in range(2600):
+                job.move(.1,flat,[],[],[])
+                new=job.truck.x,job.truck.z
+                self.assertLess(math.dist(old,new),.9)
+                old=new
+                if 60<job.at<800:self.assertFalse(job.truck.working)
+                if job.finished:break
+            self.assertTrue(job.finished)
+            self.assertEqual(job.index,4)
+            self.assertAlmostEqual(job.truck.x,240.)
+            self.assertAlmostEqual(job.truck.z,798.2)
+            self.assertEqual(self.v.wallet,80)
+
+    def test_cross_town_worker_arrives_after_leaving_visible_area(self):
+        from pnw import district_drives as dd,local_drives
+        v=self.v
+        room=Room('Parts','garage',900,121,0,1,4.,(),0)
+        self.hood.doors=[room]
+        who=neighbors.settle(v,self.e,0,room)
+        road=dd.lane([(100,100),(400,100),(400,125),(900,125)])
+        back=dd.lane([(900,125),(400,125),(400,100),(100,100)])
+        end=road[1][-1]
+        self.hood.city_routes={who:(room,(road,0,end),(back,0,back[1][-1]))}
+        v.time_mode=3
+        start=600-(end/9+len(road.bends)*1.7+2.25)
+        seen=False
+        for i in range(1350):
+            v.age=start+i*.1
+            cars=[]
+            local_drives.advance(v,100,100,v.age,.1,flat,[],cars,None,[])
+            if who in v.commuters:
+                trip=v.commuters[who]
+                self.assertIsNone(neighbors.staff(v,room))
+                if trip.at>600:
+                    self.assertFalse(cars)
+                    seen=True
+        self.assertTrue(seen)
+        self.assertEqual(trip.at,end)
+        self.assertEqual(neighbors.staff(v,room),who)
+
+    def test_wheel_and_oil_jobs_use_the_bay_and_pay_only_after_cleanup(self):
+        from pnw import repair_bay
+        v=self.v
+        r=self.hood.room=Room('Bay','garage',100,80,0,1,4.8,(),0,form='bay',depth=8.)
+        self.hood.home=None
+        for name,prop in [('Tire rotation',28),('Oil service',29)]:
+            shift=repair_bay.LiftShift(r,name)
+            self.assertEqual(field_missions.start(v,shift),'')
+            before=v.wallet
+            m=v.career.mission
+            for i,stop in enumerate(shift.stops):
+                self.assertEqual(v.wallet,before)
+                v.camera=(*stop.point,0.,0.)
+                if i:
+                    tool,=shift.props(i,0,0,flat,r)
+                    self.assertEqual(tool[5],prop)
+                self.assertTrue(shift.work(m,v))
+                v.age+=2.5
+                m.update(v,.1)
+            self.assertIsNone(v.career.mission)
+            self.assertEqual(v.wallet,before+shift.pay)
+
     def test_sweep_requires_assigned_truck_correct_lane_and_speed(self):
         from pnw import municipal
         v=self.v

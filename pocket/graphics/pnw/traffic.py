@@ -2546,7 +2546,7 @@ class Traffic:
     def strike(self,road,previous,elevation=None,damage=True,stationary=(),cycles=(),responders=()):
         sn,cs=math.sin(road.heading),math.cos(road.heading)
         player=Body(*previous,road.heading,road.speed*sn+road.slip*cs,road.speed*cs-road.slip*sn,
-                    road.spin,VEHICLE_MASS.get(road.actor_kind,1500.),
+                    road.spin,road.chassis.mass if getattr(road,'chassis',None) else VEHICLE_MASS.get(road.actor_kind,1500.),
                     BODY_SIZE.get(road.actor_kind,(2.2,1.45))[0],.36 if road.actor_kind in (13,19,57) else .95,road.damage)
         dx,dz=road.x-player.x,road.z-player.z
         steps=max(1,math.ceil(math.hypot(dx,dz)/.7))

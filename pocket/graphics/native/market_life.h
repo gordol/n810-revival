@@ -1642,6 +1642,50 @@ static void market_garden(int model,int state,float age){
  }
 }
 
+static float leaf_random(unsigned *seed){
+ *seed=*seed*1664525u+1013904223u;
+ return (float)(*seed>>8)*(1.f/16777216.f);
+}
+
+/* A strip of windblown debris, anchored to the street rather than the camera.
+   Curled leaf halves share a raised vein. One batch per visible strip. */
+static void gutter_leaves(unsigned state,float day,float grade){
+ static const float palette[][3]={{.39f,.22f,.09f},{.56f,.32f,.09f},{.36f,.31f,.12f},
+  {.54f,.43f,.16f},{.31f,.19f,.10f},{.50f,.20f,.065f},{.68f,.46f,.12f},{.28f,.29f,.11f}};
+ unsigned seed=(state&65535u)+1;
+ float cleared=(state>>16)*.02f-2.f;
+ float bias=leaf_random(&seed),density=leaf_random(&seed);
+ int n=8+(int)(53*density*density);
+ float centre=2.2f*leaf_random(&seed)-1.1f,width=.32f+.94f*leaf_random(&seed);
+ float light=.24f+.76f*day;
+ glBegin(GL_TRIANGLES);
+ for(int j=0;j<n;j++){
+  float a=leaf_random(&seed),b=leaf_random(&seed);
+  float z=j%4?centre+width*(a-b):4*a-2;
+  float spread=.23f+.61f*leaf_random(&seed);
+  float x=.32f*(bias-.5f)+spread*(leaf_random(&seed)-.5f);
+  float turn=leaf_random(&seed)*6.283185f,len=.038f+.058f*leaf_random(&seed);
+  float fat=.26f+.44f*leaf_random(&seed),curl=.007f+.018f*leaf_random(&seed);
+  const float *c=palette[(int)(leaf_random(&seed)*8)];
+  if(z<cleared || z>2.f)continue;
+  float dx=len*cosf(turn),dz=len*sinf(turn),y=z*grade+j*.00021f;
+  glColor3f(.12f*light,.105f*light,.08f*light);
+  glVertex3f(x-dx,y,z-dz);glVertex3f(x+dz*fat,y,z-dx*fat);glVertex3f(x+dx,y,z+dz);
+  for(int side=-1;side<=1;side+=2){
+   float shade=light*(side==1?.81f:1.f);
+   float u=x+side*dz*fat,v=z-side*dx*fat;
+   glColor3f(c[0]*shade,c[1]*shade,c[2]*shade);
+   glVertex3f(x-dx*side,y+.007f,z-dz*side);
+   glVertex3f(u,y+.003f,v);
+   glVertex3f(x,y+curl,z);
+   glVertex3f(x,y+curl,z);
+   glVertex3f(u,y+.003f,v);
+   glVertex3f(x+dx*side,y+.014f,z+dz*side);
+  }
+ }
+ glEnd();
+}
+
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,float haze,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  struct traffic_batch batch;batch.count=0;
@@ -2487,7 +2531,25 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   }else if(kind==75){
    practice_ball(s,p,eye_x,eye_y,eye_z,day,sun_angle,weather);
   }else if(kind==73){
-   if(pose>=20 && pose<=26){
+   if(pose==28 || pose==29){
+    /* Low caster tray and the equipment for the current service ticket. */
+    for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)
+     rolling_wheel(i*.16f,.048f,j*.21f,.024f,0);
+    market_panel(0,.09f,0,.22f,.075f,.29f,.73f,.12f,.05f);
+    if(pose==28){
+     glPushMatrix();glTranslatef(0,.165f,0);
+     rolling_wheel(0,.303f,0,.112f,0);glPopMatrix();
+     market_panel(-.17f,.16f,0,.024f,.66f,.024f,.61f,.63f,.65f);
+     market_panel(-.17f,.82f,0,.03f,.04f,.17f,.14f,.14f,.16f);
+    }else{
+     market_body(0,.31f,0,.175f,.21f,.175f,.16f,.21f,.24f);
+     market_panel(0,.45f,0,.029f,.42f,.029f,.6f,.63f,.66f);
+     market_body(0,.85f,0,.24f,.08f,.24f,.10f,.12f,.14f);
+     if((int)p[6]==2)market_panel(0,.89f,0,.008f,.17f,.008f,.14f,.09f,.04f);
+     market_panel(0,.17f,.22f,.08f,.21f,.045f,.97f,.65f,.085f);
+     market_panel(.04f,.38f,.22f,.027f,.035f,.027f,.72f,.06f,.02f);
+    }
+   }else if(pose>=20 && pose<=26){
     market_garden((int)pose,(int)p[6],age);
    }else if((int)pose==4){
     market_panel(0,0,0,.29f,.12f,.14f,.08f,.14f,.19f);
@@ -2556,7 +2618,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     market_panel(0,thick,.14f,.062f,.013f,.042f,.08f,.14f,.18f);
     market_panel(.09f,thick,.055f,.03f,.006f,.05f,.93f,.87f,.69f);
    }else if((int)pose==9){
-    for(int i=0;i<17;i++)market_body(.39f*sinf(i*3.6f),.01f,.44f*cosf(i*2.6f),.08f,.018f,.035f,.68f,.38f,.12f);
+    gutter_leaves((unsigned)p[6],day,pose-9.5f);
    }else if((int)pose==1){
     market_body(0,.135f,0,.215f,.201f,.19f,.10f,.12f,.13f);
     market_body(.02f,.344f,0,.062f,.06f,.066f,.16f,.19f,.21f);

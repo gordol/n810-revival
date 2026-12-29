@@ -484,6 +484,7 @@ class StreetRide:
     @property
     def door_station(self):
         """Longitudinal position of the front seat relative to the vehicle centre."""
+        if getattr(self,"chassis",None):return 1.76
         return {5:1.30,11:4.55,12:4.85,17:.34,62:.34,18:.16}.get(self.actor_kind,.22)
 
     def strike_walkers(self,previous,elevation,people,on_hit):
@@ -743,6 +744,7 @@ class StreetRide:
         return self.damage>=.9
 
     def steering_geometry(self,speed):
+        if getattr(self,"chassis",None):return self.chassis.steering(speed)
         two_wheels=self.actor_kind in (13,19,40,43,57)
         wheelbase={'car':2.6,'motorcycle':1.45,'bicycle':1.1,'scooter':1.,'sports-car':2.65}[self.kind]
         wheelbase={61:2.40,19:1.45,39:1.25,40:1.44,41:2.1,42:1.65,43:1.2}.get(self.actor_kind,wheelbase)
@@ -819,7 +821,7 @@ class StreetRide:
         maximum={5:33.,61:32.,11:25.,12:29.,17:40.,62:32.,18:51.,19:44.,39:20.,40:31.,41:36.,42:8.,43:14.,9:58.}.get(self.actor_kind,maximum)
         if self.tunnel_drive and self.actor_kind==14:maximum=32.
         if self.kind=='motorcycle':maximum=16.
-        maximum=getattr(self,'service_limit',maximum)
+        if getattr(self,'chassis',None):maximum=self.chassis.limit
         if self.tuned:maximum*=1.12
         return 0. if self.disabled else maximum*(1.-.60*self.damage**2)
 
@@ -829,7 +831,9 @@ class StreetRide:
         response=-math.expm1(-8.*dt)
         self.acceleration+=(max(-11.,min(9.,change/dt))-self.acceleration)*response
         lateral=self.speed*math.remainder(turn,math.tau)/dt
+        truck=getattr(self,'chassis',None)
         stiffness=.003 if self.actor_kind==10 else .005
+        if truck:stiffness=.012 if truck.sweep else .014
         self.body_roll+=(max(-.045,min(.045,lateral*stiffness))-self.body_roll)*response
         speed=abs(self.speed)
         load=max(0.,min(1.,self.acceleration*.17+speed*speed*.00022))
@@ -839,13 +843,18 @@ class StreetRide:
             self.rpm=speed*260
             return
         # Separate shift points keep a steady cruise from hunting between gears.
-        shifts=(8.,14.,21.,30.,40.)
+        shifts=(3.,5.2,8.,11.8,16.) if truck else (8.,14.,21.,30.,40.)
         if self.speed<-.1:self.gear=-1
         else:
             self.gear=max(1,self.gear)
             while self.gear<6 and speed>shifts[self.gear-1]:self.gear+=1
             while self.gear>1 and speed<shifts[self.gear-2]*.85:self.gear-=1
         ratio=(3.4,2.25,1.6,1.22,.97,.78)[abs(self.gear)-1]
+        if truck:
+            # Low-range diesel automatic, with a governed hydraulic PTO.
+            idle=1350. if self.working else 680.
+            self.rpm=max(idle,min(2650.,speed*ratio*147+load*370))
+            return
         self.rpm=max(850.,min(6900.,speed*ratio*93+load*550))
 
     def road_condition(self,weather,winter,covered,exposed,dt):
@@ -868,7 +877,8 @@ class StreetRide:
         grip=1.-.32*self.wetness
         if self.loose:grip=min(grip,.72)
         grip=min(grip,1.-.63*self.ice)
-        braking_limit={11:6.5,12:6.,13:6.,57:4.5}.get(self.actor_kind,10.5)*grip
+        truck=getattr(self,'chassis',None)
+        braking_limit=truck.brakes()*grip if truck else {11:6.5,12:6.,13:6.,57:4.5}.get(self.actor_kind,10.5)*grip
         if self.autopilot:
             if abs(steer)>.12 or abs(pedal)>.12 or self.autopilot.route is not self.shop_route:
                 self.autopilot=None
@@ -894,11 +904,14 @@ class StreetRide:
         if self.assist:target=max(0.,min(5.,target))
         else:target=max(-2.5,target)
         change=(target-self.speed)*(-math.expm1(-dt*(3 if target==0 else 1.4)))
-        if self.kind=='sports-car' or self.tunnel_drive or self.actor_kind==5:
+        if truck:
+            limit=truck.acceleration(self.speed)*grip
+            change=max(-dt*(limit if self.speed<=0 else braking_limit),min(limit*dt,change))
+        elif self.kind=='sports-car' or self.tunnel_drive or self.actor_kind==5:
             acceleration={61:2.4,11:2.,12:1.5,17:4.,62:3.,18:9.}.get(self.actor_kind,3.5 if self.kind=='car' else 7.)
             change=max(-11*dt,min(acceleration*(1.3 if self.tuned else 1.)*dt,change))
         pressure=max(0.,-pedal)
-        self.brake_pressure+=(pressure-self.brake_pressure)*(-math.expm1(-dt*18))
+        self.brake_pressure+=(pressure-self.brake_pressure)*(-math.expm1(-dt*(8 if truck else 18)))
         if pressure==0:self.brake_hold=False
         elif self.speed>.2:self.brake_hold=True
         self.braking=self.brake_hold and pressure>0.
@@ -919,7 +932,7 @@ class StreetRide:
         if self.fuel_use:
             from pnw.fuel import consume
             consume(self,self.speed*dt)
-        self.steer+=(steer-self.steer)*(-math.expm1(-dt*6))
+        self.steer+=(steer-self.steer)*(-math.expm1(-dt*(3.7 if truck else 6)))
         distance=self.speed*dt
         two_wheels=self.actor_kind in (13,19,40,43,57)
         previous_heading=self.heading
@@ -997,6 +1010,7 @@ class StreetRide:
         sn,cs=math.sin(yaw),math.cos(yaw)
         forward,left=self.door_station,.36
         height={5:1.83,11:2.05,12:2.48}.get(self.actor_kind,roof-.23)
+        if getattr(self,"chassis",None):left,height=.49,1.91 if self.chassis.sweep else 2.04
         if direction is None:direction=self.cabin_direction(0.,0.)
         yaw+=direction*math.pi/2
         if direction==2:

@@ -1,18 +1,47 @@
-"""A short curb beat on one directed street, shared by workers and relief drivers."""
+"""Mapped curb rounds shared by municipal workers and relief drivers."""
 from math import cos, sin, dist, degrees, hypot, pi
 
 from pnw.block_jobs import Round, Stop
 from pnw.traffic import point
-from pnw.local_drives import drive, frontages, pose, obstructed
+from pnw.local_drives import inferred_seconds, drive, frontages, pose, obstructed
 
 REFUSE,SWEEPER=4,5
 
 
-def beats(traffic,entries,here):
+class Chassis:
+    """Compact cab-over. Dimensions follow the axles in city_truck."""
+    def __init__(self,kind):
+        self.sweep=kind==SWEEPER
+        self.empty=5800. if self.sweep else 9100.
+        self.payload=0.
+        self.wheelbase=3.43 if self.sweep else 2.96  # tandem centre
+        self.limit=14. if self.sweep else 21.
+
+    @property
+    def mass(self):return self.empty+self.payload
+
+    def steering(self,speed):
+        from math import atan2
+        lock=.69 if self.sweep else .55
+        lateral=3.6 if self.sweep else 3.15
+        return self.wheelbase,min(lock,atan2(lateral*self.wheelbase,speed**2))
+
+    def acceleration(self,speed):
+        power=89000. if self.sweep else 143000.
+        force=min(power/max(abs(speed),1.),self.empty*(1.9 if self.sweep else 1.42))
+        return force/self.mass
+
+    def brakes(self):return (5.9 if self.sweep else 5.2)*self.empty/self.mass
+
+    def load(self):
+        self.payload=min(self.payload+(16. if self.sweep else 58.),1200. if self.sweep else 3600.)
+
+
+def beats(traffic,entries,here,*,reach=150):
     """Project frontages onto the right side of a continuous surface street."""
     groups={}
     for e in entries:
-        if not e.post or dist(e.post,here)>150:continue
+        if not e.post or dist(e.post,here)>reach:continue
         best=min(frontages(traffic,e.post),default=None)
         if best:
             _,key,at=best
@@ -40,26 +69,36 @@ class Beat(Round):
         self.rate=93 if kind==REFUSE else 67
         self.road=road
         self.rows=rows
-        self.at=rows[0][0]-10
+        self.at=max(0.,rows[0][0]-10)
         self.truck=None
         self.claimed=False
         self.index=0
         self.cleaned=self.at
+        self.guide=self.at
         self.strips=[]
         if kind==SWEEPER:
-            # Keep brush checkpoints inside the same short directed beat.
             at=self.at
             for end,_ in rows:
+                if end-at>60:at=end-10
                 while end-at>6:
                     at+=4.
                     self.strips.append(at)
                 self.strips.append(end)
                 at=end
+        self.leaves=[]
+        for pos in self.strips:
+            # Sample once per shift. Sparse gaps, clumps and strays vary with
+            # the street coordinate independently of the pickup checkpoints.
+            a,b,h=point(road,pos,1.8)
+            seed=(round(a*10)*73856093 ^ round(b*10)*19349663)&65535
+            side=.86+.45*((seed>>4)&255)/255
+            self.leaves.append((pos,a+side*cos(h),b-side*sin(h),h,seed))
         self.hold=0.
         self.last=None
         self.finished=False
         self.blocked=0.
         self.idle=0.
+        self.remote_since=None
         refuse=kind==REFUSE
         super().__init__('Garbage truck' if refuse else 'Street sweeping',
                          [Stop(e,'Collect' if refuse else 'Sweep',point(road,d,1.8)[:2]) for d,e in rows],
@@ -78,7 +117,7 @@ class Beat(Round):
     def available(self,v):
         if self.truck is None:
             return self.kind not in v.municipal and can_stage(v,self)
-        return (not self.claimed and not self.finished and self.truck in v.parked_cars
+        return (v.municipal.get(self.kind) is self and not self.claimed and not self.finished and self.truck in v.parked_cars
                 and not self.truck.disabled and not self.truck.parked_motion)
 
     def spawn(self,v):
@@ -86,7 +125,7 @@ class Beat(Round):
         car=self.truck=StreetRide('car')
         car.service=self.kind
         car.service_name=self.name
-        car.service_limit=14. if self.kind==SWEEPER else 21.
+        car.chassis=Chassis(self.kind)
         car.service_target=None
         car.working=False
         car.delivery_goal=None
@@ -97,7 +136,47 @@ class Beat(Round):
         v.parked_cars.append(car)
         v.municipal[self.kind]=self
 
+    def loaded(self):
+        self.truck.chassis.load()
+        self.index+=1
+        self.hold=0.
+        if self.index==len(self.rows):self.abandoned()
+
+    def pace(self,end):
+        transfer=self.index>0 and end-self.rows[self.index-1][0]>60 and self.at<end-18
+        return transfer,8.5 if transfer else 4.2 if self.kind==SWEEPER else 6.
+
+    def infer(self,seconds):
+        """Skip the physics scene outside the active area, retaining route and loads."""
+        c=self.truck
+        if c.disabled or c.parked_motion:
+            self.abandoned()
+            return
+        while seconds>0 and not self.finished:
+            end=self.rows[self.index][0]
+            transfer,speed=self.pace(end)
+            limit=end-18 if transfer else end
+            dt=min(seconds,(limit-self.at)/speed)
+            self.at=min(limit,self.at+speed*dt)
+            seconds-=dt
+            c.speed=speed
+            c.working=self.kind==SWEEPER and not transfer
+            if self.kind==SWEEPER:self.cleaned=self.at
+            if self.at>=end:
+                if self.kind==REFUSE:
+                    c.speed=0.
+                    c.working=True
+                    hold=min(4.5-self.hold,seconds)
+                    self.hold+=hold
+                    seconds-=hold
+                    if self.hold<4.5:break
+                    c.working=False
+                self.loaded()
+        c.x,c.z,c.heading=point(self.road,self.at,1.8)
+        c.chase_heading=c.heading
+
     def move(self,dt,ground,walls,others,signals):
+        if dt<=0:return
         c=self.truck
         if c.disabled or c.parked_motion:
             self.abandoned()
@@ -108,13 +187,12 @@ class Beat(Round):
             self.hold+=dt
             c.working=self.kind==REFUSE
             if self.hold>=4.5:
-                self.index+=1
-                self.hold=0.
                 c.working=False
-                if self.index==len(self.rows):self.abandoned()
+                self.loaded()
             return
-        result=drive(self.road,self.at,at,c.speed,4.2 if self.kind==SWEEPER else 6.,
-                     dt,ground,walls,others,signals)
+        transfer,maximum=self.pace(at)
+        result=drive(self.road,self.at,at,c.speed,maximum,
+                     dt,ground,walls,others,signals,chassis=c.chassis)
         if not result:
             c.speed=0.
             c.working=False
@@ -126,13 +204,11 @@ class Beat(Round):
         c.x,c.z,c.heading=b.x,b.z,b.heading
         c.chase_heading=c.heading
         c.speed=speed
-        c.working=self.kind==SWEEPER
+        c.working=self.kind==SWEEPER and not transfer
         self.at=target
         if self.kind==SWEEPER:
             self.cleaned=target
-            if target==at:
-                self.index+=1
-                if self.index==len(self.rows):self.abandoned()
+            if target==at:self.loaded()
 
     def abandoned(self):
         self.finished=True
@@ -150,6 +226,7 @@ class Beat(Round):
             car.working=False
             self.hold=0.
             m.stage=self.index
+            self.guide=self.at
             # Relief pays only for the outstanding addresses.
             m.pay=self.remaining()
         if car.disabled or (car is not v.road and car not in v.parked_cars):
@@ -167,6 +244,16 @@ class Beat(Round):
         at=next((pos for pos in self.strips if pos>self.cleaned),end)
         a,b,heading=point(self.road,at,1.8)
         m.target=(stop.site.label or stop.action,a,b)
+        # Use a moving lane target on long transfers instead of a bearing
+        # through buildings. Keep the actual address for stop validation.
+        if m.stage and end-self.rows[m.stage-1][0]>60:
+            self.guide=max(self.guide,self.rows[m.stage-1][0])
+            while self.guide+6<at:
+                u,w,_=point(self.road,self.guide,1.8)
+                if hypot(car.x-u,car.z-w)>6:break
+                self.guide+=2.
+            if self.guide+6<at and hypot(car.x-a,car.z-b)>8:
+                m.target=('Drive to '+stop.site.label,*point(self.road,self.guide,1.8)[:2])
         car.service_target=m.target
         dx,dz=car.x-a,car.z-b
         aligned=(not car.crossing and getattr(car.bridge_roads,'deck',None) in (None,-1)
@@ -178,12 +265,14 @@ class Beat(Round):
             action=f'Loading {self.hold:.1f}/3 s' if car.working else 'Stop by bags'
             complete=self.hold>=3.
         else:
-            car.working=aligned and .44<=car.speed<=5.37
+            car.working=aligned and hypot(dx,dz)<10 and .44<=car.speed<=5.37
             action='Sweep curb · 1–12 mph'
-            if car.working and hypot(dx,dz)<1.8:self.cleaned=at
+            if car.working and hypot(dx,dz)<1.8 and dx*sin(heading)+dz*cos(heading)>-.35:self.cleaned=at
             complete=self.cleaned>=end
+        if m.target[1:]!=(a,b):action='Follow route'
         m.title=f'{m.stage+1}/{len(self.stops)} {action}'
         if complete:
+            car.chassis.load()
             car.working=False
             self.hold=0.
             m.stage+=1
@@ -210,12 +299,17 @@ class Beat(Round):
 
     def props(self,stage,x,z,ground,room):
         if self.kind==SWEEPER:
-            for pos in self.strips:
-                if pos<=self.cleaned:continue
-                a,b,h=point(self.road,pos,1.8)
-                if hypot(x-a,z-b)>55:continue
-                u,w=a+.96*cos(h),b-.96*sin(h)
-                yield 73,u,ground(u,w)+.03,w,degrees(h),9,0
+            c=self.truck
+            for pos,u,w,h,seed in self.leaves:
+                if hypot(x-u,z-w)>38:continue
+                sn,cs=sin(h),cos(h)
+                if pos<=self.cleaned and (not c or not c.working or self.cleaned-pos>3 or
+                        hypot(c.x-u,c.z-w)>3 or (c.x-u)*sn+(c.z-w)*cs>=1.35):continue
+                cut=0
+                if c and c.working and hypot(c.x-u,c.z-w)<4:
+                    cut=max(0,min(200,round(50*(2.65+(c.x-u)*sn+(c.z-w)*cs))))
+                grade=(ground(u+sn,w+cs)-ground(u-sn,w-cs))*.5
+                yield 73,u,ground(u,w)+.021,w,degrees(h),9.5+max(-.25,min(.25,grade)),seed+(cut<<16)
             return
         for pos,_ in self.rows[stage:]:
             a,b,h=point(self.road,pos,1.8)
@@ -282,7 +376,7 @@ def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals):
         if job.claimed and not job.finished:continue
         if c is v.road:continue
         gap=hypot(c.x-x,c.z-z)
-        if c not in v.parked_cars or gap>240 or (job.finished and gap>60):
+        if c not in v.parked_cars or (job.finished and gap>60):
             if c in v.parked_cars:v.parked_cars.remove(c)
             del fleet[kind]
             continue
@@ -290,16 +384,21 @@ def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals):
             if not hasattr(c,'parked_at'):c.parked_at=age
             continue
         if job.idle>age:continue
+        previous=c.x,c.z
         # A pedestrian at the cab can flag down a driver for a legal handoff.
         if (not v.road and gap<4.2 and not mayhem_mode() and not v.career.target
                 and abs(v.walk_height(x,z)-v.parked_level(c))<1.5):
             c.speed=0.
             c.working=False
             continue
-        others=[o for o in stationary if (o.x,o.z)!=(c.x,c.z)]
+        elapsed=inferred_seconds(job,gap<=400,age,dt)
+        if elapsed:
+            job.infer(elapsed)
+            if job.finished:continue
+        if gap>400:continue
+        others=[o for o in stationary if (o.x,o.z)!=previous]
         if observer:others.append(observer)
         others.extend(v.traffic.bodies.values())
-        previous=c.x,c.z
         job.move(dt,ground,walls,others,signals)
         for body in stationary:
             if (body.x,body.z)==previous:

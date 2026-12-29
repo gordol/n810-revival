@@ -9,12 +9,32 @@ from pnw import block_power
 
 class LiftShift(TimedRound):
     """Operate the customer lift, check each axle and sign the work order."""
-    def __init__(self,room):
-        steps=(('Collect tools',-.72,room.depth-1.38),('Raise lift',-.42,3.8),
-               ('Check front brakes',-.76,2.41),('Check rear brakes',-.76,5.19),
-               ('Lower lift',-.42,3.8),('Return tools',-.72,room.depth-1.38))
-        stops=[Stop(room,label,room.point(u,d)) for label,u,d in steps]
-        super().__init__('Brake inspection',stops,55,room)
+    orders={
+        'Brake inspection':(55,'Collect tools',(('Check front brakes',2.41),('Check rear brakes',5.19)), 'Return tools'),
+        'Tire rotation':(64,'Fetch wheel dolly',(('Remove front pair',2.41),('Swap rear pair',5.19),
+                                              ('Fit front pair',2.41),('Torque rear nuts',5.19)), 'Stow wheel dolly'),
+        'Oil service':(49,'Collect oil and filter',(('Drain old oil',2.6),('Replace filter',2.2)), 'Recycle used oil'),
+    }
+
+    def __init__(self,room,name='Brake inspection'):
+        rate,first,tasks,last=self.orders[name]
+        bench=room.depth-1.38
+        steps=[(first,-.72,bench),('Raise lift',-.42,3.8)]
+        steps.extend((operation,-.76,depth) for operation,depth in tasks)
+        self.lower=len(steps)
+        steps.append(('Lower lift',-.42,3.8))
+        if name=='Oil service':steps.append(('Refill and check level',-.78,1.62))
+        steps.append((last,-.72,bench))
+        super().__init__(name,[Stop(room,label,room.point(u,d)) for label,u,d in steps],rate,room)
+
+    def props(self,stage,x,z,ground,room):
+        if not stage or room!=self.employer or self.name=='Brake inspection':return
+        tire=self.name=='Tire rotation'
+        # Follow the bay aisle, keeping the dolly beside the working axle.
+        depth=self.stops[stage].point
+        _,d=room.local(*depth)
+        a,b=room.point(-1.15,d+.46 if d<5.9 else d-.42)
+        yield 73,a,room.floor(ground,a,b)+.04,b,math.degrees(math.atan2(room.nx,room.nz)),28 if tire else 29,stage
 
     def blocked(self,v):
         from pnw.opening_hours import open_now
@@ -34,7 +54,7 @@ class LiftShift(TimedRound):
 
     def height(self,m,age):
         t=0. if self.started is None else min(1.,max(0.,(age-self.started)/2.4))
-        return .89*(t if m.stage==1 else 1. if m.stage in (2,3) else 1.-t if m.stage==4 else 0.)
+        return .89*(t if m.stage==1 else 1. if 2<=m.stage<self.lower else 1.-t if m.stage==self.lower else 0.)
 
 
 def render(room,panel):

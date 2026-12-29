@@ -90,7 +90,7 @@ class Frontages:
                 return
         tenants.append((x,z,name,kind,cuisine,brand,form,category,hours))
 
-    def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False,use=None,height=0,indoor=(),origin=(0,0)):
+    def draw(self,points,ground,face,detail,doors=None,active=None,airborne=False,use=None,height=0,indoor=(),origin=(0,0),*,doors_only=False):
         walls=list(zip(points,points[1:]+points[:1]))
         xs,zs=zip(*points)
         direction=1 if sum(a*d-c*b for (a,b),(c,d) in walls)>0 else -1
@@ -214,6 +214,7 @@ class Frontages:
                             room.render(ground,face,sign=not special)
                             if not special:continue
                             opened=True
+                if doors_only:continue
                 if special:
                     from pnw.retail import storefront,approach
                     specialized=True

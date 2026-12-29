@@ -1428,7 +1428,7 @@ class RainierView:
         if body is None:
             cycle=car.actor_kind in PARKED_CYCLE_MASS
             length=BODY_SIZE.get(car.actor_kind,(2.2,1.45))[0]
-            body=Body(car.x,car.z,car.heading,0.,0.,0.,PARKED_CYCLE_MASS.get(car.actor_kind,VEHICLE_MASS.get(car.actor_kind,1500.)),length,.36 if cycle else 1.)
+            body=Body(car.x,car.z,car.heading,0.,0.,0.,car.chassis.mass if getattr(car,"chassis",None) else PARKED_CYCLE_MASS.get(car.actor_kind,VEHICLE_MASS.get(car.actor_kind,1500.)),length,.36 if cycle else 1.)
         body.elevation=self.parked_level(car)
         return body
 
@@ -3197,7 +3197,9 @@ class RainierView:
             from pnw.line_crew import advance
             advance(self,age,elapsed,terrain,walls,stationary,observer,signals)
         if not deep and altitude<35 and (player or pedestrian):
+            from pnw import district_drives
             municipal.advance(self,x,z,age,elapsed,terrain,walls,stationary,observer,signals)
+            district_drives.prepare(self,x,z)
             local_drives.advance(self,x,z,age,elapsed,terrain,walls,stationary,observer,signals)
         if self.dispatch and self.traffic.curb:
             self.traffic.curb.begin(self.dispatch.work,age)
@@ -5105,6 +5107,9 @@ class RainierView:
             passenger=self.career.circle.appearance
             trim=self.road.paint%32
             if passenger is not None:trim+=32*(1+passenger)
+            if getattr(self.road,'chassis',None):
+                # Upper three bits of the exactly representable 24-bit integer.
+                trim|=(1 | 2*int(self.road.chassis.sweep) | 4*int(self.road.working))<<21
             equipment=(C.c_float*10)(21 if glance==2 else 20,self.road.steer,self.road.speed,
                                     self.road.actor_kind,trim,glance*math.pi/2,
                                     self.road.rpm,self.road.gear,indicator,min(1.,abs(self.road.brake_pressure)))
