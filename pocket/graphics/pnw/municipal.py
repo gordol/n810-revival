@@ -114,7 +114,7 @@ class Beat(Round):
 
     def remaining(self):
         work=self.estimate()
-        return work.pay if work else 0
+        return work._replace(floor=self.labor.floor,multiplier=self.labor.multiplier).pay if work else 0
 
     def label(self):
         return f'{self.name} · {len(self.stops)-self.index} left · truck supplied   +${self.remaining()}'

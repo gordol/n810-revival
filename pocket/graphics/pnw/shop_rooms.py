@@ -87,6 +87,8 @@ class Room:
         return self.form=='bay'
 
     def aisle_clearance(self,x,z):
+        from pnw import workrooms
+        if workrooms.fitted(self):return workrooms.clearance(self,*self.local(x,z))
         if self.form=='mall':
             from pnw.mall import clearance
             return clearance(self,x,z)
@@ -297,6 +299,11 @@ class Room:
             from pnw.shop_floor import render
             render(self,panel)
             return
+        from pnw import workrooms
+        if workrooms.fitted(self):
+            from pnw.workroom_art import render
+            render(self,panel)
+            return
         oak=(.48,.30,.19)
         slate=(.13,.24,.28)
         wood=self.kind in ('cafe','restaurant','bakery','bar','library','retail','clothing')
@@ -326,6 +333,12 @@ class Room:
             box(0,3.71,1.14,.31,.08,.21,slate)
             wall(-.13,.13,1.17,1.33,3.66,(.52,.77,.68))
         if self.kind in ('office','farm','factory'):
+            from pnw.shop_floor import fixtures
+            box,_=fixtures(panel)
+            box(0,3.81,1.05,.54,.41,.28,slate)
+            box(0,3.81,1.33,.56,.43,.04,(.69,.73,.76))
+            box(0,3.60,1.13,.44,.05,.09,(.09,.12,.14))
+            box(0,3.55,1.14,.31,.18,.02,(.89,.88,.85))
             wall(-w,w,1.06,3.24,4.17,(.22,.29,.30))
             for i in range(int(w*4)):
                 a=-w+i*.5
@@ -622,7 +635,11 @@ class Room:
         # Arrive along the frontage, turn through the open door, wait at
         # the counter and leave along the same protected strip of pavement.
         reach=min(2.8,self.width-.4)
-        length=reach+4.
+        # Visitors use the public side wall, leaving the cart, scale and
+        # dispatch stations accessible even during a long service pause.
+        from pnw.workrooms import fitted
+        side=(1 if self.kind=='library' else -1) if fitted(self) else 0
+        length=reach+(2.42+self.width-.68 if side else 4.)
         if self.sales_floor:length+=1.55
         service=14+identity%13
         clock=(age+identity%71)%(2*length+service+8)
@@ -631,6 +648,10 @@ class Room:
         at=max(0.,length-elapsed) if leaving else min(length,elapsed)
         x,z=self.point(min(0.,at-reach),-1.25+max(0.,at-reach))
         angle=math.atan2(-self.nz,self.nx)-math.pi*.5*max(0.,min(1.,at-reach+.5))
+        if side and at>reach+2.42:
+            along=at-reach-2.42
+            x,z=self.point(side*along,1.17)
+            angle+=side*math.pi*.5*min(1.,along/.4)
         if leaving:angle+=math.pi
         turn=(8 if leaving else service)+length-elapsed
         angle+=math.pi*max(0.,1.-turn/1.2)

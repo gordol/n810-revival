@@ -158,9 +158,10 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   local vans stop for six seconds at eligible addresses. Low quality
   skips this activity. Player jobs remain available at all qualities.
 * At office reception, choose **Ask about work → Browse all fields** to
-  select a desk assignment in any of 23 fields. Clock in at the middle,
-  press **E** at each indicated computer, then return to the middle to hand
-  over. Two and four completed assignments raise your pay tier for that
+  select a desk assignment in any of 23 fields. Press **E** at the assigned
+  computer to clock in. A simulated hour takes 30 seconds at the desk.
+  Leaving pauses the shift. Clock back in to resume. Two and four
+  completed assignments raise your pay tier for that
   occupation at every office. Open mode starts at the top tier.
   These short support shifts cover the paperwork side of the job.
   Selecting an industrial truck operator assignment, for example, gives
@@ -381,14 +382,20 @@ to move through long lists or tap **Prev** and **Next** to change pages.
   Use the lift and wheel dolly to swap pairs and torque the wheels.
   For oil service, drain the oil, replace the filter, lower the car,
   refill and check the level, then recycle the used oil to get paid.
-  Technician pay is per completed ticket ($12 for inspection, $10 for
-  rotation and $15 for oil service). The amount shown is your earnings.
-* **Library assistant**, **Bank teller**, **Cinema usher**, **License clerk**,
-  **Gallery registrar**, **Museum technician** and **Postal clerk** shifts
-  appear at open locations with a fitted counter. Find one in **Missions**
-  or ask at the business. Staff work through the same stations until you
-  take over. Press **E** at each marker and stay nearby until the step
-  finishes. If the business closes, come back during opening hours.
+  The amount shown is your pay for completing the service ticket.
+* Find an open branch in **Missions** or ask about work inside. Look at
+  equipment within reach and press **E** or **Action**. The prompt shows
+  which item you are facing. Return during opening hours if it closes.
+  * **Bank teller** — count the requested amount with the drawer's $5,
+    $10 and $20 bills. Check the customer's preference. Use **Undo** to
+    return the last bill and **Pay** to submit the withdrawal.
+  * **Library assistant** — take a return from the cart and match the
+    book's Dewey number to the range on a shelf. Reshelve three books.
+  * **Postal clerk** — weigh each parcel at the scale. Parcels over 20 lb
+    go to Heavy. Use Local or Outbound for the others as marked.
+* **Cinema usher**, **License clerk**, **Gallery registrar** and **Museum
+  technician** still use timed counter stations. Press **E** at the marker
+  and stay nearby until each step finishes.
 * **Hospital porter** starts near a mapped hospital with a fitted ward.
   Walk through the entrance and press **E** at triage to collect supplies.
   Restock bays 01 and 02, then check back in at the desk for payment.
@@ -1213,6 +1220,17 @@ Ordinary jobs use [BLS May 2025 national OEWS](https://www.bls.gov/oes/tables.ht
 hourly wages. Fixed jobs use the median. Tiered shifts use the 25th, 50th
 and 75th percentiles. Of 1,016 occupations, 904 match a detailed SOC wage
 series, 93 use the major group and 19 use all occupations.
+
+In **Pause → Career**, select **Job earnings** to cycle through 1×
+(default), 1.5×, 2×, 3× and 5× between assignments. **Wage floor**
+cycles through Auto, National (unadjusted BLS), Washington and Seattle.
+Auto uses approximate map regions with 2026 hourly minimums of
+[$17.13 in Washington](https://www.lni.wa.gov/workers-rights/wages/minimum-wage/)
+and [$21.30 in Seattle](https://www.seattle.gov/laborstandards/ordinances/minimum-wage).
+It uses National elsewhere. These are game estimates with simplified
+boundaries. Pick a region manually near a border. Both selections save
+with the career. The multiplier applies after the floor and before rounding.
+It leaves reimbursements, shop prices, vehicle sales and prizes unchanged.
 
 Each job credits an estimated amount of work in minutes. These are game
 estimates. Time spent waiting or walking in circles does not increase pay.

@@ -160,8 +160,8 @@ class Dinner:
                  (2,4,8,10) if 6<=hour(v)<13 else (0,3,6,7,9))
         self.index=options[(int(who[2:6],16)+n)%len(options)]
         self.dish,self.items=RECIPES[self.index]
-        self.pay=Labor('35-2013.00',45,min(2,n//2)).pay+sum(GOODS[p] for p in self.items)
-        if self.lunch and self.work:self.pay+=Labor('43-5021.00',20).pay
+        self.pay=Labor('35-2013.00',45,min(2,n//2)).quote(v).pay+sum(GOODS[p] for p in self.items)
+        if self.lunch and self.work:self.pay+=Labor('43-5021.00',20).quote(v).pay
         self.store=min((d for d in v.neighborhood.doors if d.kind in ('market','fuel','travel_center')),
                        key=lambda d:math.hypot(d.x-e.x,d.z-e.z),default=None)
 

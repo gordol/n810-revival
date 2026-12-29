@@ -50,6 +50,32 @@ class CareerTest(unittest.TestCase):
         car.shop_target=('Shop',(0,0))
         return car
 
+    def test_local_rates_and_saved_job_settings(self):
+        from pnw.professions import Labor
+        from pnw.terrain import location
+        v=self.v
+        seattle=location('sound',47.606,-122.333)
+        v.camera=(*seattle,0.,0.)
+        cashier=Labor('41-2011.00',60,0)
+        self.assertEqual(cashier.quote(v).hourly,2130)
+        self.assertEqual(cashier.quote(v,location('sound',47.25,-122.44)).hourly,1713)
+        self.assertEqual(cashier.quote(v,location('sound',33.51,-86.80)).hourly,1381)
+        self.choose('Career')
+        self.choose('Job earnings')
+        self.assertEqual(cashier.quote(v).pay,32)
+        self.choose('Wage floor')
+        self.assertEqual(cashier.quote(v).hourly,1381)
+        v.food_order=('Test',0,0)
+        self.choose('Job earnings')
+        self.assertEqual(self.c.earnings,1.5)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.c.path=Path(tmp)/'career.json'
+            self.c.save(v)
+            copy=RainierView(NS())
+            copy.career.load(copy,self.c.path)
+            self.assertEqual(copy.career.earnings,1.5)
+            self.assertEqual(copy.career.wage_region,'National')
+
     def test_trade_parts_run(self):
         v=self.v
         v.neighborhood.doors.extend(Room(kind,kind,60.,z,1.,0.,2.,(),2) for kind,z in

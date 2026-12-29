@@ -62,6 +62,13 @@ class Round:
         self.labor=labor
         self.pay=labor.pay if labor else 0
 
+    def quote(self,v):
+        if self.labor:
+            point=(self.employer.x,self.employer.z) if self.employer else self.stops[0].point
+            self.labor=self.labor.quote(v,point)
+            self.pay=self.labor.pay
+        return self
+
     def available(self,v):return True
 
     def label(self):
@@ -212,6 +219,10 @@ def locker_run(room,e):
 
 
 def offers(v,origin=None):
+    for job in routes(v,origin):yield job.quote(v)
+
+
+def routes(v,origin):
     if not v.on_city_foot() or not v.camera:return
     here=v.camera[:2]
     homes=[e for e in getattr(v.neighborhood,'entries',()) if e.post and math.dist(here,e.post)<120]

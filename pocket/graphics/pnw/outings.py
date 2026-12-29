@@ -1332,7 +1332,7 @@ class PauseMenu:
     def rows(self):
         if self.office and self.page in self.office.pages:return self.office.rows(self.page)
         if self.page=='Jobs':return (*self.jobs,'Back') if isinstance(self.jobs,dict) else self.jobs
-        if self.page=='Scanner':return self.view.scanner.rows(self.site)
+        if self.page=='Scanner':return self.view.scanner.rows(self.site,self.view)
         if self.page=='Winter gear':
             from pnw.winter_gear import WinterGear
             return (*WinterGear.choices,'Walk in boots','Back')
@@ -1440,6 +1440,7 @@ class PauseMenu:
                 job=self.office.missions.get(label)
                 if getattr(job,'occupation',None):
                     label=f'{job.name} · {job.employer.name}   +${job.pay}'
+                    if hasattr(job,'activities'):label='Desk · '+label
                 if len(label)>panel-3:
                     name,sep,pay=label.rpartition('   +$')
                     if sep and len(pay)<panel-10:label=name[:panel-8-len(pay)]+'…  +$'+pay
@@ -1543,7 +1544,7 @@ class PauseMenu:
             if label.startswith('Move closer'):return
             if not label.startswith('Track '):
                 channel=int(label[:2]) if label[:2].isdigit() else 0
-                v.scanner.tune(channel,v.camera[:2],self.site)
+                v.scanner.tune(channel,v.camera[:2],self.site,v)
             v.resume_game()
         elif label.startswith('Street voices:'):
             self.view.street.enabled=not self.view.street.enabled

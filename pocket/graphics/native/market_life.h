@@ -1711,7 +1711,7 @@ static void gutter_leaves(unsigned state,float day,float grade){
 /* Work tickets share a counter-relative anchor with the clerk's animation. */
 static void counter_ticket(int model,int step){
  if(model==33){
-  int books=step==3?1:3;
+  int books=(step>=1 && step<=3)?step:3;
   for(int i=0;i<books;i++){
    glPushMatrix();glTranslatef(0,i*.065f,0);glRotatef(i*9.f-8.f,0,1,0);
    for(int j=0;j<=1;j++)

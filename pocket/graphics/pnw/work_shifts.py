@@ -20,7 +20,7 @@ class Shift:
 POST=('warehouse','post_office')
 CLEAN=('cleaners','laundry')
 SHIFTS=(
-    Shift('Parcel sorter',POST,((-1,'Scan incoming'),(1,'Weigh parcel'),(0,'Seal carton'),(-1,'Sort to dispatch')),Labor('43-5053.00',30)),
+    Shift('Parcel sorter',('warehouse',),((-1,'Scan incoming'),(1,'Weigh parcel'),(0,'Seal carton'),(-1,'Sort to dispatch')),Labor('43-5053.00',30)),
     Shift('Robot technician',('warehouse',),((1,'Read fault'),(-1,'Collect drive belt'),(0,'Refit sorter'),(1,'Test rollers')),Labor('49-9041.00',90)),
     Shift('Laundry attendant',CLEAN,((-1,'Tag garments'),(1,'Run washer'),(0,'Fold and wrap')),Labor('51-6011.00',45)),
     Shift('Parcel driver',POST,((0,'Collect manifest'),(-1,'Pick up carton')),Labor('53-3033.00',40),True),
@@ -42,7 +42,7 @@ def station_index(age,identity,count):
 
 def worker(room,age,ground,identity):
     """Visit the same stations as a paid shift. Spend the spare time working."""
-    from pnw import service_work,counter_trades
+    from pnw import service_work,counter_trades,workrooms
     if room.width<2.1:return
     if room.form=='mall':
         from pnw.mall import counters
@@ -50,10 +50,16 @@ def worker(room,age,ground,identity):
         # Stay behind the collection desk rather than cutting through kiosks.
         x,z=points[-1]
         return 0,x,room.floor(ground,x,z),z,math.degrees(math.atan2(room.nx,room.nz)),12.5,identity
+    if workrooms.fitted(room):return workrooms.employee(room,age,ground,identity)
     counter=counter_trades.ticket(room)
     if counter:
         points=[counter_trades.station(room,side) for side,_ in counter.steps]
-    elif room.kind in ('office','farm','factory','school'):
+    elif room.kind in ('office','farm','factory'):
+        # Most of the minute at the assigned desk, then collect a printout
+        # and hand it over at the other terminal.
+        side=1 if identity%2 else -1
+        points=[room.point(i*.44*room.width,2.9) for i in (side,side,side,side,0,-side)]
+    elif room.kind=='school':
         sides=(0,-1,1,0) if identity%2 else (0,1,-1,0)
         points=[room.point(i*.44*room.width,2.9) for i in sides]
     elif room.kind in service_work.PLACES:
@@ -116,12 +122,15 @@ def offers(v,rooms,homes):
     from pnw.opening_hours import interruption
     rooms=[r for r in rooms if not interruption(v,r)]
     from pnw.counter_trades import CounterShift,ticket as counter_ticket
+    from pnw import workrooms
     counters={}
     for room in rooms:
-        if counter_ticket(room) and (room.kind not in counters or
+        if (counter_ticket(room) or workrooms.fitted(room)) and (room.kind not in counters or
                 math.dist(here,(room.x,room.z))<math.dist(here,(counters[room.kind].x,counters[room.kind].z))):
             counters[room.kind]=room
-    for room in counters.values():yield CounterShift(room)
+    for room in counters.values():
+        if workrooms.fitted(room):yield workrooms.JOBS[room.kind](v,room)
+        else:yield CounterShift(room)
     from pnw.repair_bay import LiftShift
     bays=[r for r in rooms if getattr(r,'service_bay',False)]
     if bays:

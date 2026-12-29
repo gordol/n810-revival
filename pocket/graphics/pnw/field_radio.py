@@ -54,14 +54,15 @@ class Scanner:
         self.strength=0.
         self.last_event=None
 
-    def rows(self,site):
+    def rows(self,site,view=None):
         if self.link:
             job='Hiker rescue' if self.channel==2 else 'Bigfoot recording'
             return ('Track '+job,'Abandon assignment','Back')
-        jobs=tuple(f'{channel:02}  {name:23}+${labor.pay}' for channel,(name,labor) in ASSIGNMENTS.items()) if site else ('Move closer to a walking path',)
+        jobs=tuple(f'{channel:02}  {name:23}+${labor.quote(view).pay}' for channel,(name,labor) in ASSIGNMENTS.items()) if site else ('Move closer to a walking path',)
         return ('01  Road and power calls',*jobs,'Switch off','Back')
 
-    def tune(self,channel,position,site=None):
+    def tune(self,channel,position,site=None,view=None):
+        if channel in ASSIGNMENTS:self.reward=ASSIGNMENTS[channel][1].quote(view,position).pay
         self.channel=channel
         self.link=FoxHunt(position,site,'dispatch') if channel>=2 else None
         self.captured=False
@@ -106,7 +107,7 @@ class Scanner:
         if self.captured:
             self.message='Relay blocked · return to base' if blocked else 'Move toward base'
             if on_foot and (distance<=4 or (not blocked and distance<=30)):
-                pay=ASSIGNMENTS[self.channel][1].pay
+                pay=self.reward
                 self.completed+=1
                 self.tune(1,position)
                 return pay

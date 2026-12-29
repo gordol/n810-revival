@@ -2,7 +2,7 @@
 from dataclasses import asdict,astuple,dataclass
 import os
 import json
-from pnw.professions import Labor
+from pnw.professions import Labor,FLOORS,MULTIPLIERS,wage_region
 import math
 from pathlib import Path
 import tempfile
@@ -38,6 +38,8 @@ class Project:
     remaining: float=0.
     crew: bool=False
     trade: str=''
+    floor: int=0
+    multiplier: float=1
 
     @property
     def company(self):
@@ -53,6 +55,10 @@ class Project:
 
     @property
     def labor(self):
+        return self.base._replace(floor=self.floor,multiplier=self.multiplier)
+
+    @property
+    def base(self):
         if self.trade in ('garage','dealer'):return Labor('49-3023.00',60)
         if self.trade=='hardware':return Labor('47-2081.00',120)
         if self.trade=='garden':return Labor('47-2051.00',180)
@@ -98,6 +104,8 @@ class Career:
         self.claims=0
         self.owner=False
         self.profit=0
+        self.earnings=1
+        self.wage_region='Auto'
         self.repair_certificate=False
         self.open_mode=os.getenv('POCKET_OPEN_MODE')=='1'
         self.gear=set()
@@ -124,8 +132,12 @@ class Career:
             built={site(row) for row in data['built']}
             work={Callout(*site(row[:3]),row[3]) for row in data['work']}
             if any(type(w.vault)!=bool for w in work):raise ValueError
+            earnings=data.get('earnings',1)
+            region=data.get('wage_region','Auto')
+            if earnings not in MULTIPLIERS or region not in FLOORS:raise ValueError
             project=Project(**data['project']) if data['project'] is not None else None
             if project:
+                if project.floor not in FLOORS.values() or project.multiplier not in MULTIPLIERS:raise ValueError
                 if any(type(b)!=bool for b in (project.crew,project.loss,project.owner)):raise ValueError
                 if project.trade!='' and project.trade not in TRADES:raise ValueError
                 project.client,project.depot=site(project.client),site(project.depot)
@@ -146,6 +158,7 @@ class Career:
             self.warning='Cannot read career · saving disabled'
             return
         view.wallet,self.policy,self.claims,self.profit=numbers
+        self.earnings,self.wage_region=earnings,region
         self.repair_certificate=certificate
         self.frontages=frontages
         self.edits=edits
@@ -159,7 +172,7 @@ class Career:
     def save(self,view):
         self.bays.sync(view)
         if not self.path:return
-        data=dict(repair_certificate=self.repair_certificate,circle=self.circle.record(),household=self.household.record(),edits=world_edits.encode(self.edits),wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
+        data=dict(earnings=self.earnings,wage_region=self.wage_region,repair_certificate=self.repair_certificate,circle=self.circle.record(),household=self.household.record(),edits=world_edits.encode(self.edits),wallet=view.wallet,policy=self.policy,claims=self.claims,owner=self.owner,
                   frontages={k:astuple(s) for k,s in self.frontages.items()},
                   profit=self.profit,garage=self.garage,bays=self.bays.records(),homes=self.bays.homes,
                   order=asdict(self.bays.order) if self.bays.order else None,gear=sorted(self.gear),
@@ -227,7 +240,8 @@ class Career:
             if not nearby:continue
             suppliers=('garage','dealer') if trade in ('garage','dealer') else ('hardware','garden')
             depot=next((d for d in nearby if locations[d] in suppliers),nearby[0]) if trade else nearby[0]
-            choices[category]=Project(client,depot,loss,self.owner,trade=trade)
+            choices[category]=Project(client,depot,loss,self.owner,trade=trade,
+                                      floor=FLOORS[wage_region(view,client[1:])],multiplier=self.earnings)
             if len(choices)==2+len(TRADES):break
         return sorted(choices.values(),key=lambda job:(not job.loss,-job.pay))
 
@@ -311,7 +325,10 @@ class Office:
     def rows(self,page):
         c=self.c
         if page=='Career':
-            rows=['Garage','Construction','Insurance','Equipment']
+            region=wage_region(self.view)
+            rows=['Garage','Construction','Insurance','Equipment',
+                  f'Job earnings ×{c.earnings:g}',f'Wage floor · {c.wage_region}'+
+                  (f' · ${FLOORS[region]/100:.2f}/h' if FLOORS[region] else ' · BLS')]
             if self.view.road and self.route():rows.append('Navigate to assignment')
         elif page=='Garage':
             rows=[]
@@ -405,6 +422,10 @@ class Office:
                 if selected=='Moving day':
                     lines.extend(('Carry three boxes from the porch','Pause 1.5 s to pick up or unpack'))
                 else:lines.append('Face each fixture for 1.5 seconds')
+            elif isinstance(selected,block_jobs.Round) and hasattr(selected,'request'):
+                lines.extend((selected.employer.name,selected.first,'Look at equipment · Action or E'))
+            elif isinstance(selected,block_jobs.Round) and hasattr(selected,'activities'):
+                lines.extend(('Simulated desk shift · 30 s on site',selected.employer.name,' / '.join(selected.activities)))
             elif isinstance(selected,block_jobs.Round) and hasattr(selected,'benefit'):
                 first=selected.stops[0]
                 lines.extend((f'{first.action} · {round(math.dist(v.camera[:2],first.point))} m',
@@ -430,6 +451,7 @@ class Office:
                 lines.extend(('Reach the command post on foot','Move within 3 m of incoming runners'))
             if selected and not c.mission and not self.busy():
                 labor=field_missions.LABOR.get(selected) if isinstance(selected,str) else getattr(selected,'labor',None)
+                if labor and isinstance(selected,str):labor=labor.quote(v)
                 if labor:lines.append(labor.label())
         else:lines.append(f'Projects {len(c.built)}   Net ${c.profit}   Claims left {c.policy}')
         if page=='Career':
@@ -470,6 +492,17 @@ class Office:
             menu.page=label
             if label=='Construction':self.refresh()
             if label=='Missions':self.missions={} if self.busy() else field_missions.offers(v)
+            return
+        if label.startswith(('Job earnings ×','Wage floor ·')):
+            if self.busy() or v.scanner.link:
+                self.note='Finish your assignment before changing pay'
+            elif label.startswith('Job earnings'):
+                c.earnings=MULTIPLIERS[(MULTIPLIERS.index(c.earnings)+1)%len(MULTIPLIERS)]
+            else:
+                regions=tuple(FLOORS)
+                c.wage_region=regions[(regions.index(c.wage_region)+1)%len(regions)]
+            menu.selected=i
+            c.save(v)
             return
         if label=='Navigate to assignment':
             name,x,z=self.route()

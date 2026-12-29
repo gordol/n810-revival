@@ -2176,7 +2176,7 @@ class Neighborhood:
                 self.lamps.extend(frontages.lamps)
                 frontages.lamps.clear()
                 # Only the occupied building pays for shelf stock and staff fixtures.
-                allowance=110000 if room and room in (doors or ()) and room.sales_floor else 0
+                allowance=110000 if room and room in (doors or ()) and (room.sales_floor or room.kind in ('bank','library','post_office')) else 0
                 if doors and vertex_count()<=frontage_limit+allowance:
                     self.doors.extend(doors)
                     from pnw.classifieds import newsbox

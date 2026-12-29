@@ -1066,6 +1066,104 @@ class NeighborTests(unittest.TestCase):
         self.assertIsNone(v.career.mission)
         self.assertEqual(v.wallet,80+m.pay)
 
+    def test_branch_clearance_and_customer_queue(self):
+        from pnw import workrooms
+        for kind in workrooms.JOBS:
+            for width in (2.1,3.6,4.8):
+                room=Room('Test',kind,100,80,.6,-.8,width,(),0)
+                for key,(u,d) in workrooms.fixtures(room).items():
+                    x,z=workrooms.stand(room,key)
+                    self.assertLess(math.dist((x,z),room.aisle_clearance(x,z)),.001)
+                    a,b=room.point(u,d)
+                    self.assertEqual(workrooms.focus(room,(x,z,math.atan2(a-x,b-z),0.)),key)
+                if kind!='bank':
+                    for t in range(60):
+                        customer=room.customer(t,flat)
+                        # Visitors never queue against the middle chute or bookcase.
+                        self.assertLess(room.local(customer[1],customer[3])[1],1.2)
+
+    def test_branch_jobs_require_correct_items_and_equipment(self):
+        from pnw import workrooms,work_shifts
+        v=self.v
+        v.time_mode=0
+        self.hood.home=None
+        v.career.earnings=2
+        for kind,role in workrooms.JOBS.items():
+            with self.subTest(kind=kind):
+                r=self.hood.room=Room('Test '+kind,kind,100,80,.6,-.8,4.8,(),0)
+                self.hood.doors=[r]
+                v.camera=(*r.point(0,1),0.,0.)
+                job=next(j for j in work_shifts.offers(v,[r],[]) if isinstance(j,role))
+                self.assertEqual(field_missions.start(v,job),'')
+                m=v.career.mission
+                wallet=v.wallet
+                def use(key):
+                    self.assertEqual(v.wallet,wallet)
+                    x,z=workrooms.stand(r,key)
+                    a,b=r.point(*workrooms.fixtures(r)[key])
+                    v.camera=(x,z,math.atan2(a-x,b-z),0.)
+                    m.update(v,.1)
+                    self.assertEqual(workrooms.focus(r,v.camera),key)
+                    self.assertTrue(v.change_car())
+                if kind=='bank':
+                    use('Pay client')
+                    use('5')
+                    use('Undo')
+                    if job.small:use('20')
+                    self.assertFalse(job.notes)
+                    for _ in range(job.amount//5):use('5')
+                    use('Pay client')
+                elif kind=='library':
+                    for i in range(3):
+                        use('Returns')
+                        self.assertTrue(job.carrying)
+                        n=job.stack[-1][1]
+                        correct=next(k for k in workrooms.SECTIONS if int(k[:3])<=n<=int(k[-3:]))
+                        use(next(k for k in workrooms.SECTIONS if k!=correct))
+                        self.assertTrue(job.carrying)
+                        use(correct)
+                else:
+                    use('Local')
+                    for i in range(3):
+                        use('Scale')
+                        route,pounds=job.parcel()
+                        correct='Heavy' if pounds>20 else route
+                        use(next(k for k in workrooms.BINS if k!=correct))
+                        self.assertEqual(job.batch,i)
+                        use(correct)
+                self.assertEqual(v.wallet,wallet+job.pay)
+                self.assertIsNone(v.career.mission)
+                self.assertFalse(job.work(m,v))
+                self.assertEqual(job.pay,job.labor._replace(multiplier=2).pay)
+                self.assertNotEqual(role(v,r).serial,job.serial)
+                for t in range(36):
+                    pose=work_shifts.worker(r,t,flat,0)
+                    self.assertTrue(r.contains(pose[1],pose[3]))
+
+    def test_desk_shift_requires_attendance_and_clocking_back_in(self):
+        from pnw import placements
+        v=self.v
+        self.hood.home=None
+        r=self.hood.room=next(d for d in self.hood.doors if d.kind=='office')
+        v.time_mode=0
+        job=next(placements.openings(v,r))
+        v.camera=(*job.stops[0].point,0.,0.)
+        self.assertEqual(field_missions.start(v,job),'')
+        m=v.career.mission
+        self.assertTrue(v.change_car())
+        v.age+=10
+        m.update(v,.1)
+        v.camera=(*r.point(0,-2),0.,0.)
+        v.age+=50
+        m.update(v,.1)
+        v.camera=(*job.stops[0].point,0.,0.)
+        m.update(v,.1)
+        self.assertEqual(job.credit,10)
+        self.assertTrue(v.change_car())
+        v.age+=20
+        m.update(v,.1)
+        self.assertIsNone(v.career.mission)
+
     def finish_shift(self,route):
         v=self.v
         self.assertEqual(field_missions.start(v,route),'')
@@ -1076,6 +1174,12 @@ class NeighborTests(unittest.TestCase):
             self.assertTrue(stop.site.contains(*stop.point))
             v.camera=(*stop.point,0.,0.)
             self.assertTrue(v.change_car())
+            if hasattr(route,'activities'):
+                v.age+=15
+                m.update(v,.1)
+                self.assertEqual(v.wallet,wallet)
+                v.age+=15
+                m.update(v,.1)
         self.assertIsNone(v.career.mission)
         self.assertEqual(v.wallet,wallet+route.pay)
         self.assertFalse(route.work(m,v))
@@ -1602,14 +1706,14 @@ class NeighborTests(unittest.TestCase):
                     m.update(v,.1)
                 self.assertIsNone(v.career.mission)
                 self.assertFalse(route.work(m,v))
-                self.assertEqual(v.wallet,wallet+job.labor.pay)
+                self.assertEqual(v.wallet,wallet+job.labor.quote(v).pay)
                 self.assertEqual(v.street.memory.shifts[neighbors.business(room)],1)
 
     def test_clocking_out_mid_task_pauses_counter_shift_until_reopened(self):
         from pnw.counter_trades import CounterShift
         v=self.v
         self.hood.home=None
-        room=self.hood.room=Room('Branch','library',100,80,0,1,4.8,(),0,hours='Mo 11:00-15:00')
+        room=self.hood.room=Room('Branch','gallery',100,80,0,1,4.8,(),0,hours='Mo 11:00-15:00')
         route=CounterShift(room)
         v.camera=(*route.stops[0].point,0.,0.)
         v.time_mode=1
@@ -1651,7 +1755,7 @@ class NeighborTests(unittest.TestCase):
             self.assertTrue(0<job.cents[0]<=job.cents[1]<=job.cents[2])
             shift=placements.Placement(v,room,job)
             self.assertEqual(shift.tier,0)
-            series.add(tuple(s.action for s in shift.stops))
+            series.add(shift.activities)
             for stop in shift.stops:
                 self.assertLess(math.dist(stop.point,room.constrain(*stop.point)),.01)
             self.finish_shift(shift)

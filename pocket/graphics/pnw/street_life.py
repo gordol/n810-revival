@@ -92,6 +92,7 @@ class StreetLife:
         self.companion=None
         self.persona=''
         self.offer=None
+        self.offer_rates={}
         self.activity={}
         self.origins={}
         self.memory=StreetMemory()
@@ -152,6 +153,7 @@ class StreetLife:
         self.partner=None
         self.persona=''
         self.offer=None
+        self.offer_rates={}
         self.radio=None
         self.leaving=False
         self.pending=None
@@ -273,6 +275,7 @@ class StreetLife:
         if view and not friend and not (view.career.target or view.food_order or view.sale or view.work_order):
             from pnw import house_jobs
             if house_jobs.nearby(view):
+                self.offer_rates={name:job.quote(view).pay for name,job in house_jobs.LABOR.items()}
                 previous=self.memory.favors.get(self.person)
                 self.offer=('Moving day' if previous=='Home inspection' else 'Home inspection' if previous
                             else tuple(house_jobs.PAY)[int(self.person[-1],16)%2])
@@ -329,7 +332,7 @@ class StreetLife:
 
     def job_label(self):
         from pnw.house_jobs import PAY
-        return ('Move' if self.offer=='Moving day' else 'Check')+' $'+str(PAY[self.offer])
+        return ('Move' if self.offer=='Moving day' else 'Check')+' $'+str(self.offer_rates.get(self.offer,PAY[self.offer]))
 
     def choose(self,label):
         key,purpose,_=self.partner
@@ -413,7 +416,7 @@ class StreetLife:
             if view and self.offer and label==self.job_label():
                 from pnw import field_missions
                 note=field_missions.start(view,self.offer,self.person)
-                view.photo_hint=note or self.offer+' · +$'+str(field_missions.PAY[self.offer])
+                view.photo_hint=note or self.offer+' · +$'+str(view.career.mission.pay)
                 view.hint_until=view.age+4.
                 self.stop()
                 return True

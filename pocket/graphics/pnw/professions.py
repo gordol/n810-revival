@@ -13,22 +13,50 @@ class Occupation(NamedTuple):
     activities:tuple
 
 
+# Cents per hour, 2026. Deliberately coarse game regions, not legal boundaries.
+FLOORS={'Auto':0,'National':0,'Washington':1713,'Seattle':2130}
+MULTIPLIERS=(1,1.5,2,3,5)
+
+
+def wage_region(view,point=None):
+    region=getattr(getattr(view,'career',None),'wage_region','Auto')
+    if region!='Auto':return region
+    if point is None:point=getattr(view,'camera',None)
+    if not point or not getattr(view,'regional',False):return 'National'
+    from pnw.street_map import coordinates
+    lat,lon=coordinates(*point[:2])
+    if 47.49<=lat<=47.735 and -122.42<=lon<=-122.25:
+        return 'Seattle'
+    # Approximate the Columbia River and Strait of Juan de Fuca.
+    if -124.8<=lon<=-117.0 and 45.55<=lat<=49.01:
+        south=46.2 if lon<-123 else 45.6 if lon<-120 else 46.
+        north=48.34 if lon<-123.1 else 49.01
+        if south<=lat<=north:return 'Washington'
+    return 'National'
+
+
 class Labor(NamedTuple):
     """A fixed estimate in game minutes. Round cents only on the whole ticket."""
     code:str
     minutes:int
     tier:int=1
+    floor:int=0
+    multiplier:float=1
+
+    def quote(self,view,point=None):
+        return self._replace(floor=FLOORS[wage_region(view,point)],
+                             multiplier=getattr(getattr(view,'career',None),'earnings',1))
 
     @property
     def hourly(self):
-        return catalog()[self.code].cents[self.tier]
+        return max(self.floor,catalog()[self.code].cents[self.tier])
 
     @property
     def pay(self):
-        return max(1,(self.hourly*self.minutes+3000)//6000)
+        return max(1,int((self.hourly*self.minutes*self.multiplier+3000)//6000))
 
     def label(self):
-        return f'${self.hourly/100:.2f}/h · {self.minutes} min'
+        return f'${self.hourly/100:.2f}/h · {self.minutes} min'+(f' ×{self.multiplier:g}' if self.multiplier!=1 else '')
 
 
 @lru_cache(maxsize=1)

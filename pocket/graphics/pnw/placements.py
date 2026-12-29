@@ -50,15 +50,40 @@ class Placement(Round):
         self.tier=2 if v.career.open_mode else min(2,count//2)
         actions=[TASKS[key.removeprefix('4.A.')] for key in job.activities]
         actions.extend(['Review assignment','Log results'][len(actions):])
-        # Two terminals either side of reception. Each ticket starts and
-        # finishes at the desk and remains unchanged when a listing rotates.
-        side=1 if count%2 else -1
-        stops=[Stop(room,label,room.point(i*.44*room.width,2.9),station=i)
-               for i,label in ((0,'Clock in'),(-side,actions[0]),(side,actions[1]),(0,'Hand over shift'))]
-        super().__init__(job.role,stops,Labor(job.code,60,self.tier),room)
+        # A placement is simulated attendance. A one-hour shift takes 30
+        # active seconds at the workstation, matching the rolling day clock.
+        self.activities=tuple(actions)
+        self.credit=0.
+        self.clock=None
+        desk=room.point((1 if count%2 else -1)*.44*room.width,2.9)
+        super().__init__(job.role,[Stop(room,'Clock in at desk',desk)],Labor(job.code,60,self.tier).quote(v,(room.x,room.z)),room)
 
     def label(self):
-        return f'{self.name} · {self.occupation}   +${self.pay}'
+        return f'Desk · {self.name} · {self.occupation}   +${self.pay}'
+
+    def ready(self,m,v):
+        from pnw.opening_hours import open_now
+        return super().ready(m,v) and open_now(v,self.employer)
+
+    def work(self,m,v):
+        if v.career.mission is not m or not self.ready(m,v):return False
+        if self.clock is None:self.clock=v.age
+        return True
+
+    def update(self,m,v):
+        super().update(m,v)
+        if self.clock is None:return
+        if not self.ready(m,v):
+            self.clock=None
+            v.photo_hint='Desk shift paused · clock back in'
+            v.hint_until=v.age+3
+            return
+        self.credit+=max(0.,v.age-self.clock)
+        self.clock=v.age
+        if self.credit>=30:
+            super().work(m,v)
+            return
+        m.title=f'{self.activities[int(self.credit>=15)]} · {int(self.credit*2)}/60 min'
 
     def completed(self,v):
         memory=v.street.memory

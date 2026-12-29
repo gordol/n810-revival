@@ -62,6 +62,7 @@ def offers(view):
         if request:result[request.label()+' · '+request.name]='Neighbor meal'
     for route in block_jobs.offers(view):result[route.label()]=route
     for name,pay in PAY.items():
+        if name in LABOR:pay=LABOR[name].quote(view).pay
         if name in RED and not mayhem_mode():continue
         result[f'{name}   +${pay}']=name
     if mayhem_mode():
@@ -89,7 +90,7 @@ def start(view,name,client=None):
             return 'Finish your current job first'
         if not view.on_city_foot():return 'Start the round on foot'
         if not name.available(view):return 'Dispatch closed'
-        m=Mission(name.name,view.camera[:2],name.pay)
+        m=Mission(name.name,view.camera[:2],name.quote(view).pay)
         m.route=name
         name.update(m,view)
         view.career.mission=m
@@ -143,6 +144,7 @@ def start(view,name,client=None):
         mission=Mission(name,view.camera[:2])
         mission.path=path
         mission.target=(name,*mission.point(mission.station()))
+    if name in LABOR:mission.pay=LABOR[name].quote(view).pay
     view.career.mission=mission
     return ''
 
@@ -152,6 +154,7 @@ class Mission:
         self.name=name
         self.origin=origin
         self.guide=None
+        self.at_equipment=False
         self.target=None
         self.pay=PAY[name] if pay is None else pay
         self.dinner=None

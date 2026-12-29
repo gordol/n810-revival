@@ -45,16 +45,18 @@ class CounterMenu(HikeMenu):
             from pnw import block_jobs,work_shifts
             homes=[e for e in getattr(view.neighborhood,'entries',()) if e.post and math.dist(e.post,(room.x,room.z))<120]
             for route in work_shifts.offers(view,[room],homes):
+                route.quote(view)
                 self.shifts[route.label()]=route
             locker=room.locker()
             if locker:
                 home=min((e for e in homes if e.floors>1),key=lambda e:math.dist(e.post,locker),default=None)
                 if home:
                     route=block_jobs.locker_run(room,home)
+                    route.quote(view)
                     self.shifts[route.label()]=route
         if getattr(room,'edge',None) and hasattr(view,'completed_work'):
             from pnw.street_jobs import callout
-            self.job=callout(room)
+            self.job=callout(room,view)
         self.items={f'{item}  ${price}':(item,price) for item,price in menu_for(room)}
         cargo=ERRANDS.get(room.kind,'lunch' if self.items else None)
         self.offers={}
@@ -66,7 +68,7 @@ class CounterMenu(HikeMenu):
         for low,high,minutes in ((18,100,15),(100,220,25),(220,400,35)):
             band=[(dist,d) for dist,d in options if low<dist<=high]
             if not cargo or not band:continue
-            pay=Labor('43-5021.00',minutes).pay
+            pay=Labor('43-5021.00',minutes).quote(view,(room.x,room.z)).pay
             nearest=min(dist for dist,_ in band)
             dist,d=min(((dist,d) for dist,d in band if dist<=nearest+50),
                        key=lambda pair:(street.memory.deliveries(pair[1]) if street else 0,pair[0]))
@@ -267,7 +269,7 @@ def draw_delivery(ink,order,pay,x,z,yaw,room,driving,width,job=None):
         if job.mission:
             distance=math.dist((x,z),order[1:])
             _,guide=delivery_guide(order,x,z,yaw)
-            action=job.title if distance<1 else job.title+(f' · {distance:.0f} m' if distance<3 else ' · '+guide)
+            action=job.title if distance<1 or job.mission.at_equipment else job.title+(f' · {distance:.0f} m' if distance<3 else ' · '+guide)
             if not driving and job.mission.guide:
                 _,u,v=job.mission.guide
                 action=f'{job.title} · {bearing(u,v,x,z,yaw)} · {distance:.0f} m'

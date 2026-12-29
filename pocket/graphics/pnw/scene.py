@@ -4900,6 +4900,7 @@ class RainierView:
                 bay=room.service_bay
                 from pnw.opening_hours import open_now
                 trading=open_now(self,room)
+                from pnw import workrooms
                 first_staff=len(reserved)
                 if trading and bay:
                     from pnw.repair_bay import actors as service_bay
@@ -4917,7 +4918,10 @@ class RainierView:
                     staff=worker or room.walker(self.age,pedestrian_ground)
                     route=self.career.mission.route if self.career.mission else None
                     ticket=counter_trades.ticket(room)
-                    if ticket:
+                    if workrooms.fitted(room):
+                        if not (isinstance(route,workrooms.Shift) and route.employer==room):
+                            reserved.extend(workrooms.pieces(room,self.age,pedestrian_ground,staff))
+                    elif ticket:
                         # The player covers the desk during a shift. Don't put
                         # the regular clerk or a second prop at the same station.
                         if not (isinstance(route,counter_trades.CounterShift) and route.employer==room):
@@ -4929,7 +4933,10 @@ class RainierView:
                 if trading and local_walk and not bay and room.form!='hospital':
                     from pnw.shop_floor import visits
                     clock=self.age-street.delays.get(room,0.)
-                    shoppers=visits(self,room,clock,pedestrian_ground) if room.sales_floor else (room.customer(clock,pedestrian_ground),)
+                    if workrooms.fitted(room) and room.kind=='bank':
+                        shoppers=(workrooms.client(room,pedestrian_ground),)
+                    elif room.sales_floor:shoppers=visits(self,room,clock,pedestrian_ground)
+                    else:shoppers=(room.customer(clock,pedestrian_ground),)
                     for customer in shoppers:
                         street.activity[customer[6]]=('shop',0,room)
                         reserved.append(customer)
@@ -5726,7 +5733,7 @@ class RainierView:
             if self.career.target:job=self.career
             if order and (self.road or self.on_city_foot()) and not (self.lens or self.binoculars):
                 room=self.shop_counter()
-                if not self.road and (mission or not room):
+                if not self.road and (mission or not room) and not (mission and mission.at_equipment):
                     _,u,v=(mission.guide if mission else None) or order
                     if math.hypot(u-camera_x,v-camera_z)<55:
                         height=1. if mission and not scouting and (mission.house or mission.route) else 2.4
