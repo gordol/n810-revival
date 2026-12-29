@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from pnw.professions import Labor
 import math
-from pnw.block_jobs import Round,Stop
+from pnw.block_jobs import Round,Stop,collection_point
 
 
 @dataclass(frozen=True)
@@ -29,7 +29,7 @@ SHIFTS=(
 
 
 def station(room,side):
-    return room.point(side*(room.width-.67),2.90)
+    return collection_point(room,room.point(side*(room.width-.67),2.90),side)
 
 
 def shifts(room):
@@ -72,11 +72,25 @@ def worker(room,age,ground,identity):
     clock=age+identity%37
     slot=station_index(age,identity,len(points))
     a,b=points[slot],points[(slot+1)%len(points)]
+    time_left=(10.-clock%10)*1.12
+    if room.front_desk and room.kind in service_work.DINING:
+        # Round the end of the till between the table and the back bench.
+        # Corners are waypoints, not extra ten-second workstations.
+        u,d=room.local(*a)
+        v,e=room.local(*b)
+        if (d<2.4)!=(e<2.4):
+            corner=room.point(u if d<2.4 else v,2.9)
+            last=math.dist(corner,b)
+            if time_left<last:a=corner
+            else:
+                time_left-=last
+                b=corner
     length=math.dist(a,b)
-    remaining=max(0.,length-(10.-clock%10)*1.12)
+    remaining=max(0.,length-time_left)
     t=remaining/length if length else 0.
     x,z=a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t
     heading=math.atan2(b[0]-a[0],b[1]-a[1]) if t else math.atan2(-room.nx,-room.nz)
+    if room.front_desk and not t and abs(room.local(x,z)[0])<.1:heading+=math.pi
     return 0,x,room.floor(ground,x,z),z,math.degrees(heading),remaining*9%12 if t else 12.5,identity
 
 
@@ -129,7 +143,13 @@ def offers(v,rooms,homes):
                 math.dist(here,(room.x,room.z))<math.dist(here,(counters[room.kind].x,counters[room.kind].z))):
             counters[room.kind]=room
     for room in counters.values():
-        if workrooms.fitted(room):yield workrooms.JOBS[room.kind](v,room)
+        if workrooms.fitted(room):
+            yield workrooms.JOBS[room.kind](v,room)
+            if room.kind=='post_office' and room.depth>=9:
+                yield workrooms.BoxClerk(v,room)
+                from pnw.block_jobs import carrier
+                route=carrier(room,homes)
+                if route:yield route
         else:yield CounterShift(room)
     from pnw.repair_bay import LiftShift
     bays=[r for r in rooms if getattr(r,'service_bay',False)]

@@ -1,6 +1,6 @@
 """Spatial jobs with selectable equipment. Local coordinates are metres from the door."""
 import math
-from pnw import neighbors
+from pnw import neighbors,branch_layout as layout
 from pnw.block_jobs import Round,Stop
 from pnw.opening_hours import open_now
 from pnw.professions import Labor
@@ -18,37 +18,41 @@ def fitted(room):
     return room.kind in JOBS and room.width>=2.1 and not room.form
 
 
+BOXES=('101','102','103')
+
+
 def fixtures(room):
     w=room.width
     if room.kind=='bank':
-        return {name:((i-2)*.57,2.54) for i,name in enumerate(DRAWER)}
+        u,d,_,_=layout.desk(room)
+        return {name:(u+(i-2)*.57,d) for i,name in enumerate(DRAWER)}
     if room.kind=='library':
+        if room.depth>=9:
+            return {'Returns':(1.18-w,1.58),**{k:(x,d-r) for k,(x,d,_,r) in zip(SECTIONS,layout.stacks(room))}}
         return {'Returns':(1.18-w,1.46),**{name:((i-1)*w*.62,3.75) for i,name in enumerate(SECTIONS)}}
+    if room.depth>=9:
+        return {'Scale':layout.scale(room),**{k:((i-1)*.52*w,room.depth-.72) for i,k in enumerate(BINS)},
+                **dict(zip(BOXES,layout.bays(room)))}
     return {'Scale':(w-1.12,1.55),**{name:((i-1)*w*.62,3.73) for i,name in enumerate(BINS)}}
-
-
-def clearance(room,u,d):
-    if room.kind=='bank':
-        # The public and teller sides are separated by a solid desk.
-        d=min(2.,d)
-    elif .55<d<2.36:
-        # Slide along the nearest edge, including on the way back from a shelf.
-        side=-1 if room.kind=='library' else 1
-        edge=room.width-(1.90 if side<0 else 1.95)
-        if side*u>edge:
-            if side*u-edge<min(d-.55,2.36-d):u=side*edge
-            else:d=.55 if d<1.45 else 2.36
-    return room.point(u,d)
 
 
 def stand(room,key):
     u,d=fixtures(room)[key]
-    if key=='Returns':return room.point(u+1.14,d)
+    if key=='Returns' or (key=='Scale' and room.depth>=9):return room.point(u+1.14,d)
     if key=='Scale':return room.point(u-1.14,d)
+    if room.kind=='bank' or key in BOXES:return room.point(u,layout.behind(room))
     return room.point(u,d-.98)
 
 
+def staff_side(room,camera):
+    if room.kind=='library' or (room.kind=='post_office' and room.depth<9):return True
+    u,d=room.local(*camera[:2])
+    x,desk,w,_=layout.desk(room)
+    return d>desk+.45 and (room.kind!='bank' or abs(u-x)<=w)
+
+
 def focus(room,camera):
+    if not staff_side(room,camera):return
     x,z,yaw,_=camera
     best=None
     for name,(u,d) in fixtures(room).items():
@@ -98,7 +102,10 @@ class Shift(Round):
             m.at_equipment=True
             self.yaw=v.camera[2]
             m.target=(self.request(),room.x,room.z)
-            m.title='E · '+self.prompt(key) if key else 'Face a fixture within reach'
+            if catalog_at(room,v.camera):m.title='E · Look up book in catalog'
+            elif not staff_side(room,v.camera):
+                m.title='Walk around the right end · Staff entrance'
+            else:m.title='E · '+self.prompt(key) if key else 'Face a fixture within reach'
 
     def in_hand(self,room,x,z,ground,model):
         a=math.sin(self.yaw)
@@ -110,6 +117,8 @@ class Shift(Round):
         if v.career.mission is not m or not self.inside(v):return False
         key=focus(self.employer,v.camera)
         if not self.available(v):note='Closed'
+        elif catalog_at(self.employer,v.camera):note=catalog_lookup(v,self.employer,self.stack[-1] if self.carrying else None)
+        elif not staff_side(self.employer,v.camera):note='Enter the staff aisle on the right'
         elif not key:note='Move closer and face the equipment'
         else:note=self.act(key)
         if self.done():
@@ -133,6 +142,7 @@ class Teller(Shift):
         self.small=self.serial%2
         self.notes=[]
         self.paid=False
+        self.customer_time=v.age
 
     def request(self):
         condition='no $20s' if self.small else 'include a $5'
@@ -159,7 +169,7 @@ class Teller(Shift):
 
     def props(self,stage,x,z,ground,room):
         if room==self.employer and self.notes:
-            yield prop(room,ground,(-1.14,2.62),1.045,34,1)
+            yield prop(room,ground,fixtures(room)['Pay client'],1.045,34,1)
 
 
 class Returns(Shift):
@@ -223,12 +233,14 @@ class Dispatch(Shift):
         return f'{route} · {pounds} lb · Over 20 goes to Heavy'
 
     def prompt(self,key):
+        if key in BOXES:return 'Letters only'
         return 'Weigh parcel' if key==self.start else 'Send to '+key
 
     def act(self,key):
         if key==self.start:
             self.weighed=True
             return 'Read the routing label'
+        if key in BOXES:return 'Take parcels to dispatch'
         if not self.weighed:return 'Weigh before dispatch'
         route,pounds=self.parcel()
         if key!=('Heavy' if pounds>20 else route):return 'Wrong chute · parcel returned'
@@ -255,6 +267,7 @@ def employee(room,age,ground,identity):
     def station(i):
         if room.kind=='bank':return ('Pay client','20','10','Pay client')[i%4]
         if not i%2:return JOBS[room.kind].start
+        if room.kind=='post_office' and room.depth>=9 and i%4==3:return BOXES[(i//4+identity)%3]
         return (SECTIONS if room.kind=='library' else BINS)[(i//2+identity)%3]
     key=station(task)
     a=stand(room,key)
@@ -270,13 +283,79 @@ def employee(room,age,ground,identity):
 def pieces(room,age,ground,staff):
     yield staff
     if room.kind=='bank':
-        yield prop(room,ground,(-1.14,2.62),1.045,34,1)
-    elif int((age+staff[6]%37)/6)%2==0:
-        if room.kind=='library':yield prop(room,ground,fixtures(room)['Returns'],.99,33,0)
-        else:yield prop(room,ground,fixtures(room)['Scale'],1.15,0,0)
+        yield prop(room,ground,fixtures(room)['Pay client'],1.045,34,1)
+        return
+    # Keep the item with the worker on the outward leg, then put it down.
+    phase=(age+staff[6]%37)/6
+    if int(phase)%2:return
+    books=room.kind=='library'
+    letters=not books and room.depth>=9 and int(phase)%4==2
+    model=33 if books else 37 if letters else 0
+    if staff[5]>=12:
+        key=JOBS[room.kind].start
+        yield prop(room,ground,fixtures(room)[key],.99 if books else 1.15,model,0)
+    else:
+        _,x,y,z,heading,*_=staff
+        yaw=math.radians(heading)
+        yield 73,x+.42*math.sin(yaw),y+.94,z+.42*math.cos(yaw),heading,model,1
 
 
-def client(room,ground):
-    from pnw.market_life import shopper
-    x,z=room.point(-1.14,3.46)
-    return 0,x,room.floor(ground,x,z),z,math.degrees(math.atan2(room.nx,room.nz)),12.5,shopper(room.name,2)
+class BoxClerk(Shift):
+    role='PO box clerk'
+    wage=Labor('43-5051.00',25)
+    start='Scale'
+    first='Collect letters in the mailroom'
+
+    def __init__(self,v,room):
+        super().__init__(v,room)
+        self.mail=[BOXES[(self.serial+i*(1 if self.serial%2 else -1))%3] for i in range(3)]
+        self.collected=False
+
+    def request(self):
+        if not self.collected:return 'Collect letters from the scale'
+        return f'{len(self.mail)} left · Deliver to PO Box {self.mail[-1]}'
+
+    def prompt(self,key):
+        if key in BOXES:return 'File in '+key
+        return 'Take letters' if key==self.start else 'Parcels only'
+
+    def act(self,key):
+        if not self.collected:
+            if key!=self.start:return self.first
+            self.collected=True
+            return 'Find the numbered slots behind the counter'
+        if key!=self.mail[-1]:return 'Check the box number'
+        self.mail.pop()
+        return 'Delivered'
+
+    def done(self):return not self.mail
+
+    def props(self,stage,x,z,ground,room):
+        if room!=self.employer:return
+        if self.collected:yield self.in_hand(room,x,z,ground,37)
+        else:yield prop(room,ground,fixtures(room)[self.start],1.15,37,2)
+        for key in BOXES:
+            if key not in self.mail:
+                u,d=fixtures(room)[key]
+                yield prop(room,ground,(u,d+.48),1.42,37,2)
+
+
+def catalog_at(room,camera):
+    if room.kind!='library' or room.depth<9:return False
+    x,z,yaw,_=camera
+    for site in layout.terminals(room):
+        u,d=room.point(*site)
+        gap=math.hypot(u-x,d-z)
+        if gap<2.35 and (u-x)*math.sin(yaw)+(d-z)*math.cos(yaw)>.86*gap:return True
+    return False
+
+
+def catalog_lookup(view,room,book=None):
+    if not room.kiosks_online(view):return 'Catalog offline'
+    if not book:
+        index=getattr(view,'library_search',0)%len(BOOKS)
+        view.library_search=index+1
+        book=BOOKS[index]
+    title,number=book
+    section=next(s for s in SECTIONS if int(s[:3])<=number<=int(s[-3:]))
+    return f'{title} · {number} · Range {section}'

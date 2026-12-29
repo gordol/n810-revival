@@ -117,20 +117,29 @@ class Round:
     def update(self,m,v):
         self.guide_return(m,v)
         stop=self.stops[m.stage]
-        layers=tuple(w for w in getattr(v,'wall_layers',()) if w) if stop.path else ()
-        if layers and v.on_city_foot() and v.camera and 1.45<math.dist(v.camera[:2],stop.point)<120:
+        letters=stop.action=='Deliver letters' and not stop.site.contains(*stop.point)
+        goal=stop.point
+        if letters:
+            # Plan to open pavement in front of a wall-mounted box. A route
+            # to the slot itself can cut across a corner or enter the home.
+            u,d=stop.site.local(*goal)
+            if d>-.95:goal=stop.site.point(u,-1.24)
+        layers=tuple(w for w in getattr(v,'wall_layers',()) if w) if stop.path or letters else ()
+        if layers and v.on_city_foot() and v.camera and 1.45<math.dist(v.camera[:2],goal)<120 and not (
+                letters and (v.shop_counter() or neighbors.inside(v))):
             from pnw.walk_routes import Guide
             here=v.camera[:2]
-            if not self.detour or self.detour.stale(here,stop.point,layers):
-                self.detour=Guide(here,stop.point,v.walk_height,layers)
+            if not self.detour or self.detour.stale(here,goal,layers):
+                self.detour=Guide(here,goal,v.walk_height,layers)
             sticks=getattr(v,'pad_sticks',None)
             if sticks and math.hypot(*sticks[:2])>.5:
                 obstacle=self.detour.obstruction(here,v.age)
                 if obstacle:
-                    self.detour=Guide(here,stop.point,v.walk_height,layers,(*self.detour.avoid[-3:],obstacle))
+                    self.detour=Guide(here,goal,v.walk_height,layers,(*self.detour.avoid[-3:],obstacle))
             else:self.detour.since=None
             hint=self.detour.next(here)
             if hint:m.guide=hint
+            elif goal!=stop.point:m.guide=('Approach mailbox',*goal)
             elif self.detour.avoid and self.detour.path:m.guide=None
         else:self.detour=None
         m.target=(stop.destination(),*stop.point)
@@ -160,6 +169,12 @@ class Round:
             a,b=stop.point
             if e is None or math.hypot(a-x,b-z)>55:continue
             angle=math.degrees(math.atan2(e.nx,e.nz))
+            if i==stage and mailroom(e) and room==e and (stop.station is not None or stop.action in ('Collect parcel','Collect letter bag')):
+                from pnw import workrooms
+                key='Local' if stop.station==-1 else 'Scale'
+                model=37 if stop.action=='Collect letter bag' else 0
+                yield workrooms.prop(e,ground,workrooms.fixtures(e)[key],.98 if key=='Local' else 1.15,model,2)
+                continue
             if i==stage and stop.station is not None and room==e and e.kind in ('warehouse','post_office') and self.name!='Robot technician':
                 a,b=e.point(stop.station*(e.width-.67),3.75)
                 yield 73,a,e.floor(ground,a,b)+(1.23 if e.kind=='warehouse' and not stop.station else 1.06),b,angle,0,0
@@ -254,7 +269,8 @@ def routes(v,origin):
         e=route[0]
         level=int(neighbors.address(e,0)[:4],16)%e.floors
         recipient=neighbors.resident(neighbors.address(e,level)).name
-        yield Round('Parcel for '+recipient,[Stop(depot,'Collect parcel',depot.point(0,2.85)),
+        pickup=collection_point(depot,depot.point(0,2.85))
+        yield Round('Parcel for '+recipient,[Stop(depot,'Collect parcel',pickup),
                     Stop(e,'Deliver parcel',e.point(0,.82),level)],Labor('43-5021.00',25))
         yield Round('Ship a return',[Stop(e,'Take return',e.post),
                     Stop(depot,'Ship at counter',depot.point(0,2.85))],Labor('43-5021.00',20))
@@ -278,3 +294,42 @@ def near_box(v):
     x,z=v.camera[:2]
     return next((e for e in getattr(v.neighborhood,'entries',()) if e.post and e.floors==1
                  and math.dist((x,z),e.post)<1.55 and e.local(x,z)[1]<0),None)
+
+
+def mailroom(room):
+    return getattr(room,'kind',None)=='post_office' and room.depth>=9 and not room.form
+
+
+def collection_point(room,default,side=0):
+    if not mailroom(room):return default
+    from pnw.workrooms import stand
+    return stand(room,'Local' if side==-1 else 'Scale')
+
+
+def carrier(room,homes):
+    """Pick up a round at the branch, then walk mailbox to mailbox."""
+    from pnw.workrooms import stand
+    start=here=stand(room,'Scale')
+    stops=[Stop(room,'Collect letter bag',start,station=0)]
+    available={e.post:e for e in homes if e.post and math.dist((room.x,room.z),e.post)<=120}
+    while available and len(stops)<5:
+        here=min(available,key=lambda p:(math.dist(here,p),p))
+        stops.append(Stop(available.pop(here),'Deliver letters',here))
+    if len(stops)>=3:
+        return Carrier('Postal carrier',stops,Labor('43-5052.00',10+4*(len(stops)-1)),room)
+
+
+class Carrier(Round):
+    def available(self,v):
+        from pnw.opening_hours import open_now
+        return open_now(v,self.employer)
+
+    def ready(self,m,v):
+        return (m.stage>0 or self.available(v)) and super().ready(m,v)
+
+    def update(self,m,v):
+        super().update(m,v)
+        if not m.stage:
+            if not self.available(v):m.title='Mailroom closed'
+            elif not self.ready(m,v):m.title='Use staff aisle on right · Collect letters by scale'
+            else:m.title='E · Collect letters at scale'

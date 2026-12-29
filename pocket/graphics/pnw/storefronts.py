@@ -5,6 +5,8 @@ import math
 from pnw.market_visit import lettering
 
 
+BRANCH_DEPTHS={'library':(13.,11.,9.),'post_office':(11.,9.),'bank':(9.,7.)}
+
 # Structure-only hints for unmapped tenants. A surveyed business wins.
 LOBBIES={
     'commercial':('office','Business centre',''),'office':('office','Business centre',''),
@@ -198,10 +200,14 @@ class Frontages:
                     room=Room(name,kind,x,z,nx,nz,width,(a,b),t,cuisine,brand,category=category,hours=hours,
                               interior=interior)
                     if kind=='garage' and category!='shop=car_parts' and width>=4.6:form='bay'
-                    if form in ('corner','grocery','hospital','bay','mall') and width>=3.65:
+                    depths=BRANCH_DEPTHS.get(kind,()) if not form else ()
+                    if form in ('grocery','hospital','mall'):depths=(11.,9.,7.)
+                    elif form=='bay':depths=(8.,)
+                    elif form=='corner':depths=(8.,7.)
+                    if depths and width>=3.65:
                         from dataclasses import replace
                         limit=room_depth(room)
-                        for depth in ((11.,9.,7.) if form in ('grocery','hospital','mall') else (8.,) if form=='bay' else (8.,7.)):
+                        for depth in depths:
                             if depth<=limit+.1 and room.fits(points,depth):
                                 # A single level slab above the highest terrain sample.
                                 level=max(ground(*room.point(width*i/4,depth*j/6))

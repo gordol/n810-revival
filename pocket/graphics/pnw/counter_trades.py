@@ -43,7 +43,7 @@ def station(room,side):
 def item(room,ground,index):
     job=ticket(room)
     side=job.steps[index][0]
-    a,b=room.point(offset(room,side),3.74)
+    a,b=room.point(offset(room,side),1.95 if room.front_desk and not side else 3.74)
     level=1.06
     return 73,a,room.floor(ground,a,b)+level,b,degrees(atan2(room.nx,room.nz)),job.model,index
 

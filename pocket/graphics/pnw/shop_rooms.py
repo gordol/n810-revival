@@ -86,9 +86,15 @@ class Room:
     def service_bay(self):
         return self.form=='bay'
 
+    @property
+    def front_desk(self):
+        # Two side passages connect the till to the workbench and tables.
+        return (not self.form and self.width>=3. and self.kind in
+                ('cinema','dmv','gallery','museum','retail','clothing','cafe','restaurant','bakery'))
+
     def aisle_clearance(self,x,z):
         from pnw import workrooms
-        if workrooms.fitted(self):return workrooms.clearance(self,*self.local(x,z))
+        if self.front_desk or workrooms.fitted(self):return workrooms.layout.clearance(self,*self.local(x,z))
         if self.form=='mall':
             from pnw.mall import clearance
             return clearance(self,x,z)
@@ -326,12 +332,16 @@ class Room:
                 panel((rim(j,2.46,.25),rim(j+1,2.46,.25),rim(j+1,2.4,.06),rim(j,2.4,.06)),
                       (1.,.83,.49),.293)
         panel(((-w+.15,1.05,3.48),(w-.15,1.05,3.48),(w-.15,1.05,4.16),(-w+.15,1.05,4.16)),(.65,.64,.58))
+        if self.front_desk:
+            from pnw.workroom_art import reception
+            reception(self,panel)
         if self.kind in ('restaurant','cafe','bakery','clothing','retail'):
             from pnw.shop_floor import fixtures
             box,_=fixtures(panel)
-            box(0,3.68,1.05,.38,.27,.09,slate)
-            box(0,3.71,1.14,.31,.08,.21,slate)
-            wall(-.13,.13,1.17,1.33,3.66,(.52,.77,.68))
+            if not self.front_desk:
+                box(0,3.68,1.05,.38,.27,.09,slate)
+                box(0,3.71,1.14,.31,.08,.21,slate)
+                wall(-.13,.13,1.17,1.33,3.66,(.52,.77,.68))
         if self.kind in ('office','farm','factory'):
             from pnw.shop_floor import fixtures
             box,_=fixtures(panel)
@@ -528,7 +538,7 @@ class Room:
                         mid=side*(w-.6)
                         wall(mid-.36,mid+.36,.34,.94,d,(.49,.16,.18))
                         panel(((mid-.36,.39,d),(mid+.36,.39,d),(mid+.36,.39,d+.5),(mid-.36,.39,d+.5)),(.42,.13,.15))
-            elif self.kind=='museum':
+            elif self.kind=='museum' and not self.front_desk:
                 wall(-.48,.48,0,.96,2.35,(.56,.54,.48))
                 wall(-.25,.25,.96,1.68,2.48,(.57,.39,.23))
         elif self.kind in ('pet','shelter','market','outdoor','hardware','retail','health','garden','fuel','travel_center'):
@@ -640,6 +650,7 @@ class Room:
         from pnw.workrooms import fitted
         side=(1 if self.kind=='library' else -1) if fitted(self) else 0
         length=reach+(2.42+self.width-.68 if side else 4.)
+        if self.front_desk:length=reach+2.18
         if self.sales_floor:length+=1.55
         service=14+identity%13
         clock=(age+identity%71)%(2*length+service+8)

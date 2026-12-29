@@ -3,7 +3,7 @@ from pnw.professions import Labor
 import math
 
 from pnw import neighbors
-from pnw.block_jobs import Round,Stop
+from pnw.block_jobs import Round,Stop,collection_point
 
 
 def offer(room,homes):
@@ -11,7 +11,7 @@ def offer(room,homes):
     choices=[e for e in homes if 12<=math.dist(launch,e.point(0,-2))<=55]
     if not choices:return
     e=min(choices,key=lambda h:math.dist(launch,h.point(0,-2)))
-    return DroneRun('Drone delivery',[Stop(room,'Scan parcel',room.point(0,2.9),station=0),
+    return DroneRun('Drone delivery',[Stop(room,'Scan parcel',collection_point(room,room.point(0,2.9)),station=0),
                     Stop(room,'Launch drone',launch,path=True),
                     Stop(e,'Porch',e.point(0,-2),path=True)],Labor('53-2012.00',30),room)
 

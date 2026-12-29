@@ -1066,6 +1066,118 @@ class NeighborTests(unittest.TestCase):
         self.assertIsNone(v.career.mission)
         self.assertEqual(v.wallet,80+m.pay)
 
+    def test_public_counters_and_staff_access(self):
+        from pnw import workrooms as wr,branch_layout as layout
+        for kind,depth in [('bank',7.),('post_office',9.),('library',9.),('library',13.)]:
+            for width in (3.65,4.8):
+                r=Room('Branch',kind,100,80,.6,-.8,width,(),0,depth=depth)
+                for key,(u,d) in wr.fixtures(r).items():
+                    x,z=wr.stand(r,key)
+                    self.assertLess(math.dist((x,z),r.aisle_clearance(x,z)),.001,(kind,key))
+                    a,b=r.point(u,d)
+                    self.assertEqual(wr.focus(r,(x,z,math.atan2(a-x,b-z),0.)),key)
+                if kind=='library':
+                    for i in (-1,1):
+                        for d in range(3,int(depth-3)):
+                            p=r.point(i*width*.28,d)
+                            self.assertLess(math.dist(p,r.aisle_clearance(*p)),.001)
+                    self.assertEqual(len(list(layout.visitors(r,2,flat))),3)
+                    continue
+                u,d,_,_=layout.desk(r)
+                self.assertGreater(math.dist(r.point(u,d),r.aisle_clearance(*r.point(u,d))),.6)
+                self.assertIsNone(wr.focus(r,(*r.point(u,d-1.),math.atan2(-r.nx,-r.nz),0.)))
+                path=r.point(layout.passage(r),d)
+                self.assertLess(math.dist(path,r.aisle_clearance(*path)),.001)
+                line=list(layout.visitors(r,0,flat))
+                self.assertGreaterEqual(len(line),3)
+                for age in range(26):
+                    for person in layout.visitors(r,age,flat):
+                        self.assertLess(r.local(person[1],person[3])[1],d-.8)
+                self.assertNotEqual(line[0][-1],next(layout.visitors(r,13,flat))[-1])
+                self.assertEqual(list(layout.visitors(r,0,flat,1)),list(layout.visitors(r,30,flat,1)))
+
+    def test_mailbox_approach_stays_outside_side_rooms(self):
+        from pnw import block_jobs
+        v=self.v
+        v.walk_height=flat
+        e=self.hood.home=replace(self.e,width=5.35,depth=9.,floors=1,post=self.e.point(1.08,-.17))
+        start=e.point(e.width+.04,.55)
+        self.assertEqual(v.walk_through_doors(start,e.point(e.width-.04,.55)),start)
+        self.assertTrue(e.contains(*v.walk_through_doors(e.point(0,-.06),e.point(0,.06))))
+        self.hood.home=None
+        v.camera=(*e.point(1.,-4.),0.,0.)
+        v.nearby_walls=SimpleNamespace(contact=lambda *a:None)
+        route=block_jobs.Round('Mail route',[block_jobs.Stop(e,'Deliver letters',e.post)],None)
+        m=SimpleNamespace(stage=0)
+        route.update(m,v)
+        self.assertEqual(m.target[1:],e.post)
+        self.assertAlmostEqual(e.local(*m.guide[1:])[1],-1.24)
+
+    def test_lookup_and_mailroom(self):
+        from pnw import workrooms as wr,work_shifts
+        v=self.v
+        v.time_mode=0
+        self.hood.home=None
+        r=self.hood.room=Room('Reading','library',100,80,.6,-.8,4.8,(),0,depth=13.)
+        self.hood.doors=[r]
+        v.camera=(*r.point(-.47*r.width,r.depth-2.32),math.atan2(-r.nx,-r.nz),0.)
+        self.assertTrue(wr.catalog_at(r,v.camera))
+        self.assertTrue(v.change_car())
+        self.assertIn('500-699',v.photo_hint)
+        self.assertIn('800-999',wr.catalog_lookup(v,r,('Poetry',811)))
+        r=self.hood.room=replace(r,kind='post_office',depth=11.)
+        self.hood.doors=[r]
+        v.camera=(*r.point(0,1.),0.,0.)
+        job=next(j for j in work_shifts.offers(v,[r],[]) if isinstance(j,wr.BoxClerk))
+        self.assertEqual(field_missions.start(v,job),'')
+        m=v.career.mission
+        wallet=v.wallet
+        def use(key,public=False):
+            u,d=wr.fixtures(r)[key]
+            a,b=r.point(u,d)
+            x,z=r.point(u,d-1) if public else wr.stand(r,key)
+            v.camera=(x,z,math.atan2(a-x,b-z),0.)
+            m.update(v,.1)
+            self.assertTrue(v.change_car())
+        use('Scale')
+        self.assertTrue(job.collected)
+        use(job.mail[-1],True)
+        use(job.mail[0])
+        self.assertEqual(len(job.mail),3)
+        for key in reversed(job.mail.copy()):
+            self.assertEqual(v.wallet,wallet)
+            use(key)
+        self.assertIsNone(v.career.mission)
+        self.assertEqual(v.wallet,wallet+job.pay)
+
+    def test_post_office_to_residential_mailboxes(self):
+        from pnw import block_jobs,workrooms
+        v=self.v
+        v.time_mode=0
+        self.hood.home=None
+        r=self.hood.room=Room('Post','post_office',160,80,.6,-.8,4.8,(),0,depth=11.)
+        self.hood.doors=[r]
+        v.camera=(*r.point(0,1.),0.,0.)
+        homes=[self.e,replace(self.e,x=120,number='123',street='Example Lane',post=(120,90))]
+        self.hood.entries[:]=homes
+        self.assertIsNone(block_jobs.carrier(r,homes[:1]))
+        job=next(j for j in block_jobs.offers(v) if j.name=='Postal carrier')
+        self.assertEqual(job.stops[0].point,workrooms.stand(r,'Scale'))
+        self.assertEqual(job.stops[1].point,homes[1].post)
+        self.assertEqual(field_missions.start(v,job),'')
+        m=v.career.mission
+        wallet=v.wallet
+        self.assertFalse(job.work(m,v))
+        for i,stop in enumerate(job.stops):
+            if i:
+                self.hood.room=None
+                self.hood.home=stop.site if stop.site.contains(*stop.point) else None
+            self.assertEqual(v.wallet,wallet)
+            v.camera=(*stop.point,0.,0.)
+            self.assertTrue(job.work(m,v))
+        self.assertIsNone(v.career.mission)
+        self.assertEqual(v.wallet,wallet+job.pay)
+
     def test_branch_clearance_and_customer_queue(self):
         from pnw import workrooms
         for kind in workrooms.JOBS:

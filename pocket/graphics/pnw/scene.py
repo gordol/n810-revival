@@ -1648,6 +1648,13 @@ class RainierView:
                     self.hint_until=self.age+5
                 self.pixel_dirty=True
                 return True
+            if shop.kind=='library':
+                from pnw import workrooms
+                if workrooms.catalog_at(shop,self.camera):
+                    self.photo_hint=workrooms.catalog_lookup(self,shop)
+                    self.hint_until=self.age+5
+                    self.pixel_dirty=True
+                    return True
             lane=shop.register(self)
             if lane=='Lane closed':
                 self.photo_hint='Lane closed · use another checkout'
@@ -4068,6 +4075,9 @@ class RainierView:
             room=self.neighborhood.room if self.neighborhood else None
             if room and room.contains(*goal):return room.aisle_clearance(*goal)
             if not (home and home.contains(*goal)):return goal
+            # A wall seam can admit the edge of a foot into a side room.
+            # Never snap from outside onto the room's furniture clearance.
+            if 0<=home.local(*start)[1]<=home.depth:return start
             self.apartment=(None,0)
             self.neighborhood.downstairs=bool(home.rear and home.local(*start)[1]>home.depth)
         # The street index sees both floors at the same XZ. Inside the
@@ -4914,12 +4924,17 @@ class RainierView:
                     from pnw.shop_floor import employees
                     reserved.extend(employees(room,neighbors.hour(self),pedestrian_ground,worker,room.kiosks_online(self)))
                 elif trading:
-                    from pnw import counter_trades,work_shifts
+                    from pnw import counter_trades,work_shifts,service_work
                     staff=worker or room.walker(self.age,pedestrian_ground)
                     route=self.career.mission.route if self.career.mission else None
                     ticket=counter_trades.ticket(room)
                     if workrooms.fitted(room):
-                        if not (isinstance(route,workrooms.Shift) and route.employer==room):
+                        if room.kind=='post_office' and room.depth>=9:
+                            from pnw.market_life import shopper
+                            u,d,_,_=workrooms.layout.desk(room)
+                            reserved.append(workrooms.layout.pose(room,pedestrian_ground,shopper(room.name,33),u-1.36,d+.95,0,-1))
+                        if not (getattr(route,"employer",None)==room and
+                                (isinstance(route,workrooms.Shift) or room.kind=='post_office')):
                             reserved.extend(workrooms.pieces(room,self.age,pedestrian_ground,staff))
                     elif ticket:
                         # The player covers the desk during a shift. Don't put
@@ -4927,15 +4942,19 @@ class RainierView:
                         if not (isinstance(route,counter_trades.CounterShift) and route.employer==room):
                             slot=work_shifts.station_index(self.age,staff[6],len(ticket.steps))
                             reserved.extend((staff,counter_trades.item(room,pedestrian_ground,slot)))
-                    else:reserved.append(staff)
+                    elif not (isinstance(route,service_work.ServiceShift) and route.employer==room):
+                        reserved.append(staff)
                 from pnw.work_shifts import dress_staff
                 dress_staff(uniforms,room,reserved[first_staff:])
                 if trading and local_walk and not bay and room.form!='hospital':
                     from pnw.shop_floor import visits
                     clock=self.age-street.delays.get(room,0.)
-                    if workrooms.fitted(room) and room.kind=='bank':
-                        shoppers=(workrooms.client(room,pedestrian_ground),)
+                    if workrooms.fitted(room) and (room.kind=='bank' or room.depth>=9):
+                        serving=route.customer_time if isinstance(route,workrooms.Teller) and route.employer==room else None
+                        shoppers=workrooms.layout.visitors(room,clock,pedestrian_ground,serving)
                     elif room.sales_floor:shoppers=visits(self,room,clock,pedestrian_ground)
+                    elif room.front_desk and isinstance(route,service_work.ServiceShift) and route.employer==room:
+                        shoppers=()
                     else:shoppers=(room.customer(clock,pedestrian_ground),)
                     for customer in shoppers:
                         street.activity[customer[6]]=('shop',0,room)
@@ -5453,7 +5472,8 @@ class RainierView:
             rooms.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_float),C.c_uint]
             rooms.restype=None
             room=getattr(self.neighborhood,'room',None) if sound_region else None
-            if room and room.level is not None and (room.sales_floor or room.form=='hospital'):
+            from pnw import workrooms
+            if room and room.level is not None and (room.sales_floor or room.form=='hospital' or workrooms.fitted(room)):
                 from pnw.shop_floor import light_footprints
                 if room.sales_floor:
                     from pnw.shop_goods import artwork
@@ -5463,7 +5483,8 @@ class RainierView:
                     ctx.check(tags(ctx.handle,art,len(art)))
                 data_frame=(C.c_float*8)(room.x-origin.x,room.level-origin.y,room.z-origin.z,room.width,
                                          room.nx,room.nz,room.depth,-2.5 if room.form=='hospital' else .39*room.width)
-                blocks=[a for bounds in light_footprints(room) for a in bounds]
+                footprints=workrooms.layout.blocks if workrooms.fitted(room) else light_footprints
+                blocks=[a for bounds in footprints(room) for a in bounds]
                 for kind,px,py,pz,_,_,_ in poses:
                     if len(blocks)>=12*4:break
                     if kind==0 and abs(py-room.level)<.4 and room.contains(px,pz):
@@ -5617,7 +5638,8 @@ class RainierView:
                     from pnw.block_jobs import near_box
                     box=near_box(self)
                     note=street.notice
-                    if box:note=('E · Lobby lockers · ' if box.floors>1 else 'E · Mailbox · ')+box.label
+                    if box and not (self.career.mission and self.career.mission.route):
+                        note=('E · Lobby lockers · ' if box.floors>1 else 'E · Mailbox · ')+box.label
                     if note:ink.label(1,6,note[:w-18],0xFFD15A)
                 elif street.notice and not street.partner:
                     ink.label(1,6,street.notice[:w-18],0xFFD15A)

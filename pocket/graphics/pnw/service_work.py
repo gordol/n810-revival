@@ -112,10 +112,10 @@ class ServiceShift(Round):
                 yield 72,a,room.floor(ground,a,b)+.76,b,angle,0,1
         else:
             if self.customer:
-                a,b=room.point(.54,2.12)
+                a,b=room.point(.54,.96 if room.front_desk else 2.12)
                 yield 0,a,room.floor(ground,a,b),b,angle,12.5,shopper(room.name,48)
             if visible:
-                a,b=room.point(.46,3.73)
+                a,b=room.point(.42,2.06 if room.front_desk else 3.73)
                 if room.kind=='clothing':
                     yield 73,a,room.floor(ground,a,b)+1.06,b,angle,12,{'tee':0,'sweater':1}.get(self.item,2)
                 else:yield 73,a,room.floor(ground,a,b)+1.06,b,angle,2,0

@@ -386,13 +386,25 @@ to move through long lists or tap **Prev** and **Next** to change pages.
 * Find an open branch in **Missions** or ask about work inside. Look at
   equipment within reach and press **E** or **Action**. The prompt shows
   which item you are facing. Return during opening hours if it closes.
+  Banks and larger post offices have a public queue. Go around the
+  right end of the counter under **Staff** to access the equipment.
+  Branch depth depends on the building footprint and mapped interior walls.
   * **Bank teller** — count the requested amount with the drawer's $5,
     $10 and $20 bills. Check the customer's preference. Use **Undo** to
     return the last bill and **Pay** to submit the withdrawal.
   * **Library assistant** — take a return from the cart and match the
     book's Dewey number to the range on a shelf. Reshelve three books.
+    At a large branch, face a catalog terminal and press **E** to find
+    the range for the book in hand or browse titles without a book.
   * **Postal clerk** — weigh each parcel at the scale. Parcels over 20 lb
     go to Heavy. Use Local or Outbound for the others as marked.
+  * **PO box clerk** — in a full mailroom, collect letters at the scale.
+    Match each address to the numbered slot on the staff side of the boxes.
+  * **Postal carrier** — available at a full mailroom with at least two
+    nearby mailboxes. Collect the letters at the scale during opening
+    hours, then visit up to four delivery addresses in order. You can
+    finish after closing. **Mail route** still starts in the neighborhood
+    without a branch pickup.
 * **Cinema usher**, **License clerk**, **Gallery registrar** and **Museum
   technician** still use timed counter stations. Press **E** at the marker
   and stay nearby until each step finishes.
