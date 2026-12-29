@@ -210,6 +210,15 @@ static void rolling_wheel(float x,float radius,float z,float half_width,float tr
 
 /* Compact municipal cab-over on the van collision envelope. The side brooms
    deploy only in working gear. The side loader follows the pickup timer in curb_cart. */
+static void postal_carton(float x,float y,float z){
+ market_panel(x,y,z,.21f,.255f,.157f,.68f,.46f,.26f);
+ market_panel(x,y+.255f,z,.21f,.004f,.025f,.86f,.65f,.37f);
+ market_panel(x+.09f,y+.26f,z-.075f,.074f,.003f,.046f,.96f,.94f,.88f);
+ for(int i=0;i<7;i++)
+  market_panel(x+.055f+i*.009f,y+.263f,z-.08f,.002f,.001f,.024f,.11f,.11f,.12f);
+ market_panel(x,y+.15f,z-.158f,.026f,.106f,.002f,.86f,.65f,.37f);
+}
+
 static void city_truck(struct gpu_scene *s,float day,int lamps,float travel,float age){
  int sweep=(lamps>>14)==5,mail=(lamps>>14)==6,live=lamps&8192;
  float r=sweep?.92f:.08f,g=sweep?.42f:.39f,b=sweep?.055f:.29f;
@@ -222,16 +231,31 @@ static void city_truck(struct gpu_scene *s,float day,int lamps,float travel,floa
  market_panel(0,.92f,2.6f,.52f,.38f,.024f,.12f,.15f,.17f);
  market_panel(0,.45f,2.58f,1.f,.26f,.12f,.23f,.26f,.29f);
  for(int i=0;i<4;i++)market_panel(0,.96f+i*.088f,2.63f,.49f,.023f,.01f,.57f,.58f,.55f);
- market_panel(0,.85f,-.75f,.98f,sweep?1.28f:1.81f,1.53f,r,g,b);
+ if(mail && live){
+  market_panel(0,.78f,-.75f,.98f,.09f,1.53f,.29f,.32f,.35f);
+  market_panel(0,.85f,.72f,.98f,1.81f,.06f,.39f,.43f,.45f);
+  for(int i=-1;i<=1;i+=2){
+   market_panel(.925f*i,.85f,-.75f,.055f,1.81f,1.53f,r,g,b);
+   for(int j=0;j<2;j++){
+    market_panel(.63f*i,1.33f+.55f*j,-.73f,.26f,.045f,1.41f,.35f,.41f,.49f);
+    postal_carton(.64f*i,1.38f+.55f*j,-1.8f+.34f*j);
+    postal_carton(.64f*i,1.38f+.55f*j,-.9f);
+   }
+  }
+ }else market_panel(0,.85f,-.75f,.98f,sweep?1.28f:1.81f,1.53f,r,g,b);
  market_panel(0,sweep?2.13f:2.66f,-.75f,.91f,.085f,1.53f,.68f,.73f,.67f);
  if(mail){
   /* Roll-up door with centre latch, step and postal bands. */
-  market_panel(0,.78f,-2.32f,.87f,1.83f,.04f,.18f,.23f,.29f);
-  for(int j=0;j<11;j++)
-   market_panel(0,.82f+j*.156f,-2.37f,.81f,.146f,.022f,.77f,.80f,.82f);
-  market_panel(0,1.58f,-2.40f,.83f,.14f,.02f,.03f,.16f,.41f);
-  market_panel(0,1.76f,-2.40f,.83f,.054f,.02f,.83f,.11f,.08f);
-  market_panel(0,.95f,-2.43f,.17f,.065f,.05f,.12f,.14f,.17f);
+  if(live){
+   market_panel(0,2.47f,-2.32f,.94f,.19f,.07f,.59f,.64f,.69f);
+  }else{
+   market_panel(0,.78f,-2.32f,.87f,1.83f,.04f,.18f,.23f,.29f);
+   for(int j=0;j<11;j++)
+    market_panel(0,.82f+j*.156f,-2.37f,.81f,.146f,.022f,.77f,.80f,.82f);
+   market_panel(0,1.58f,-2.40f,.83f,.14f,.02f,.03f,.16f,.41f);
+   market_panel(0,1.76f,-2.40f,.83f,.054f,.02f,.83f,.11f,.08f);
+   market_panel(0,.95f,-2.43f,.17f,.065f,.05f,.12f,.14f,.17f);
+  }
   market_panel(0,.48f,-2.44f,.98f,.17f,.24f,.22f,.24f,.26f);
  }else if(sweep){
   market_panel(0,1.01f,-2.34f,.86f,.99f,.09f,.22f,.25f,.26f);
@@ -1835,7 +1859,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   const float *p=actors+9*i;
   int kind=(int)p[0];
   float pose=p[5],travel=i<s->wheel_count?s->wheel_travel[i]:0.f;
-  int duty=kind==0 && pose>=240.f && pose<334.f?(int)(pose-200.f)/20:0;
+  int duty=kind==0 && pose>=240.f && pose<394.f?(int)(pose-200.f)/20:0;
   if(duty)pose-=200.f+20.f*duty;
   int active=(int)i==s->motion_actor;
   int road_vehicle=kind==5 || (kind>=10 && kind<=12) || kind==14 || kind==15 ||
@@ -1954,6 +1978,11 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    market_person_render(&s->people[kind==0 && (seed&1)],kind,pose,kind==1?coats[3+seed]:coat,
                       kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,motion,rig,shell,lod,duty,age);
    if(indoor)glPopAttrib();
+   /* A carried parcel shares the interpolated walker transform and LOD. */
+   if(duty>=7 && !rig){
+    postal_carton(0,.88f,.354f);
+    if(duty==8)postal_carton(0,1.143f,.354f);
+   }
    if(i+1<count && (int)actors[9*(i+1)]==7){
     float yaw=p[4]*.017453293f,gx=width*anchors[0][0],gz=size*anchors[0][2];
     float dx=gx*cosf(yaw)+gz*sinf(yaw),dz=gz*cosf(yaw)-gx*sinf(yaw);
@@ -2671,7 +2700,21 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   }else if(kind==75){
    practice_ball(s,p,eye_x,eye_y,eye_z,day,sun_angle,weather);
   }else if(kind==73){
-   if(pose>=33 && pose<=37)counter_ticket((int)pose,(int)p[6]);
+   if(pose==38)postal_carton(0,0,0);
+   else if(pose==39){
+    for(int k=-1;k<=1;k+=2)for(int j=-1;j<=1;j+=2)
+     rolling_wheel(.34f*k,.064f,.205f*j,.035f,0);
+    market_panel(0,.115f,0,.43f,.055f,.265f,.24f,.28f,.32f);
+    for(int k=-1;k<=1;k+=2){
+     market_panel(k*.41f,.16f,0,.02f,.78f,.257f,.33f,.41f,.47f);
+     market_panel(0,.17f,k*.245f,.41f,.48f,.018f,.08f,.20f,.37f);
+    }
+    market_panel(0,.64f,0,.405f,.025f,.235f,.24f,.28f,.33f);
+    market_panel(0,.92f,-.23f,.425f,.032f,.022f,.36f,.42f,.48f);
+    if(p[6]>0)postal_carton(0,.67f,0);
+    if(p[6]>1)postal_carton(0,.934f,0);
+   }
+   else if(pose>=33 && pose<=37)counter_ticket((int)pose,(int)p[6]);
    else if(pose>=30 && pose<=32)curb_cart(s,day,pose,p[6]);
    else if(pose==28 || pose==29){
     /* Low caster tray and the equipment for the current service ticket. */

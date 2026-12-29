@@ -67,6 +67,7 @@ class StreetMemory:
         self.shops=OrderedDict()
         self.shifts=OrderedDict()
         self.letters=OrderedDict()
+        self.parcels=OrderedDict()
         self.experience={}
         self.dirty=False
         self.finds=OrderedDict()
@@ -107,6 +108,13 @@ class StreetMemory:
                                     and all(isinstance(k,str) and len(k)==24 and all(c in '0123456789abcdef' for c in k)
                                             for k in (key,row[0]))):
                                 remember(self.letters,key,row)
+                    parcels=rows.get('parcels')
+                    if isinstance(parcels,dict):
+                        for key,row in parcels.items():
+                            if (isinstance(row,list) and len(row)==2 and type(row[1]) is bool
+                                    and all(isinstance(k,str) and len(k)==24 and all(c in '0123456789abcdef' for c in k)
+                                            for k in (key,row[0]))):
+                                remember(self.parcels,key,row)
                     shifts=rows.get('shifts')
                     if isinstance(shifts,dict):
                         for key,count in shifts.items():
@@ -137,7 +145,7 @@ class StreetMemory:
                 path=Path(tmp)/'people.json'
                 path.write_text(json.dumps(dict(locals=self.locals,people=self.people,shops=self.shops,
                                                 professions=self.professions,shifts=self.shifts,experience=self.experience,
-                                                finds=self.finds,favors=self.favors,letters=self.letters)))
+                                                finds=self.finds,favors=self.favors,letters=self.letters,parcels=self.parcels)))
                 path.replace(self.path)
             self.dirty=False
         except OSError:

@@ -3209,6 +3209,7 @@ class RainierView:
             advance(self,age,elapsed,terrain,walls,stationary,observer,signals)
         if altitude<35 and (player or pedestrian) and self.neighborhood:
             self.post.update(self,x,z,age)
+            if deep:municipal.advance(self,x,z,age,elapsed,terrain,walls,stationary,observer,signals,indoors=True)
         if not deep and altitude<35 and (player or pedestrian):
             from pnw import district_drives,city_shifts
             municipal.advance(self,x,z,age,elapsed,terrain,walls,stationary,observer,signals)
@@ -4813,6 +4814,15 @@ class RainierView:
                     reserved.extend(job.props(job.index,x,z,pedestrian_ground,None))
                 elif job.finished and job.kind==municipal.REFUSE:
                     reserved.extend(job.props(len(job.rows),x,z,pedestrian_ground,None))
+            from pnw.parcel_routes import COURIER,PARCEL
+            run=self.municipal.get(PARCEL)
+            if run:
+                count=run.boxes()
+                uniforms[COURIER]=6+count if count else 3
+            if self.street.memory.parcels and self.neighborhood:
+                if local_walk:reserved.extend(self.post.parcels.actors(self,uniforms))
+                if not deep and (local_walk or self.road):
+                    reserved.extend(self.post.parcels.porches(self,x,z,pedestrian_ground,uniforms))
             if not deep and (local_walk or self.road):
                 from pnw.mail_service import CARRIER
                 uniforms[CARRIER]=3

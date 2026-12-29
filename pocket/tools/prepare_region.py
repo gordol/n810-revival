@@ -22,7 +22,7 @@ from bake_traffic import bake_traffic
 
 from washington_source import cached_state,SOURCE
 from seattle_curbs import cached_inventory
-SCENERY_VERSION = 33
+SCENERY_VERSION = 34
 BOUNDS = '-123.30,46.70,-121.50,48.15'
 
 
@@ -190,7 +190,7 @@ def prepare(launch=False):
             if version<SCENERY_VERSION:
                 action=('Rebuild the custom pack with --region and --output' if os.environ.get('POCKET_REGION_SCENERY')
                         else 'Run make regional-scenery once')
-                print(f'Scenery v{version} · {action} for building parts, hours, utilities and mapped lighting.')
+                print(f'Scenery v{version} · {action} for building parts, hours, utilities, lighting and postal codes.')
             print(f'Using installed regional scenery from {target}')
             return True
         return False

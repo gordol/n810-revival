@@ -1,6 +1,6 @@
 """Local and cross-district traffic for shifts and resident commutes."""
 from bisect import bisect_left
-from math import floor, hypot, inf, remainder, sqrt, tau
+from math import cos, sin, floor, hypot, inf, remainder, sqrt, tau
 
 from pnw.traffic import point, signal_clearance, vehicle_type, BODY_SIZE, VEHICLE_MASS
 from pnw.vehicle_impact import Body, blocks_pull
@@ -26,8 +26,11 @@ def frontages(traffic,location,*,both=False):
                     yield side,key,at
 
 
-def pose(road,at,ground,length=2.8):
+def pose(road,at,ground,length=2.8,offset=0.):
     x,z,h=point(road,at,1.8)
+    if offset:
+        x+=offset*cos(h)
+        z-=offset*sin(h)
     return Body(x,z,h,0.,0.,0.,4600. if length>2.5 else 1500.,length,1.,elevation=ground(x,z))
 
 
@@ -43,12 +46,51 @@ def drive(road,start,end,speed,maximum,dt,ground,walls,others,signals,length=2.8
     if i<len(bends):maximum=min(maximum,sqrt(9+5*max(0.,bends[i]-start)))
     acceleration=chassis.acceleration(speed) if chassis else 2.
     speed=min(maximum,speed+acceleration*dt,sqrt(6*max(0.,end-start)))
-    old=pose(road,start,ground,length)
+    offset=chassis.offset if chassis else 0.
+    old=pose(road,start,ground,length,offset)
     clearance=signal_clearance(signals,old.x,old.z,old.elevation,old.heading,
                                speed,length,0.,0.,inf) if signals else inf
+    # Leave a turning gap behind queued traffic. Bumper-to-bumper stops
+    # can prevent the lead vehicle rotating into a connecting street.
+    if chassis:
+        sn,cs=sin(old.heading),cos(old.heading)
+        margin=0.
+        for other in others:
+            dx,dz=other.x-old.x,other.z-old.z
+            if abs(dx)>18 or abs(dz)>18 or abs(other.elevation-old.elevation)>=2.7:continue
+            along=dx*sn+dz*cs
+            if other.length<1.4:continue
+            across=dx*cs-dz*sn
+            heading=old.heading-other.heading
+            aligned=cos(heading)
+            if along>0 and abs(across)<1.6 and aligned>.85:
+                clearance=min(clearance,along-old.length-other.length-1.75)
+            # Stop short of a crossing car's swept width so its driver can
+            # finish crossing without finding our bumper in its lane.
+            if along>0 and abs(aligned)<.45:
+                reach=abs(sin(heading))
+                if abs(across)<old.radius+other.length*reach+other.radius*abs(aligned):
+                    clearance=min(clearance,along-old.length-other.radius*reach-other.length*abs(aligned)-1.25)
+            # Project an oncoming car's corners onto the cross-street axis.
+            # Leave room for its nose at diagonal intersections.
+            if aligned<-.45 and -4.<across+offset<-.55 and -6<along<12:
+                extent=other.radius*abs(aligned)+other.length*abs(sin(heading))
+                margin=max(margin,min(1.38,across+offset+extent+old.radius+.32))
+        chassis.queued=clearance<.05
+        speed=min(speed,sqrt(6*max(0.,clearance)))
     target=min(end,start+dt*speed,start+max(0.,clearance))
+    if target<=start:return
+    if chassis and (margin or offset):
+        # Ease back into lane only as fast as free space allows.
+        shift=offset+max(-dt*.65,min(dt*.82,margin-offset))
+        for side in (shift,offset):
+            b=pose(road,target,ground,length,side)
+            if abs(b.elevation-old.elevation)<.42 and not obstructed(b,old,walls,others):
+                chassis.offset=side
+                return target,speed,b
+        return
     b=pose(road,target,ground,length)
-    if target>start and not obstructed(b,old,walls,others):return target,speed,b
+    if not obstructed(b,old,walls,others):return target,speed,b
 
 
 def shared_street(traffic,origin,goal):

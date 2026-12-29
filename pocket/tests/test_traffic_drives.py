@@ -191,6 +191,32 @@ class TrafficDriveTests(unittest.TestCase):
             # clearance there must not displace the next two arrivals.
             self.assertEqual([at for at,_,_ in sim.cars.values()],[704.,392.,80.])
 
+    def test_stopped_cross_queue_does_not_reserve_the_green_turn(self):
+        from pnw.vehicle_impact import Body
+        from pnw.road_signals import RED,GREEN
+        approach=traffic.make_route([(0.,-100.),(0.,0.)],lane_count=1)
+        turn=traffic.make_route([(0.,0.),(100.,0.)],lane_count=1)
+        cross=traffic.make_route([(-100.,0.),(100.,0.)],lane_count=1)
+        with (patch.object(traffic,'traffic_tile',return_value=[(100,approach),(102,turn),(104,cross)]),
+              patch.object(traffic,'road_cells',return_value={})):
+            sim=traffic.Traffic()
+            sim.update(0.,0.,0.,60.)
+            sim.turns[100]=(100.,(102,0.),())
+            sim.departures.clear()
+            lead,peer=(100,0,1),(104,0,1)
+            sim.cars={lead:(84.5,0.,True),peer:(91.,0.,True)}
+            waiting=Body(-9.,0.,math.pi/2,0.,0.,0.,1500.,2.35,.95)
+            sim.bodies={lead:Body(0.,-15.5,0.,0.,0.,0.,1500.,2.35,.95),peer:waiting}
+            signal=[(0.,0.,0.,(GREEN,RED),0.)]
+            path=[(0.,-12.),(3.,-3.),(12.,0.)]
+            self.assertTrue(traffic.clear_of_turn(path,sim.bodies[lead],waiting))
+            waiting.x=9.
+            self.assertFalse(traffic.clear_of_turn(path,sim.bodies[lead],waiting))
+            waiting.x=-9.
+            sim.update(0.,0.,.1,60.,signals=signal)
+            self.assertGreater(sim.cars[lead][0],84.5)
+            self.assertFalse(contact(sim.bodies[lead],sim.bodies[peer]))
+
     def test_diagonal_approach_sees_far_outer_lane_signal(self):
         angle=math.atan2(4.,3.)
         # Far corner of a wide junction, close to the 85 m cutoff.

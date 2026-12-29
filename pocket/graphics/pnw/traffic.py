@@ -769,6 +769,17 @@ def merge_clearance(speed,leader,follower):
     return front,rear
 
 
+def clear_of_turn(path,body,other):
+    """Keep a padded vehicle envelope along the actual junction connector."""
+    radius=math.hypot(body.length,body.radius)+math.hypot(other.length,other.radius)+.6
+    for (x,z),(u,v) in zip(path,path[1:]):
+        dx,dz=u-x,v-z
+        a,b=other.x-x,other.z-z
+        t=max(0.,min(1.,(a*dx+b*dz)/max(1.e-6,dx*dx+dz*dz)))
+        if (a-t*dx)**2+(b-t*dz)**2<radius**2:return False
+    return True
+
+
 def signal_clearance(signals,px,pz,py,angle,speed,length,left_edge,right_edge,clearance,*,clear_red=None):
     if not signals:return clearance
     # Reject distant junctions before testing their phase. This box contains
@@ -1403,11 +1414,24 @@ class Traffic:
                     if node not in admissions or candidate<admissions[node]:admissions[node]=candidate
             elif node not in crossings and bar<6.:
                 clear=True
+                connector=None
                 for ix in range(math.floor((u-25)/20),math.floor((u+25)/20)+1):
                     for iz in range(math.floor((v-25)/20),math.floor((v+25)/20)+1):
                         for k,other in space.get((ix,iz),{}).items():
                             if k[0]==key[0] or abs(body.elevation-other.elevation)>2.7:continue
-                            if math.hypot(u-other.x,v-other.z)<length+other.length+4.:clear=False
+                            gap=math.hypot(u-other.x,v-other.z)
+                            if gap>=length+other.length+4.:continue
+                            # Opposing queues can both be inside the broad
+                            # radius without either occupying the other's turn.
+                            # Retain normal signal, priority and contact checks.
+                            if k in previous and other.vx**2+other.vz**2<.35**2 and gap>other.length+4.:
+                                if connector is None:
+                                    lane=self.lanes.get(key,key[1])
+                                    offset=self.offsets.get(key,lane_offset(lane))
+                                    connector=[lane_point(key[0],route,station-length*i/6,offset,lane)[:2]
+                                               for i in range(7)]
+                                if clear_of_turn(connector,body,other):continue
+                            clear=False
                 if clear:crossings[node]=who
             if crossings.get(node)!=who and bar>-.25:gates[key]=bar
         for node,(_,_,key,who) in admissions.items():

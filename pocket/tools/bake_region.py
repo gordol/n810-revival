@@ -104,7 +104,7 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
     from bake_details import Details
     details_index=Details()
     housing=ResidentialAreas(db)
-    db.execute('CREATE TEMP TABLE postal(i,j,x,z,num,street)')
+    db.execute('CREATE TEMP TABLE postal(i,j,x,z,num,street,postcode)')
     workplaces={use:AreaMask() for use in ('retail','industrial','commercial')}
     db.execute('CREATE TEMP TABLE possible_workplaces(id INTEGER,x INTEGER,z INTEGER,area REAL)')
     from curb_inventory import CurbInventory
@@ -136,8 +136,8 @@ def build(files,target,*,buildings=(),places=(),municipal_curbs=None):
                     x,z=project(*coords[:2])
                     address=postal_tags(props)
                     if 'number' in address:
-                        db.execute('INSERT INTO postal VALUES(?,?,?,?,?,?)',
-                                   (x//320,z//320,x,z,address['number'],address.get('street','')))
+                        db.execute('INSERT INTO postal VALUES(?,?,?,?,?,?,?)',
+                                   (x//320,z//320,x,z,address['number'],address.get('street',''),address.get('postcode','')))
                 if (kind=='Point' and props.get('entrance') in ('main','yes','shop')
                         and props.get('access','yes') in ('yes','customers','permissive') and str(props.get('level',0))=='0'):
                     x,z=project(*coords[:2])

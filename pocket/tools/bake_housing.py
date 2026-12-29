@@ -70,7 +70,9 @@ def classify_workplaces(db,masks):
 def postal_tags(props):
     number=' '.join(str(props.get('addr:housenumber') or '').split())
     street=' '.join(str(props.get('addr:street') or props.get('addr:place') or '').split())
-    return {key:value for key,value in (('number',number[:24]),('street',street[:64])) if value}
+    postcode=' '.join(str(props.get('addr:postcode') or props.get('postal_code') or '').split())
+    return {key:value for key,value in (('number',number[:24]),('street',street[:64]),
+                                        ('postcode',postcode[:16])) if value}
 
 
 def attach_numbers(db):
@@ -87,18 +89,20 @@ def attach_numbers(db):
     for rowid,blob in db.execute("SELECT rowid,data FROM features WHERE model IN ('building','house')"):
         row=json.loads(zlib.decompress(blob))
         _,ring,x,z,solid,*meta=row
-        if not solid or (meta and meta[0].get('number')):continue
+        if not solid or (meta and meta[0].get('number') and meta[0].get('postcode')):continue
         xs,zs=zip(*ring)
         if max(max(xs)-min(xs),max(zs)-min(zs))>1500:continue
         matches=set()
         for i in range((x+min(xs))//320,(x+max(xs))//320+1):
             for j in range((z+min(zs))//320,(z+max(zs))//320+1):
-                for u,v,n,s in db.execute('SELECT x,z,num,street FROM postal WHERE i=? AND j=?',(i,j)):
-                    if inside(u-x,v-z,ring):matches.add((n,s))
+                for u,v,n,s,code in db.execute('SELECT x,z,num,street,postcode FROM postal WHERE i=? AND j=?',(i,j)):
+                    if inside(u-x,v-z,ring):matches.add((n,s,code))
         if len(matches)!=1:continue
-        n,s=matches.pop()
+        n,s,code=matches.pop()
         if not meta:row.append({})
         if s and row[5].get('street',s)!=s:continue
+        if row[5].get('number',n)!=n:continue
+        if code:row[5].setdefault('postcode',code)
         row[5]['number']=n
         if s:row[5]['street']=s
         db.execute('UPDATE features SET data=? WHERE rowid=?',

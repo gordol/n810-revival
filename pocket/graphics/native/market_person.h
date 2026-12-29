@@ -75,7 +75,7 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
  if(model->program)return 0;
  const char *vs="#version 120\n"
   "uniform float blend,face,skinTile;uniform int outfit,pantCut;uniform vec4 shape;varying vec3 body,uv;varying float light;"
-  "uniform vec2 task;uniform int seated,player;uniform vec4 motion;uniform vec2 toes;uniform float nod;uniform vec3 ankle[2];"
+  "uniform vec3 task;uniform int seated,player;uniform vec4 motion;uniform vec2 toes;uniform float nod;uniform vec3 ankle[2];"
   "uniform int fallen;uniform vec2 joints[11];"
   "vec2 bone(vec2 p,int a,int b,float h,float f,float endH,float endF){"
   "vec2 rest=normalize(vec2(endH-h,endF-f)),dir=normalize(joints[b]-joints[a]+vec2(.00001,0));"
@@ -125,8 +125,10 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   // weights so the wrist and cuff move together. Feet remain planted.
   "if(task.x>0.){float side=step(0.,body.x);float f=mix(task.x,task.y,side);"
   "float sleeve=smoothstep(.14,.205,abs(body.x))*(1.-smoothstep(1.32,1.445,body.y));"
-  "if(gl_MultiTexCoord0.z<.5 && body.y<1.06)sleeve=1.;else sleeve*=smoothstep(.61,.75,body.y);"
+  "if(gl_MultiTexCoord0.z<.5 && body.y>.58 && body.y<1.06)sleeve=1.;else sleeve*=smoothstep(.61,.75,body.y);"
   "if(gl_MultiTexCoord0.z>1.5)sleeve=0.;"
+  // Keep both hands on the carton throughout the walk cycle.
+  "pos=mix(pos,body,sleeve*task.z);"
   "vec2 arm=pos.yz-vec2(1.12,0.);"
   "pos.yz+=sleeve*(1.-smoothstep(1.065,1.18,body.y))*(swivel(arm,.90*f)-arm);"
   "arm=pos.yz-vec2(1.37,0.);pos.yz+=sleeve*(swivel(arm,.52*f)-arm);"
@@ -395,9 +397,12 @@ static void market_person_render(struct posed_person *model,int kind,float pose,
  glUniform3fv(glGetUniformLocation(model->program,"trousers"),1,market_dyes[market_choice(identity,4,20)]);
  glUniform3fv(glGetUniformLocation(model->program,"footwear"),1,market_dyes[market_choice(identity,6,20)]);
  glUniform3fv(glGetUniformLocation(model->program,"coat"),1,coat);
+ int carrying=duty>=7;
+ if(carrying)duty=duty==9?0:3;
  float effort=duty && duty!=3 && pose>=12.f && pose<14.f && !rig?1.f:0.f;
  float beat=clock*(duty==6?5.f:3.2f)+identity%13;
- glUniform2f(glGetUniformLocation(model->program,"task"),effort*(.76f+.23f*sinf(beat)),effort*(.68f+.27f*cosf(beat)));
+ glUniform3f(glGetUniformLocation(model->program,"task"),
+             carrying?.87f:effort*(.76f+.23f*sinf(beat)),carrying?.87f:effort*(.68f+.27f*cosf(beat)),carrying);
  glUniform1i(glGetUniformLocation(model->program,"worker"),duty?duty:kind==1);
  if(lod && model->walk_mesh){
   size_t offset=lod==2?model->walk_count[0]*sizeof(uint32_t):0;

@@ -1,4 +1,4 @@
-"""Local mail. Only the letter ledger survives a scenery swap or a restart."""
+"""Local mail. Letters and delivered parcels persist in the neighborhood save."""
 from math import atan2, cos, degrees, dist, sin
 
 from pnw import neighbors
@@ -120,9 +120,11 @@ class Post:
         self.wait={}
         self.homes={}
         self.sorting=None
-        self.foot=None
+        self.foot=self.collection=None
         self.batch_at=0.
         self.customer=None
+        from pnw.parcel_routes import Dispatch
+        self.parcels=Dispatch()
 
     def branch(self,v,room,age,route,reserved):
         """Use one clock for the clerk's actual walk and the bin handoff."""
@@ -162,6 +164,10 @@ class Post:
                 break
 
     def actors(self,v,x,z,ground):
+        if self.collection:
+            e,start,_=self.collection
+            if dist((x,z),e.post)<65:
+                yield from walk(*foot_path(e),v.age-start,ground,CARRIER,False)
         if self.foot:
             e,start=self.foot
             if dist((x,z),e.post)<65:
@@ -188,12 +194,14 @@ class Post:
                 else:advance(memory,who,DELIVERED)
             if elapsed>=2*leg+1.1:del self.walks[who]
         if not 7<=neighbors.hour(v)<20:
-            self.sorting=self.foot=None
+            self.parcels.receive(v,getattr(v.neighborhood,"entries",()),age)
+            self.sorting=self.foot=self.collection=None
             return
         entries=getattr(v.neighborhood,'entries',()) or self.homes.values()
         near=sorted((e for e in entries if e.post and dist(e.post,(x,z))<145),
                     key=lambda e:dist(e.post,(x,z)))[:18]
         self.homes={neighbors.address(e,0):e for e in near}
+        self.parcels.update(v,x,z,age,near)
         room=getattr(v.neighborhood,'room',None)
         inside=room and room.kind=='post_office' and room.depth>=9
         route=getattr(v.career.mission,'route',None)
@@ -203,6 +211,13 @@ class Post:
             reserved.update(neighbors.address(s.site,0) for s in getattr(route,'stops',())[v.career.mission.stage:]
                             if getattr(s,'action',None)=='Deliver letters')
         self.branch(v,room if inside else None,age,route,reserved)
+        if self.collection:
+            site,start,to=self.collection
+            if to in reserved:self.collection=None
+            elif age-start>=2*duration(*foot_path(site))+1.1:
+                advance(memory,to,POSTED)
+                self.collection=None
+            else:reserved.add(to)
         if self.foot:
             site,start=self.foot
             to=neighbors.address(site,0)
@@ -215,7 +230,7 @@ class Post:
         if truck and not truck.finished:reserved.update(truck.letters[truck.index:])
         if not reserved:self.start_batch(v,near,x,z,age)
         ready=self.process(v,age,inside,reserved)
-        if ready and not inside and not truck and v.camera and not self.foot:
+        if ready and not inside and not truck and v.camera and not self.foot and not self.collection:
             self.dispatch(v,x,z,age,ready)
 
     def start_batch(self,v,near,x,z,age):
@@ -239,11 +254,14 @@ class Post:
         self.wait={k:t for k,t in self.wait.items() if k in memory.letters and memory.letters[k][1]<READ}
         for to,e in self.homes.items():
             if to in reserved or to not in memory.letters:continue
-            _,state=memory.letters[to]
+            sender,state=memory.letters[to]
             if state==READ:continue
             if to not in self.wait or self.wait[to][0]!=state:self.wait[to]=state,age
             elapsed=age-self.wait[to][1]
-            if state==POSTED and elapsed>=8:advance(memory,to,POSTED)
+            if state==POSTED and elapsed>=8:
+                if sender not in self.homes:advance(memory,to,POSTED)
+                elif not self.foot and not self.collection:
+                    self.collection=self.homes[sender],age,to
             elif state==BRANCH and not inside and elapsed>=10:
                 advance(memory,to,BRANCH)
                 ready.append(e)
@@ -256,8 +274,9 @@ class Post:
     def dispatch(self,v,x,z,age,ready):
         from pnw import municipal
         memory=v.street.memory
-        pending=any(k in memory.letters and memory.letters[k][1]<SORTED for k in self.homes)
-        if pending and all(age-self.wait[neighbors.address(e,0)][1]<15 for e in ready):return
+        # Give the last collected letter time to clear the sorting bench.
+        if any(k in memory.letters and memory.letters[k][1]<SORTED and
+               k in self.wait and age-self.wait[k][1]<15 for k in self.homes):return
         choices=municipal.beats(v.traffic,ready,(x,z),single=True)
         if not choices:
             self.foot=ready[0],age

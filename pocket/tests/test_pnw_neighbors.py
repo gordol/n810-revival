@@ -577,6 +577,184 @@ class NeighborTests(unittest.TestCase):
             self.assertEqual(neighbors.home_now(v,who),not inbound)
             self.assertEqual(neighbors.staff(v,room),who if inbound else None)
 
+    def parcel_circuit(self):
+        from pnw import parcel_routes as parcels,traffic
+        road=traffic.make_route([(0,0),(50,0),(100,0),(100,100),(0,100),(0,0)])
+        graph=parcels.Streets({2:road})
+        sender=replace(self.e,x=65.,z=-10.,nx=0.,nz=1.,post=(65.,-6.),postcode='01234-5678')
+        office=Room('Postal depot','warehouse',18.,-10.,0.,1.,4.,(),0,category='amenity=post_depot')
+        near=replace(self.e,x=110.,z=35.,nx=-1.,nz=0.,postcode='01235',floors=3)
+        local=replace(self.e,x=55.,z=110.,nx=0.,nz=-1.,postcode='01234',floors=3)
+        args=graph,(road,18.),[sender]
+        self.assertIsNone(parcels.circuit(*args,[replace(local,nx=0.,nz=1.)],0))
+        run=parcels.circuit(*args,[near,local],1)
+        self.assertEqual(run[-1][0],(local,2))
+        self.assertEqual(len(run[-1]),2)
+        job=parcels.ParcelRun(office,*run)
+        job.spawn(self.v)
+        return job
+
+    def test_postal_loop_collects_reloads_visits_correct_units_and_returns(self):
+        v=self.v
+        job=self.parcel_circuit()
+        self.assertEqual(job.destination(job.stops[0]),'Postal depot')
+        self.assertIn('F3 · 01234',job.destination(job.stops[3]))
+        truck=job.truck
+        start=truck.x,truck.z
+        loads=[]
+        boxes=set()
+        for _ in range(5000):
+            if job.finished:break
+            prev=truck.x,truck.z
+            stage=job.index
+            job.move(.1,flat,[],[],[])
+            self.assertLess(math.dist(prev,(truck.x,truck.z)),1.)
+            if truck.working:boxes.add(job.boxes())
+            if stage!=job.index:loads.append(truck.chassis.payload)
+            if job.index<3:self.assertFalse(v.street.memory.parcels)
+        self.assertEqual(loads,[4.,6.,4.,2.,0.,0.])
+        self.assertEqual(boxes,{0,1,2})
+        self.assertAlmostEqual(math.dist(start,(truck.x,truck.z)),0.)
+        who,other=(neighbors.address(e,i) for e,i in job.targets)
+        self.assertEqual(list(v.street.memory.parcels),[who,other])
+        self.assertEqual(v.street.memory.parcels[who],[job.sender,False])
+        v.commuters[who]=object()
+        for t in (0,27):v.post.parcels.receive(v,[],t)
+        self.assertTrue(v.street.memory.parcels[other][1])
+        self.assertFalse(v.street.memory.parcels[who][1])
+        del v.commuters[who]
+        for t in (28,55):v.post.parcels.receive(v,[],t)
+        v.street.memory.save()
+        self.assertEqual(StreetMemory(v.street.memory.path).parcels[who],[job.sender,True])
+        self.assertEqual(v.wallet,80)
+
+    def test_parcel_van_only_redispatches_after_intact_unclaimed_return(self):
+        from concurrent.futures import Future
+        from pnw.parcel_routes import PARCEL
+        job=self.parcel_circuit()
+        job.infer(1000)
+        v=self.v
+        c=job.truck
+        c.parked_at=1.
+        self.hood.doors=[job.branch]
+        dispatch=v.post.parcels
+        future=Future()
+        future.set_result((job.road,[d for d,_ in job.rows[1:]],job.rows[1][1],job.targets))
+        dispatch.pending=job.branch,future
+        who=neighbors.address(*job.targets[0])
+        v.commuters[who]=object()
+        for t,claimed,damage in [(20,False,0.),(50,True,0.),(51,False,1.),(52,False,0.)]:
+            job.claimed=claimed
+            c.damage=damage
+            dispatch.update(v,c.x,c.z,t,[])
+            self.assertIs(v.municipal[PARCEL],job)
+        del v.commuters[who]
+        dispatch.update(v,c.x,c.z,65,[])
+        dispatch.pending=job.branch,future
+        dispatch.update(v,c.x,c.z,120,[])
+        new=v.municipal[PARCEL]
+        self.assertIsNot(new,job)
+        self.assertIs(new.truck,c)
+        self.assertEqual((new.index,len(v.parked_cars)),(0,1))
+        self.assertFalse(hasattr(c,'parked_at'))
+
+    def test_parcel_only_appears_in_the_delivered_unit(self):
+        v,e=self.v,self.e
+        who=neighbors.address(e,2)
+        v.street.memory.parcels[who]=[neighbors.address(e,1),False]
+        self.assertFalse(list(v.post.parcels.actors(v,{})))
+        v.apartment=(e.x,e.z),2
+        parcel,=v.post.parcels.actors(v,{})
+        self.assertAlmostEqual(parcel[2],e.main+2*STOREY+.01)
+        v.street.memory.parcels[who][1]=True
+        self.assertFalse(list(v.post.parcels.actors(v,{})))
+
+    def test_carrier_waits_at_the_door_after_the_last_stride(self):
+        from pnw.parcel_routes import porter
+        path=[(0.,0.),(1.6,0.),(1.6,1.6)]
+        for t in (2.,2.2,2.85,4.):
+            pose,=porter(path,t,flat,7)
+            self.assertEqual(pose[1:4],(1.6,50.,1.6))
+            self.assertEqual(pose[5],12.5)
+
+    def test_postal_inference_and_interrupted_delivery(self):
+        job=self.parcel_circuit()
+        job.infer(1000)
+        self.assertEqual(job.index,6)
+        self.assertEqual(len(self.v.street.memory.parcels),2)
+        self.v.street.memory.parcels.clear()
+        job=self.parcel_circuit()
+        job.truck.damage=1.
+        job.infer(1000)
+        self.assertTrue(job.finished)
+        self.assertFalse(self.v.street.memory.parcels)
+
+    def test_dispatch_uses_the_rendered_apartment_address(self):
+        from pnw.parcel_routes import mapped_homes
+        # Older packs can contain footprints without roof or address data.
+        with sqlite3.connect(self.hood.scenery_path) as db:
+            db.execute("insert into features values(0,0,'building',?)",
+                       (zlib.compress(b'[8,[],300,200]'),))
+        home,=mapped_homes(self.hood.scenery_path,[(0,0)])
+        self.assertEqual(home.floors,self.e.floors)
+        self.assertEqual(neighbors.address(home,2),neighbors.address(self.e,2))
+
+    def test_turning_truck_backs_only_into_free_space_and_resumes(self):
+        from pnw import municipal,traffic
+        from pnw.vehicle_impact import Body,contact
+        road=traffic.make_route([(0.,0.),(0.,180.)],lane_count=1)
+        job=municipal.Beat(municipal.REFUSE,road,[(10.,self.e),(160.,self.e)])
+        job.spawn(self.v)
+        job.at=job.truck.z=30.
+        job.index=1
+        front=Body(0.,35.16,math.pi,0.,0.,0.,1500.,2.35,.95,elevation=50.)
+        rear=Body(0.,24.8,0.,0.,0.,0.,1500.,2.35,.95,elevation=50.)
+        for _ in range(40):job.move(.1,flat,[],[front,rear],[])
+        self.assertGreater(job.at,29.95)
+        for _ in range(50):
+            job.move(.1,flat,[],[front],[])
+            self.assertIsNone(contact(municipal.pose(road,job.at,flat),front))
+        self.assertAlmostEqual(job.at,26.01,delta=.03)
+        for _ in range(60):job.move(.1,flat,[],[],[])
+        self.assertGreater(job.at,30.)
+
+    def test_service_truck_leaves_a_crossing_car_room_to_clear(self):
+        from pnw import municipal,traffic,local_drives
+        from pnw.vehicle_impact import Body
+        road=traffic.make_route([(0.,0.),(0.,100.)],lane_count=1)
+        other=Body(2.,20.,-math.pi/2,0.,0.,0.,1500.,2.35,.95,elevation=50.)
+        cab=municipal.Chassis(municipal.MAIL)
+        at,speed=10.,3.
+        for _ in range(50):
+            result=local_drives.drive(road,at,80.,speed,6.,.1,flat,[],[other],[],chassis=cab)
+            if result:at,speed,b=result
+        self.assertTrue(cab.queued)
+        self.assertGreaterEqual(other.z-at-b.length-other.radius,1.2)
+        other.x=-6.
+        self.assertTrue(local_drives.drive(road,at,80.,0.,6.,.1,flat,[],[other],[],chassis=cab))
+
+    def test_service_truck_yields_to_oncoming_nose_without_crossing_a_wall(self):
+        from pnw import municipal,traffic,local_drives
+        from pnw.vehicle_impact import Body,contact
+        road=traffic.make_route([(0.,0.),(0.,100.)],lane_count=1)
+        other=Body(-1.4,17.5,math.pi+.2,0,0,0,1500,2.25,.95,elevation=50.)
+        cab=municipal.Chassis(municipal.MAIL)
+        wall=SimpleNamespace(contact=lambda x,z,y,r:x+r>1.03)
+        args=road,10.,80.,0.,6.,.1,flat
+        local_drives.drive(*args,[wall],[other],[],chassis=cab)
+        self.assertEqual(cab.offset,0.)
+        at,speed=10.,0.
+        peak=0.
+        for _ in range(65):
+            result=local_drives.drive(road,at,80.,speed,6.,.1,flat,[],[other],[],chassis=cab)
+            if result:
+                at,speed,b=result
+                self.assertFalse(contact(b,other))
+            peak=max(peak,cab.offset)
+        self.assertGreater(at,25.)
+        self.assertGreater(peak,0.)
+        self.assertAlmostEqual(cab.offset,0.)
+
     def test_letter_from_household_to_truck_and_recipient(self):
         from pnw import mail_service as mail,municipal,traffic
         v=self.v
@@ -1070,7 +1248,8 @@ class NeighborTests(unittest.TestCase):
         from pnw import municipal
         job=self.municipal_route(municipal.SWEEPER)
         obstacle=municipal.pose(job.road,job.at+7,flat)
-        for i in range(40):job.move(.1,flat,[],[obstacle],[])
+        for i in range(1100):job.move(.1,flat,[],[obstacle],[])
+        self.assertFalse(job.finished)
         self.assertEqual(job.index,0)
         self.assertGreater(job.blocked,0)
         for i in range(200):

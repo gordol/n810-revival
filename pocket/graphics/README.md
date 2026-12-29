@@ -417,13 +417,30 @@ to move through long lists or tap **Prev** and **Next** to change pages.
     carrier to return. Relief pay covers the remaining stops.
     Use **Check mail** at a box to see the incoming letter’s status.
 
-    Local mail uses a bounded ledger in the existing resident save. Each address
-    tracks one incoming letter for the ground-floor household. Pickup from the
-    outgoing box and sorting away from the branch are simulated. A visible clerk
-    sorts mail in fitted branches. Trucks operate on nearby eligible street
-    segments, with walking service for addresses without a route. Residents
-    collect delivered mail when home. The separate PO box and parcel jobs
-    still use their own manifests.
+    Local letters have a separate queue for each ground-floor household.
+    A carrier collects outgoing letters on foot and a clerk sorts them in
+    fitted branches. Collection and sorting can also advance out of sight.
+    Trucks cover eligible streets and carriers walk short rounds elsewhere.
+  * **Parcel truck** — visit a mapped post office or postal depot between
+    7 am and 8 pm. Allow space for a van at the curb. When the planner
+    finds a round trip, the carrier loads at the branch, picks up an outgoing
+    package, returns to sort and reload, then delivers to up to two buildings
+    before driving back. Take over at the cab or through **Missions**.
+    Follow the moving marker, stop facing forward and wait for each handoff.
+    The marker includes the destination floor and postal code when available.
+    At apartment mailboxes, check the parcel rows for the recipient and status.
+
+    Rebuild older scenery once with `make regional-scenery` to include mapped
+    postal codes. The planner favors addresses in the same ZIP and checks for
+    connected streets and a curb on the door side. Older maps still work by
+    proximity. Real streets, post offices and addresses come from the map.
+    The game generates the manifest and sequence, with one household per
+    modeled floor. It does not have official carrier territories or schedules.
+
+    One parcel van operates at a time. Beyond 400 m, elapsed game time advances
+    its driving and stops. Residents collect parcels when home. The neighborhood
+    save keeps the last 256 parcel destinations and receipt states. Active
+    vehicle trips restart on a new session. PO box jobs have separate manifests.
 
 * **Cinema usher**, **License clerk**, **Gallery registrar** and **Museum
   technician** still use timed counter stations. Press **E** at the marker

@@ -32,6 +32,7 @@ class Entry:
     approach:tuple=field(default=(),compare=False)
     stakes:tuple=field(default=(),compare=False)
     curb:tuple=field(default=(),compare=False)
+    postcode:str=""
 
     @property
     def label(self):

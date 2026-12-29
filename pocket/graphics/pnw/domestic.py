@@ -301,6 +301,12 @@ class LifeMenu(HikeMenu):
         if self.mailbox:
             yield 'Local paper · Help wanted','paper',None
             yield 'Check mail','check-mail',None
+            for floor in range(1,self.mailbox.floors):
+                who=neighbors.address(self.mailbox,floor)
+                parcel=self.view.street.memory.parcels.get(who)
+                if parcel:
+                    status='Received' if parcel[1] else 'By the door'
+                    yield f'Parcel · F{floor+1} · {status}','parcel',who
             for route in self.routes:yield route.label(),'round',route
             yield 'Household directory','directory',None
         elif self.page in AISLES:
@@ -494,6 +500,9 @@ class LifeMenu(HikeMenu):
         if self.mailbox:
             from pnw import block_jobs,field_missions
             if block_jobs.near_box(v)!=self.mailbox:return False
+            if action=='parcel':
+                self.note='For '+neighbors.resident(value).name+' · '+self.mailbox.label
+                return True
             if action=='check-mail':
                 from pnw.mail_service import describe
                 self.note=describe(v,self.mailbox)

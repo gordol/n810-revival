@@ -347,7 +347,7 @@ class HousingTests(unittest.TestCase):
             raw+=shape('Polygon',[[(a,5.5554),(b,5.5554),(b,5.5556),(a,5.5556),(a,5.5554)]],
                        building='house',**({'addr:housenumber':'39A'} if i==2 else {}))
             for j,n in enumerate(nums):
-                raw+=shape('Point',[x+j*.00001,5.5555],**{'addr:housenumber':n,'addr:street':'Example Lane'})
+                raw+=shape('Point',[x+j*.00001,5.5555],**{'addr:housenumber':n,'addr:street':'Example Lane','addr:postcode':'01234'})
             raw+=shape('Point',[x+.00013,5.5555],**{'addr:housenumber':'87'})
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'town.sqlite'
@@ -357,6 +357,7 @@ class HousingTests(unittest.TestCase):
                     "SELECT data FROM features WHERE model='building' ORDER BY rowid")]
         self.assertEqual([t.get('number') for t in rows],['41',None,'39A',None])
         self.assertEqual(rows[0]['street'],'Example Lane')
+        self.assertEqual([t.get('postcode') for t in rows],['01234',None,None,None])
 
     def test_mailbox_follows_front_verge_and_falls_back_on_blocked_lots(self):
         from pnw.home_interior import Entry

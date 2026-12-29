@@ -48,7 +48,7 @@ def compact_house(points,triangles,ground,face,height,seed,tags):
         for tri in triangles:face([(u,top,v) for u,v in tri],roof,ROOF_MATERIAL)
 
 
-def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visit=None,*,distant=False):
+def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visit=None,*,distant=False,plan_only=False):
     edges=list(zip(points,points[1:]+points[:1]))
     a,b=max(edges,key=lambda e:math.dist(*e))
     length=math.dist(a,b)
@@ -121,11 +121,13 @@ def house(points,triangles,ground,face,height,seed,tags,detail,entries=None,visi
             from dataclasses import replace
             from pnw.postal import lot_number
             sides=(entry,length-entry) if winding>0 else (length-entry,entry)
-            plan=replace(plan,sides=sides,number=tags.get('number') or lot_number(plan),street=tags.get('street',''))
+            plan=replace(plan,sides=sides,number=tags.get('number') or lot_number(plan),street=tags.get('street',''),
+                         postcode=tags.get('postcode',''))
             entries.append(plan)
             # Match the door even when the survey has refined its elevation.
             if visit and (plan.x,plan.z,plan.nx,plan.nz)==(visit.x,visit.z,visit.nx,visit.nz):
                 opened=plan
+    if plan_only:return
     palette={'main':(0,6,7,10),'urban':(7,9,10,11),'garden':(1,2,4,8),'courtyard':(0,5,6,9),
              'works':(3,5,7,9)}.get(area,range(len(SIDING)))
     default=building_styles.mapped_color(accent.get('siding')) or SIDING[palette[(seed//7)%len(palette)]]

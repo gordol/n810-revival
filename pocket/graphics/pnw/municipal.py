@@ -14,6 +14,8 @@ class Chassis:
     def __init__(self,kind):
         self.sweep=kind==SWEEPER
         self.empty=5800. if self.sweep else 9100.
+        self.offset=0.
+        self.queued=False
         self.payload=0.
         self.wheelbase=3.43 if self.sweep else 2.96  # tandem centre
         self.mail=kind==MAIL
@@ -103,6 +105,7 @@ class Beat(Round):
         self.finished=False
         self.departure=None
         self.blocked=0.
+        self.retreat=None
         self.idle=0.
         self.remote_since=None
         if kind==MAIL:
@@ -129,6 +132,8 @@ class Beat(Round):
     def remaining(self):
         work=self.estimate()
         return work._replace(floor=self.labor.floor,multiplier=self.labor.multiplier).pay if work else 0
+
+    def destination(self,stop):return stop.site.label or stop.action
 
     def label(self):
         return f'{self.name} · {len(self.stops)-self.index} left · truck supplied   +${self.remaining()}'
@@ -166,11 +171,17 @@ class Beat(Round):
         from pnw.mail_service import duration,drop
         return 2*duration(*drop(self))+1.1
 
-    def loaded(self):
+    def progress(self):
+        pass
+
+    def transfer(self):
         if self.kind==MAIL:
             from pnw.mail_service import advance,SORTED
             advance(self.memory,self.letters[self.index],SORTED)
         self.truck.chassis.load()
+
+    def loaded(self):
+        self.transfer()
         self.index+=1
         if not self.claimed:
             self.labor=self.estimate()
@@ -198,6 +209,8 @@ class Beat(Round):
         if c.disabled or c.parked_motion:
             self.abandoned()
             return
+        c.chassis.offset=0.
+        self.retreat=None
         while seconds>0 and not self.finished:
             end=self.rows[self.index][0]
             transfer,speed=self.pace(end)
@@ -215,12 +228,41 @@ class Beat(Round):
                     c.working=True
                     hold=min(self.dwell()-self.hold,seconds)
                     self.hold+=hold
+                    self.progress()
                     seconds-=hold
                     if self.hold<self.dwell():break
                     c.working=False
                 self.loaded()
         c.x,c.z,c.heading=point(self.road,self.at,1.8)
         c.chase_heading=c.heading
+
+    def give_room(self,dt,ground,walls,others):
+        """Back along the approach when a turning vehicle catches our bumper."""
+        from pnw.vehicle_impact import blocks_pull
+        c=self.truck
+        if self.retreat is None:
+            if self.blocked<3 or c.chassis.queued:return False
+            here=pose(self.road,self.at,ground,offset=c.chassis.offset)
+            ahead=pose(self.road,self.at+.06,ground,offset=c.chassis.offset)
+            if not any(o.length>1.4 and cos(c.heading-o.heading)<.45 and
+                       blocks_pull(here,ahead,o) for o in others):return False
+            start=self.rows[self.index-1][0] if self.index else 0.
+            self.retreat=max(start,self.at-4.)
+        if self.at>self.retreat:
+            here=pose(self.road,self.at,ground,offset=c.chassis.offset)
+            target=max(self.retreat,self.at-min(.12,dt))
+            back=pose(self.road,target,ground,offset=c.chassis.offset)
+            if abs(back.elevation-here.elevation)>.42 or obstructed(back,here,walls,others):
+                self.retreat=None
+                return False
+            c.x,c.z,c.heading=back.x,back.z,back.heading
+            c.chase_heading=back.heading
+            self.at=target
+            c.speed=-1.
+        else:
+            c.speed=0.
+            if self.blocked>=10:self.retreat=None
+        return True
 
     def move(self,dt,ground,walls,others,signals):
         if dt<=0:return
@@ -236,12 +278,17 @@ class Beat(Round):
         if self.kind in (REFUSE,MAIL) and self.at==at:
             c.speed=0.
             self.hold+=dt
+            self.progress()
             c.working=True
             if self.hold>=self.dwell():
                 c.working=False
                 self.loaded()
             return
         transfer,maximum=(True,5.) if self.finished else self.pace(at)
+        if self.retreat is not None:
+            self.blocked+=dt
+            if self.give_room(dt,ground,walls,others):return
+            c.speed=0.
         result=drive(self.road,self.at,at,c.speed,maximum,
                      dt,ground,walls,others,signals,chassis=c.chassis)
         c.braking=not result or result[1]<c.speed-.01
@@ -249,8 +296,11 @@ class Beat(Round):
         if not result:
             c.speed=0.
             c.working=False
+            # Signals and queues can take multiple cycles to clear. Reserve
+            # abandonment for physical obstructions, not normal traffic waits.
             self.blocked+=dt
-            if self.blocked>35:self.abandoned()
+            if self.blocked>35 and not c.chassis.queued:self.abandoned()
+            elif transfer:self.give_room(dt,ground,walls,others)
             return
         target,speed,b=result
         self.blocked=0.
@@ -275,6 +325,7 @@ class Beat(Round):
         car=self.truck
         if not self.claimed:
             self.claimed=True
+            self.retreat=None
             car.service_target=None
             car.signal=0
             car.speed=0.
@@ -298,7 +349,8 @@ class Beat(Round):
         end=self.rows[m.stage][0]
         at=next((pos for pos in self.strips if pos>self.cleaned),end)
         a,b,heading=point(self.road,at,1.8)
-        m.target=(stop.site.label or stop.action,a,b)
+        destination=self.destination(stop)
+        m.target=(destination,a,b)
         # Use a moving lane target on long transfers instead of a bearing
         # through buildings. Keep the actual address for stop validation.
         if m.stage and end-self.rows[m.stage-1][0]>60:
@@ -308,7 +360,7 @@ class Beat(Round):
                 if hypot(car.x-u,car.z-w)>6:break
                 self.guide+=2.
             if self.guide+6<at and hypot(car.x-a,car.z-b)>8:
-                m.target=('Drive to '+stop.site.label,*point(self.road,self.guide,1.8)[:2])
+                m.target=('Drive to '+destination,*point(self.road,self.guide,1.8)[:2])
         car.service_target=m.target
         dx,dz=car.x-a,car.z-b
         aligned=(not car.crossing and getattr(car.bridge_roads,'deck',None) in (None,-1)
@@ -317,9 +369,10 @@ class Beat(Round):
         if self.kind in (REFUSE,MAIL):
             car.working=close and abs(car.speed)<.3
             self.hold=self.hold+dt if car.working else 0.
+            if car.working:self.progress()
             action=f'Loading {self.hold:.1f}/3 s' if car.working else 'Stop by bin'
             if self.kind==MAIL:
-                action=f'Delivering · {max(0,self.dwell()-self.hold):.0f}s' if car.working else 'Stop by mailbox'
+                action=f'{stop.action} · {max(0,self.dwell()-self.hold):.0f}s' if car.working else 'Stop · '+stop.action
             complete=self.hold>=self.dwell()
         else:
             car.working=aligned and hypot(dx,dz)<10 and .44<=car.speed<=5.37
@@ -392,8 +445,8 @@ def near(v):
 
 
 def assigned(v,kind,rows):
-    labels={site.label for _,site in rows if site.label}
-    return any(site.label in labels for job in v.municipal.values() if job.kind==kind
+    labels={site.label for _,site in rows if getattr(site,'label','')}
+    return any(getattr(site,'label','') in labels for job in v.municipal.values() if job.kind==kind
                for _,site in job.rows)
 
 
@@ -424,12 +477,13 @@ def offers(v):
                 break
 
 
-def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals):
+def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals,*,indoors=False):
     """Keep the relief trucks and nearby scheduled runs across tile swaps."""
     from pnw.street_jobs import mayhem_mode
     fleet=v.municipal
     for kind,job in list(fleet.items()):
         c=job.truck
+        if indoors and job.kind!=MAIL:continue
         if job.claimed and not job.finished:continue
         if c is v.road:continue
         gap=hypot(c.x-x,c.z-z)
@@ -462,6 +516,7 @@ def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals):
                 body.x,body.z,body.heading=c.x,c.z,c.heading
                 body.elevation=ground(c.x,c.z)
                 break
+    if indoors:return
     if REFUSE in fleet and SWEEPER in fleet or age<v.next_dispatch or not v.traffic.network or not v.neighborhood:return
     if not getattr(v.neighborhood,'entries',()):return
     v.next_dispatch=age+6.

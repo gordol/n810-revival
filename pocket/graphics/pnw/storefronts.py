@@ -31,6 +31,7 @@ def style(category):
     if category=='shop=furniture':return 'hardware'
     if category=='shop=car':return 'dealer'
     if category=='amenity=fuel':return 'fuel'
+    if category=='amenity=post_depot':return 'warehouse'
     if category=='highway=services':return 'travel_center'
     if category in ('shop=farm','amenity=marketplace'):return 'market'
     if key=='healthcare':return 'health'
