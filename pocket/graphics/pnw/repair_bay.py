@@ -10,14 +10,14 @@ from pnw import block_power
 class LiftShift(TimedRound):
     """Operate the customer lift, check each axle and sign the work order."""
     orders={
-        'Brake inspection':(55,'Collect tools',(('Check front brakes',2.41),('Check rear brakes',5.19)), 'Return tools'),
-        'Tire rotation':(64,'Fetch wheel dolly',(('Remove front pair',2.41),('Swap rear pair',5.19),
+        'Brake inspection':(12,'Collect tools',(('Check front brakes',2.41),('Check rear brakes',5.19)), 'Return tools'),
+        'Tire rotation':(10,'Fetch wheel dolly',(('Remove front pair',2.41),('Swap rear pair',5.19),
                                               ('Fit front pair',2.41),('Torque rear nuts',5.19)), 'Stow wheel dolly'),
-        'Oil service':(49,'Collect oil and filter',(('Drain old oil',2.6),('Replace filter',2.2)), 'Recycle used oil'),
+        'Oil service':(15,'Collect oil and filter',(('Drain old oil',2.6),('Replace filter',2.2)), 'Recycle used oil'),
     }
 
     def __init__(self,room,name='Brake inspection'):
-        rate,first,tasks,last=self.orders[name]
+        pay,first,tasks,last=self.orders[name]
         bench=room.depth-1.38
         steps=[(first,-.72,bench),('Raise lift',-.42,3.8)]
         steps.extend((operation,-.76,depth) for operation,depth in tasks)
@@ -25,7 +25,12 @@ class LiftShift(TimedRound):
         steps.append(('Lower lift',-.42,3.8))
         if name=='Oil service':steps.append(('Refill and check level',-.78,1.62))
         steps.append((last,-.72,bench))
-        super().__init__(name,[Stop(room,label,room.point(u,d)) for label,u,d in steps],rate,room)
+        super().__init__(name,[Stop(room,label,room.point(u,d)) for label,u,d in steps],0,room)
+        # Flat labor credit per ticket, independent of step count and walking distance.
+        self.pay=pay
+
+    def label(self):
+        return f'{self.name} · {self.employer.name} · Technician pay +${self.pay}'
 
     def props(self,stage,x,z,ground,room):
         if not stage or room!=self.employer or self.name=='Brake inspection':return

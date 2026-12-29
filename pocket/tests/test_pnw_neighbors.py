@@ -639,6 +639,91 @@ class NeighborTests(unittest.TestCase):
         self.assertLess(refuse.speed,sweeper.speed)
         self.assertNotEqual(refuse.cabin_camera(0,0,0,0,0),sweeper.cabin_camera(0,0,0,0,0))
 
+    def test_timetable_compiles_once_and_reconstructs_both_directions(self):
+        from pnw import city_shifts,city_timetable
+        path=self.hood.scenery_path
+        target=path.with_name('shifts.sqlite')
+        def pack(value):return zlib.compress(json.dumps(value).encode())
+        with sqlite3.connect(path) as db:
+            db.execute('CREATE TABLE traffic_cells(tx,tz,way)')
+            db.execute('CREATE TABLE traffic_paths(way,directions,points)')
+            db.execute('INSERT INTO traffic_cells VALUES(0,0,1)')
+            db.execute('INSERT INTO traffic_paths VALUES(1,10,?)',
+                       (pack([(10,100),(200,100),(400,100),(480,100)]),))
+            db.execute("INSERT INTO features VALUES(0,0,'place',?)",(pack([4380,900,'Work','shop=clothes']),))
+            for x in (500,750):
+                row=[7,[],x,900,True,{'street':'Main','number':str(x)}]
+                db.execute("INSERT INTO features VALUES(0,0,'house',?)",(pack(row),))
+        for _ in range(2):city_timetable.build(path,target,(50,100))
+        with sqlite3.connect(target) as db:
+            self.assertEqual(db.execute('SELECT kind,count(*) FROM trips GROUP BY kind').fetchall(),
+                             [(0,2),(4,1),(5,1)])
+            who,when,length=db.execute('SELECT who,phase,length FROM trips WHERE kind=0 LIMIT 1').fetchone()
+        window=city_shifts.Window(target)
+        for back,start in [(False,when-length/9),(True,when+240)]:
+            age=(start+1)%city_timetable.DAY
+            matches=[row for row in window.sample(50,100,age,True,set()) if row[1][0]==who]
+            (_,key,_,name),=matches
+            self.assertEqual((key[2],name),(back,'Work'))
+            self.assertFalse(any(row[1]==key for row in window.sample(50,100,age,True,{key})))
+            self.assertFalse(any(not row[1][1] for row in window.sample(50,100,age,False,set())))
+
+    def test_stagger_weekly_pickups_and_biweekly_sweeping(self):
+        from pnw import city_shifts,municipal
+        day=city_shifts.DAY
+        for kind,period in ((municipal.REFUSE,7),(municipal.SWEEPER,14)):
+            start=period*day-5
+            self.assertEqual(city_shifts.phase(kind,start,100.,2),(False,7))
+            for offset in range(1,period):
+                self.assertIsNone(city_shifts.phase(kind,start,100.,offset*day+2))
+            self.assertEqual(city_shifts.phase(kind,start,100.,period*day+2),(False,7))
+
+    def test_distant_shifts_free_slots_but_keep_assigned_truck(self):
+        from pnw import city_shifts,municipal,local_drives
+        v=self.v
+        job=self.municipal_route(municipal.REFUSE)
+        schedule=city_shifts.Schedule(self.hood.scenery_path)
+        self.addCleanup(schedule.close)
+        for i in (1,2):
+            other=municipal.Beat(job.kind,job.road,job.rows)
+            other.spawn(v,('run',i))
+            self.assertTrue(other.available(v))
+            other.claimed=i==2
+        trip=v.commuters['abc']=local_drives.Commute((job.road,10.,60.),0,flat)
+        trip.timetable_key=('abc',0,False,0)
+        schedule.used={trip.timetable_key:700,('run',1):700}
+        schedule.release_distant(v,1000,0)
+        self.assertEqual(set(v.municipal),{municipal.REFUSE,('run',2)})
+        self.assertEqual(v.parked_cars,[job.truck,other.truck])
+        self.assertFalse(v.commuters)
+        self.assertFalse(schedule.used)
+
+    def test_cart_lift_tracks_real_dwell_and_returns_to_curb(self):
+        from pnw import municipal
+        job=self.municipal_route(municipal.REFUSE)
+        def carts():return list(job.props(job.index,110,110,flat,None))
+        before=carts()
+        self.assertEqual([row[5:] for row in before],[(30.,0),(30.,0)])
+        job.infer(10/6+2.25)
+        self.assertAlmostEqual(carts()[0][5],31.5)
+        self.assertEqual(carts()[1],before[1])
+        job.infer(2.26)
+        self.assertEqual(carts()[0],(*before[0][:-1],1))
+        self.assertEqual(job.index,1)
+
+    def test_commuter_signals_turns_and_brakes_before_stopping(self):
+        from pnw import local_drives,traffic
+        for side,bit in [(80,8),(-80,4)]:
+            road=traffic.make_route([(0,0),(0,50),(side,50)],lane_count=1)
+            trip=local_drives.Commute((road,40.,130.),0.,flat)
+            trip.speed=9.
+            self.assertEqual(trip.lamps(.01,True),bit|2)
+            self.assertEqual(trip.lamps(.5,False),0)
+            trip.at=126.
+            trip.move(.1,flat,[],[],[])
+            self.assertGreater(trip.speed,0.)
+            self.assertEqual(trip.lamps(.5,True),3)
+
     def test_remote_collection_skips_terrain_keeps_dwell_and_flushes_on_approach(self):
         from pnw import municipal
         v=self.v
@@ -749,6 +834,8 @@ class NeighborTests(unittest.TestCase):
         self.hood.home=None
         for name,prop in [('Tire rotation',28),('Oil service',29)]:
             shift=repair_bay.LiftShift(r,name)
+            self.assertEqual(shift.pay,10 if prop==28 else 15)
+            self.assertIn(f'Technician pay +${shift.pay}',shift.label())
             self.assertEqual(field_missions.start(v,shift),'')
             before=v.wallet
             m=v.career.mission

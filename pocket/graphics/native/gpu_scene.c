@@ -87,6 +87,7 @@ struct gpu_scene {
  int traffic_fallback;
  uint64_t traffic_batches,traffic_panels;
  GLuint vehicle_mesh[15];unsigned vehicle_groups[15][29];
+ float lens[15][2][4]; /* absolute offset, height, tip, half-width */
  GLuint snack_mesh[2]; GLsizei snack_count[2];
  GLuint car_mirror[3];
  int mirror_w[3],mirror_h[3],mirror_frames,mirror_next,mirror_split,mirror_alerts;

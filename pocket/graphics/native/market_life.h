@@ -209,7 +209,7 @@ static void rolling_wheel(float x,float radius,float z,float half_width,float tr
 }
 
 /* Compact municipal cab-over on the van collision envelope. The side brooms
-   deploy only in working gear. A lift bar cycles during stationary pickups. */
+   deploy only in working gear. The side loader follows the pickup timer in curb_cart. */
 static void city_truck(struct gpu_scene *s,float day,int lamps,float travel,float age){
  int sweep=(lamps>>14)==5,live=lamps&8192;
  float r=sweep?.92f:.08f,g=sweep?.42f:.39f,b=sweep?.055f:.29f;
@@ -231,9 +231,11 @@ static void city_truck(struct gpu_scene *s,float day,int lamps,float travel,floa
   market_panel(0,1.03f,-2.34f,.94f,1.39f,.065f,.04f,.11f,.1f);
   glPushMatrix();glTranslatef(0,2.35f,-2.5f);glRotatef(-19,1,0,0);
   market_panel(0,-.52f,0,.94f,.83f,.11f,r,g,b);glPopMatrix();
-  float lift=live?.43f*(1.f-cosf(age*4.19f)):0;
-  market_panel(0,.59f+lift,-2.61f,.86f,.17f,.15f,.95f,.55f,.10f);
-  if(live)market_body(0,.9f+lift,-2.56f,.23f,.20f,.21f,.09f,.1f,.12f);
+  market_panel(0,.59f,-2.61f,.86f,.17f,.15f,.95f,.55f,.10f);
+  for(int i=-1;i<=1;i+=2){
+   market_panel(1.062f,.59f,i*.23f,.07f,2.12f,.06f,.17f,.20f,.22f);
+   market_panel(1.136f,.65f,i*.23f,.018f,1.94f,.034f,.79f,.48f,.09f);
+  }
  }
  for(int i=-1;i<=1;i+=2){
   market_panel(i*.99f,1.46f,1.76f,.012f,.83f,.65f,.09f,.18f,.21f);
@@ -260,11 +262,13 @@ static void city_truck(struct gpu_scene *s,float day,int lamps,float travel,floa
  }
  end_body_finish(s);
  for(int i=-1;i<=1;i+=2){
-  float blink=(lamps&12)?1.f:.37f;
+  float blink=fmodf(age,.82f)<.37f?1.f:.31f;
+  float flash=lamps&(i<0?4:8)?1.f:.14f;
+  market_panel(i*.943f,.94f,2.622f,.036f,.15f,.023f,flash,.52f*flash,.015f);
   market_panel(i*.71f,2.51f,1.71f,.17f,.12f,.11f,blink,.58f*blink,.025f);
   market_panel(i*.79f,.88f,2.61f,.14f,.18f,.02f,lamps&2?1.f:.72f,lamps&2?.97f:.74f,lamps&2?.8f:.69f);
   market_panel(i*.92f,.86f,-2.61f,.074f,.14f,.02f,lamps&1?1.f:.6f,.04f,.03f);
-  market_panel(i*.92f,1.78f,-2.61f,.074f,.14f,.02f,blink,.55f*blink,.02f);
+  market_panel(i*.92f,1.78f,-2.61f,.074f,.14f,.02f,flash,.55f*flash,.02f);
  }
 }
 
@@ -1523,7 +1527,11 @@ static void traffic_glow(float x,float y,float z,const float *across,const float
  }
 }
 
-static void traffic_lights(const float **cars,int count,float ex,float ey,float ez,float focal,float day,float haze){
+static unsigned vehicle_slot(int kind){
+ return kind==61?14:(kind>=22 && kind<=25)?10+(unsigned)(kind-22):kind==5?1:kind==11?2:kind==12?3:kind==14?4:(kind==17 || kind==62)?7:kind==18?8:kind==19?9:kind==15?5:0;
+}
+
+static void traffic_lights(const struct gpu_scene *scene,const float **cars,int count,float ex,float ey,float ez,float focal,float day,float haze){
  if(!count || focal<=0)return;
  static const float white[]={1,.96f,.83f},red[]={1,.035f,.012f};
  GLfloat view[16];glGetFloatv(GL_MODELVIEW_MATRIX,view);
@@ -1535,8 +1543,8 @@ static void traffic_lights(const float **cars,int count,float ex,float ey,float 
  for(int i=0;i<count;i++){
   const float *p=cars[i];
   float x=p[1]-ex,y=p[2]-ey,z=p[3]-ez,range=sqrtf(x*x+y*y+z*z);
-  if(range<40.f)continue;
-  float gain=fminf(1.f,(range-40.f)/55.f)*fminf(1.f,(.66f-day)*3.f)*expf(-haze*range);
+  if(range<1.f)continue;
+  float gain=fminf(1.f,(.66f-day)*3.f)*expf(-haze*range);
   float pixel=range/focal,heading=p[4]*.017453293f,s=sinf(heading),c=cosf(heading);
   int kind=(int)p[0],tall=kind==15 || kind==17 || kind==24 || kind==25;
   float length=kind==12?7.8f:kind==11?5.8f:kind==5?2.8f:tall?2.55f:2.22f;
@@ -1545,6 +1553,9 @@ static void traffic_lights(const float **cars,int count,float ex,float ey,float 
   for(int end=-1;end<=1;end+=2){
    const float *rgb=end>0?white:red;
    float tip=end*(kind==12 && end>0?7.45f:length),at=tip+end*.18f;
+   const float *lens=scene->lens[vehicle_slot(kind)][end>0];
+   int fitted=range<45.f && lens[2]>.01f && !(kind==5 && (int)p[5]>>14);
+   if(fitted)at=(lens[2]+.032f)*end;
    float brake=end<0 && ((int)p[5]&1)?1.5f:1.f;
    float facing=-end*(x*s+z*c)/range;
    float power=gain*brake*fmaxf(.08f,.55f+.62f*facing);
@@ -1554,11 +1565,22 @@ static void traffic_lights(const float **cars,int count,float ex,float ey,float 
                 rgb,gain*brake*(end>0?.42f:.19f));
    /* Let the two lenses converge smoothly into one unresolved light. */
    float split=fminf(1.f,.7f/pixel),radius=fmaxf(.32f,pixel*1.9f);
+   float height=fitted?lens[1]:kind==5?.94f:.76f;
+   float track=fitted?lens[0]:kind==5?.87f:.69f;
    for(int side=-1;side<=1;side+=2){
-    float offset=side*.69f*split;
-    float u=x+s*at+c*offset,v=y+.76f+grade*at,w=z+c*at-s*offset;
-    traffic_glow(u,v,w,right,up,radius,radius,rgb,power*(.54f+.46f*split));
-    traffic_glow(u,v,w,right,up,radius*2.6f,radius*2.6f,rgb,power*.17f);
+    float offset=side*track*split;
+    float u=x+s*at+c*offset,v=y+height+grade*at,w=z+c*at-s*offset;
+    int flash=(int)p[5]&(side<0?4:8);
+    static const float amber[]={1.f,.43f,.014f};
+    if(fitted){
+     float width=fmaxf(.105f,lens[3]+.042f);
+     float intensity=power*(flash?1.f:end>0?.84f:brake>1.f?.76f:.4f);
+     traffic_glow(u,v,w,across,up,width,.085f,flash?amber:rgb,intensity);
+     traffic_glow(u,v,w,right,up,width*1.85f,.29f,flash?amber:rgb,intensity*.32f);
+    }else{
+     traffic_glow(u,v,w,right,up,radius,radius,flash?amber:rgb,power*(.54f+.46f*split));
+     traffic_glow(u,v,w,right,up,radius*2.6f,radius*2.6f,rgb,power*.17f);
+    }
    }
   }
  }
@@ -1686,6 +1708,53 @@ static void gutter_leaves(unsigned state,float day,float grade){
  glEnd();
 }
 
+/* Wheeled curb cart. A mast lifts the clamp before the rotary head tips
+   it over the hopper. The loose lid swings away from the opening. */
+static void curb_cart(struct gpu_scene *s,float day,float pose,float reach){
+ float t=pose-31.f;
+ float lift=t<0.f?0.f:fminf(1.f,fminf(t,1.f-t)*3.35f);
+ lift=lift*lift*(3.f-2.f*lift);
+ float tip=fmaxf(0.f,fminf(1.f,(fminf(t,1.f-t)-.28f)*6.f));
+ tip=tip*tip*(3.f-2.f*tip);
+ glPushMatrix();
+ body_finish(s,day,0);
+ if(t>=0.f){
+  float y=.58f+lift*2.54f,arm=reach+(1.48f-reach)*lift-.63f*tip;
+  for(int i=-1;i<=1;i+=2){
+   market_panel(1.1f,.55f,i*.23f,.064f,y-.49f,.048f,.39f,.42f,.44f);
+   market_panel((arm+1.1f)*.5f,y-.06f,i*.23f,fabsf(arm-1.1f)*.5f+.05f,.12f,.046f,.93f,.51f,.06f);
+  }
+  glTranslatef(arm,y,0);glRotatef(tip*138.f,0,0,1);
+  for(int i=-1;i<=1;i+=2)
+   market_panel(0,-.055f,i*.326f,.27f,.11f,.026f,.94f,.49f,.035f);
+  glTranslatef(0,-.58f,0);
+ }
+ /* Tapered molded shell with an open mouth, stiffening ribs and axle. */
+ for(int i=-1;i<=1;i+=2){
+  glPushMatrix();glTranslatef(.22f,0,i*.267f);glRotatef(90,0,1,0);
+  rolling_wheel(0,.111f,0,.046f,0);glPopMatrix();
+  glPushMatrix();glTranslatef(i*.26f,.11f,0);glRotatef(-i*4.f,0,0,1);
+  market_panel(0,0,0,.018f,.867f,.29f,.08f,.255f,.21f);
+  for(int j=-1;j<=1;j+=2)
+   market_panel(0,.14f,j*.194f,.032f,.68f,.021f,.105f,.32f,.26f);
+  glPopMatrix();
+  glPushMatrix();glTranslatef(0,.11f,i*.26f);glRotatef(90,0,1,0);
+  glRotatef(i*2.f,0,0,1);
+  market_panel(0,0,0,.022f,.86f,.31f,.09f,.29f,.23f);
+  glPopMatrix();
+  market_panel(i*.33f,.9f,0,.035f,.088f,.32f,.12f,.35f,.28f);
+  market_panel(0,.9f,i*.3f,.34f,.088f,.03f,.11f,.32f,.25f);
+  market_panel(.36f,.83f,i*.21f,.056f,.18f,.022f,.10f,.28f,.24f);
+  market_panel(.313f,.7f,i*.206f,.02f,.085f,.055f,.94f,.77f,.40f);
+ }
+ market_panel(0,.11f,0,.28f,.043f,.26f,.05f,.13f,.11f);
+ market_panel(.405f,.975f,0,.031f,.042f,.24f,.075f,.19f,.17f);
+ glTranslatef(-.355f,.99f,0);glRotatef(111.f*tip,0,0,1);
+ market_panel(.357f,0,0,.367f,.05f,.34f,.09f,.13f,.14f);
+ for(int i=-1;i<=1;i+=2)market_panel(.34f,.049f,.19f*i,.26f,.022f,.035f,.16f,.19f,.18f);
+ end_body_finish(s);glPopMatrix();
+}
+
 static void market_people(struct gpu_scene *s,const float *actors,unsigned count,int weather,float age,float eye_x,float eye_y,float eye_z,int rich_light,float day,float sun_angle,float focal_pixels,float haze,const struct river_frustum *view){
  static const float coats[][3]={{.87f,.47f,.12f},{.13f,.44f,.49f},{.49f,.25f,.39f},{.32f,.34f,.49f},{.43f,.42f,.25f},{.87f,.77f,.57f},{.63f,.16f,.18f},{.26f,.39f,.63f},{.76f,.64f,.71f}};
  struct traffic_batch batch;batch.count=0;
@@ -1705,7 +1774,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    float radius=kind==12?20.f:kind==11?12.f:8.f;
    struct river_bounds vehicle={.center={p[1],p[2],p[3]},.extent={radius,radius,radius}};
    if(river_outside_view(view,&vehicle,0)){s->offscreen_vehicles++;continue;}
-   if(day<.66f && ((int)pose&2) && !((int)pose&256))lit_cars[lit_count++]=p;
+   if(lit_count<96 && day<.66f && ((int)pose&2) && !((int)pose&256))lit_cars[lit_count++]=p;
   }
   /* Keep the handler even if only the dog is visible. Casualty rigs
    * can extend beyond an ordinary walking pose. */
@@ -1890,7 +1959,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glEnd();
     glPopAttrib();
    }
-   unsigned slot=kind==61?14:(kind>=22 && kind<=25)?10+(unsigned)(kind-22):kind==5?1:kind==11?2:kind==12?3:kind==14?4:(kind==17 || kind==62)?7:kind==18?8:kind==19?9:kind==15?5:0;
+   unsigned slot=vehicle_slot(kind);
    unsigned paint=(unsigned)p[6];
    int disabled=((int)pose&256)!=0;
    float front_axle=0.f;
@@ -2531,7 +2600,8 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   }else if(kind==75){
    practice_ball(s,p,eye_x,eye_y,eye_z,day,sun_angle,weather);
   }else if(kind==73){
-   if(pose==28 || pose==29){
+   if(pose>=30 && pose<=32)curb_cart(s,day,pose,p[6]);
+   else if(pose==28 || pose==29){
     /* Low caster tray and the equipment for the current service ticket. */
     for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)
      rolling_wheel(i*.16f,.048f,j*.21f,.024f,0);
@@ -2781,5 +2851,5 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   glPopMatrix();
  }
  draw_traffic_batch(s,&batch);
- traffic_lights(lit_cars,lit_count,eye_x,eye_y,eye_z,focal_pixels,day,haze);
+ traffic_lights(s,lit_cars,lit_count,eye_x,eye_y,eye_z,focal_pixels,day,haze);
 }

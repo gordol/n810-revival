@@ -1,8 +1,8 @@
 """Local and cross-district traffic for shifts and resident commutes."""
 from bisect import bisect_left
-from math import floor, hypot, inf, sqrt
+from math import floor, hypot, inf, remainder, sqrt, tau
 
-from pnw.traffic import point, signal_clearance
+from pnw.traffic import point, signal_clearance, vehicle_type, BODY_SIZE, VEHICLE_MASS
 from pnw.vehicle_impact import Body, blocks_pull
 
 
@@ -62,18 +62,37 @@ def shared_street(traffic,origin,goal):
             return road,start,end
 
 
+def turn_signal(road,at,speed):
+    # Use the tangent before and after a junction so the signal holds through a turn.
+    ahead=min(road[1][-1],at+max(10.,speed*2.5))
+    change=remainder(point(road,ahead,1.8)[2]-point(road,max(0.,at-4.),1.8)[2],tau)
+    return 4 if change<-.46 else 8 if change>.46 else 0
+
+
 class Commute:
-    def __init__(self,path,age,ground):
+    def __init__(self,path,age,ground,who=None):
         self.road,self.at,self.end=path
-        self.body=pose(self.road,self.at,ground,2.2)
+        self.kind=vehicle_type(int(who[:8],16),household=True) if who else 14
+        if self.kind==19:self.kind=22  # this trip uses a four-wheel body
+        self.length=BODY_SIZE[self.kind][0]
+        self.body=pose(self.road,self.at,ground,self.length)
+        self.body.mass=VEHICLE_MASS.get(self.kind,1500.)
         self.speed=0.
         self.started=age
         self.remote_since=None
+        self.braking=False
+
+    def lamps(self,age,night):
+        signal=turn_signal(self.road,self.at,self.speed) if age%.78<.39 else 0
+        return int(self.braking or self.speed<.1) | (2 if night else 0) | signal
 
     def move(self,dt,ground,walls,others,signals):
         if dt<=0:return self.at<self.end
-        result=drive(self.road,self.at,self.end,self.speed,9.,dt,ground,walls,others,signals,2.2)
-        if result:self.at,self.speed,self.body=result
+        result=drive(self.road,self.at,self.end,self.speed,9.,dt,ground,walls,others,signals,self.length)
+        self.braking=not result or result[1]<self.speed-.01
+        if result:
+            self.at,self.speed,self.body=result
+            self.body.mass=VEHICLE_MASS.get(self.kind,1500.)
         else:self.speed=0.
         return self.at<self.end
 
@@ -169,15 +188,16 @@ def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals):
         if arrived:del v.commuters[who]
         elif nearby:active.append(trip.body)
     stationary.extend(active)
-    if age<v.next_commute or len(v.commuters)>=3:return
+    capacity=14 if getattr(getattr(v,"quality",None),"high",False) else 8
+    if age<v.next_commute or len(v.commuters)>=capacity:return
     v.next_commute=age+1.
     for who,path in departures(v):
         a,b,_=point(path[0],path[1],1.8)
         nearby=hypot(a-x,b-z)<480
-        trip=Commute(path,age,ground if nearby else flat)
+        trip=Commute(path,age,ground if nearby else flat,who)
         if nearby:
             if others is None:others=obstacles()
             if obstructed(trip.body,None,walls,stationary+others):continue
         v.commuters[who]=trip
         if nearby:stationary.append(trip.body)
-        if len(v.commuters)>=3:break
+        if len(v.commuters)>=capacity:break

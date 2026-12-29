@@ -3197,10 +3197,11 @@ class RainierView:
             from pnw.line_crew import advance
             advance(self,age,elapsed,terrain,walls,stationary,observer,signals)
         if not deep and altitude<35 and (player or pedestrian):
-            from pnw import district_drives
+            from pnw import district_drives,city_shifts
             municipal.advance(self,x,z,age,elapsed,terrain,walls,stationary,observer,signals)
             district_drives.prepare(self,x,z)
             local_drives.advance(self,x,z,age,elapsed,terrain,walls,stationary,observer,signals)
+            city_shifts.advance(self,x,z,age,terrain,walls,stationary,observer)
         if self.dispatch and self.traffic.curb:
             self.traffic.curb.begin(self.dispatch.work,age)
         cars=self.traffic.update(x,z,age,radius,self.road,lane_height,stationary,pedestrian,signals,observer.elevation if player else None,
@@ -4672,6 +4673,17 @@ class RainierView:
                 if regrade:lane_height=self.lane_sample
                 vehicle_decks.update(recovery_decks)
                 poses.extend(signals_and_tows)
+                # Reserve at most two of the shared beam slots for nearby working traffic.
+                if lights_on and not deep and (self.commuters or self.municipal):
+                    lamps=[(q.body.x,q.body.z,q.body.heading,q.kind) for q in self.commuters.values()]
+                    lamps.extend((j.truck.x,j.truck.z,j.truck.heading,5) for j in self.municipal.values()
+                                 if j.truck is not self.road and not j.finished and not j.truck.disabled)
+                    for px,pz,heading,kind in sorted(lamps,key=lambda a:math.hypot(a[0]-x,a[1]-z))[:2]:
+                        if len(headlamps)>=32 or math.hypot(px-x,pz-z)>100:break
+                        if not self.traffic_bridges.shares_light(viewer_deck,None,x,z,px,pz):continue
+                        sn,cs=math.sin(heading),math.cos(heading)
+                        grade=(ground(px+sn,pz+cs)-ground(px-sn,pz-cs))*.5
+                        headlights(kind,px,ground(px,pz),pz,heading,grade,0.)
                 for (sx,sz),cx,cz,sign_heading,deck,symbol in self.traffic.merge_signs:
                     if math.hypot(sx-x,sz-z)<radius and (not deep or deck==viewer_deck):
                         poses.append((69,sx,lane_height(cx,cz,sign_heading,deck),sz,math.degrees(sign_heading),symbol,0))
@@ -4777,15 +4789,14 @@ class RainierView:
             for who,commute in self.commuters.items():
                 body=commute.body
                 if not deep and math.hypot(body.x-x,body.z-z)<350:
-                    wheel_owners[10,body.x,body.z]=who
-                    reserved.append((10,body.x,body.elevation+.05,body.z,math.degrees(body.heading),
-                                     int(commute.speed<.1)+2*int(lights_on),int(who[-2:],16)%10))
+                    wheel_owners[commute.kind,body.x,body.z]=who
+                    reserved.append((commute.kind,body.x,body.elevation+.05,body.z,math.degrees(body.heading),
+                                     commute.lamps(self.age,lights_on),int(who[-2:],16)%10))
             for job in self.municipal.values():
                 if not job.claimed and not job.finished:
                     reserved.extend(job.props(job.index,x,z,pedestrian_ground,None))
-                for actor in job.collector(x,z,pedestrian_ground):
-                    if actor[0]==0:uniforms[actor[6]]=6
-                    reserved.append(actor)
+                elif job.finished and job.kind==municipal.REFUSE:
+                    reserved.extend(job.props(len(job.rows),x,z,pedestrian_ground,None))
             craft=self.parked_helicopter
             if not deep and craft and math.hypot(craft.x-x,craft.z-z)<450:
                 reserved.append((20,craft.x,craft.altitude,craft.z,math.degrees(craft.heading),0.,-1))

@@ -3,7 +3,7 @@ from math import cos, sin, dist, degrees, hypot, pi
 
 from pnw.block_jobs import Round, Stop
 from pnw.traffic import point
-from pnw.local_drives import inferred_seconds, drive, frontages, pose, obstructed
+from pnw.local_drives import inferred_seconds, turn_signal, drive, frontages, pose, obstructed
 
 REFUSE,SWEEPER=4,5
 
@@ -65,7 +65,7 @@ def beats(traffic,entries,here,*,reach=150):
 
 class Beat(Round):
     def __init__(self,kind,road,rows):
-        self.kind=kind
+        self.key=self.kind=kind
         self.rate=93 if kind==REFUSE else 67
         self.road=road
         self.rows=rows
@@ -116,11 +116,11 @@ class Beat(Round):
 
     def available(self,v):
         if self.truck is None:
-            return self.kind not in v.municipal and can_stage(v,self)
-        return (v.municipal.get(self.kind) is self and not self.claimed and not self.finished and self.truck in v.parked_cars
+            return self.kind not in v.municipal and not assigned(v,self.kind,self.rows) and can_stage(v,self)
+        return (v.municipal.get(self.key) is self and not self.claimed and not self.finished and self.truck in v.parked_cars
                 and not self.truck.disabled and not self.truck.parked_motion)
 
-    def spawn(self,v):
+    def spawn(self,v,key=None):
         from pnw.outings import StreetRide
         car=self.truck=StreetRide('car')
         car.service=self.kind
@@ -134,7 +134,8 @@ class Beat(Round):
         car.chase_heading=car.heading
         car.overhead=True
         v.parked_cars.append(car)
-        v.municipal[self.kind]=self
+        if key is not None:self.key=key
+        v.municipal[self.key]=self
 
     def loaded(self):
         self.truck.chassis.load()
@@ -193,6 +194,8 @@ class Beat(Round):
         transfer,maximum=self.pace(at)
         result=drive(self.road,self.at,at,c.speed,maximum,
                      dt,ground,walls,others,signals,chassis=c.chassis)
+        c.braking=not result or result[1]<c.speed-.01
+        c.signal=turn_signal(self.road,self.at,c.speed)
         if not result:
             c.speed=0.
             c.working=False
@@ -222,6 +225,7 @@ class Beat(Round):
         if not self.claimed:
             self.claimed=True
             car.service_target=None
+            car.signal=0
             car.speed=0.
             car.working=False
             self.hold=0.
@@ -262,7 +266,7 @@ class Beat(Round):
         if self.kind==REFUSE:
             car.working=close and abs(car.speed)<.3
             self.hold=self.hold+dt if car.working else 0.
-            action=f'Loading {self.hold:.1f}/3 s' if car.working else 'Stop by bags'
+            action=f'Loading {self.hold:.1f}/3 s' if car.working else 'Stop by bin'
             complete=self.hold>=3.
         else:
             car.working=aligned and hypot(dx,dz)<10 and .44<=car.speed<=5.37
@@ -280,23 +284,6 @@ class Beat(Round):
                 self.abandoned()
                 m.finish(v,True)
 
-    def collector(self,x,z,ground):
-        c=self.truck
-        if self.kind!=REFUSE or not c.working or hypot(c.x-x,c.z-z)>55:return
-        # Walk down the curb, lift the sack, round the rear and return.
-        h=c.heading
-        t=min(1.,self.hold/(3. if self.claimed else 4.5))
-        along=1.4-1.4*min(1.,t*4)-3.14*min(1.,max(0.,(t-.31)*3.5))+4.54*max(0.,(t-.68)/.32)
-        side=1.43-.66*max(0.,min(1.,(-along-2.66)*2.1))
-        a=c.x+side*cos(h)+along*sin(h)
-        b=c.z-side*sin(h)+along*cos(h)
-        lift=.25<t<.31 or .6<t<.68
-        angle=h+(0 if t>.68 else pi)
-        y=ground(a,b)
-        yield 0,a,y,b,degrees(angle),12.5 if lift else t*60%12,163810
-        if .29<t<.62:
-            yield 73,a+.33*sin(angle),y+.72,b+.33*cos(angle),degrees(h),1,0
-
     def props(self,stage,x,z,ground,room):
         if self.kind==SWEEPER:
             c=self.truck
@@ -311,19 +298,26 @@ class Beat(Round):
                 grade=(ground(u+sn,w+cs)-ground(u-sn,w-cs))*.5
                 yield 73,u,ground(u,w)+.021,w,degrees(h),9.5+max(-.25,min(.25,grade)),seed+(cut<<16)
             return
-        for pos,_ in self.rows[stage:]:
+        # A single wheeled cart stays at each stop, including after emptying.
+        # During a stop the actual dwell timer drives the entire hydraulic cycle.
+        c=self.truck
+        for i,(pos,_) in enumerate(self.rows):
             a,b,h=point(self.road,pos,1.8)
             if hypot(x-a,z-b)>65:continue
-            if self.truck.working and pos==self.rows[stage][0] and self.hold>1.1:continue
-            for offset in (-.3,.3):
-                u,w=a+1.78*cos(h)+offset*sin(h),b-1.78*sin(h)+offset*cos(h)
-                yield 73,u,ground(u,w),w,degrees(h),1,0
+            u,w=a+2.13*cos(h),b-2.13*sin(h)
+            if c and c.working and i==stage:
+                phase=min(1.,self.hold/(3. if self.claimed else 4.5))
+                reach=max(1.51,(u-c.x)*cos(h)-(w-c.z)*sin(h))
+                yield 73,c.x,ground(c.x,c.z)+.05,c.z,degrees(h),31.+phase,reach
+            else:
+                yield 73,u,ground(u,w)+.02,w,degrees(h),30.,int(i<stage)
 
 
 def flags(car,age,night=False):
     if not getattr(car,'service',0):return 0
-    return (car.service<<14 | (8192 if car.working else 0)
-            | (12 if age%.82<.37 and not car.disabled else 0) | (2 if night else 0))
+    signal=getattr(car,'signal',0) if age%.78<.39 else 0
+    return (car.service<<14 | (8192 if car.working else 0) | signal
+            | int(car.braking or abs(car.speed)<.1) | (2 if night and not car.disabled else 0))
 
 
 def near(v):
@@ -338,6 +332,12 @@ def near(v):
                 and abs(v.walk_height(x,z)-v.parked_level(c))<1.5):
             candidates.append((gap,job))
     if candidates:return min(candidates,key=lambda row:row[0])[1]
+
+
+def assigned(v,kind,rows):
+    labels={site.label for _,site in rows if site.label}
+    return any(site.label in labels for job in v.municipal.values() if job.kind==kind
+               for _,site in job.rows)
 
 
 def can_stage(v,job):
@@ -356,19 +356,19 @@ def offers(v):
     if not hasattr(v,'municipal'):return
     for job in v.municipal.values():
         if job.available(v) and dist((job.truck.x,job.truck.z),v.camera[:2])<160:yield job
-    if len(v.municipal)>=2 or not v.traffic.network:return
+    if REFUSE in v.municipal and SWEEPER in v.municipal or not v.traffic.network:return
     choices=beats(v.traffic,v.neighborhood.entries,v.camera[:2])
     for kind in (REFUSE,SWEEPER):
         if kind in v.municipal:continue
         for _,road,rows in choices[:12]:
             job=Beat(kind,road,rows)
-            if can_stage(v,job):
+            if job.available(v):
                 yield job
                 break
 
 
 def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals):
-    """At most one truck per trade. Retain its polyline across tile swaps."""
+    """Keep the relief trucks and nearby scheduled runs across tile swaps."""
     from pnw.street_jobs import mayhem_mode
     fleet=v.municipal
     for kind,job in list(fleet.items()):
@@ -405,7 +405,7 @@ def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals):
                 body.x,body.z,body.heading=c.x,c.z,c.heading
                 body.elevation=ground(c.x,c.z)
                 break
-    if len(fleet)>=2 or age<v.next_dispatch or not v.traffic.network or not v.neighborhood:return
+    if REFUSE in fleet and SWEEPER in fleet or age<v.next_dispatch or not v.traffic.network or not v.neighborhood:return
     if not getattr(v.neighborhood,'entries',()):return
     v.next_dispatch=age+6.
     choices=beats(v.traffic,v.neighborhood.entries,(x,z))
@@ -414,7 +414,7 @@ def advance(v,x,z,age,dt,ground,walls,stationary,observer,signals):
     for kind in (REFUSE,SWEEPER):
         if kind in fleet:continue
         for _,road,rows in choices[:12]:
-            if any(other.road is road for other in fleet.values()):continue
+            if any(other.road is road for other in fleet.values()) or assigned(v,kind,rows):continue
             job=Beat(kind,road,rows)
             b=pose(road,job.at,ground)
             if v.road and hypot(b.x-x,b.z-z)<max(28.,abs(v.road.speed)*3):continue

@@ -367,8 +367,9 @@ to move through long lists or tap **Prev** and **Next** to change pages.
   Both trucks have cab-over views with taller mirrors, diesel gauges
   and a work indicator. Each pickup adds weight and increases stopping
   distance.
-  * For refuse, face forward in the right lane and stop beside the bags
-    for three seconds. Moving away interrupts the pickup.
+  * For refuse, face forward in the right lane and stop beside the wheeled bin
+    for three seconds. The side loader lifts, tips and returns the bin.
+    Moving away interrupts the pickup.
   * Sweep the trail of leaves in order at 1–12 mph. The brushes engage
     automatically. If you miss a patch the marker stays there.
   * **E** lets you get out and resume in the same truck. Finish the last
@@ -379,6 +380,8 @@ to move through long lists or tap **Prev** and **Next** to change pages.
   Use the lift and wheel dolly to swap pairs and torque the wheels.
   For oil service, drain the oil, replace the filter, lower the car,
   refill and check the level, then recycle the used oil to get paid.
+  Technician pay is per completed ticket ($12 for inspection, $10 for
+  rotation and $15 for oil service). The amount shown is your earnings.
 * **Hospital porter** starts near a mapped hospital with a fitted ward.
   Walk through the entrance and press **E** at triage to collect supplies.
   Restock bays 01 and 02, then check back in at the desk for payment.
@@ -1272,18 +1275,29 @@ overnight service, closed days and `24/7`. Dynamic time starts at noon on
 Monday. Use **12-minute cycle** to watch nearby residents commute.
 The game pairs local homes and employers along mapped footways, checks
 door approaches against loaded walls and reuses resident identities on
-shift. Up to three residents drive between the curbs at home and work.
-A background search across seven by seven map tiles plans both directions
-on connected surface streets. Local trips can stay on a single street.
-Municipal trucks use the same street graph, with at most one truck per
-trade. A crossing without a shared road node doesn't count as a turn.
+shift. Named local residents keep their saved workplaces. Alongside them,
+a low-priority process pairs mapped homes with nearby employers on the
+connected two-way street network. It groups addressed curbs into runs of
+two to eight stops. Streets get a weekly collection and sweeping every
+other week. Local relief shifts remain available between scheduled runs. A crossing without
+a shared road node doesn't count as a turn.
 
-These trips draw vehicles within 350 m. Full street simulation starts
-before then, within 400 m for trucks and 480 m for commuters. Farther
-away, game time advances the route about once a second, including refuse
-loading and stop completion. Distant traffic and signals are approximated
-by travel speed. This covers active trips around the player during ground
-travel. It doesn't run a persistent citywide fleet.
+The timetable builds automatically, starting with nearby districts. It
+resumes after interruption and reuses the cache under
+`$XDG_CACHE_HOME/pocket/rainier-walk` (by default under `~/.cache`).
+Changing the source pack's path, size or modification time starts a new
+cache. The source map stays read-only. Distant trips use clock time,
+nominal speeds and pickup times. They don't simulate traffic or signals.
+
+During ground travel a worker samples the surrounding nine tiles every
+two seconds when there is space. At most one scheduled vehicle enters
+the simulation per frame. High allows up to 12 timetable commuters,
+with two additional slots for known residents, and eight municipal
+vehicles including relief trucks. Other profiles use six plus two and
+four respectively. Full street simulation runs within 400 m for trucks
+and 480 m for commuters. Commuters draw within 350 m. Unclaimed scheduled
+vehicles beyond 600 m can return to timetable simulation. A truck you're
+working with stays assigned.
 Fixed lighting presets freeze the clock on Monday. Unknown rules keep the default
 schedule. Emergency care remains available. An accepted delivery can still
 be dropped off after closing.

@@ -2377,6 +2377,17 @@ int pocket_scene_vehicle_mesh(void *ptr,unsigned slot,const unsigned *groups,con
  unsigned first=0;
  for(unsigned m=0;m<29;m++){
   if(groups[m]%3){free(vertices);return -1;}
+  /* Fit the near-field light spread once to the actual lens material. */
+  if((m==13 || m==14) && groups[m]){
+   float lo=10.f,hi=0.f,y=0.f,z=0.f;
+   for(unsigned i=first;i<first+groups[m];i++){
+    const float *v=mesh+i*6;
+    lo=fminf(lo,fabsf(v[0]));hi=fmaxf(hi,fabsf(v[0]));
+    y+=v[1];z=fmaxf(z,fabsf(v[2]));
+   }
+   float *lens=s->lens[slot][m-13];
+   lens[0]=(lo+hi)*.5f;lens[1]=y/groups[m];lens[2]=z;lens[3]=(hi-lo)*.5f;
+  }
   for(unsigned i=first;i<first+groups[m];i+=3){
    const float *tri=mesh+i*6;
    int axle=wheel_triangle(slot,m,tri);
