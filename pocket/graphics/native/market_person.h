@@ -82,6 +82,11 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "vec2 rest=normalize(vec2(endH-h,endF-f)),dir=normalize(joints[b]-joints[a]+vec2(.00001,0));"
   "vec2 d=p-vec2(h,f);float c=dot(rest,dir),s=rest.x*dir.y-rest.y*dir.x;"
   "return joints[a]+vec2(c*d.x-s*d.y,s*d.x+c*d.y);}"
+  // Rotate a rest-space limb around a joint without flattening its cross section.
+  "vec3 followJoint(vec3 offset,vec3 src,vec3 dst){"
+  "vec3 a=normalize(src),b=normalize(dst),axis=cross(a,b);"
+  "vec3 v=cross(axis,offset);"
+  "return offset+v+cross(axis,v)/max(.01,1.+dot(a,b));}"
   "vec2 swivel(vec2 p,float a){return vec2(cos(a)*p.x+sin(a)*p.y,cos(a)*p.y-sin(a)*p.x);}"
   "void main(){vec3 pos=mix(gl_Vertex.xyz,gl_MultiTexCoord1.xyz,blend)*.0001;"
   "pos.x*=1.+face*smoothstep(1.37,1.54,pos.y);"
@@ -132,11 +137,26 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "if(task.z>1.5){"
   "float coreBend=smoothstep(.77,1.44,body.y);"
   "pos.z+=workLean*coreBend;pos.y-=.53*workLean*coreBend;"
-  "vec3 grip=mix(gripLeft,gripRight,side);vec3 rest=vec3(sign(body.x)*abs(restHand.x),restHand.yz);"
-  "float reach=clamp((1.38-body.y)/max(.1,1.38-rest.y),0.,1.);"
-  "vec3 arm=body+(grip-rest)*reach;"
-  "arm.z-=.088*sin(3.14159*reach);arm.x+=.052*sign(body.x)*sin(3.14159*reach);"
-  "pos=mix(pos,arm,sleeve);"
+  "if(sleeve>0.){"
+  // The avatar origin sits slightly to the right of the torso. Mirror the
+  // baked palm around the spine. Solve the elbow in a down/outward plane.
+  "float signX=2.*side-1.;"
+  "vec3 grip=mix(gripLeft,gripRight,side);"
+  "vec3 palm=vec3(mix(restHand.x,-restHand.x-.046,side),restHand.y+.034,restHand.z-.029);"
+  "vec3 joint=vec3(palm.x+.017*signX,1.064,.055);"
+  "vec3 root=vec3(palm.x-.029*signX,skinTile==5.?1.29:1.355,.025);"
+  "vec3 shoulder=root+vec3(0.,-.53,1.)*workLean;"
+  "vec3 axis=normalize(grip-shoulder),pole=vec3(.64*signX,-1.,-.38);"
+  "vec3 bend=normalize(pole-axis*dot(axis,pole));"
+  "float radius=.5*(length(root-joint)+length(joint-palm));"
+  "float halfSpan=.5*distance(shoulder,grip);"
+  "vec3 elbow=.5*(shoulder+grip)+bend*sqrt(max(.0004,radius*radius-halfSpan*halfSpan));"
+  "float upper=smoothstep(1.01,1.115,body.y);"
+  "vec3 arm=shoulder+followJoint(body-root,joint-root,elbow-shoulder);"
+  "vec3 fore=grip+followJoint(body-palm,joint-palm,elbow-grip);"
+  "n=normalize(mix(n,mix(followJoint(n,joint-palm,elbow-grip),"
+  "followJoint(n,joint-root,elbow-shoulder),upper),sleeve));"
+  "pos=mix(pos,mix(fore,arm,upper),sleeve);}"
   "}else{"
   "pos=mix(pos,body,sleeve*task.z);"
   "vec2 arm=pos.yz-vec2(1.12,0.);"
@@ -298,6 +318,10 @@ static struct workstroke field_stroke(int job,float clock,float pose){
  float lift=.5f+.5f*cosf(clock*(job==14?7.f:4.8f));
  float swing=lift*lift*(3.f-2.f*lift);
  switch(job){
+ case 17:{
+  float t=pose*pose*(3.f-2.f*pose);
+  return (struct workstroke){1.03f-.257f*t,.364f+.30f*t,0,.03f+.27f*t};
+ }
  case 10:return (struct workstroke){1.03f+.018f*sinf(pose*1.0472f),.364f,0,.03f};
  case 11:return (struct workstroke){.93f+.47f*swing,.47f,-1.21f*swing+.4f,.17f*(1.f-swing)};
  case 12:return (struct workstroke){.73f+.38f*lift,.45f,.78f-.38f*lift,.32f*(1.f-lift)};
@@ -310,6 +334,8 @@ static struct workstroke field_stroke(int job,float clock,float pose){
 
 static void market_person_render(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion,const float *rig,int shell,unsigned lod,int duty,float clock){
  if(!model->program)return;
+ float progress=pose;
+ if(duty==17)pose=12.f;
  /* Strides wrap. The standing keys share planted feet. A throw or
     catch starts from its own resting stance; pose 18 settles from a stride. */
  unsigned a,b;
@@ -425,9 +451,10 @@ static void market_person_render(struct posed_person *model,int kind,float pose,
  glUniform3fv(glGetUniformLocation(model->program,"footwear"),1,market_dyes[market_choice(identity,6,20)]);
  glUniform3fv(glGetUniformLocation(model->program,"coat"),1,coat);
  if(duty>=10){
-  struct workstroke w=field_stroke(duty,clock,pose);
-  float reach=duty==10 || duty==15?0.f:.105f;
+  struct workstroke w=field_stroke(duty,clock,progress);
+  float reach=duty==10 || duty==17 || duty==15?0.f:.105f;
   float span=reach?.045f:.201f;
+  if(duty==10 || duty==17)w.y-=.123f; /* Support the bark from below. */
   float dy=reach*sinf(w.pitch),dz=reach*cosf(w.pitch);
   glUniform3fv(glGetUniformLocation(model->program,"restHand"),1,model->attachments[12][0]);
   glUniform3f(glGetUniformLocation(model->program,"gripLeft"),-span,w.y+dy,w.z-dz);

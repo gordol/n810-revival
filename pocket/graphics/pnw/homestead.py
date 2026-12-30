@@ -205,7 +205,7 @@ def select(v,action):
 def work_target(p,task):
     if task.startswith(('load','cut')):return p.yard.location(p,int(task[-1]))
     if task=='water':return p.frame.point(1.84,-1.53)
-    if task=='mill':return p.frame.point(-1.9,-3.)
+    if task in ('mill','unload'):return p.frame.point(-1.88,-3.04)
     if task.startswith('join '):return p.frame.point(.85,.68)
     return p.x,p.z
 
@@ -257,7 +257,7 @@ class Shift:
 
     @property
     def duty(self):
-        if self.carry>=0:return 10
+        if self.carry>=0:return 17 if self.timer else 10
         if not self.timer:return 6
         return 16 if self.garden else duty(self.task)
 
@@ -281,10 +281,13 @@ class Shift:
             return
         start=club.last
         dest=p.frame.point(1.,-1.8) if self.garden else y.station(p,self.task)
+        # Approach broadside to set the length on the two crossed trestles.
+        if self.task=='unload':dest=p.frame.point(-1.88,-3.98)
         # Pass beside the player instead of crossing through the camera.
         x,z=v.camera[:2]
         if math.dist(dest,(x,z))<1.:
-            if self.task in ('unload','mill'):dest=p.frame.point(-1.88,-4.)
+            if self.task=='unload':dest=p.frame.point(-1.88,-2.58)
+            elif self.task=='mill':dest=p.frame.point(-1.88,-4.)
             elif self.garden:dest=p.frame.point(1.84,-2.77)
             elif self.task.startswith(('cut','load')):
                 dest=y.location(p,int(self.task[-1]),8.1)

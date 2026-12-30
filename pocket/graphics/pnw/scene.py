@@ -5644,7 +5644,8 @@ class RainierView:
                 if (fieldbook.crew and company and pose[0]==0 and street.companion
                         and (int(pose[6])&0x3ffff)==street.companion[0]):
                     duty=fieldbook.crew.duty
-                    pose=(*pose[:5],200+20*duty+min(12.5,pose[5]),*pose[6:])
+                    progress=fieldbook.crew.timer/1.25 if duty==17 else min(12.5,pose[5])
+                    pose=(*pose[:5],200+20*duty+progress,*pose[6:])
                 packed.extend((*pose,*slopes))
             market=(C.c_float*len(packed))(*packed)
         if sound_region and not deep and spans and self.neighborhood and self.outing not in market_visit.FLOORS:

@@ -1859,7 +1859,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   const float *p=actors+9*i;
   int kind=(int)p[0];
   float pose=p[5],travel=i<s->wheel_count?s->wheel_travel[i]:0.f;
-  int duty=kind==0 && pose>=240.f && pose<534.f?(int)(pose-200.f)/20:0;
+  int duty=kind==0 && pose>=240.f && pose<554.f?(int)(pose-200.f)/20:0;
   if(duty)pose-=200.f+20.f*duty;
   int active=(int)i==s->motion_actor;
   int road_vehicle=kind==5 || (kind>=10 && kind<=12) || kind==14 || kind==15 ||
@@ -2028,7 +2028,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
      if(duty==11)market_panel(0,-.148f,length,.021f,.077f,.102f,.57f,.58f,.54f);
     }
     glPopMatrix();
-   }else if(duty==10 && !rig){
+   }else if((duty==10 || duty==17) && !rig){
     /* Broken bark ridges follow the taper between the two cut ends. */
     struct workstroke w=field_stroke(duty,age,pose);
     glPushMatrix();glTranslatef(0,w.y,w.z);
@@ -2043,11 +2043,11 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     glBegin(GL_QUADS);
     for(int j=0;j<112;j++){
      float a=j*2.4f, start=-.957f+1.58f*(.5f+.5f*sinf(5.32f*j));
-     float length=.13f+.085f*(1.f+cosf(2.14f*j)),t=.63f+.19f*cosf(.31f*j);
+     float length=.13f+.085f*(1.f+cosf(2.14f*j)),t=.79f+.13f*cosf(.31f*j);
      glColor3f(.42f*t,.24f*t,.12f*t);glNormal3f(0,cosf(a),sinf(a));
      for(int k=0;k<4;k++){
       float x=start+length*(k==1 || k==2),r=.118f-.0083f*x;
-      float angle=a+(k>1?.082f:0.f)+(k==1 || k==2?.04f:0.f);
+      float angle=a+(k>1?.048f+.025f*cosf(j):0.f)+(k==1 || k==2?.04f:0.f);
       glVertex3f(x,r*cosf(angle),r*sinf(angle));
      }
     }

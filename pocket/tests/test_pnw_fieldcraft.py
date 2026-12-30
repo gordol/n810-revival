@@ -181,6 +181,7 @@ class FieldTests(unittest.TestCase):
         self.assertIsNone(b.crew)
         self.assertEqual(stages,set(range(yard.SHOP+1)))
         self.assertTrue(set(range(10,16))<=seen)
+        self.assertIn(17,seen)  # Lowering at the sawbuck
         self.assertEqual((p.yard.trees,p.yard.logs,p.yard.boards),([0,0,0],0,0))
         self.assertEqual(fc.Fieldbook(b.record()).record(),b.record())
 
