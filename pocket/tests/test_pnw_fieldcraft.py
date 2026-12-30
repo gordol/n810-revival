@@ -122,7 +122,7 @@ class FieldTests(unittest.TestCase):
     def woodlot(self):
         b=self.play('mark rowan gather axe dig shelter saw')
         legacy=b.record()
-        legacy[6][0].pop()
+        del legacy[6][0][9:]
         self.assertIsNone(fc.Fieldbook(legacy).sites[0].yard)
         self.assertIn('planted',yard.select(self.v,'start'))
         self.play('rest rest rest')
@@ -183,3 +183,30 @@ class FieldTests(unittest.TestCase):
         self.assertTrue(set(range(10,16))<=seen)
         self.assertEqual((p.yard.trees,p.yard.logs,p.yard.boards),([0,0,0],0,0))
         self.assertEqual(fc.Fieldbook(b.record()).record(),b.record())
+
+    def test_garden_needs_water_and_rotates_into_pantry(self):
+        v=self.v
+        v.weather=0
+        b=self.play('mark rowan gather axe dig shelter bed begin tend stop seed1 rest')
+        self.assertEqual(b.sites[0].plot.growth,0)
+        self.assertNotIn('sow',[a for _,a in b.rows(v)])
+        self.play('irrigate')
+        v.career.circle.last=(1.72,0.)
+        for _ in range(80):
+            if b.crew:b.crew.step(v,.1)
+        self.assertIsNone(b.crew)
+        self.assertEqual(b.sites[0].plot.wet,1)
+        v.career.load(v,v.career.path)
+        b=self.play('rest')
+        self.assertEqual(b.sites[0].plot.growth,1)
+        v.weather=2
+        self.play('rest pick seed2 rest')
+        self.assertEqual(v.career.household.count('Greens'),3)
+        v.weather=0
+        self.play('water rest water rest')
+        self.assertIsNotNone(field_shelter.tile(v,0,0,v.world[1]))
+        self.play('pick')
+        self.assertEqual(v.career.household.count('Potato'),4)
+        self.assertNotIn('pick',[a for _,a in b.rows(v)])
+        self.play('sow')
+        self.assertNotIn('seed1',[a for _,a in b.rows(v)])

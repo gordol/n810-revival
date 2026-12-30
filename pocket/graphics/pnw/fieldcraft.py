@@ -6,7 +6,8 @@ stages and dates are saved. Growth is evaluated on visits, never per tree tick.
 from dataclasses import astuple,dataclass
 import math
 
-from pnw.homestead import Yard,carrying,ROOF
+from pnw import kitchen_garden
+from pnw.homestead import Yard,carrying,ROOF,Shift
 from pnw.world_edits import Edit,closest,site_clear
 
 HATCHET,SPADE,SAW=1,2,4
@@ -44,6 +45,7 @@ class Site:
     gathered:int=0
     stacked:int=0
     yard:Yard|None=None
+    plot:kitchen_garden.Plot|None=None
 
     @property
     def frame(self):
@@ -61,6 +63,7 @@ def valid(p,day):
     return ((p.yard is None or p.yard.valid(day)) and type(p.area)==str and 0<len(p.area)<=128 and
             all(type(a) in (int,float) and abs(a)<30000000 for a in (p.x,p.z)) and
             type(p.yaw) in (int,float) and abs(p.yaw)<=math.pi and bounded(p.flags,15) and
+            (p.plot is None or (p.plot.valid() and p.flags&BED and not (p.sow and p.plot.crop))) and
             all(bounded(a,day) for a in (p.sow,p.planted,p.gathered,p.stacked)))
 
 
@@ -169,9 +172,10 @@ class Fieldbook:
              self.nights,self.proof,self.meal,self.surveys,self.restorations,self.friend,self.bearing,self.awards)=record
             if not isinstance(rows,list) or len(rows)>MAX_SITES:raise ValueError
             for row in rows:
-                if not isinstance(row,list) or len(row) not in (9,10):raise ValueError
-                y=Yard(*row[9]) if len(row)==10 and row[9] is not None else None
-                self.sites.append(Site(*row[:9],y))
+                if not isinstance(row,list) or len(row) not in (9,10,11):raise ValueError
+                y=Yard(*row[9]) if len(row)>=10 and row[9] is not None else None
+                plot=kitchen_garden.Plot(*row[10]) if len(row)==11 and row[10] is not None else None
+                self.sites.append(Site(*row[:9],y,plot))
             if len(self.sites)!=len(rows):raise ValueError
         except (TypeError,ValueError):
             raise ValueError('Invalid fieldbook') from None
@@ -312,7 +316,9 @@ class Fieldbook:
                 yield 'Rest overnight · advance one day','rest'
             if self.tools&SPADE and not p.flags&BED:yield 'Dig a garden bed','bed'
             if p.flags&BED:
-                if not p.sow:yield 'Plant tomatoes · Seed & feed or saved seed','sow'
+                if not p.sow:
+                    if not p.plot or not p.plot.crop:yield 'Plant tomatoes · Seed & feed or saved seed','sow'
+                    yield from kitchen_garden.rows(v,p)
                 elif self.day-p.sow>=2 and h.count('Tomato')<=96:yield 'Harvest tomatoes','harvest'
                 if not p.planted:yield 'Plant a sapling','plant'
                 elif self.day-p.planted>=3 and self.tools&HATCHET and self.wood<=22:
@@ -399,11 +405,33 @@ class Fieldbook:
             p.planted=self.day
             p.flags&=~STUMP
             note='Sapling planted · matures in three days'
-        elif action=='sow':
+        elif action=='inspect_bed':
+            return 'Ready to pick' if p.plot.growth==kitchen_garden.CROPS[p.plot.crop][2] else 'Rest overnight to grow'
+        elif action=='irrigate':
+            self.crew=Shift(p,garden=True)
+            return 'Friend tending garden'
+        elif action=='water':
+            p.plot.wet=1
+            x,z=p.frame.point(1.84,-1.53)
+            self.stroke=(16,v.age+1.4,math.atan2(x-v.camera[0],z-v.camera[1]))
+            note='Bed watered until morning'
+        elif action=='pick':
+            bed=p.plot
+            key,label,_=kitchen_garden.CROPS[bed.crop]
+            h.stock[INDEX[key]]+=bed.amount
+            note=f'{bed.amount} {label} added to the kitchen'
+            self.growing+=1
+            p.plot=kitchen_garden.Plot(0,previous=bed.crop)
+        elif action=='sow' or action.startswith('seed'):
             if h.count('Seed & feed'):h.stock[INDEX['Seed & feed']]-=1
             elif self.growing<2:return 'Bring Seed & feed or learn nursery care'
-            p.sow=self.day
-            note='Sown · harvest in two days'
+            if action=='sow':
+                p.sow=self.day
+                p.plot=None
+                note='Sown · harvest in two days'
+            else:
+                p.plot=kitchen_garden.Plot(int(action[-1]),previous=p.plot.previous if p.plot else 0)
+                note='Sown · water before resting or wait for rain'
         elif action=='harvest':
             p.sow=0
             h.stock[INDEX['Tomato']]+=3
@@ -452,6 +480,8 @@ class Fieldbook:
             club.remember(SUPPER)
             note='Supper with '+NEIGHBORS[club.guest] if club.guest is not None else 'Supper at dusk'
         elif action in ('sleep','rest'):
+            for site in self.sites:
+                if site.plot:site.plot.overnight(site.area==region(v) and v.weather in (2,5))
             self.day+=1
             v.stamina=1.
             note=f'Morning · field day {self.day}'

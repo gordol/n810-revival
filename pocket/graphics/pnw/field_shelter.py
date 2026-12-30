@@ -75,11 +75,14 @@ def draw(o,ground,face,site,book):
             x=1.37+.127*i
             for j in range(10):
                 z=-2.28+j*.16
-                shade=rng.uniform(.65,1.)
+                shade=rng.uniform(.65,1.)*(.63 if site.plot and site.plot.wet else 1.)
                 quad(*(point(x+u,z+v,.056+.023*((i+int(bool(u)))%2))
                        for u,v in ((0,0),(.127,0),(.127,.16),(0,.16))),(.25*shade,.134*shade,.068*shade))
         for x in (1.37,2.39):log(point(x,-2.32,.07),point(x,-.65,.07),.067)
         for z in (-2.29,-.68):log(point(1.35,z,.07),point(2.42,z,.07),.067)
+        if site.plot and site.plot.crop:
+            from pnw.kitchen_garden import plants
+            plants(site.plot,point,quad,log,rng)
         if site.sow:
             for i in range(6):
                 x,z=1.61+.51*(i%2),-2.+.51*(i//2)

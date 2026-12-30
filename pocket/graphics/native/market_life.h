@@ -1859,7 +1859,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   const float *p=actors+9*i;
   int kind=(int)p[0];
   float pose=p[5],travel=i<s->wheel_count?s->wheel_travel[i]:0.f;
-  int duty=kind==0 && pose>=240.f && pose<514.f?(int)(pose-200.f)/20:0;
+  int duty=kind==0 && pose>=240.f && pose<534.f?(int)(pose-200.f)/20:0;
   if(duty)pose-=200.f+20.f*duty;
   int active=(int)i==s->motion_actor;
   int road_vehicle=kind==5 || (kind>=10 && kind<=12) || kind==14 || kind==15 ||
@@ -1979,7 +1979,40 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
                       kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,motion,rig,shell,lod,duty,age);
    if(indoor)glPopAttrib();
    /* Tools and cargo share the interpolated walker transform and LOD. */
-   if(duty>=11 && duty<=14 && !rig){
+   if(duty==16 && !rig){
+    struct workstroke w=field_stroke(duty,age,pose);
+    glPushMatrix();glTranslatef(0,w.y,w.z);glRotatef(w.pitch*57.29578f,1,0,0);
+    /* Rolled rim and enamel body. The stream falls vertically from the rose. */
+    glBegin(GL_QUAD_STRIP);
+    for(int j=0;j<=20;j++){
+     float a=j*.314159f,t=.8f+.2f*cosf(a);
+     glColor3f(.09f*t,.39f*t,.32f*t);
+     glVertex3f(.115f*cosf(a),-.265f,.15f*sinf(a));
+     glVertex3f(.105f*cosf(a),-.065f,.14f*sinf(a));
+    }
+    glEnd();
+    glBegin(GL_TRIANGLE_FAN);glColor3f(.04f,.12f,.105f);
+    glVertex3f(0,-.067f,0);
+    for(int j=0;j<=20;j++)glVertex3f(.105f*cosf(j*.314159f),-.067f,.14f*sinf(j*.314159f));
+    glEnd();
+    glPushMatrix();
+    market_panel(0,-.015f,0,.017f,.03f,.147f,.33f,.44f,.36f);
+    for(int i=-1;i<=1;i+=2)market_panel(0,-.094f,.14f*i,.017f,.081f,.014f,.33f,.44f,.36f);
+    glTranslatef(0,-.23f,.12f);glRotatef(-19,1,0,0);
+    market_panel(0,-.024f,.15f,.024f,.048f,.16f,.23f,.42f,.35f);
+    market_panel(0,-.045f,.31f,.047f,.091f,.032f,.54f,.55f,.47f);
+    glPopMatrix();
+    if(w.pitch>.48f){
+     glTranslatef(0,-.126f,.44f);glRotatef(-w.pitch*57.29578f,1,0,0);
+     glBegin(GL_LINES);glColor3f(.54f,.72f,.73f);
+     for(int j=0;j<32;j++){
+      float t=fmodf(age*2.6f+j*.618f,1.f),x=.053f*sinf(19.f*j);
+      glVertex3f(x,-.41f*t*t,.11f*t);glVertex3f(x,-.41f*t*t-.031f,.11f*t+.005f);
+     }
+     glEnd();
+    }
+    glPopMatrix();
+   }else if(duty>=11 && duty<=14 && !rig){
     struct workstroke w=field_stroke(duty,age,pose);
     glPushMatrix();glTranslatef(0,w.y,w.z);glRotatef(w.pitch*57.29578f,1,0,0);
     float length=duty==12?.85f:duty==14?.38f:.62f;

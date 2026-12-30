@@ -204,6 +204,7 @@ def select(v,action):
 
 def work_target(p,task):
     if task.startswith(('load','cut')):return p.yard.location(p,int(task[-1]))
+    if task=='water':return p.frame.point(1.84,-1.53)
     if task=='mill':return p.frame.point(-1.9,-3.)
     if task.startswith('join '):return p.frame.point(.85,.68)
     return p.x,p.z
@@ -252,12 +253,13 @@ class Shift:
     timer:float=0.
     task:str=''
     pose:tuple=()
+    garden:bool=False
 
     @property
     def duty(self):
         if self.carry>=0:return 10
         if not self.timer:return 6
-        return duty(self.task)
+        return 16 if self.garden else duty(self.task)
 
     def step(self,v,elapsed):
         from pnw.fieldcraft import available,region
@@ -270,16 +272,23 @@ class Shift:
             b.crew=None
             return
         if club.last is None:return
-        self.task='unload' if self.carry>=0 else y.task(b)
+        if self.garden:self.task='water'
+        else:self.task='unload' if self.carry>=0 else y.task(b)
         if not self.task:
             b.crew=None
             v.photo_hint='Shift finished · '+('workshop ready' if y.stage==SHOP else 'wait for timber')
             v.hint_until=v.age+4
             return
         start=club.last
-        dest=y.station(p,self.task)
+        dest=p.frame.point(1.,-1.8) if self.garden else y.station(p,self.task)
         # Pass beside the player instead of crossing through the camera.
         x,z=v.camera[:2]
+        if math.dist(dest,(x,z))<1.:
+            if self.task in ('unload','mill'):dest=p.frame.point(-1.88,-4.)
+            elif self.garden:dest=p.frame.point(1.84,-2.77)
+            elif self.task.startswith(('cut','load')):
+                dest=y.location(p,int(self.task[-1]),8.1)
+            else:dest=p.frame.point(1.05,-2.25)
         ax,az=start[0]-x,start[1]-z
         dx,dz=dest[0]-start[0],dest[1]-start[1]
         t=min(1.,max(0.,-(ax*dx+az*dz)/max(.01,dx*dx+dz*dz)))
@@ -300,6 +309,13 @@ class Shift:
             self.timer+=dt
             phase=14.36-.31*math.cos(self.timer*8)
             if self.timer>=(2.2 if self.task.startswith('cut') else 1.25):
+                if self.garden:
+                    p.plot.wet=1
+                    b.crew=None
+                    v.photo_hint='Garden watered'
+                    v.hint_until=v.age+2
+                    changed(v)
+                    return
                 if self.task.startswith('load'):
                     self.carry=int(self.task[-1])
                 else:

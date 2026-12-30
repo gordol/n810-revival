@@ -302,6 +302,7 @@ static struct workstroke field_stroke(int job,float clock,float pose){
  case 11:return (struct workstroke){.93f+.47f*swing,.47f,-1.21f*swing+.4f,.17f*(1.f-swing)};
  case 12:return (struct workstroke){.73f+.38f*lift,.45f,.78f-.38f*lift,.32f*(1.f-lift)};
  case 13:return (struct workstroke){.96f,.39f+.16f*sinf(clock*7.f),.27f,.16f+.07f*sinf(clock*7.f)};
+ case 16:return (struct workstroke){.94f,.445f,.15f+.65f*lift,.125f};
  case 14:return (struct workstroke){1.02f+.23f*swing,.44f,.36f-1.32f*swing,.11f*(1.f-swing)};
  default:return (struct workstroke){.71f+.1f*lift,.37f,0,.31f};
  }

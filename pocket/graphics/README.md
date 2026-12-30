@@ -60,7 +60,11 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
     saw for better timber yield and home benches, shelves and planters.
     Nursery care and greenhouse harvests both build growing skill.
     At level two you can sow saved seed and harvest an extra greenhouse
-    tomato. Field crops take two field days. The home farm still uses
+    tomato. Tomatoes take two field days. Greens and potatoes need two
+    and three watered nights respectively. In Fieldcraft, water the bed
+    yourself or ask a friend before resting. Local rain also waters it.
+    Dry nights pause growth. Alternate greens and potatoes for a fourth
+    serving at harvest. Produce goes into your kitchen. The home farm uses
     real time. Tracking practice shortens the observation time.
   * These are simulated signs, wildlife and growth rates. A planting
     bed changes the campsite mesh. It does not excavate the elevation
