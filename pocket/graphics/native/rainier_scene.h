@@ -269,6 +269,20 @@ static GLuint rainier_program(void){
   "if(fineWindow.z>0. && max(abs(f.x),abs(f.y))<=fineWindow.z)pos.y+=surveyOffset(.5+f/(2.*fineWindow.z),fineDelta,fineSamples);"
   "else if(mediumWindow.z>0. && max(abs(m.x),abs(m.y))<=mediumWindow.z)pos.y+=surveyOffset(.5+m/(2.*mediumWindow.z),mediumDelta,mediumSamples);}"
   "relativePos=pos-waterEye;"
+  // river_camp.arm encodes eight arms in .102 to .1098. Keep two pairs
+  // anchored around the limb while a third releases and winds back on.
+  "if(animal==0 && tint.a>=.10199 && tint.a<.1099){"
+  "float code=(tint.a-.102)*1000.+.0001;float t=clamp(fract(code)*1.25,0.,1.);"
+  "float side=2.*mod(floor(code),2.)-1.;float arc=t*3.96;"
+  "if(code>=2. && code<4.){"
+  "float lift=smoothstep(.01,.96,side*sin(waterTime*1.5-.76*t))*smoothstep(.05,.85,t);"
+  "float r=.144+.082*(1.-t)+.045*exp(-9.*t);float next=arc-1.77*lift;"
+  "relativePos.xy+=.54*((r+.055*lift)*vec2(sin(next),cos(next))-r*vec2(sin(arc),cos(arc)));"
+  "relativePos.z+=side*.04*lift;}"
+  "if(code>=6.){float phase=waterTime*1.91-4.8*t+side*1.41;"
+  "relativePos.xyz+=.54*t*t*vec3(.076*cos(phase),.135*sin(phase),side*.103*sin(phase+.91));}}"
+  "if(animal==0 && abs(tint.a-.1105)<.0001){"
+  "float pulse=sin(waterTime*2.24);relativePos.y+=.012*pulse;relativePos.z+=.009*cos(waterTime*1.12);}"
   // Bend only close leaf clusters and ground plants, in a coherent gust field.
   "if(richLight!=0 && animal==0 && (abs(tint.a-.515)<.0001 || abs(tint.a-.815)<.0001)){"
   "float gust=sin(dot(pos.xz,vec2(.37,.21))+waterTime*2.1);"
@@ -571,6 +585,17 @@ static GLuint rainier_program(void){
   "float moss=smoothstep(.16,.46,(tint.a-.030)/.009+.96*(patch-.52));"
   "vec3 cushion=mix(vec3(.15,.23,.075),vec3(.44,.52,.19),patch+ .28*(grain-.5));"
   "col=mix(col*(.6+.62*grain),cushion,moss);}"
+  // A central stem and lateral needle sprays break up the silhouette
+  // of each regional bough. Fade small gaps below pixel resolution.
+  "if(animal==0 && tint.a>=.11299 && tint.a<=.11801){"
+  "float t=(tint.a-.113)*200.;float side=2.*tint.r-1.;"
+  "float aa=smoothstep(.015,.095,fwidth(t)+fwidth(side));"
+  "float seed=noise(pos.xz*1.7+pos.y);float v=abs(side);"
+  "float whorl=sin(52.*(t-.23*v)+5.*seed+side*2.);"
+  "float edge=.28+.36*whorl+.46*seed-.25*t;"
+  "if(v>mix(max(.04,edge),.73,aa))discard;"
+  "col=vec3(tint.g*.53,tint.g,tint.b)*(.68+.61*seed+.16*whorl*(1.-aa));"
+  "col=mix(col,vec3(.21,.15,.083),(1.-aa)*(1.-smoothstep(.01,.047,v))*(1.-t));}"
   // Cascade tiers repeat at two scales: a sweeping bough, then its sprays.
   // Interpolated local coordinates keep the pattern fixed to each tree.
   "if(animal==0 && tint.a>=.639 && tint.a<=.650){"
@@ -939,14 +964,26 @@ static GLuint rainier_program(void){
   "col+=vec3(.17,.21,.20)*fade*smoothstep(.82,.99,riffle)*smoothstep(.46,.80,current);}"
   "if(highDetail!=0 && animal!=0 && distanceToEye<16.){float strands=noise(vec2((pos.x+.3*pos.z)*55.,(pos.y+.15*pos.x)*245.));"
   "col*=1.+.20*(strands-.5)*(1.-smoothstep(3.,16.,distanceToEye));}"
+  // Duff, damp patches and broken sunlight beneath the rainforest canopy.
+  "if(animal==0 && abs(tint.a-.974)<.0001 && length(relativePos)<95.){"
+  "vec2 p=pos.xz;float mottling=noise(p*1.3)+.35*noise(p*5.);"
+  "float fine=1.-smoothstep(.008,.05,length(fwidth(p)));float needles=mix(.5,noise(p*vec2(24.,31.)+mottling*2.),fine);"
+  "float carpet=smoothstep(.44,.84,mottling+.33*(needles-.5));"
+  "float sun=smoothstep(.56,.87,noise(p*.47)+.41*(mottling-.6))*(1.-overcast);"
+  "vec3 duff=mix(vec3(.26,.165,.084),vec3(.20,.27,.127),carpet)*(.60+needles*.54+.24*mottling);"
+  "col=mix(col,duff*(.84+sun*.78),1.-smoothstep(22.,95.,length(relativePos)));}"
   "if(tint.a>.9 && animal==0){float elev=pos.y+originY;"
   "if(season==1)col=mix(col,col*vec3(1.28,1.02,.76),.65);"
   "if(season==2 || season==3){float line=season==2?520.:1600.;"
   "float cover=smoothstep(line-95.,line+150.,elev+110.*noise(pos.xz*.045));"
   "col=mix(col,vec3(.79,.85,.88),cover*.88);}}"
-  "if(regional!=0 && tint.a>=.979 && pos.y+originY>2350.){"
+  /* Regional photographs and baked terrain need the same alpine shading.
+   * Use the rendered triangle slope for rock exposure on steep faces. */
+  "bool alpine=groundLayer && !waterSurface && animal==0 && pos.y+originY>1550.;"
+  "if(alpine || (regional!=0 && tint.a>=.979 && pos.y+originY>2350.)){"
   "float up=clamp((tint.a-.98)*50.,0.,1.);float elev=pos.y+originY;"
   "float seams=.59*noise(pos.xz*.013)+.28*noise(pos.xz*.043)+.13*noise(pos.xz*.12);"
+  "if(alpine)up=abs(groundNormal.y)*inversesqrt(max(dot(groundNormal,groundNormal),1.e-15));"
   "float line=smoothstep(2450.,3150.,elev);float retention=up+.48*(seams-.5)+.15*line;"
   // Filter wind lines and ice grains when a screen pixel spans several periods.
   "vec2 wind=vec2(pos.x+.31*pos.z,pos.z-.31*pos.x);"
@@ -961,7 +998,17 @@ static GLuint rainier_program(void){
   "float grit=(noise(crust*6.)-.5)*(1.-smoothstep(.04,.24,length(fwidth(crust))));"
   "rock*=1.+.31*grit+.17*flecks;"
   "snow+=vec3(.021*ripple+.033*grain+.045*(seams-.5)+.040*flecks);"
-  "col=mix(col,mix(rock,snow,smoothstep(.78,.94,retention)),smoothstep(2350.,2750.,elev));}"
+  "if(alpine){"
+  "float band=season==2?1650.:season==3?1990.:2350.;"
+  "float cover=smoothstep(band,band+470.,elev+380.*(seams-.5));"
+  "float close=1.-smoothstep(35.,180.,length(relativePos));"
+  "vec2 warp=wind*.21+vec2(seams*6.,noise(wind*.085)*2.);float drift=.6*noise(warp)+.4*noise(warp.yx*vec2(3.7,2.6));"
+  "float relief=.54+.11*seams+.12*drift+.014*ripple+.14*grain+.055*flecks+.11*grit;"
+  "snow=mix(vec3(.64,.78,.94),vec3(.99,.985,.98),smoothstep(.24,.84,drift+.17*(seams-.5)))*relief;"
+  "float frost=smoothstep(.67,.94,retention+.12*drift);"
+  "vec3 ice=mix(rock,snow,frost);"
+  "col=mix(col,ice,cover*mix(.83,1.,close));}"
+  "else col=mix(col,mix(rock,snow,smoothstep(.78,.94,retention)),smoothstep(2350.,2750.,elev));}"
   // Keep aerial colours at long range and preserve snow, water and paved streets.
   "bool earth=abs(tint.a-.521)<.0001 || tint.a>.979 || (regional==2 && tint.a>=.1969 && tint.a<=.2191);"
   // Interpolated vertex distances can be hundreds of metres off on coarse tiles.
@@ -1055,6 +1102,26 @@ static GLuint rainier_program(void){
   "if(headlampCount>0 && distanceToEye<220.){vec3 beam=roadLight(col,roadMirror,wet,paintCoverage);"
   "if(waterSurface){float ripple=noise(pos.xz*vec2(.95,5.2)+vec2(.6,-1.4)*waterTime);"
   "beam*=.22+1.35*ripple*ripple;}lit+=beam;}"
+  // Cryptid skin. Break up the outline in moss and bark colours. Up close,
+  // waves of rust pigmentation reveal the arms before they hide again.
+  "if(animal==0 && tint.a>=.10199 && tint.a<=.11051){"
+  "vec2 skin=vec2(pos.z+.43*pos.x,pos.y-.59*pos.x);"
+  "float spots=.65*noise(skin*14.)+.35*noise(skin*52.);"
+  "float reveal=(1.-smoothstep(4.,11.,distanceToEye))*smoothstep(-.7,.25,sin(waterTime*.68+pos.y*3.7+.35*pos.z)+1.65*(spots-.61));"
+  "vec3 moss=mix(vec3(.27,.145,.067),vec3(.26,.37,.12),smoothstep(.33,.65,spots));"
+  "vec3 alive=mix(moss,tint.rgb*vec3(1.13,1.05,.97),reveal);"
+  "vec3 N=normalize(groundNormal);vec3 V=-normalize(relativePos);"
+  "N*=sign(dot(N,V));vec3 L=normalize(vec3(.5,.8,-.4));"
+  "float sheen=pow(max(0.,dot(N,normalize(V+L))),18.);"
+  "lit=(alive*(.45+.58*spots)*(.51+.44*max(0.,dot(L,N)))+vec3(.12,.097,.075)*sheen)*(.14+.86*daylight);}"
+  "if(animal==0 && abs(tint.a-.111)<.0001){"
+  "vec2 p=vec2(pos.x+pos.y-.16*pos.z,pos.z);"
+  "float bark=noise(p*vec2(77.,8.)+noise(p*8.)*1.9);"
+  "lit*=.65+.64*bark+.19*noise(p*91.);}"
+  "if(animal==0 && abs(tint.a-.112)<.0001){"
+  "vec2 p=vec2(pos.x+pos.z,pos.y);float grain=noise(p*vec2(24.,2.)+noise(p*3.)*1.6);"
+  "float moss=smoothstep(.48,.75,noise(p*2.)+.28*(grain-.5));"
+  "lit*=mix(vec3(1.,.92,.86),vec3(.64,1.25,.46),moss)*(.43+.78*grain+.35*noise(p*74.));}"
   "if(marketNear!=0)lit+=lampGlow(normalize(pos-waterEye),distanceToEye);gl_FragColor=vec4(mix(mix(lit,reflected,reflection),horizon(),haze),alpha);}";
  GLuint vert=wildlife_shader(GL_VERTEX_SHADER,vs);if(!vert)return 0;
  GLuint frag=wildlife_shader(GL_FRAGMENT_SHADER,fs);if(!frag){glDeleteShader(vert);return 0;}

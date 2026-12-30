@@ -80,15 +80,19 @@ def regional_stand(field,base_y,cx,cz,surface,lookout,meadow=None):
     canopy=bytearray(512*512)
     east=field.origin.x+(field.nx-1)*field.dx
     north=field.origin.z+(field.nz-1)*field.dz
-    def cone(x,y,z,r,h,tone,angle,sides):
-        ring=[]
-        for i in range(sides):
-            a=angle+i*math.tau/sides
-            ring.append((x+r*math.cos(a),y,z+r*math.sin(a)))
-        for i,p in enumerate(ring):
-            light=.80+.16*math.cos(angle+(i+.5)*math.tau/sides)
-            color=tuple(c*light for c in tone)+(0.,)
-            for pt in (p,(x,y+h,z),ring[(i+1)%sides]):vertices.extend((*pt,*color))
+    def trunk(x,y,z,h,angle,dx,dz):
+        # The bole and every tier share a centreline, including on leaning trees.
+        for level,r in ((-.2/h,.022),(.12,.014),(1.,.0008)):
+            ring=[]
+            for k in range(6):
+                a=angle+k*math.tau/6
+                ring.append((x+dx*level+h*r*math.cos(a),y+h*level,z+dz*level+h*r*math.sin(a)))
+            if level>0:
+                for k in range(6):
+                    light=.82+.18*math.cos(angle+k)
+                    for point in (last[k-1],last[k],ring[k],last[k-1],ring[k],ring[k-1]):
+                        vertices.extend((*point,.35*light,.26*light,.17*light,.48))
+            last=ring
 
     for j in range((cz-128)//12,(cz+128)//12):
         for i in range((cx-128)//12,(cx+128)//12):
@@ -118,34 +122,43 @@ def regional_stand(field,base_y,cx,cz,surface,lookout,meadow=None):
             if has_tree:
                 h=parkland_height(rng,fraction)
                 ground=y-base_y
-                cone(x,ground-.2,z,h*.020,h*.93,(.36,.28,.19),angle,4)
                 shade=rng.uniform(.8,1.1)
                 tone=(.18*shade,.34*shade,.24*shade)
                 lean_x,lean_z=rng.uniform(-.08,.08)*h,rng.uniform(-.08,.08)*h
+                trunk(x,ground,z,h,angle,lean_x,lean_z)
+                # Fill the interior of the canopy with overlapping sprays.
+                # Each plane follows the same lean as the bole and boughs.
+                for k in range(3):
+                    a=angle+k*math.pi/3
+                    dx,dz=h*.145*math.cos(a),h*.145*math.sin(a)
+                    for side,level in ((-1,0),(1,0),(-1,1),(-1,1),(1,0),(1,1)):
+                        t=.22+.78*level
+                        vertices.extend((x+t*lean_x+side*dx,ground+h*t,z+t*lean_z+side*dz,
+                                         .5+.5*side,tone[1]*.84,tone[2]*.81,.640+.009*level))
                 # Individual sloping boughs leave windows of sky and exposed trunk.
                 tiers=rng.randint(5,7)
                 for tier in range(tiers):
-                    rise=.16+.81*tier/tiers
+                    rise=.30+.66*tier/(tiers-1)
                     hub=(x+lean_x*rise,ground+h*rise,z+lean_z*rise)
                     angle+=2.4
                     for branch in range(5):
                         a=angle+branch*math.tau/5+rng.uniform(-.24,.24)
                         u,v=math.cos(a),math.sin(a)
-                        reach=h*(1-rise)*rng.uniform(.20,.36)
-                        width=rng.uniform(.25,.48)*reach
-                        mx,my,mz=hub[0]+.56*u*reach,hub[1]-.03*h,hub[2]+.56*v*reach
+                        reach=h*(1-rise)*rng.uniform(.16,.29)
+                        width=rng.uniform(.19,.36)*reach
+                        mx,my,mz=hub[0]+.56*u*reach,hub[1]-.14*reach,hub[2]+.56*v*reach
                         left=(mx-v*width,my-.12*reach,mz+u*width)
                         right=(mx+v*width,my-.17*reach,mz-u*width)
-                        tip=(hub[0]+reach*u,my-.20*reach,hub[2]+reach*v)
-                        ridge=(mx,my+.16*reach,mz)
+                        tip=(hub[0]+reach*u,my-.23*reach,hub[2]+reach*v)
+                        ridge=(mx,my+.035*reach,mz)
                         light=.85+.24*math.cos(a-.6)
                         for tri,lit in (((hub,left,ridge),light),((ridge,left,tip),light),
                                         ((hub,ridge,right),light*.73),((ridge,tip,right),light*.73)):
-                            color=tuple(c*lit for c in tone)
                             for point in tri:
-                                edge=.514 if point in (left,right,tip) else .5
-                                vertices.extend((*point,*color,edge))
-                cone(x+lean_x,ground+h*.89,z+lean_z,h*.044,h*.11,tone,angle,5)
+                                # Red and material encode across/along a bough.
+                                side=0 if point==left else 1 if point==right else .5
+                                t=0 if point==hub else 1 if point==tip else .56
+                                vertices.extend((*point,side,tone[1]*lit,tone[2]*lit,.113+.005*t))
                 shade_tree(canopy,x-cx,z-cz,h)
             if rng.random()<.82:
                 for _ in range(4 if has_tree else 10):

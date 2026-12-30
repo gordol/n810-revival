@@ -100,6 +100,13 @@ def record_catch(target):
     (folder/species).touch(exist_ok=True)
 
 
+def record_legend(site):
+    from data_paths import rainier_cache
+    folder=rainier_cache()/'legends'
+    folder.mkdir(parents=True,exist_ok=True)
+    (folder/('octopus-hoh' if site=='hoh' else 'octopus-valley')).touch(exist_ok=True)
+
+
 class DiscoveryBook:
     def __init__(self,view):
         from data_paths import rainier_cache
@@ -113,6 +120,14 @@ class DiscoveryBook:
         self.entries=sorted([(NAMES[k],k,'Landed at the trout pool.' if k in caught else '[ See my photograph ]')
                              for k in animals|caught if k in NAMES]+
                             [(name,k,clue) for k,(name,clue) in PLANTS.items() if (plants/k).is_file()])
+        legends=rainier_cache()/'legends'
+        hoh=(legends/'octopus-hoh').is_file()
+        valley=(legends/'octopus-valley').is_file()
+        if hoh or valley:
+            clue=('Both spotted! Sixteen arms. Still no sign of my missing mitten.' if hoh and valley else
+                  'A cousin has been spotted near the Ohanapecosh berry trail.' if hoh else
+                  'Look for its cousin among the mossy snags of the Hoh.')
+            self.entries.append(('Tree octopus · legend','octopus',clue))
         self.page=0
         self.damaged=set()
 

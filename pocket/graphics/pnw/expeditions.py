@@ -2,6 +2,7 @@
 from functools import lru_cache
 import math
 
+from pnw.backcountry import Charter,follow,paradise
 from pnw.river_camp import CAMP,LEGEND
 from pnw.river_walk import BUSHES,FOX
 
@@ -10,12 +11,12 @@ TITLES=('','Three knocks','Walk out','Sea to summit','Sound to desert')
 ENDINGS=('','Recording filed','Location protected','Walked out','Evacuated','Columbia Crest','Columbia River','Knocks confirmed')
 RIDGE=(-130.,305.)
 LISTEN=(-11.,20.)
-# The last two checks are in the Rainier grid, rather than the Sound grid.
+
 CROSSINGS={
     SUMMIT:(('Tacoma · Ruston waterfront',47.289,-122.505,700),),
     DESERT:(('Seattle · ferry terminal',47.602,-122.339,650),
             ('Snoqualmie Pass',47.423,-121.414,1300),
-            ('Vantage · Columbia River',46.947,-119.984,1600))}
+            ('Vantage · Columbia River',46.9463,-119.98751,1600))}
 
 
 @lru_cache(maxsize=4)
@@ -89,6 +90,12 @@ class Journal:
             if self.stage<len(places):
                 name,point,_=waypoint(*places[self.stage])
                 return name,point if v.on_city_foot() or v.road else None
+            if v.outing:
+                trail,peak=paradise()
+                if self.stage==1:return 'Paradise trailhead',trail[0]
+                if not v.climb and math.dist(v.camera[:2],trail[-1])>4:
+                    return 'Follow summit trail',v.destination or trail[-1]
+                return 'Climb final pitch · raise flag',peak
             if self.stage==1:return 'Paradise meadows',v.meadow_site if v.regional and not v.outing else None
             return 'Climb summit ice · raise the flag',None
 
@@ -119,14 +126,17 @@ class Journal:
         if self.trip in CROSSINGS:
             stops=CROSSINGS[self.trip]
             if self.stage<len(stops):
-                if not (v.road or v.on_city_foot()) or v.riding:return
+                if not (v.road or v.on_city_foot() or v.outing=='helicopter') or v.riding:return
                 name,point,radius=waypoint(*stops[self.stage])
                 if math.dist(here,point)>radius:return
                 if self.trip==DESERT and self.stage==2:
+                    if v.glider:return
                     self.progress(v,'Sound to desert · Columbia River reached',6)
                 else:self.progress(v,name+' · checked in')
-            elif v.regional and not v.outing:
-                if self.stage==1 and v.meadow_site and math.dist(here,v.meadow_site)<120:
+            elif v.regional:
+                if self.stage==1 and v.on_city_foot() and math.dist(here,paradise()[0][0])<10:
+                    self.progress(v,'Paradise · field radio → Follow summit trail')
+                elif self.stage==1 and not v.outing and v.meadow_site and math.dist(here,v.meadow_site)<120:
                     self.progress(v,'Paradise · next, Climb summit ice')
                 elif self.stage==2 and v.climb and v.climb.raised:
                     self.progress(v,'Sea to summit · flag raised on Rainier',5)
@@ -186,6 +196,21 @@ class Journal:
                     yield f'Eat berries · {self.food} left','eat',None
                 if self.trip==OUT and self.stage==3 and math.dist(v.camera[:2],RIDGE)<6:
                     yield 'Call for ridge airlift','evac',None
+            from pnw.sandbox import outside
+            from pnw.town_walk import TOWNS,local_visit
+            if (self.trip in CROSSINGS and outside(v) and v.outing not in TOWNS and not local_visit(v.outing)
+                    and not (v.radio_ride or v.party or v.winter_gear)):
+                if self.trip==SUMMIT and self.stage==2:
+                    trail,peak=paradise()
+                    near=min(range(len(trail)),key=lambda i:math.dist(v.camera[:2],trail[i]))
+                    if math.dist(v.camera[:2],trail[-1])<4:
+                        yield 'Climb final pitch','pitch',peak
+                    elif math.dist(v.camera[:2],trail[near])<30:
+                        yield 'Follow summit trail','follow',trail[near:]
+                else:
+                    stops=[waypoint(*place)[:2] for place in CROSSINGS[self.trip][self.stage:]]
+                    if self.trip==SUMMIT:stops.append(('Paradise',paradise()[0][0]))
+                    yield 'Fly to '+stops[-1][0],'fly',stops
             yield 'End trip','start',0
         yield 'Back','return',None
 
@@ -193,8 +218,17 @@ class Journal:
         if action=='guide':
             from pnw.field_trips import guide
             guide(v,self.focus(v)[0],value)
+        elif action=='fly':
+            Charter(v,value)
+        elif action=='follow':
+            follow(v,value,'Summit trail')
+        elif action=='pitch':
+            from pnw.hiking import SummitClimb
+            v.destination=v.path_search=None
+            v.path_steps=[]
+            v.climb=SummitClimb.approach(v.camera[:2],value,v.walk_height)
         elif action=='start':
-            if self.trip in (KNOCKS,OUT) and (v.path_steps or v.path_search):
+            if self.trip in (KNOCKS,OUT,SUMMIT) and (v.path_steps or v.path_search):
                 v.path_search=v.destination=None
                 v.path_steps=[]
             self.trip,self.stage,self.food,self.reserve=value,0,0,100

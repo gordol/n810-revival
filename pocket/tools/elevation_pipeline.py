@@ -155,17 +155,93 @@ def run(bbox, output, downloads, *, metres=15, workers=2, offline=False, plan_on
     return report
 
 
+def skadi_tile(south,west,downloads,output,offline,plan_only):
+    """Convert one Mapzen Skadi tile to the existing elevation catalogue."""
+    import gzip
+    name=f'{"N" if south>=0 else "S"}{abs(south):02}{"E" if west>=0 else "W"}{abs(west):03}'
+    url=f'https://s3.amazonaws.com/elevation-tiles-prod/skadi/{name[:3]}/{name}.hgt.gz'
+    archive=downloads/(name+'.hgt.gz')
+    target=output/'elevation-skadi'/name
+    index=target/'index.json'
+    if index.is_file():return index,False
+    missing=not archive.is_file()
+    if plan_only:return index,missing
+    from PIL import Image
+    if missing and offline:raise ValueError(f'Missing offline elevation tile {name}')
+    target.parent.mkdir(parents=True,exist_ok=True)
+    downloads.mkdir(parents=True,exist_ok=True)
+    size=3601
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        folder=Path(tmp)
+        with tempfile.TemporaryDirectory(dir=downloads) as cache:
+            tile=archive
+            if missing:
+                tile=Path(cache)/archive.name
+                with urllib.request.urlopen(url,timeout=120) as response:
+                    data=response.read(32*1024**2)
+                    if len(data)>=32*1024**2:raise ValueError('Oversized elevation archive')
+                    tile.write_bytes(data)
+            with gzip.open(tile) as f:raw=f.read(2*size*size+1)
+            if len(raw)!=2*size*size:raise ValueError(f'Invalid HGT size for {name}')
+            if missing:tile.replace(archive)
+        # HGT includes the shared edge samples. Register pixel centres
+        # exactly on the integer degree boundaries, including in S/W.
+        edge=.5/(size-1)
+        extent=dict(xmin=west-edge,xmax=west+1+edge,ymin=south-edge,ymax=south+1+edge,
+                    spatialReference=dict(wkid=4326))
+        record=folder/'export.json'
+        write_json(record,dict(source='Mapzen Terrain Tiles · Skadi',request_url=url,
+                               response=dict(width=size,height=size,extent=extent)))
+        image=folder/'height.tif'
+        Image.frombytes('I',(size,size),raw,'raw','I;16BS').convert('F').save(image)
+        prepare(image,record,folder/'packed')
+        (folder/'packed').replace(target)
+    return index,missing
+
+
+def skadi(bbox,output,downloads,*,offline=False,plan_only=False):
+    west,south,east,north=validate_bbox(bbox)
+    rows=range(math.floor(south),math.ceil(north))
+    cols=range(math.floor(west),math.ceil(east))
+    if len(rows)*len(cols)>32:raise ValueError('Select at most 32 one-degree tiles per pack')
+    tiles=[skadi_tile(y,x,downloads,output,offline,plan_only) for y in rows for x in cols]
+    if not plan_only:
+        for path,_ in tiles:build_overviews(path)
+        write_json(output/'elevation.json',dict(version=1,bbox=bbox,spacing_m=111320/3600,
+                   packs=[str(p.relative_to(output)) for p,_ in tiles]))
+    return dict(bbox=bbox,source='skadi',packs=len(tiles),downloads=sum(n for _,n in tiles))
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bbox',type=float,nargs=4,required=True,metavar=('WEST','SOUTH','EAST','NORTH'))
     parser.add_argument('--output',type=Path,default=Path(__file__).resolve().parents[1]/'data')
+    parser.add_argument('--source',choices=('usgs','skadi'),default='usgs')
     parser.add_argument('--downloads',type=Path)
     parser.add_argument('--spacing-m',type=float,default=15)
     parser.add_argument('--workers',type=int,default=2)
     parser.add_argument('--offline',action='store_true')
     parser.add_argument('--plan',action='store_true',help='Show reuse, export count and uncompressed-byte estimate without changing files')
+    parser.add_argument('--cover',action='store_true',help='Also prepare satellite tree cover with GDAL')
     args=parser.parse_args(argv)
-    try:print(json.dumps(run(args.bbox,args.output,args.downloads or args.output/'downloads/usgs',metres=args.spacing_m,workers=args.workers,offline=args.offline,plan_only=args.plan)))
+    try:
+        source=skadi if args.source=='skadi' else run
+        options={} if source is skadi else dict(metres=args.spacing_m,workers=args.workers)
+        if args.cover:
+            import sys
+            root=Path(__file__).resolve().parents[1]
+            sys.path[:0]=[str(root/'graphics'),str(root/'shell')]
+            from pnw.canopy import BLOCKS_PER_DEGREE,prepare_blocks
+            w,s,e,n=(v*BLOCKS_PER_DEGREE for v in validate_bbox(args.bbox))
+            cols=range(math.floor(w),math.ceil(e))
+            rows=range(math.floor(s),math.ceil(n))
+            if len(cols)*len(rows)>64:raise ValueError('Select at most 64 satellite blocks')
+        report=source(args.bbox,args.output,args.downloads or args.output/'downloads'/args.source,
+                                offline=args.offline,plan_only=args.plan,**options)
+        if args.cover:
+            report["cover_blocks"]=len(cols)*len(rows)
+            if not (args.offline or args.plan):prepare_blocks((i,j) for i in cols for j in rows)
+        print(json.dumps(report))
     except ValueError as error:parser.error(str(error))
 
 if __name__=='__main__':main()

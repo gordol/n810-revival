@@ -605,18 +605,6 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
             return [Vec(x+math.cos(angle+i*math.tau/count)*radius,y+height,
                         z+math.sin(angle+i*math.tau/count)*radius) for i in range(count)]
         sides=(12 if high else 5) if near else 3
-        radius=h*(.017 if h>=25 else .022)
-        bark=(93,80,66) if hemlock else (125,86,61)
-        if not hemlock:radius*=1.22
-        bottom=ring(0,radius*1.4,0,sides)
-        shoulder=ring(min(2.,h*.13),radius,0,sides) if near else None
-        top=ring(h*.88,radius*.30,0,sides)
-        trunk=((bottom,shoulder),(shoulder,top)) if shoulder else ((bottom,top),)
-        for i in range(sides):
-            j=(i+1)%sides
-            for lo,hi in trunk:
-                face(lo[i],hi[i],lo[j],bark,.48)
-                face(lo[j],hi[i],hi[j],bark,.48)
         shade=rng.uniform(.82,1.13)
         layers=rng.choice((5,7)) if near else 0
         needles=rng.choice(((37,75,58),(52,91,66),(64,98,76),(48,82,76)))
@@ -631,6 +619,28 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
             needles=(67,96,74)
         tips=20 if high else 10
         lean_x,lean_z=(rng.uniform(-.085,.085)*h for _ in range(2))
+        # Tree height is in metres. Vary slenderness independently of the
+        # crown RNG so a change in bark detail doesn't move the next tree.
+        radius=h*(.009 if hemlock else .011)*(1.+.18*math.sin(x*5.+z*7.))
+        bark=(93,80,66) if hemlock else (125,86,61)
+        close=near and high and math.hypot(x,z)<65
+        levels=[(-.25,1.34)]
+        if close:levels.append((.53,1.16))
+        if near:levels.append((min(2.,h*.13),1.))
+        levels.append((h,.052))
+        lower=None
+        for rise,width in levels:
+            row=ring(rise,radius*width,0,sides)
+            t=max(0.,rise/h)
+            for i,p in enumerate(row):
+                flute=1.+(.23 if rise<.6 else .048)*math.sin(i*2.4+x)
+                row[i]=Vec(x+lean_x*t+(p.x-x)*flute,p.y,z+lean_z*t+(p.z-z)*flute)
+            if lower:
+                for i in range(sides):
+                    j=(i+1)%sides
+                    face(lower[i],row[i],lower[j],bark,.112 if close else .48)
+                    face(lower[j],row[i],row[j],bark,.112 if close else .48)
+            lower=row
         if not near:
             # Crossed crowns keep an irregular silhouette even when each
             # individual branch would be smaller than a screen pixel.
@@ -658,14 +668,17 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
                 face(elbow,tuft,end,needles)
         for layer in range(layers):
             t=layer/layers;angle=rng.random()*math.tau
-            apex=Vec(x+lean_x*(.5+.5*t),y+h*(.58+.42*layer/(layers-1)),z+lean_z*(.5+.5*t))
-            crown=ring(h*(crown_base+(.92-crown_base)*t),breadth*h*(.23-.18*t),angle,tips)
+            rise=.58+.42*layer/(layers-1)
+            apex=Vec(x+lean_x*rise,y+h*rise,z+lean_z*rise)
+            level=crown_base+(.92-crown_base)*t
+            crown=ring(h*level,breadth*h*(.23-.18*t),angle,tips)
             for i,p in enumerate(crown):
                 spread=rng.uniform(.60,.80) if i%2 else rng.uniform(1,1.18)
-                crown[i]=Vec(x+lean_x*t+(p.x-x)*spread,p.y+h*rng.uniform(-.048,.04),z+lean_z*t+(p.z-z)*spread)
+                crown[i]=Vec(x+lean_x*level+(p.x-x)*spread,p.y+h*rng.uniform(-.048,.04),z+lean_z*level+(p.z-z)*spread)
             if high and math.hypot(x,z)<55:
                 target=detail
-                spruce_sprays(x,y,z,h,t,angle,needles,face,branch_rng,crown_base,breadth)
+                joint=crown_base+.10+(.86-crown_base)*t
+                spruce_sprays(x+lean_x*joint,y,z+lean_z*joint,h,t,angle,needles,face,branch_rng,crown_base,breadth)
                 target=triangles
             tone=tuple(v*shade*(.78+.23*t) for v in needles)
             # Fold each bough along its own ridge and leave sky between tips.
@@ -731,6 +744,9 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
                 fern(px,pz,surface(field,px,pz),floor_rng.uniform(.95,1.55),face,floor_rng,compact=True)
                 if plant_sites is not None:plant_sites.append(('fern',px,pz))
     def height(x,z):return surface(field,x,z)
+    from pnw.river_camp import octopus_perch,tree_octopus
+    perch=octopus_perch(plant_sites or ())
+    if perch:tree_octopus(perch[0],height(*perch),perch[1],face)
     # Place deadfall on the dry shoulder, parallel to the path.
     logs=[]
     log_rng=random.Random(217)
@@ -1048,6 +1064,7 @@ class RainierView:
         self.hint_until=0.
         self.party=None
         self.plant_sites=[]
+        self.perch=None
         self.found_plants=set()
         self.solo=None
         self.hearts=self.cue=0
@@ -1189,7 +1206,7 @@ class RainierView:
         self.cruise=False
 
     def near_bike(self):
-        return (self.parked_bike is not None and self.regional and self.outing is None and self.camera
+        return (self.parked_bike is not None and self.regional and self.outing in (None,"terrain-pack") and self.camera
                 and math.dist(self.camera[:2],self.parked_bike.position(self.parked_bike.angle))<3.)
 
     def remount_bike(self):
@@ -1386,6 +1403,27 @@ class RainierView:
         if math.hypot(x-craft.x,z-craft.z)>4.:return False
         level=self.roof_level if self.roof_level is not None else self.walk_height(x,z)
         return abs(level-craft.altitude)<1.
+
+    def can_drop(self):
+        craft=self.glider
+        if not (self.outing=='helicopter' and craft and not self.radio_ride and not self.riding
+                and .15<craft.clearance<=4. and math.hypot(craft.speed,craft.side_speed)<5.):return False
+        bed=self.terrain_height(craft.x,craft.z)
+        return (bed>0 and (self.season==2 or self.weather==6 or bed>=2700)
+                and abs(craft.altitude-craft.clearance-bed)<.2)
+
+    def snow_drop(self,kind):
+        if not self.can_drop():return
+        craft=self.glider
+        craft.cancel_input()
+        self.glider=None
+        self.third_person=True
+        self.equip_winter_gear(kind)
+        gear=self.winter_gear
+        gear.braked=False
+        gear.lift=craft.clearance
+        gear.speed=math.hypot(craft.speed,craft.side_speed)
+        gear.bearing=craft.heading+math.atan2(craft.side_speed,craft.speed)
 
     def leave_helicopter(self):
         craft=self.glider
@@ -2173,6 +2211,8 @@ class RainierView:
             elif action in ('shop','repair','paint','tune','leave-shop'):
                 self.photo_hint=self.career.service(self,action)
                 self.hint_until=self.age+2
+            elif action in ('Skis','Snowboard'):self.snow_drop(action)
+            elif action=='hop':self.winter_gear.hop()
             elif action=='pedal':self.bike.pedaling=not self.bike.pedaling
             elif action=='dismount':self.dismount_bike()
             elif action=='remount':self.remount_bike()
@@ -2513,6 +2553,8 @@ class RainierView:
 
     def equip_winter_gear(self,kind):
         self.winter_gear=WinterGear(kind) if kind in WinterGear.choices else None
+        self.path_search=None
+        self.path_steps=[]
         self.destination=None
         self.trail.guiding=self.cruise=False
         self.pixel_dirty=True
@@ -2770,7 +2812,12 @@ class RainierView:
             if walk.standing_spot or walk.nearby_seat():
                 return [('ferry-seat','Stand up' if walk.standing_spot else 'Sit down',(width-14,height-4,14,3))]
         if self.outing in (*ferries.SERVICES,'wheel',*rail.RIDES.values()):return []
-        if self.glider:return self.glider.controls(width,height)
+        if self.glider:
+            controls=self.glider.controls(width,height)
+            if not self.glider.menu and self.can_drop():
+                controls.extend([('Skis','Drop skis',(0,height-9,13,3)),
+                                 ('Snowboard','Drop board',(0,height-5,13,3))])
+            return controls
         if self.bike:return [('dismount','Dismount',(0,0,11,3)),
                             ('ground-view','View (0)',(width-12,height-4,12,3)),
                             ('pedal','Brake' if self.bike.pedaling else 'Pedal',(width//2-6,height-4,12,4))]
@@ -2778,6 +2825,8 @@ class RainierView:
         if self.climb:return self.climb.controls(width,height)
         buttons=sail_buttons+river_tools(width,height,self.lens,self.binoculars,self.zoom,self.regional)
         if self.winter_gear and self.winter_gear.kind!='Snowshoes':
+            if self.winter_gear.kind in ('Skis','Snowboard'):
+                buttons.append(('hop','Jump',(0,height-9,10,3)))
             buttons.append(('snow-brake','Glide' if self.winter_gear.braked else 'Brake',(0,height-5,10,3)))
         elif self.on_city_foot():buttons.append(('jump','Jump',(width-12,height-13,12,3)))
         buttons.append(('run','Walk' if self.run_toggle else 'Run',(width-12,height-10,12,3)))
@@ -3343,6 +3392,8 @@ class RainierView:
                 else:self.release()
                 self.photo_hint=''
                 self.world=world
+                from pnw.river_camp import HOH_PERCH
+                self.perch=HOH_PERCH if self.pending_outing=='hoh' else None
                 if self.pending_outing:
                     self.traffic_bridges,self.street_walls=bridges,walls
                     if first_drive:
@@ -3391,6 +3442,10 @@ class RainierView:
                     from pnw.outings import ride_pose
                     owner.x=owner.z=owner.yaw=0.
                     owner.pitch=-.08
+                    if self.outing=='terrain-pack' and world[0].track:
+                        first,second=world[0].track[:2]
+                        owner.x,owner.z=first
+                        owner.yaw=math.atan2(second[0]-first[0],second[1]-first[1])
                     self.ride_time=getattr(self,'boarding_time',0.) if self.outing in ferries.SERVICES else 0.
                     if self.train_trip and self.outing in rail.RIDES.values():
                         from pnw.timetables import scheduled_ride_time
@@ -3507,6 +3562,8 @@ class RainierView:
                 return
             except Exception as error:self.error=str(error);return
             finally:self.pool.shutdown(wait=False);self.pool=self.job=None
+            from pnw.river_camp import octopus_perch
+            self.perch=octopus_perch(self.plant_sites)
         arriving=arrived or self.trip_pose is not None or self.map_position is not None
         if arriving:self.riding=self.ride_level=None
         if self.trip_pose:
@@ -3595,7 +3652,7 @@ class RainierView:
             elif not self.riding and self.freight_decks and (craft.collective<0 or craft.descending):
                 self.board_freight(craft)
         if self.glider and not self.riding and not self.radio_ride:
-            args=(dt,self.walk_height,bounds(self.world[0]))
+            args=(dt,self.walk_height,self.movement_bounds() if self.outing=='helicopter' else bounds(self.world[0]))
             if self.outing=='helicopter' or self.outing in AIRCRAFT:
                 args+=([] if self.god_mode else [wall for wall in self.wall_layers if wall],)
             owner.x,owner.z,owner.yaw,owner.pitch=self.glider.advance(*args)
@@ -3612,7 +3669,7 @@ class RainierView:
             if self.sound and self.ski.landings>before_landing:self.landing_sound=True
         if (self.path_steps or self.path_search) and not self.notebook:
             from pnw.field_trips import guide_step
-            guide_step(self,owner.x,owner.z)
+            guide_step(self,owner.x,owner.z,owner)
         if self.destination is not None and not (self.radio_ride and self.notebook):
             self.destination=walk_to(owner,self.destination,dt,face_path=not self.trail.free_look,speed=3.2*self.pace)
             if self.destination is None and self.stair_goal:
@@ -3629,6 +3686,18 @@ class RainierView:
                 if self.regional:
                     self.photo_hint=PLANTS[plant][0]+' in guidebook'
                     self.hint_until=self.age+2.5
+        if self.perch and (not self.regional or self.outing=='hoh'):
+            key='hoh' if self.regional else 'valley'
+            if 'octopus-'+key not in self.found_plants:
+                from pnw.river_camp import perch_tip
+                px,pz=perch_tip(*self.perch)
+                if math.hypot(owner.x-px,owner.z-pz)<3.5:
+                    from pnw.river_notebook import record_legend
+                    try:record_legend(key)
+                    except OSError:pass
+                    self.found_plants.add('octopus-'+key)
+                    self.photo_hint='Look up · Pacific Northwest tree octopus!'
+                    self.hint_until=self.age+6
         before=len(self.trail.picked)
         fed=self.trail.fed
         if not self.regional:
@@ -3655,9 +3724,12 @@ class RainierView:
             x,z=self.camera[:2]
             origin=self.world[1]
             def gear_height(u,v):
-                return self.walk_height(u+origin.x,v+origin.z)
+                west,east,south,north=self.movement_bounds()
+                return self.walk_height(max(west,min(east,u))+origin.x,max(south,min(north,v))+origin.z)
+            before=gear.landings
             owner.x,owner.z=gear.advance((x,z),(owner.x-x,owner.z-z),owner.yaw,dt,
-                                         gear_height,self.season==2 or self.weather==6)
+                                         gear_height,self.season==2 or self.weather==6 or gear_height(x,z)>=2700)
+            if self.sound and gear.landings!=before:self.landing_sound=True
         west,east,south,north=self.movement_bounds()
         owner.x=max(west,min(east,owner.x));owner.z=max(south,min(north,owner.z))
         if self.outing=='needle' and self.needle_deck:
@@ -3865,6 +3937,7 @@ class RainierView:
             tile=self.elevation.tiles.get(ix//2%5+5*(iz//2%5))
             if tile and tile[:3]==(ix*PATCH_STEP,iz*PATCH_STEP,PATCH_STEP):
                 local_landmarks.append((ix,iz))
+        self.flight_horizon.background_tiles=self.elevation.tiles
         removed,distant=self.flight_horizon.visible_updates(
             x,z,field,setting,low_flight,local_landmarks=tuple(local_landmarks),
             pilot=self.road.autopilot if self.road and not self.road.crossing else None,
@@ -4251,13 +4324,15 @@ class RainierView:
             sound.argtypes=[C.c_void_p,C.c_int,C.c_float,C.c_int]
             sound(ctx.handle,self.sound and not paused,self.glider.speed,self.glider.motor and not self.glider.descending)
         elif self.regional:
-            speed=self.ski.speed/28. if self.ski else 0.
+            gear=self.winter_gear
+            speed=self.ski.speed/28. if self.ski else gear.speed/28. if gear else 0.
             from pnw.weather import WIND_GAIN
             wind=WIND_GAIN[self.weather]+.30*speed
             if self.glider:wind+=.21+.06*abs(self.glider.bank)
             skis=0.
             if self.ski and self.ski.mode=='ski' and self.ski.air_y is None:
                 skis=math.sqrt(speed)*(.65+.45*abs(math.sin(self.ski.angle)))
+            elif gear and not gear.lift and gear.kind!='Snowshoes':skis=math.sqrt(speed)*.78
             sound=ctx.lib.pocket_scene_summit_sound
             sound.argtypes=[C.c_void_p,C.c_int,C.c_float,C.c_float,C.c_int]
             sound(ctx.handle,self.sound and not paused,wind,skis,self.landing_sound)
@@ -5199,16 +5274,18 @@ class RainierView:
             equipment=(C.c_float*10)(21 if glance==2 else 20,self.road.steer,self.road.speed,
                                     self.road.actor_kind,trim,glance*math.pi/2,
                                     self.road.rpm,self.road.gear,indicator,min(1.,abs(self.road.brake_pressure)))
-        if self.regional and self.outing is None and self.parked_bike:
+        if self.regional and self.outing in (None,"terrain-pack") and self.parked_bike:
             bx,bz,bh,_=self.parked_bike.advance(0.,ground)
             if math.hypot(x-bx,z-bz)<140:
                 poses=poses[:actor_limit-1]+[(13,bx,ground(bx,bz)-origin.y,bz,math.degrees(bh),0.,0.)]
         gear=self.winter_gear
         if gear:
             gx,gz=x+origin.x,z+origin.z
-            sn,cs=math.sin(yaw),math.cos(yaw)
+            gear_heading=gear.bearing if gear.bearing is not None else yaw
+            sn,cs=math.sin(gear_heading),math.cos(gear_heading)
+            eye+=gear.lift
             grade=(ground(gx+sn,gz+cs)-ground(gx-sn,gz-cs))*.5
-            poses=poses[:actor_limit-2]+[(68,x,ground(gx,gz)-origin.y+.04,z,math.degrees(yaw),
+            poses=poses[:actor_limit-2]+[(68,x,ground(gx,gz)-origin.y+.04+gear.lift,z,math.degrees(gear_heading),
                                          WinterGear.choices.index(gear.kind),math.degrees(math.atan(grade)))]
             if gear.kind=='Sled':eye-=.55
         inside_shop=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(x,z) and self.on_city_foot()
@@ -5231,10 +5308,13 @@ class RainierView:
                 phase=40. if gear and gear.kind=='Sled' else 12. if gear and gear.kind=='Skis' else self.gait.phase
                 from pnw.field_trips import IDENTITIES
                 identity=65536|IDENTITIES[self.notebook.choice if choosing else self.career.circle.look]
+                if foot+origin.y>1550 and self.season==2:identity|=(1<<17)|(2<<18)
                 if choosing:body_heading,phase=yaw+math.pi,12.5
                 if gear:
-                    foot=ground(gx,gz)-origin.y+.06
-                    if gear.kind!='Snowshoes':identity=2  # Use the planted or seated pose.
+                    foot=ground(gx,gz)-origin.y+.06+gear.lift
+                    if gear.kind=='Snowboard':body_heading,phase=gear_heading+math.pi/2,12.
+                    elif gear.kind=='Skis':body_heading=gear_heading
+                    if gear.kind!='Snowshoes':identity=2|(1<<17)|(2<<18)  # Use the planted or seated pose.
                     if gear.kind=='Sled':foot-=.32
                 poses=poses[:actor_limit-1]+[(0,x,foot,z,math.degrees(body_heading),phase,identity)]
             motion=ctx.lib.pocket_scene_avatar_motion
@@ -5246,6 +5326,16 @@ class RainierView:
             camera_z=z-4.2*math.cos(yaw)
             eye=max(foot+2.35,ground(camera_x,camera_z)-origin.y+1.1)
             pitch=math.atan2(eye-foot-1.,5.2)
+            if not self.riding and not inside_shop and foot+origin.y>1400:
+                # Follow the slope with the camera boom. On a steep ascent
+                # a horizontal boom fills the entire frame with the slope.
+                dx,dz=camera_x-x,camera_z-z
+                floor=ground(camera_x,camera_z)-origin.y
+                eye=max(floor+1.25,min(eye,2.4+.65*floor+.35*foot))
+                for t in (.25,.5,.75):
+                    bed=ground(x+t*dx,z+t*dz)-origin.y
+                    eye=max(eye,foot+1.+(bed+.45-foot-1.)/t)
+                pitch=math.atan2(eye-foot-1.15,4.2)-.12
             if choosing:
                 camera_x,camera_z=x-3.3*math.sin(yaw),z-3.3*math.cos(yaw)
                 eye,pitch=foot+1.3,.075
@@ -5714,7 +5804,8 @@ class RainierView:
             if getattr(self.glider,'coastal_target',None):
                 ink.label(1,8,coastal_sites.navigation(self.glider.coastal_target,x,z)[:w-4],0xFFEDBF)
             if self.climb:self.climb.draw(ink,w-2,h-3)
-            if self.winter_gear:ink.label(1,2,self.winter_gear.kind,0xFFEDBF)
+            if self.winter_gear:
+                ink.label(1,2,f'{self.winter_gear.kind} · {self.winter_gear.speed*3.6:.0f} km/h',0xFFEDBF)
             if self.ski:self.ski.draw(ink,w-2,h-3,*self.frame_camera,lambda px,pz:self.walk_height(px,pz)-origin.y)
             for action,label,box in self.walk_tools(w-2,h-3):
                 if action=='mirror' and not label:continue

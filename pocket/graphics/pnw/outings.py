@@ -385,6 +385,32 @@ def build_mesh(region,field,raw,aerial):
             materials=material if isinstance(material,tuple) else (material,)*3
             for v,m in zip((a,b,c),materials):
                 mesh.extend((v.x,v.y,v.z,*(k/255 for k in color),m))
+        from pnw.river_camp import HOH_PERCH,tree_octopus,rainforest_tree
+        from pnw.elevation import surface
+        x,z=HOH_PERCH
+        y=surface(field,x,z)
+        rainforest_tree(x,y,z,face)
+        tree_octopus(x,y,z,face)
+        # Low salal and fern beds break up the forest floor without
+        # filling the footpath through the centre of the clearing.
+        floor=random.Random(497)
+        for _ in range(92):
+            x=floor.uniform(-24,24)
+            z=floor.uniform(-10,32)
+            if abs(x)<2 or math.hypot(x-HOH_PERCH[0],z-HOH_PERCH[1])<1.5:continue
+            for _ in range(4):
+                px,pz=x+floor.uniform(-1,1),z+floor.uniform(-1,1)
+                fern(px,pz,surface(field,px,pz),floor.uniform(.82,1.64),face,floor,compact=True)
+        # Layers of salal around established roots, leaving room on the
+        # approach side for the path and a clear view of the lower limbs.
+        for _ in range(68):
+            a=floor.uniform(.35,5.32)
+            r=floor.uniform(1.,3.7)
+            px=HOH_PERCH[0]+r*math.cos(a)
+            pz=HOH_PERCH[1]+1.28+r*math.sin(a)
+            py=surface(field,px,pz)
+            broadleaf_clump(px,py,pz,floor.uniform(.45,1.25),(71,119,51),face,floor)
+            fern(px,pz,py,floor.uniform(.69,1.37),face,floor,compact=True)
         # Clumps within the opening sightline give the rainforest a middle
         # storey. Keep an irregular gap through the centre for the walker.
         for _ in range(85):
@@ -1395,7 +1421,9 @@ class PauseMenu:
         flight=self.view.outing in AIRCRAFT and self.view.glider
         rows=('Resume','Controller','Flight controls','Flight guide')
         if self.view.outing in (*AIRCRAFT,'helicopter','boat',*coastal_sites.CRAFT):rows+=('Coastal navigation',)
-        if getattr(self.view,'can_equip_winter_gear',lambda:False)():return ('Resume','Winter gear','Controller',*sky)
+        if getattr(self.view,'can_equip_winter_gear',lambda:False)():
+            from pnw.backcountry import trail_options
+            return ('Resume',*dict(trail_options(self.view)),'Winter gear','Controller',*sky)
         return rows+(('Leave aircraft',) if flight else ())+sky
 
     def lines(self,width):
@@ -1507,6 +1535,19 @@ class PauseMenu:
 
     def activate(self,direction=1):
         label=self.rows()[self.selected]
+        if self.page=='Paused' and label in ('Hike trail','Ride trail'):
+            from pnw.backcountry import trail_options,follow
+            from pnw.hiking import TrailBike
+            v=self.view
+            points=dict(trail_options(v))[label]
+            v.equip_winter_gear(None)
+            if label=='Hike trail':follow(v,points,'Trail')
+            else:
+                v.parked_bike=None
+                v.bike=TrailBike((v.camera[:2],*points[1:]))
+                v.third_person=True
+            v.resume_game()
+            return
         if self.page=='Paused' and label=='Sandbox':
             from pnw.sandbox import Console
             self.console=Console(self)

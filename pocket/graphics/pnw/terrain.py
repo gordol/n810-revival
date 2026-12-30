@@ -395,7 +395,9 @@ def relief_mesh(key,field,values=None,width=PATCH_WIDTH):
         stride=cells+1
         edges=(range(stride),range(cells*stride,stride*stride),
                range(0,stride*stride,stride),range(cells,stride*stride,stride))
-        depth=max(step*2.,max(heights)-min(heights))
+        # A skirt seals sub-cell cracks. Extending it by the relief of
+        # the entire tile exposed kilometre-deep walls on alpine tiles.
+        depth=min(step*1.5,max(heights)-min(heights))
         for edge in edges:
             last=None
             for index in edge:
@@ -684,6 +686,21 @@ def street_photo_key(x,z):
     return tuple(round(v/256)/16 for v in (x,z))
 
 
+def flight_backdrop(field,x,z,velocity,aircraft):
+    """Prioritize coverage where there is no base mesh under the surveys."""
+    if (getattr(field,'nx',0),getattr(field,'nz',0))!=(241,289):return {}
+    keys={}
+    # The small survey can turn over faster than a worker finishes it.
+    # Retain the current horizon square and prefetch across its leading edge.
+    for distance in ((0,4000,12000,24000) if aircraft else (0,)):
+        scale=distance/max(1.,math.hypot(*velocity))
+        u,w=x+scale*velocity[0],z+scale*velocity[1]
+        if abs(u)<120*field.dx-2000 and abs(w)<144*field.dz-2000:continue
+        i,j=round(u/HORIZON_WIDTH),round(w/HORIZON_WIDTH)
+        keys[28+i%9+9*(j%9)]=((8*i,8*j),HORIZON_WIDTH)
+    return keys
+
+
 class FlightHorizon:
     """One independent worker keeps the distant scenery from queuing behind local detail."""
     def __init__(self):
@@ -707,6 +724,7 @@ class FlightHorizon:
         self.survey_windows=OrderedDict()
         self.previous_flight_relief=OrderedDict()
         self.survey_base=None
+        self.background_tiles={}
         self.bridges=None
 
     def select_flight_detail(self,agl,speed,ground_roll=False):
@@ -758,7 +776,7 @@ class FlightHorizon:
         return Elevation(field).with_tiles((slot,(key[0]*PATCH_STEP,key[1]*PATCH_STEP,width/2,grid))
                                           for slot,(key,width),grid in tiles)
 
-    def prepare_survey(self,entry,parent_entry,parent,field):
+    def prepare_survey(self,entry,parent_entry,parent,field,background=None):
         # The outing loader hands ownership to the horizon worker. A fine mesh includes
         # its parent's blended border, so the parent is part of its cache key.
         from pnw.stream_ground import DRIVE_WIDTH,FLIGHT_WIDTH,PORTAL_WIDTH,STREET_WIDTH,streamed_patch,survey_image
@@ -767,6 +785,16 @@ class FlightHorizon:
             self.previous_flight_relief.clear()
             self.survey_base=field
         key=(entry,parent_entry)
+        if background and parent is field:
+            # A walking survey replaces a photo grid, which can be tens of
+            # metres above the overview in mountains. Match its actual rim.
+            from pnw.elevation import Elevation
+            (ix,iz),width=entry
+            tiles={slot:tile for slot,tile in background.items() if slot<109 and tile[3] is not field
+                   and max(abs(tile[0]-ix*PATCH_STEP),abs(tile[1]-iz*PATCH_STEP))<=tile[2]+width/2}
+            if tiles:
+                parent=Elevation(field,tiles)
+                key=(entry,tuple(sorted((i,*t[:3],t[3].dx) for i,t in tiles.items())))
         if key in self.survey_windows:
             self.survey_windows.move_to_end(key)
             return self.survey_windows[key]
@@ -932,7 +960,8 @@ class FlightHorizon:
             lead=min(6.,240./max(1.,math.hypot(*velocity)))
             key=street_photo_key(x+velocity[0]*lead,z+velocity[1]*lead)
             if key!=street_key:prediction=(110,(key,512))
-        neighborhood=(west,east,south,north,radius,valley,local_landmarks,(medium,medium_width,fine,prediction) if stream else prediction,street_key,photo_key)
+        coverage=flight_backdrop(field,x,z,velocity,aircraft)
+        neighborhood=(west,east,south,north,radius,valley,tuple(coverage.items()),local_landmarks,(medium,medium_width,fine,prediction) if stream else prediction,street_key,photo_key)
         if self.settled==neighborhood:return [],None
         self.settled=None
         wanted={} if street_key is None else {
@@ -957,6 +986,7 @@ class FlightHorizon:
                 if index==0:
                     for slot,key in enumerate(LANDMARKS,25):
                         if key not in local_landmarks:wanted[slot]=(key,PATCH_WIDTH)
+        if coverage:wanted={**coverage,**wanted}
         removed=[slot for slot in self.resident if slot not in wanted]
         for slot in removed:del self.resident[slot]
         self.retry={item:t for item,t in self.retry.items() if t>now and (wanted.get(item[0])==item[1] or item==prediction)}
@@ -1015,7 +1045,7 @@ class FlightHorizon:
                     if slot==110 and self.departure_fine and self.departure_fine[:2]==(entry,self.pending_parent):
                         self.job=Future()
                         self.job.set_result(self.departure_fine[2])
-                    else:self.job=self.pool.submit(self.prepare_survey,entry,self.pending_parent,parent,field)
+                    else:self.job=self.pool.submit(self.prepare_survey,entry,self.pending_parent,parent,field,self.background_tiles)
                 else:self.job=self.pool.submit(layered_surface,horizon_patch,entry[0],field,2048 if slot>=109 else 1024,entry[1])
                 break
         if not self.job and not self.retry:self.settled=neighborhood

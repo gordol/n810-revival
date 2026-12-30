@@ -225,7 +225,10 @@ def guide(v,name,point):
     v.path_steps=[]
 
 
-def guide_step(v,x,z):
+OCTOPUS='Investigate the eight-arm rumour'
+
+
+def guide_step(v,x,z,owner=None):
     if v.path_search:
         if v.destination or math.dist(v.path_origin,(x,z))>.3:
             v.path_search=None
@@ -248,6 +251,16 @@ def guide_step(v,x,z):
                 return
             v.path_steps.pop(0)
         if not v.path_steps:
+            if owner and v.path_name==OCTOPUS and v.perch:
+                from pnw.river_camp import perch_tip
+                px,pz=perch_tip(*v.perch)
+                dx=px-x
+                owner.yaw=math.atan2(dx,pz-z)
+                owner.pitch=-math.atan2(v.terrain_height(*v.perch)+2.18-v.terrain_height(x,z)-1.25,
+                                        math.hypot(dx,pz-z))
+                v.photo_hint='Eight arms · one tree · see the guidebook'
+                v.hint_until=v.age+5
+                return
             if v.career.journal.trip and v.hint_until>v.age:return
             v.photo_hint='Reached '+v.path_name+' · Explore for field radio'
             v.hint_until=v.age+4
@@ -280,6 +293,9 @@ class FieldRadio(HikeMenu):
                 else:yield 'Camp supplies · walk to '+name,'gather',p
             elif not v.camp_built and math.dist(here,CAMP)<6:
                 yield 'Build camp','collect',None
+            if getattr(v,'perch',None):
+                x,z=v.perch
+                yield OCTOPUS,'guide',(x+3.8,z)
             yield 'Walk to trout bank','guide',(7.,7.)
             yield 'Walk to berry trail','guide',v.trail.target(*here)
             yield 'Mark a place on the valley map','map',None
@@ -289,6 +305,9 @@ class FieldRadio(HikeMenu):
                     for i,name in enumerate(NEIGHBORS):
                         if not circle.memories[i]:yield 'Meet '+name+' · hike together','meet',i
             yield 'Rescue to base camp','rescue',None
+        elif v.outing=='hoh' and v.perch:
+            x,z=v.perch
+            yield OCTOPUS,'rainforest',(x+3.8,z)
         elif v.on_city_foot():
             from pnw.destination_search import router_available
             from pnw.radio_rides import taxi_stops
@@ -398,6 +417,13 @@ class FieldRadio(HikeMenu):
         if action=='ride':
             v.start_outing(value)
             return True
+        if action=='rainforest':
+            v.path_search=None
+            v.path_name=OCTOPUS
+            v.path_steps=[value]
+            v.destination=value
+            v.trail.guiding=v.trail.free_look=v.cruise=False
+            return False
         if action in ('guide','gather'):
             if action=='gather':v.gathering=True
             guide(v,name.split('to ')[-1],value)

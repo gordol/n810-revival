@@ -2490,7 +2490,24 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   }else if(kind==68){
    /* Free-roaming winter gear follows the sampled grade under the rider. */
    glRotatef(-p[6],1,0,0);
-   if((int)pose==2){
+   if((int)pose==3){
+    /* Twin-tip board with raised nose and tail, sidecut and crossed bindings. */
+    glBegin(GL_TRIANGLE_STRIP);
+    for(int j=-16;j<=16;j++){
+     float t=j/16.f,tip=fmaxf(0.f,(fabsf(t)-.81f)/.19f);
+     float w=(.133f+.028f*t*t)*sqrtf(fmaxf(0.f,1.f-tip*tip));
+     glColor3f(.08f+.83f*tip,.47f,.52f-.4f*tip);
+     glVertex3f(-w,.088f*tip*tip,.83f*t);
+     glVertex3f(w,.088f*tip*tip,.83f*t);
+    }
+    glEnd();
+    for(int side=-1;side<=1;side+=2){
+     glPushMatrix();glTranslatef(0,.025f,.20f*side);glRotatef(14.f*side,0,1,0);
+     market_panel(0,0,0,.14f,.022f,.068f,.10f,.12f,.15f);
+     market_panel(-.1f,.06f,0,.02f,.06f,.065f,.88f,.32f,.1f);
+     glPopMatrix();
+    }
+   }else if((int)pose==2){
     for(int side=-1;side<=1;side+=2){
      market_panel(.23f*side,0,0,.025f,.14f,.77f,.30f,.32f,.33f);
      market_panel(.23f*side,.13f,0,.035f,.045f,.80f,.46f,.24f,.10f);

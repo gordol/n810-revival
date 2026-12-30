@@ -147,6 +147,10 @@ def spruce_sprays(x,y,z,h,t,angle,needles,face,rng,crown_base,breadth):
         u,v=math.cos(a),math.sin(a)
         reach=h*breadth*(.24-.19*t)*rng.uniform(.78,1.18)
         level=y+h*(crown_base+.10+(.86-crown_base)*t)
+        # All three forks sit on this descending woody rib.
+        start=Vec(x,level,z)
+        end=Vec(x+.8*reach*u,level-.224*reach,z+.8*reach*v)
+        face(start,Vec(x,level-.014*reach,z),end,(96,78,56),.48)
         for k in range(3):
             f=.24+.25*k
             root=Vec(x+reach*f*u,level-reach*.28*f,z+reach*f*v)

@@ -557,8 +557,8 @@ def streamed_patch(key,parent,width,base=None,*,roads=None):
     if road and road.contains(cx-width/2,cz-width/2) and road.contains(cx+width/2,cz+width/2):
         # Only the photograph changes. Its slot uses the resident roadbed VBO.
         return survey_image(key,width),base.inset.photo(key,base,None,width)
-    if width==FLIGHT_WIDTH and baked_flight_window(parent,key):
-        return survey_image(key,width),parent.inset.photo(key,parent,None,width)
+    if width==FLIGHT_WIDTH and baked_flight_window(base,key):
+        return survey_image(key,width),base.inset.photo(key,base,None,width)
     fine=width in (FINE_WIDTH,PORTAL_WIDTH,STREET_WIDTH)
     source=os.environ.get('TERRAIN_FINE_DEM' if fine else 'TERRAIN_MEDIUM_DEM')
     size=width+1 if fine else width//10+1 if width in (DRIVE_WIDTH,FLIGHT_WIDTH) else GRID
@@ -590,7 +590,7 @@ def streamed_patch(key,parent,width,base=None,*,roads=None):
         if key_fit:scenery_cache.write(key_fit,array('f',values).tobytes())
     if roads and width!=FLIGHT_WIDTH:
         grid=SurveyWindow(size,size,Vec(left,0.,bottom),step,step,values,'meters')
-        grade_crossings(roads,grid,values,parent)
+        grade_crossings(roads,grid,values,base if callable(parent) else parent)
     # Match both sides of the fixed footprint. A survey triangle crossing its
     # perimeter can have a vertex up to one grid step away on either axis.
     taper=max(8.,2*step)
@@ -603,7 +603,8 @@ def streamed_patch(key,parent,width,base=None,*,roads=None):
             valid|=measured
             edge=min(i,j,size-1-i,size-1-j)
             if edge<8 or not measured:
-                bed=surface(parent,left+i*step,bottom+j*step)
+                x,z=left+i*step,bottom+j*step
+                bed=parent(x,z) if callable(parent) else surface(parent,x,z)
                 t=min(1.,edge/8)
                 values[k]=bed+(values[k]-bed)*t*t*(3-2*t) if measured else bed
             if road:

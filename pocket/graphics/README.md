@@ -51,12 +51,31 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
     supply use per metre. At the ridge, call for a lift or hike back to
     camp. Running out ends the challenge. You can keep exploring.
   * **Sea to summit** checks in at Tacoma’s Ruston waterfront, then the
-    Paradise meadows on the Rainier map. Raise the flag in **Mountain
-    sports → Climb summit ice** to finish.
+    Paradise meadows. On arrival, reopen **Expeditions → Follow summit
+    trail**, then **Climb final pitch** and use **Grip** to raise the flag.
+    The separate Rainier outing still supports **Climb summit ice**.
   * **Sound to desert** checks in at the Seattle ferry terminal, Snoqualmie
-    Pass and Vantage in order. Use the road map or walk to the checkpoints.
-    The two regional trips track milestones across map changes. They do
-    not plan transport for you.
+    Pass and Vantage in order. Land at Vantage to check in if flying.
+  * For either regional trip, start outside on the Seattle map
+    (`make -C pocket gui GUI_OUTING=market` from the repository root).
+    Reopen **Expeditions → Fly to …** to ride a helicopter through the
+    remaining stops with accelerated cruise. Allow time for terrain
+    downloads beyond the Sound. **Take over** gives you manual control.
+    Summit checkpoints work offline with installed terrain. To replace
+    the coarse trail with linked mapped paths, run
+    `python3 pocket/tools/prepare_summit_trail.py` with osmium and a
+    Washington extract (`WASHINGTON_PBF`). Trail data ©
+    [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+    under ODbL. Use the route only in the game.
+* **Pocket field radio → Investigate the eight-arm rumour** guides you to
+  a [fictional tree octopus](https://zapatopi.net/treeoctopus/) in the
+  Ohanapecosh valley or Hoh Rain Forest (`make -C pocket gui GUI_OUTING=hoh`).
+  Look up and wait for the camouflage to change. Check the guidebook
+  after visiting both forests.
+* In a manually piloted helicopter, hover above land within four metres
+  at less than 5 m/s in winter, snowfall or above 2,700 m. **Drop skis**
+  and **Drop board** carry your motion into the descent. Use **Jump**
+  when grounded.
 * **Explore → Trail and leisure rides** includes an ATV, dirt bike and dune buggy.
 * Choose **Map**, tap a waypoint and choose **Walk here**. The valley
   guide prefers surveyed trails and checks the slope and river on the
@@ -1049,9 +1068,23 @@ make terrain-play REGION=birmingham
 
 Both commands use `${XDG_DATA_HOME:-~/.local/share}/pocket/regions/birmingham/`.
 Set `REGION_DIR` to an absolute path on both commands to use another directory.
-An existing pack can be played offline. Custom elevation packs currently
-provide terrain relief. Seattle streets, buildings, traffic and missions
-come from separate scenery data.
+An existing pack can be played offline. For global elevation with optional
+tree cover, use GDAL and the following from the pocket directory.
+
+```sh
+make terrain-bake REGION=elbert MAP_BBOX="-106.51 39.07 -106.36 39.17" EXTRA="--source skadi --cover"
+make terrain-play REGION=elbert
+```
+
+Sources include [Mapzen elevation tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
+and [ESA WorldCover 2021 v200](https://esa-worldcover.org/) (CC BY 4.0).
+Tree placement is seeded within tree-cover cells. Species, streets, buildings,
+traffic and missions need separate local data. For a trail, put `trail.tsv`
+next to `elevation.json` before launch. Use WGS84 decimal latitude and
+longitude separated by a tab, one pair per line without headers. Keep all
+2–16,384 points inside the pack and consecutive points within 1,500 m.
+You start at the first point. Within five metres of a point, pause and
+choose **Hike trail** or **Ride trail**.
 
 To bake the default 256 m square at the northbound SR 99 Chinatown entrance using installed Puget
 Sound scenery, fine elevation coverage and GDAL, run this from the repo root.

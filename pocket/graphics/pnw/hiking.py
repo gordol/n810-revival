@@ -244,6 +244,18 @@ class SummitClimb:
         self.wave=max(self.wave,self.dance_seconds)
         self.vista=(self.vista+1)%len(self.vistas)
 
+    @classmethod
+    def approach(cls,start,end,height):
+        obj=cls.__new__(cls)
+        obj.x,obj.z=end
+        obj.heading=math.atan2(end[0]-start[0],end[1]-start[1])
+        obj.stride=math.dist(start,end)/cls.pitches
+        obj.elevation=round(height(*end))
+        obj.grips=obj.vista=0
+        obj.distance=obj.wave=0.
+        obj.raised=obj.panorama=False
+        return obj
+
     def __init__(self,detail,panorama=False):
         self.panorama=panorama
         self.vista=0
@@ -497,3 +509,58 @@ class BikeLoop:
         self.bank+=(rider_bank(self.speed,rate)-self.bank)*(-math.expm1(-dt*5))
         self.fork=math.atan(1.1*rate/self.speed) if self.speed>.1 else 0.
         return x,z,yaw,.10
+
+
+class TrailBike(BikeLoop):
+    """Assisted steering along a surveyed trail. The rider pedals or brakes."""
+    def __init__(self,points):
+        from itertools import accumulate
+        super().__init__(points[0])
+        self.points=points
+        self.stations=tuple(accumulate(map(math.dist,points,points[1:]),initial=0.))
+        self.heading=self.bearing(0.)
+
+    def position(self,a):
+        from bisect import bisect_right
+        if a>=self.stations[-1]:return self.points[-1]
+        i=bisect_right(self.stations,a)-1
+        t=(a-self.stations[i])/(self.stations[i+1]-self.stations[i])
+        return tuple(p+(q-p)*t for p,q in zip(self.points[i],self.points[i+1]))
+
+    def bearing(self,s):
+        x,z=self.position(max(0.,s-1))
+        u,w=self.position(s+1)
+        return math.atan2(u-x,w-z)
+
+    def advance(self,dt,height):
+        s=self.angle  # distance on this open track, rather than loop angle
+        x,z=self.position(s)
+        remaining=self.stations[-1]-s
+        if dt<=0 or remaining<=0:return x,z,self.heading,.1
+        u,w=self.position(s+2)
+        grade=(height(u,w)-height(x,z))/min(2.,remaining)
+        # Power-limited pedal force, gravity along the grade and aero drag.
+        pull=min(2.8,3.6/max(1.,self.speed)) if self.pedaling else -6.
+        accel=pull-9.81*grade/math.hypot(1.,grade)-.14-.007*self.speed**2
+        if not self.pedaling:accel=min(-2.,accel)
+        # Look through bends. Respect available lateral grip and brake for
+        # the end of the track instead of wrapping back to the trailhead.
+        limit=math.sqrt(8*remaining)
+        for d in (2,5,10,20,40):
+            if d>=remaining:break
+            bend=abs(math.remainder(self.bearing(s+d)-self.heading,math.tau))
+            if bend>.04:limit=min(limit,math.sqrt(3.5*d/bend+6*max(0,d-6)))
+        if self.speed>limit:accel=min(accel,-4.)
+        self.speed=min(18.,max(0.,self.speed+accel*dt))
+        self.angle=min(self.stations[-1],s+dt*self.speed)
+        if self.angle>=self.stations[-1]:
+            self.pedaling=False
+            self.speed=0.
+        yaw=self.bearing(self.angle)
+        rate=math.remainder(yaw-self.heading,math.tau)/dt
+        self.heading=yaw
+        self.fork=math.atan(1.1*rate/self.speed) if self.speed>.1 else 0.
+        self.bank+=(rider_bank(self.speed,rate,.62)-self.bank)*(-math.expm1(-dt*5))
+        if self.pedaling:self.pedal_phase=pedal_phase(self.pedal_phase,self.speed,dt)
+        self.pedal_sway=pedal_sway(self.pedal_sway,self.pedal_phase,self.speed,self.pedaling,dt)
+        return *self.position(self.angle),yaw,.1-.5*math.atan(grade)
