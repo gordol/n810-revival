@@ -22,29 +22,51 @@ def blade(base,angle,length,width,rise,color,face,serrated=False,steps=7):
         old=row
 
 
+def ribbon(rows,tone,face,material):
+    """Preserve UVs across a folded shoot in the existing seven-float vertex."""
+    previous=None
+    for left,right,t in rows:
+        m=material+.008*t
+        if previous:
+            a,b,old=previous
+            face(a,b,left,tone,(old,old,m),across=(0,1,0))
+            face(left,b,right,tone,(m,old,m),across=(0,1,1))
+        previous=left,right,m
+
+
 def fern(x,z,y,size,face,rng,compact=False):
-    arms=rng.randint(3,5) if compact else rng.randint(4,8)
+    """Sword fern. More upright inner fronds unfurl over drooping outer ones."""
+    arms=rng.randint(8,12) if compact else rng.randint(14,19)
     rotation=rng.uniform(0,math.tau)
+    steps=5 if compact else 8
     for arm in range(arms):
-        a=rotation+(arm+rng.uniform(-.35,.35))*math.tau/arms
-        length=size*rng.uniform(.65,1.05)
+        a=rotation+arm*2.4+rng.uniform(-.17,.17)
         u,v=math.cos(a),math.sin(a)
-        arch=rng.uniform(.38,.72)
-        previous=Vec(x,y,z)
-        pairs=14 if compact else 23
-        for i in range(1,pairs+1):
-            t=i/(pairs+1)
-            p=Vec(x+u*t*length,y+length*(arch*math.sin(t*2.45)+.10*t),z+v*t*length)
-            edge=Vec(p.x-.006*v*size,p.y,p.z+.006*u*size)
-            face(previous,p,edge,(106,133,63))
-            for side in (-1,1):
-                span=length*(.16*math.sin(t*math.pi)**.70+.012)*rng.uniform(.91,1.08)
-                offset=side*.19*length/pairs
-                leaflet=Vec(p.x+offset*u,p.y,p.z+offset*v)
-                blade(leaflet,a+side*rng.uniform(1.03,1.25)*(1-.34*t),
-                      span,.085*span,span*(.27-.42*t),(55+13*t,110+29*t,56),face,steps=2)
-            previous=p
-        blade(previous,a,length/(pairs+1)*1.4,.012*length,-.035*length,(63,130,60),face,steps=2)
+        age=arm/arms
+        length=size*rng.uniform(.72,1.12)
+        lean=.36+.59*age
+        bend=rng.uniform(.16,.45)*length
+        rows=[]
+        for i in range(steps+1):
+            t=i/steps
+            reach=length*lean*t*(.67+.33*t)
+            rise=length*(.70-.62*age)*t+bend*math.sin(t*math.pi)
+            half=length*(.092+.027*math.sin(t*math.pi))
+            roll=half*.42*math.sin(2*a+t*3.)
+            rows.append((*[Vec(x+u*reach-v*w*half,y+rise+roll*w,z+v*reach+u*w*half)
+                           for w in (-1,1)],t))
+        ribbon(rows,(0,rng.uniform(88,140),50),face,.141)
+
+
+def moss_fringe(p,angle,length,width,face):
+    """Ribbon of hanging moss with a small sag and a free end."""
+    u,v=math.cos(angle)*width*.5,math.sin(angle)*width*.5
+    rows=[]
+    for t in (0.,.4,1.):
+        x=p.x+length*.09*math.sin(t*4.)
+        z=p.z+length*.07*t
+        rows.append((Vec(x-u,p.y-t*length,z-v),Vec(x+u,p.y-t*length,z+v),t))
+    ribbon(rows,(0,134,60),face,.151)
 
 
 def broadleaf_clump(x,y,z,height,color,face,rng):
@@ -164,8 +186,9 @@ def spruce_sprays(x,y,z,h,t,angle,needles,face,rng,crown_base,breadth):
                     width=fork*.22*length
                     edge=Vec(mid.x-width*dz,mid.y-.12*length,mid.z+width*dx)
                     tone=tuple(c*(.87+.12*f+.06*fork) for c in needles)
-                    face(root,mid,edge,tone,.506)
-                    face(mid,tip,edge,tone,.514)
+                    side=.5+.5*fork
+                    face(root,mid,edge,tone,(.113,.1155,.1155),across=(.5,.5,side))
+                    face(mid,tip,edge,tone,(.1155,.118,.1155),across=(.5,.5,side))
 
 
 def trail_cover(stops,height,wet,face):
@@ -194,11 +217,67 @@ def trail_cover(stops,height,wet,face):
                     reach=h*(1.1 if fern_bed else .52)
                     mid=Vec(px+.5*reach*dx,y+h*.76,pz+.5*reach*dz)
                     tip=Vec(px+reach*dx,y+h*(.6 if fern_bed else 1.),pz+reach*dz)
-                    width=h*(.16 if fern_bed else .067)
-                    edge=Vec(mid.x-width*dz,mid.y-.04*h,mid.z+width*dx)
-                    face(base,edge,mid,(green*.74,green,51))
-                    face(edge,tip,mid,(green*.82,green+8,56))
+                    width=h*(.19 if fern_bed else .035)
+                    left=Vec(mid.x-width*dz,mid.y-.04*h,mid.z+width*dx)
+                    right=Vec(mid.x+width*dz,mid.y-.04*h,mid.z-width*dx)
                     if fern_bed:
-                        for side in (-1,1):
-                            leaf=Vec(mid.x-side*dz*width*1.7,mid.y,mid.z+side*dx*width*1.7)
-                            face(base,leaf,mid,(57,green-6,62))
+                        tone=(0,green,62)
+                        face(base,left,right,tone,(.141,.145,.145),across=(.5,0,1))
+                        face(left,tip,right,tone,(.145,.149,.145),across=(0,.5,1))
+                    else:
+                        face(base,left,mid,(green*.74,green,51))
+                        face(left,tip,mid,(green*.82,green+8,56))
+
+
+def rain_grove(height,face,sites):
+    """Moss-draped hardwoods below the conifers of a temperate rain forest."""
+    from pnw.river_camp import limb
+    import random
+    rng=random.Random(783)
+    for x,z,h in sites:
+        y=height(x,z)
+        slant=rng.uniform(-.16,.16)
+        radius=.037*h
+        def axis(t):
+            return Vec(x+t*h*slant+.24*math.sin(t*6),y+t*h,z+.45*math.sin(t*7))
+        limb(face,[(*axis(t),radius*r) for t,r in
+                   ((-.05,1.67),(.03,1.25),(.17,.89),(.36,.72),(.67,.42),(.98,.09))],rng,14,True)
+        for j in range(15):
+            level=.21+j*.047
+            a=j*2.4+rng.uniform(-.36,.36)
+            u,v=math.cos(a),math.sin(a)
+            reach=h*rng.uniform(.25,.49)*(1.-.63*level)
+            root=axis(level)
+            tilt=rng.uniform(.12,.65)
+            path=[]
+            for k in range(8):
+                t=k/7
+                curve=reach*(.14*math.sin(4*t)+.07*math.sin(8*t))
+                point=Vec(root.x+t*u*reach-v*curve,
+                          root.y+reach*(.14*math.sin(5*t)+tilt*t+t*t*.24),
+                          root.z+t*v*reach+u*curve)
+                width=.044*reach*(1.-.93*t)
+                path.append((*point,width))
+                if not k:continue
+                for _ in range(rng.randint(1,3)):
+                    length=min(point.y-y-1.9,rng.uniform(.11,.49)*reach)
+                    if length>.12:
+                        moss_fringe(point,a+rng.uniform(-.93,.93),length,rng.uniform(.28,.64)*reach,face)
+                if k<3:continue
+                # Fans of smaller branches form an irregular, porous roof.
+                for side in (-1,1):
+                    angle=a+side*rng.uniform(.45,1.24)
+                    dx,dz=math.cos(angle),math.sin(angle)
+                    size=reach*rng.uniform(.39,.71)
+                    tip=Vec(point.x+dx*size,point.y+size*rng.uniform(-.22,.32),point.z+dz*size)
+                    mid=Vec(.5*(point.x+tip.x),.5*(point.y+tip.y)+.15,.5*(point.z+tip.z))
+                    tone=(0,rng.uniform(75,128),42)
+                    for sign in (-1,1):
+                        edge=Vec(mid.x-sign*dz*size*.48,mid.y-.22,mid.z+sign*dx*size*.48)
+                        face(point,edge,mid,tone,(.113,.1155,.1155),across=(.5,.5+sign*.5,.5))
+                        face(mid,edge,tip,tone,(.1155,.1155,.118),across=(.5,.5+sign*.5,.5))
+            limb(face,path,rng,7)
+        for _ in range(8):
+            a=rng.random()*math.tau
+            px,pz=x+math.cos(a)*1.3,z+math.sin(a)*1.3
+            fern(px,pz,height(px,pz),rng.uniform(.4,1.1),face,rng,compact=True)

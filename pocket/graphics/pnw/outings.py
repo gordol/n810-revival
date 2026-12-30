@@ -381,19 +381,34 @@ def build_mesh(region,field,raw,aerial):
     else:
         from pnw.forest_floor import broadleaf_clump,nurse_log,fern
         rng=random.Random(47861)
-        def face(a,b,c,color,material=0.):
+        def face(a,b,c,color,material=0.,*,across=None):
             materials=material if isinstance(material,tuple) else (material,)*3
-            for v,m in zip((a,b,c),materials):
-                mesh.extend((v.x,v.y,v.z,*(k/255 for k in color),m))
+            r,g,b0=(k/255 for k in color)
+            for v,m,u in zip((a,b,c),materials,across if across is not None else (r,r,r)):
+                mesh.extend((v.x,v.y,v.z,u,g,b0,m))
         from pnw.river_camp import HOH_PERCH,tree_octopus,rainforest_tree
         from pnw.elevation import surface
         x,z=HOH_PERCH
         y=surface(field,x,z)
+        from pnw.rainier_habitat import rain_trees
+        from pnw.forest_floor import rain_grove
+        def bed(x,z):return surface(field,x,z)
+        rain_grove(bed,face,rain_trees())
         rainforest_tree(x,y,z,face)
         tree_octopus(x,y,z,face)
         # Low salal and fern beds break up the forest floor without
         # filling the footpath through the centre of the clearing.
         floor=random.Random(497)
+        for _ in range(16):
+            side=floor.choice((-1,1))
+            z=floor.uniform(-6,39)
+            x=1.35*math.sin(z*.132)-.104*z+side*floor.uniform(4.2,12)
+            angle=floor.uniform(-.9,.9)
+            nurse_log(x,z,math.sin(angle),math.cos(angle),bed,face,floor)
+        for _ in range(270):
+            z=floor.uniform(-8,40)
+            x=1.35*math.sin(z*.132)-.104*z+floor.choice((-1,1))*floor.uniform(1.48,4.8)
+            fern(x,z,bed(x,z),floor.uniform(.43,1.2),face,floor,compact=True)
         for _ in range(92):
             x=floor.uniform(-24,24)
             z=floor.uniform(-10,32)

@@ -439,11 +439,15 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
     def vertex(p,color,ground=0.):
         return (p.x-origin.x,p.y-origin.y,p.z-origin.z,*(max(0,min(255,c))/255 for c in color),ground)
 
-    def face(a,b,c,color,material=0.):
+    def face(a,b,c,color,material=0.,*,across=None):
+        materials=material if isinstance(material,tuple) else (material,material,material)
+        if across is not None:
+            for p,m,r in zip((a,b,c),materials,across):
+                target.extend((p.x-origin.x,p.y-origin.y,p.z-origin.z,r,color[1]/255,color[2]/255,m))
+            return
         n=unit(cross(sub(b,a),sub(c,a)))
         light=.74+.26*(n.y*.78-n.x*.52-n.z*.35)
         rgb=tuple(max(0,min(255,v*light))/255 for v in color)
-        materials=material if isinstance(material,tuple) else (material,material,material)
         for p,m in zip((a,b,c),materials):target.extend((p.x-origin.x,p.y-origin.y,p.z-origin.z,*rgb,m))
 
     patch=getattr(getattr(field,'inset',None),'inset',None) if regional else None
@@ -690,10 +694,10 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
                 left=Vec(.56*left.x+.44*tip.x,left.y,.56*left.z+.44*tip.z)
                 right=Vec(.56*right.x+.44*tip.x,right.y,.56*right.z+.44*tip.z)
                 ridge=Vec(.38*apex.x+.62*tip.x,.52*apex.y+.48*tip.y,.38*apex.z+.62*tip.z)
-                face(apex,ridge,left,tone,.506)
-                face(ridge,tip,left,tone,.514)
-                face(apex,right,ridge,tone,.506)
-                face(ridge,right,tip,tone,.514)
+                face(apex,ridge,left,tone,(.113,.116,.116),across=(.5,.5,0))
+                face(ridge,tip,left,tone,(.116,.118,.116),across=(.5,.5,0))
+                face(apex,right,ridge,tone,(.113,.116,.116),across=(.5,1,.5))
+                face(ridge,right,tip,tone,(.116,.116,.118),across=(.5,1,.5))
     if plant_sites is not None:
         plant_sites.clear()
         plant_sites.extend(('blueberry',x,z) for x,z in BUSHES)
@@ -774,6 +778,16 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
         if not wet(px,pz,segments):
             fern(px,pz,height(px,pz),trail_rng.uniform(.95,1.6),face,trail_rng,compact=True)
             if plant_sites is not None:plant_sites.append(('fern',px,pz))
+    if high:
+        # Anchor fern colonies along shaded margins, outside the walking line.
+        verge=random.Random(571)
+        for x,z,u,v,length in corridors[:len(route)-1]:
+            for _ in range(round(length*1.85)):
+                t=verge.random()*length
+                side=verge.choice((-1,1))*verge.uniform(1.8,6.)
+                px,pz=x+t*u-side*v,z+t*v+side*u
+                if not wet(px,pz,segments) and math.hypot(px,pz)>3.:
+                    fern(px,pz,height(px,pz),verge.uniform(.54,1.24),face,verge,compact=True)
     campsite(height,face)
     river_stones(channel(),face,height)
     bank_sign(height,face)
@@ -790,8 +804,8 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
         if wet(x,z,segments,.5):continue
         y=surface(field,x,z)
         radius=math.hypot(x,z)
-        if i%29==0 and fern_count<32:
-            fern(x,z,y,.8+size*2.0,face,grass_rng,compact=not high or radius>24)
+        if i%5==0 and fern_count<190:
+            fern(x,z,y,min(.68+size*1.56,radius*.33),face,grass_rng,compact=not high or radius>24)
             if plant_sites is not None:plant_sites.append(("fern",x,z))
             fern_count+=1
             target=triangles
@@ -817,8 +831,8 @@ def build_world(high=True,plant_sites=None,regional=False,*,field=None):
         else:
             for j in range(grass_rng.randint(3,7)):
                 t=grass_rng.uniform(0,math.tau);dx,dz=math.cos(t)*size*.28,math.sin(t)*size*.28
-                face(Vec(x-dz,y,z+dx),Vec(x+dx*2,y+size*rng.uniform(.65,1),z+dz*2),
-                     Vec(x+dz,y,z-dx),color)
+                face(Vec(x-.24*dz,y,z+.24*dx),Vec(x+dx*2,y+size*rng.uniform(.65,1),z+dz*2),
+                     Vec(x+.24*dz,y,z-.24*dx),color)
     triangles[:0]=water
     base_count=len(triangles)//7
     triangles.extend(detail)
@@ -4601,7 +4615,8 @@ class RainierView:
             if center is None or max(abs(x-center[0]),abs(z-center[1]))>64:
                 center=(96*round(x/96),96*round(z/96))
             if center!=self.stand_center or self.upload:
-                stand,shadows=regional_stand(field,origin.y,*center,surface,self.lookout_site,self.meadow_site)
+                stand,shadows=regional_stand(field,origin.y,*center,surface,self.lookout_site,self.meadow_site,
+                                             rainforest=self.outing=='hoh')
                 stand_ptr=stand.buffer_info()[0]
                 self.stand_count=len(stand)//7
                 self.stand_center=center

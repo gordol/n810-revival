@@ -70,7 +70,19 @@ def parkland_height(rng,fraction):
     return rng.uniform(12.,43.)*(.25+.75*fraction)
 
 
-def regional_stand(field,base_y,cx,cz,surface,lookout,meadow=None):
+def rain_trees():
+    """Fixed local seed in the Hoh walk. Reserve a corridor for the trail."""
+    import random
+    rng=random.Random(741)
+    for i in range(10):
+        z=4+i*4+rng.uniform(-1,1)
+        side=1 if i%2==0 else -1
+        x=1.35*math.sin(z*.132)-.104*z+side*rng.uniform(3.25,6.)
+        if math.hypot(x+4.2,z-13.28)>2.:
+            yield x,z,rng.uniform(12.,18.)
+
+
+def regional_stand(field,base_y,cx,cz,surface,lookout,meadow=None,*,rainforest=False):
     """Stable world-grid trees and meadow clumps within walking distance."""
     from array import array
     import random
@@ -78,6 +90,9 @@ def regional_stand(field,base_y,cx,cz,surface,lookout,meadow=None):
 
     vertices=array('f')
     canopy=bytearray(512*512)
+    if rainforest:
+        for x,z,h in rain_trees():shade_tree(canopy,x-cx,z-cz,h)
+        shade_tree(canopy,-4.2-cx,13.28-cz,27.)
     east=field.origin.x+(field.nx-1)*field.dx
     north=field.origin.z+(field.nz-1)*field.dz
     def trunk(x,y,z,h,angle,dx,dz):
@@ -109,7 +124,7 @@ def regional_stand(field,base_y,cx,cz,surface,lookout,meadow=None):
             density=.66+.23*math.sin(x*.021+math.cos(z*.03))
             fraction=max(0.,min(1.,(treeline-y)/250))
             angle=rng.random()*math.tau
-            in_meadow=meadow and math.hypot(x-meadow[0],(z-meadow[1]-9)/.8)<18
+            in_meadow=bool(meadow) and math.hypot(x-meadow[0],(z-meadow[1]-9)/.8)<18
             if meadow:
                 dx,dz=x-meadow[0],z-meadow[1]
                 # Keep the uphill sightline open; forest islands frame the summit.
@@ -118,9 +133,12 @@ def regional_stand(field,base_y,cx,cz,surface,lookout,meadow=None):
                     crossing=90*t*math.sqrt(1-t*t)
                     in_meadow|=abs(abs(dz)-abs(crossing))<4.
                 in_meadow|=0<dz<64 and abs(dx+.31*dz)<7+.10*dz
+            if rainforest:
+                in_meadow|=abs(x-1.35*math.sin(z*.132)+.104*z)<2.2 and -12<z<48
+                density=.93
             has_tree=rng.random()<density*fraction and not in_meadow
             if has_tree:
-                h=parkland_height(rng,fraction)
+                h=rng.uniform(26.,54.) if rainforest else parkland_height(rng,fraction)
                 ground=y-base_y
                 shade=rng.uniform(.8,1.1)
                 tone=(.18*shade,.34*shade,.24*shade)
@@ -132,7 +150,7 @@ def regional_stand(field,base_y,cx,cz,surface,lookout,meadow=None):
                     a=angle+k*math.pi/3
                     dx,dz=h*.145*math.cos(a),h*.145*math.sin(a)
                     for side,level in ((-1,0),(1,0),(-1,1),(-1,1),(1,0),(1,1)):
-                        t=.22+.78*level
+                        t=(.36 if rainforest else .22)*(1-level)+level
                         vertices.extend((x+t*lean_x+side*dx,ground+h*t,z+t*lean_z+side*dz,
                                          .5+.5*side,tone[1]*.84,tone[2]*.81,.640+.009*level))
                 # Individual sloping boughs leave windows of sky and exposed trunk.

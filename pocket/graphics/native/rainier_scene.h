@@ -158,6 +158,9 @@ static GLuint distant_ground_program(void){
   "vec3 fill=mix(vec3(.57,.65,.77),vec3(.81,.85,.89),overcast);"
   "vec3 key=mix(vec3(1.0,.60,.34),vec3(.99,.92,.80),smoothstep(.38,.92,daylight));"
   "vec3 lit=col*mix(vec3(.24,.32,.47),vec3(1.),daylight);"
+  "if(regional==2 && animal==0 && tint.a>.499 && tint.a<.516){"
+  "diffuse=.22+.78*abs(dot(faceN,sunWorld));"
+  "key+=vec3(.51,.52,.21)*pow(max(0.,dot(normalize(relativePos),sunWorld)),4.);}"
   "lit*=mix(vec3(1.),fill+key*(.76*clear*diffuse),smoothstep(.04,.37,daylight));"
   "gl_FragColor=vec4(mix(lit,horizon(),1.-exp(-length(relativePos)*hazeDensity)),1.);}";
  GLuint vert=wildlife_shader(GL_VERTEX_SHADER,vs);if(!vert)return 0;
@@ -241,6 +244,8 @@ static GLuint atmosphere_program(void){
  return program;
 }
 
+#include "forest_masks.h"
+
 static GLuint rainier_program(void){
  const char *vs="#version 120\n"
   "uniform vec3 roadbedArea;uniform int roadbedPass;"
@@ -283,6 +288,10 @@ static GLuint rainier_program(void){
   "relativePos.xyz+=.54*t*t*vec3(.076*cos(phase),.135*sin(phase),side*.103*sin(phase+.91));}}"
   "if(animal==0 && abs(tint.a-.1105)<.0001){"
   "float pulse=sin(waterTime*2.24);relativePos.y+=.012*pulse;relativePos.z+=.009*cos(waterTime*1.12);}"
+  "if(richLight!=0 && animal==0 && ((tint.a>=.14099 && tint.a<=.14901) || (tint.a>=.15099 && tint.a<=.15901))){"
+  "float t=(tint.a-(tint.a<.15?.141:.151))*125.;"
+  "float gust=sin(pos.x*.7+pos.z*.93+waterTime*1.6);"
+  "relativePos.xz+=vec2(.025,.011)*gust*t*t*(weatherKind==5?2.4:1.);}"
   // Bend only close leaf clusters and ground plants, in a coherent gust field.
   "if(richLight!=0 && animal==0 && (abs(tint.a-.515)<.0001 || abs(tint.a-.815)<.0001)){"
   "float gust=sin(dot(pos.xz,vec2(.37,.21))+waterTime*2.1);"
@@ -300,7 +309,7 @@ static GLuint rainier_program(void){
   "uniform vec4 supplies;uniform int camp;uniform int season;uniform int winterSnowCover;uniform float originY;uniform float hazeDensity;uniform float waterTime;uniform vec3 picked;uniform int highDetail;uniform int animal;uniform sampler2D forestShade;uniform sampler2D flightPhoto;uniform vec3 photoArea;uniform vec3 flightAreas[111];uniform int photoSlot;uniform int checkPhotoCoverage;uniform int coastPass;uniform int runwayCount;uniform vec4 runwayFrames[8];uniform vec2 runwaySizes[8];uniform float hiddenPlane;uniform int underwater;"
   RAINIER_NOISE
   "uniform sampler2D soundWater;uniform vec4 wakeFrame;uniform float wakeGain;"
-  "uniform vec3 waterEye;uniform vec2 shadeCenter;uniform vec2 shadowStep;uniform int regional;uniform vec3 sunWorld;uniform int richLight;uniform float daylight;uniform float overcast;uniform int weatherKind;"
+  "uniform vec3 waterEye;uniform vec2 shadeCenter;uniform int regional;uniform vec3 sunWorld;uniform int richLight;uniform float daylight;uniform float overcast;uniform int weatherKind;"
   "uniform vec4 poolFrame;uniform sampler2D pools;"
   REGIONAL_HORIZON
   RAINIER_SKY
@@ -410,7 +419,7 @@ static GLuint rainier_program(void){
   "light+=beam;if(paint>0.)returned+=beam*(1.-smoothstep(2.,9.,range));}"
   "light+=paint*returned*(1.-.6*wet)*1.8;"
   "return vec3(1.,.95,.83)*((light/(1.+light))*(.14+surfaceColor*1.28)+wet*shine*.8);}"
-  "uniform sampler2D groundDetail,quadGround;uniform sampler2D marketMaterials;uniform vec3 marketLamps[4];uniform int marketNear;"
+  "uniform sampler2D groundDetail,quadGround,foliage;uniform sampler2D marketMaterials;uniform vec3 marketLamps[4];uniform int marketNear;"
   "vec2 marketSurfaceUV(){vec2 across=vec2(-.5299,.8480),along=vec2(-.8480,-.5299);"
   "vec2 local=vec2(dot(pos.xz,across),dot(pos.xz,along));"
   "vec3 normal=normalize(cross(dFdx(relativePos),dFdy(relativePos)));"
@@ -564,19 +573,12 @@ static GLuint rainier_program(void){
   "float standLight=.85+.24*noise(p*.0035)+.32*crowns;"
   "vec3 canopy=col*vec3(.48,.71,.54)*standLight;"
   "col=mix(col,canopy,stand*smoothstep(65.,170.,distanceToEye));}}"
-  "float footprint=regional!=0?512.:2048.;vec2 uv=(p-shadeCenter)/footprint+.5;"
-  "if(daylight>.12 && distanceToEye<340. && max(abs(uv.x-.5),abs(uv.y-.5))<.46){"
-  "vec3 n=cross(dFdx(relativePos),dFdy(relativePos));float slope=abs(n.y)>.001?dot(n.xz/n.y,shadowStep):0.;"
-  "float shade=0.;for(int i=0;i<8;i++){float level=.75+float(i)*(1.5+.95*float(i));"
-  "float canopy=texture2D(forestShade,uv-shadowStep*level/footprint).r*85.;"
-  "shade=max(shade,smoothstep(-.6,.6,canopy-level*(1.-clamp(slope,-1.,.85)))*step(.1,canopy));}"
-  "float fade=(1.-smoothstep(175.,340.,distanceToEye))*smoothstep(.12,.62,daylight)*(1.-.68*overcast);"
-  "castShade=shade*fade;}}"
+  "}"
   "if(tint.a>.935 && tint.a<.97){float grains=noise(pos.xz*24.);float stone=noise(pos.xz*6.);"
   "float lensing=sin(7.*pos.z+3.*sin(5.*pos.x+waterTime*.9)+waterTime)*sin(5.*pos.x+1.7*pos.z-waterTime*.8);"
   "col*=.84+.20*stone+.15*grains;col+=vec3(.10,.12,.095)*smoothstep(.60,.95,lensing)*daylight;}"
   "if(highDetail!=0 && tint.a>.46 && tint.a<.50){float bark=noise(vec2((pos.x+pos.z)*21.,pos.y*2.6));col*=.68+.6*bark;}"
-  "if(highDetail!=0 && tint.a>.06 && tint.a<.20){vec3 n=normalize(cross(dFdx(relativePos),dFdy(relativePos)));"
+  "if(highDetail!=0 && tint.a>.06 && tint.a<.20 && (tint.a<.101 || (tint.a>.119 && tint.a<.14) || tint.a>.16)){vec3 n=normalize(cross(dFdx(relativePos),dFdy(relativePos)));"
   "float wax=pow(abs(dot(n,normalize(vec3(-.42,.79,-.44)))),14.);col+=vec3(.28,.34,.43)*wax;}"
   "if(animal==0 && tint.a>.020 && tint.a<.040){"
   "vec2 wood=vec2(pos.x+.61*pos.z,2.7*pos.y-.18*pos.z);"
@@ -585,35 +587,33 @@ static GLuint rainier_program(void){
   "float moss=smoothstep(.16,.46,(tint.a-.030)/.009+.96*(patch-.52));"
   "vec3 cushion=mix(vec3(.15,.23,.075),vec3(.44,.52,.19),patch+ .28*(grain-.5));"
   "col=mix(col*(.6+.62*grain),cushion,moss);}"
-  // A central stem and lateral needle sprays break up the silhouette
-  // of each regional bough. Fade small gaps below pixel resolution.
-  "if(animal==0 && tint.a>=.11299 && tint.a<=.11801){"
-  "float t=(tint.a-.113)*200.;float side=2.*tint.r-1.;"
-  "float aa=smoothstep(.015,.095,fwidth(t)+fwidth(side));"
-  "float seed=noise(pos.xz*1.7+pos.y);float v=abs(side);"
-  "float whorl=sin(52.*(t-.23*v)+5.*seed+side*2.);"
-  "float edge=.28+.36*whorl+.46*seed-.25*t;"
-  "if(v>mix(max(.04,edge),.73,aa))discard;"
-  "col=vec3(tint.g*.53,tint.g,tint.b)*(.68+.61*seed+.16*whorl*(1.-aa));"
-  "col=mix(col,vec3(.21,.15,.083),(1.-aa)*(1.-smoothstep(.01,.047,v))*(1.-t));}"
-  // Cascade tiers repeat at two scales: a sweeping bough, then its sprays.
-  // Interpolated local coordinates keep the pattern fixed to each tree.
-  "if(animal==0 && tint.a>=.639 && tint.a<=.650){"
-  "float h=clamp((tint.a-.640)/.009,0.,1.);float side=2.*tint.r-1.;"
-  "float span=.055+.945*pow(1.-h,.73);float outboard=abs(side)/span;"
-  "float bend=noise(pos.xz*.36+pos.y*.11);"
-  "float phase=h*10.+outboard*.62+.48*bend+.16*side;"
-  "float tiers=.5+.5*cos(6.283*phase);"
-  "float sprays=noise(vec2(side*16.,h*39.)+bend);"
-  "float edge=.41+.49*tiers+.25*(sprays-.40);"
-  "if(outboard>edge)discard;"
-  "float sun=.71+.21*tiers+.28*sprays+.13*side;"
-  "col=vec3(.53*tint.g,tint.g,tint.b)*sun;}"
+  // Tint red encodes transverse position. Material encodes distance along
+  // a curved blade, bough, crown or hanging tuft. Filter coverage in UV space.
+  "bool shoot=tint.a>=.11299 && tint.a<=.11801;"
+  "bool tree=tint.a>=.63999 && tint.a<=.64901;"
+  "bool fern=tint.a>=.14099 && tint.a<=.14901;"
+  "bool drape=tint.a>=.15099 && tint.a<=.15901;"
+  "bool plant=animal==0 && (shoot || tree || fern || drape);"
+  "if(plant){"
+  "float t=clamp(shoot?(tint.a-.113)*200.:tree?(tint.a-.64)/.009:(tint.a-(fern?.141:.151))*125.,0.,1.);"
+  "vec2 q=vec2(tint.r,t);"
+  "float width=length(fwidth(q));"
+  "vec4 tile=texture2D(foliage,q);"
+  "float shape=shoot?tile.g:tree?tile.b:fern?tile.r:tile.a;"
+  "float edge=mix(fern?.48:.395,.255,smoothstep(.013,.12,width));"
+  "if(shape<edge)discard;"
+  "float variation=.84+.28*noise(pos.xz*1.2+pos.y*.7);"
+  "vec3 green=vec3(tint.g*(tree?.69:.64),tint.g,tint.b);"
+  "if(fern)green=vec3(.24,.375,.187)*(.57+t*.58)*tint.g*2.45;"
+  "if(drape)green=vec3(.335,.37,.175)*(.74+.48*tint.g);"
+  "col=green*(.62+.68*shape)*variation;"
+  "if(fern)col+=vec3(.16,.11,.05)*(1.-smoothstep(.003,.021,abs(q.x-.5)));"
+  "}"
   // Distant crown vertices encode lateral position in red and height in alpha.
   "if(regional!=0 && tint.a>.539 && tint.a<.561){float h=(tint.a-.54)*50.;"
-  "float whorl=fract(h*7.+.18*sin(pos.x+pos.z));float side=abs(2.*tint.r-1.);"
-  "if(side>(1.-h)*(.68+.75*whorl)+.08)discard;"
-  "float light=.78+.27*whorl+.16*noise(pos.xz*1.4);col=vec3(.55*tint.g,tint.g,tint.b)*light;}"
+  "vec2 uv=vec2(.5+(tint.r-.5)*.86,.11+h*.88);float shape=texture2D(foliage,uv).b;"
+  "if(shape<mix(.38,.17,smoothstep(.01,.12,length(fwidth(uv)))))discard;"
+  "float light=.65+.55*shape+.19*noise(pos.xz*1.4);col=vec3(.55*tint.g,tint.g,tint.b)*light;}"
   "if(regional==2 && abs(tint.a-.252)<.0001){"
   "float grain=noise(pos.xz*vec2(3.,54.))*.13+noise(pos.xz*vec2(.8,9.))*.16;"
   "float tile=mod(floor(pos.z*2.),2.);vec2 seam=abs(fract(pos.xz*vec2(.51,2.)+vec2(tile*.5,0.))-.5);"
@@ -964,14 +964,30 @@ static GLuint rainier_program(void){
   "col+=vec3(.17,.21,.20)*fade*smoothstep(.82,.99,riffle)*smoothstep(.46,.80,current);}"
   "if(highDetail!=0 && animal!=0 && distanceToEye<16.){float strands=noise(vec2((pos.x+.3*pos.z)*55.,(pos.y+.15*pos.x)*245.));"
   "col*=1.+.20*(strands-.5)*(1.-smoothstep(3.,16.,distanceToEye));}"
-  // Duff, damp patches and broken sunlight beneath the rainforest canopy.
-  "if(animal==0 && abs(tint.a-.974)<.0001 && length(relativePos)<95.){"
-  "vec2 p=pos.xz;float mottling=noise(p*1.3)+.35*noise(p*5.);"
-  "float fine=1.-smoothstep(.008,.05,length(fwidth(p)));float needles=mix(.5,noise(p*vec2(24.,31.)+mottling*2.),fine);"
-  "float carpet=smoothstep(.44,.84,mottling+.33*(needles-.5));"
-  "float sun=smoothstep(.56,.87,noise(p*.47)+.41*(mottling-.6))*(1.-overcast);"
-  "vec3 duff=mix(vec3(.26,.165,.084),vec3(.20,.27,.127),carpet)*(.60+needles*.54+.24*mottling);"
-  "col=mix(col,duff*(.84+sun*.78),1.-smoothstep(22.,95.,length(relativePos)));}"
+  // Nearby forest floor. Sample the same soil at the same world position
+  // on coarse and fine meshes. The valley has separate surveyed trail ribbons.
+  "bool hoh=abs(tint.a-.974)<.0001;"
+  "bool path=abs(tint.a-.530)<.0001 && regional==0;"
+  "bool soil=animal==0 && (hoh || path || (regional==0 && tint.a>.979));"
+  "if(soil && length(relativePos)<140.){"
+  "vec2 p=pos.xz;"
+  "float fine=1.-smoothstep(.015,.14,length(fwidth(p)));"
+  "vec4 grain=texture2D(groundDetail,p*.39);"
+  "float chips=noise(p*vec2(27.,48.)+grain.a*4.);"
+  "float moss=.56*noise(p*.62)+.26*noise(p*3.6)+.18*grain.g;"
+  "float carpet=smoothstep(.35,.69,moss+.24*fine*(chips-.5));"
+  "float centre=1.35*sin(p.y*.132)-.104*p.y;"
+  "float wear=hoh?(1.-smoothstep(.6,1.28,abs(p.x-centre)+.62*(moss-.5))):0.;"
+  "vec3 earth=mix(vec3(.24,.172,.122),vec3(.288,.343,.139),carpet);"
+  "earth=mix(earth,mix(vec3(.275,.211,.154),vec3(.44,.348,.26),grain.a),path?1.:wear);"
+  "earth*=.73+.51*grain.a+.39*fine*(chips-.47);"
+  "if(richLight!=0 && fine>0.){"
+  "vec2 cell=p*7.;vec2 d=fract(cell)-.5;float a=hash(floor(cell))*6.283;"
+  "vec2 b=mat2(cos(a),sin(a),-sin(a),cos(a))*d;"
+  "float edge=length(b*vec2(1.1,2.9));"
+  "float litter=(1.-smoothstep(.26,.32,edge))*smoothstep(.39,.69,moss)*fine;"
+  "earth=mix(earth,vec3(.48,.28,.105)*(.62+.09*a+.33*sign(b.y)),litter*.71);}"
+  "col=mix(col,earth,1.-smoothstep(48.,140.,length(relativePos)));}"
   "if(tint.a>.9 && animal==0){float elev=pos.y+originY;"
   "if(season==1)col=mix(col,col*vec3(1.28,1.02,.76),.65);"
   "if(season==2 || season==3){float line=season==2?520.:1600.;"
@@ -1039,13 +1055,55 @@ static GLuint rainier_program(void){
   "vec3 clay=mix(vec3(.46,.29,.22),vec3(.55,.36,.28),noise(floor(bricks)));"
   "clay=mix(clay,vec3(.57,.48,.40),max(mortar.x,mortar.y)*(1.-smoothstep(.2,.95,max(aa.x,aa.y))));"
   "col=mix(col,mix(turf,clay*(.90+.18*tile.a),smoothstep(.36,.64,mask.r))*(1.-mask.g*.34),lawn);}}"
-  "col*=mix(vec3(1.),vec3(.52,.63,.72),castShade);"
-  "float haze=1.-exp(-surfaceDistance*hazeDensity);vec3 lit=col*mix(vec3(.24,.32,.47),vec3(1.),daylight);"
-  "vec3 faceN=cross(dFdx(relativePos),dFdy(relativePos));faceN*=inversesqrt(max(dot(faceN,faceN),1.e-14));"
-  "{vec3 n=faceN;"
-  "float diffuse=max(0.,dot(n,sunWorld));float clear=1.-.82*overcast;"
+  // Only the walking maps bind a height field here. The city reuses this
+  // sampler for orthophotos. Project crown heights towards the actual sun
+  // and let scattered skylight reach the forest floor below the live crown.
+  "float rangeM=length(relativePos);"
+  "float haze=1.-exp(-surfaceDistance*hazeDensity);"
+  "vec3 faceN=groundNormal*inversesqrt(max(dot(groundNormal,groundNormal),1.e-14));"
+  "float ambient=0.;"
+  "bool wood=abs(tint.a-.112)<.0001 || abs(tint.a-.111)<.0001 || abs(tint.a-.48)<.0001;"
+  "bool grove=regional!=2 && animal==0 && (soil || plant || wood || (tint.a>.979 && pos.y+originY<2190.) ||"
+  "(tint.a>.499 && tint.a<.516) || tint.a<.041);"
+  "if(grove && rangeM<240.){"
+  "float footprint=regional==0?2048.:512.;"
+  "vec2 uv=(pos.xz-shadeCenter)/footprint+.5;"
+  "float fade=1.-smoothstep(.33,.48,max(abs(uv.x-.5),abs(uv.y-.5)));"
+  "float height=texture2D(forestShade,uv).r*85.;"
+  "ambient=fade*smoothstep(.3,29.,height);"
+  "if(daylight>.06 && fade>0.){"
+  "vec2 ray=sunWorld.xz/max(.32,sunWorld.y);"
+  "float slope=soil?clamp(dot(faceN.xz,ray)/max(abs(faceN.y),.4),-.7,.7):0.;"
+  "float shade=0.;"
+  "for(int i=0;i<8;i++){"
+  "if(highDetail==0 && i>=4)break;float k=float(i)*(highDetail==0?2.:1.);"
+  "float level=1.8+k*(2.4+.62*k);"
+  "float crown=texture2D(forestShade,uv+ray*(level/footprint)).r*85.;"
+  "float dy=level*(1.+slope);"
+  "float occlusion=smoothstep(-1.6,2.6,crown-dy)*smoothstep(.14,.54,dy/max(1.,crown));"
+  "shade=max(shade,occlusion);}"
+  "vec2 hit=pos.xz-ray*pos.y;"
+  "float mottling=.53*noise(hit*.56)+.28*noise(hit*2.4)+.19*noise(hit*8.);"
+  "castShade=shade*fade*(.32+.65*smoothstep(.29,.65,mottling));"
+  "}"
+  "float depth=(1.-exp(-rangeM*.011))*(1.-smoothstep(155.,240.,rangeM));"
+  "haze+=(1.-haze)*depth*.33*daylight;"
+  "if(soil)col*=1.-.25*smoothstep(27.,62.,height)*fade;"
+  "}"
+  "vec3 lit=col*mix(vec3(.24,.32,.47),vec3(1.),daylight);"
+  "{"
+  "float diffuse=max(0.,dot(faceN,sunWorld));"
+  "float clear=1.-.82*overcast;"
   "vec3 fill=mix(vec3(.57,.65,.77),vec3(.81,.85,.89),overcast);"
   "vec3 key=mix(vec3(1.0,.60,.34),vec3(.99,.92,.80),smoothstep(.38,.92,daylight));"
+  "if(grove){"
+  "fill=mix(vec3(.66,.72,.70),vec3(.96,.96,.89),overcast)*(1.-.22*ambient);"
+  "if(plant)diffuse=.25+.67*abs(dot(faceN,sunWorld));"
+  "key*=vec3(1.74,1.67,1.42)*(1.-castShade);"
+  "}"
+  "if(regional==2 && animal==0 && tint.a>.499 && tint.a<.516){"
+  "diffuse=.22+.78*abs(dot(faceN,sunWorld));"
+  "key+=vec3(.51,.52,.21)*pow(max(0.,dot(normalize(relativePos),sunWorld)),4.);}"
   "lit*=mix(vec3(1.),fill+key*(.76*clear*diffuse),smoothstep(.04,.37,daylight));}"
   // Fixed indirect light in the bore. Pale upper walls catch the oblique
   // light from the twin fixture rows, even when it is night outside.
@@ -1118,10 +1176,11 @@ static GLuint rainier_program(void){
   "vec2 p=vec2(pos.x+pos.y-.16*pos.z,pos.z);"
   "float bark=noise(p*vec2(77.,8.)+noise(p*8.)*1.9);"
   "lit*=.65+.64*bark+.19*noise(p*91.);}"
-  "if(animal==0 && abs(tint.a-.112)<.0001){"
-  "vec2 p=vec2(pos.x+pos.z,pos.y);float grain=noise(p*vec2(24.,2.)+noise(p*3.)*1.6);"
-  "float moss=smoothstep(.48,.75,noise(p*2.)+.28*(grain-.5));"
-  "lit*=mix(vec3(1.,.92,.86),vec3(.64,1.25,.46),moss)*(.43+.78*grain+.35*noise(p*74.));}"
+  "if(animal==0 && (abs(tint.a-.112)<.0001 || (abs(tint.a-.48)<.0001 && rangeM<54. && highDetail!=0))){"
+  "vec2 p=vec2(pos.x+.61*pos.z,pos.y);float warp=noise(p*vec2(2.7,1.1));"
+  "float grain=.62*noise(p*vec2(18.,2.)+warp*2.)+.38*noise(vec2(pos.z-pos.x*.57,pos.y)*vec2(48.,6.));"
+  "float moss=smoothstep(.51,.78,warp+.48*(noise(p*18.)-.5));"
+  "lit*=mix(vec3(1.),mix(vec3(1.,.92,.86),vec3(.74,1.23,.49),moss)*(.13+1.12*grain+.49*noise(p*74.)),1.-smoothstep(24.,54.,rangeM));}"
   "if(marketNear!=0)lit+=lampGlow(normalize(pos-waterEye),distanceToEye);gl_FragColor=vec4(mix(mix(lit,reflected,reflection),horizon(),haze),alpha);}";
  GLuint vert=wildlife_shader(GL_VERTEX_SHADER,vs);if(!vert)return 0;
  GLuint frag=wildlife_shader(GL_FRAGMENT_SHADER,fs);if(!frag){glDeleteShader(vert);return 0;}
@@ -3164,7 +3223,7 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  if(!s->empty_map){
   /* Sampler units belong to the linked program and survive camera changes. */
   static const char *const samplers[]={"flightPhoto","marketMaterials","soundWater","groundDetail",
-                                       "quadGround","mediumDelta","fineDelta","circuit","pools"};
+                                       "quadGround","mediumDelta","fineDelta","circuit","pools","foliage"};
   for(unsigned i=0;i<sizeof(samplers)/sizeof(*samplers);i++)
    glUniform1i(glGetUniformLocation(s->rainier_program,samplers[i]),i+1);
   glGenTextures(1,&s->empty_map);glBindTexture(GL_TEXTURE_2D,s->empty_map);
@@ -3306,6 +3365,12 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   wake_gain=fabsf(p[7]);break;
  }
  glUniform1f(glGetUniformLocation(s->rainier_program,"wakeGain"),wake_gain);
+ glActiveTexture(GL_TEXTURE0+10);
+ if(!s->foliage){
+  s->foliage=forest_masks();
+  if(!s->foliage){glActiveTexture(GL_TEXTURE0);return SDL_SetError("Could not prepare foliage");}
+ }
+ glBindTexture(GL_TEXTURE_2D,s->foliage);
  glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,s->ground_maps[0]?s->ground_maps[0]:s->empty_map);
  glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_2D,s->ground_maps[1]?s->ground_maps[1]:s->empty_map);
  glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,s->market_materials?s->market_materials:s->empty_map);
@@ -3327,7 +3392,6 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
   s->areas_dirty&=~1u;
  }
  float stretch=.55f+2.3f*(1.f-daylight);
- glUniform2f(glGetUniformLocation(s->rainier_program,"shadowStep"),cosf(sun_angle)*stretch,sinf(sun_angle)*stretch);
  glUniform2f(glGetUniformLocation(s->rainier_program,"shadeCenter"),center_x,center_z);
  glUniform1f(glGetUniformLocation(s->rainier_program,"hiddenPlane"),aircraft && aircraft[0]==2.f?.310f:aircraft && aircraft[0]==9.f?.311f:0.f);
  glUniform1i(glGetUniformLocation(s->rainier_program,"regional"),lens==-2?2:lens<0);

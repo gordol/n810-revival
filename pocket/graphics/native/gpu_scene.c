@@ -102,7 +102,7 @@ struct gpu_scene {
   GLuint program;
   GLint step,advanced,edge,sunlight,exposure,reuse,travel,extent,jitter,old_view,current_view,rain;
  } post;
- GLuint rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed,bloom_shader_failed;
+ GLuint foliage,rainier_shadow,rainier_bloom,rainier_color;int bloom_w,bloom_h,rainier_bloom_failed,bloom_shader_failed;
  GLuint land_indices,survey_anchors;unsigned land_saved;
  struct city_tile {
   struct road_pool {float x,z,radius;unsigned channel;} *pools;
@@ -709,6 +709,7 @@ void pocket_scene_rainier_release(void *ptr){
  glDeleteTextures(1,&s->scene_history);glDeleteTextures(1,&s->scene_z);
  s->scene_history=s->scene_z=0;s->history_valid=s->history_w=s->history_h=0;
  s->last_exposure=0;
+ glDeleteTextures(1,&s->foliage);s->foliage=0;
  glDeleteTextures(1,&s->rainier_shadow);glDeleteTextures(1,&s->rainier_color);glDeleteProgram(s->rainier_bloom);
  s->post.program=0;
  s->rainier_color=s->rainier_shadow=s->rainier_bloom=0;s->bloom_w=s->bloom_h=s->rainier_bloom_failed=s->bloom_shader_failed=0;
