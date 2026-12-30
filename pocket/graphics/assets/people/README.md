@@ -44,6 +44,34 @@ The renderer reads the hand grip and crown from mesh vertices in each pose
 to position carried bags, bouquets, caps and hair. Accessories interpolate
 with the same pose pair as the mesh.
 
+## Offline surface comparison
+
+The GLBs omit skin beneath the outfits. For an approximate full surface, the
+comparison tool uses the CC0 base, UVs and macro targets in
+[MPFB2](https://github.com/makehumancommunity/mpfb2/tree/33c2ef9af463d4e3c245026dfb5e27902584102c/src/mpfb/data)
+with the body settings stored in each GLB. It reuses the original 2048 px
+material. An optional adjacent `sam-skin.png` or `maya-skin.png` must match the
+embedded RGB pixels. The opaque training kit is a material mask for comparison,
+not a garment fit test.
+
+With the MPFB checkout and original models outside the repository, run from
+the repository root (replace `sam` with `maya` for the other model).
+
+```sh
+DATA=/path/to/mpfb2/src/mpfb/data
+blender -b --python-exit-code 1 -P pocket/tools/compare_market_person.py -- sam.glb "$DATA" /tmp/front.png 0 48
+blender -b --python-exit-code 1 -P pocket/tools/compare_market_person.py -- sam.glb "$DATA" /tmp/angle.png 60 32
+blender -b --python-exit-code 1 -P pocket/tools/compare_market_person.py -- sam.glb "$DATA" /tmp/face.png portrait 24
+blender -b --python-exit-code 1 -P pocket/tools/bake_market_person.py -- sam.glb /tmp/sam.npz --mpfb "$DATA"
+```
+
+The last two comparison arguments select the view and Cycles sample count.
+The full rows show leaner with longer legs, reference, muscular, and heavier
+with shorter legs. They share the same head and height. The portrait uses
+the original GLB directly. The optional NPZ bake records the reference
+surface, normals, UVs, triangles and joint hierarchy for all 37 game poses
+in game coordinates. It does not change the shipped NPC assets.
+
 ## Street voices
 
 `street-voices.zlib` contains short synthetic readings of the original lines

@@ -25,6 +25,15 @@ scene=bpy.context.scene
 arm=next(o for o in scene.objects if o.type=='ARMATURE')
 objects=[o for o in scene.objects if o.type=='MESH' and o.find_armature()==arm
          and o.name not in ('Phone','teeth_base','Hairline | fine scalp roots')]
+full=len(args)>2 and args[2]==Path("--mpfb")
+if full:
+    if len(args)!=4 or destination.suffix!=".npz":
+        raise ValueError("Expected source.glb output.npz --mpfb path/to/mpfb/data")
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    import mpfb_surface
+    surface=mpfb_surface.bind(args[3],arm,
+                              next(o for o in objects if o.name.endswith('anatomical body')))
+    samples=[]
 for o in objects:
     ratio={'Sam | anatomical body':.18,'Maya | anatomical body':.18,'ponytail01':.60,'short01':.48,'shoes01':.55}.get(o.name)
     if ratio:
@@ -366,6 +375,7 @@ for frame in range(37):
         contacts.append((toe[0],lowest-(standing_sole if frame>=28 else sole),-toe[1]))
     pp=np.concatenate(points);nn=np.concatenate(normals)
     if frame==12:standing_sole=sole
+    if full:samples.append(mpfb_surface.snapshot(surface,arm,graph,standing_sole if frame>=28 else sole))
     pp[:,2]-=standing_sole if frame>=28 else sole
     # Blender's -Y forward, Z up -> game +Z forward, Y up.
     pp=pp[:,[0,2,1]];pp[:,2]*=-1
@@ -377,6 +387,13 @@ for frame,start in enumerate(walk_surfaces):
     end=walk_surfaces[(frame+1)%12]
     for fraction in (.25,.5,.75):
         check_clearance(start+(end-start)*fraction,arm_faces,cloth_faces,frame+fraction)
+if full:
+    points,normals,joints=map(np.asarray,zip(*samples))
+    np.savez(destination,uv=surface[2],tri=surface[3].reshape(-1,3),points=points,normals=normals,
+             joints=joints,names=[b.name for b in arm.pose.bones],
+             parent=[arm.pose.bones.find(b.parent.name) if b.parent else -1 for b in arm.pose.bones])
+    print('Complete mesh',points.shape)
+    sys.exit(0)
 # Fit the selected CC0 optical frames to each pose using the two eyeballs.
 if len(args)>2:
     pack=args[2].read_bytes()
