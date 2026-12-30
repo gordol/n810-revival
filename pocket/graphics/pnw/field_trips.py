@@ -167,7 +167,7 @@ def trail_cells():
     return cells
 
 
-def route(start,end):
+def route(start,end,obstacles=()):
     """Incremental valley search. Prefer survey trails and reject water and steep steps."""
     field=site()[0]
     river=channel()
@@ -177,6 +177,10 @@ def route(start,end):
     def elevation(p):
         return field.height(*p) if river.water_height(*p) is None else None
     def clear(p,q):
+        for x,z,r in obstacles:
+            dx,dz=q[0]-p[0],q[1]-p[1]
+            t=min(1.,max(0.,((x-p[0])*dx+(z-p[1])*dz)/max(.0001,dx*dx+dz*dz)))
+            if math.hypot(p[0]+t*dx-x,p[1]+t*dz-z)<r:return False
         n=max(1,math.ceil(math.dist(p,q)/2))
         height=elevation(p)
         if height is None:return False
@@ -216,12 +220,12 @@ def route(start,end):
     return []
 
 
-def guide(v,name,point):
+def guide(v,name,point,obstacles=()):
     v.destination=None
     v.trail.guiding=v.trail.free_look=v.cruise=False
     v.path_origin=v.camera[:2]
     v.path_name=name
-    v.path_search=route(v.camera[:2],point)
+    v.path_search=route(v.camera[:2],point,obstacles)
     v.path_steps=[]
 
 
@@ -261,7 +265,20 @@ def guide_step(v,x,z,owner=None):
                 v.photo_hint='Eight arms · one tree · see the guidebook'
                 v.hint_until=v.age+5
                 return
-            if v.career.journal.trip and v.hint_until>v.age:return
+            j=v.career.journal
+            if owner and j.watch and v.path_name=='camp':
+                owner.yaw=math.atan2(CAMP[0]-x,CAMP[1]-z)
+                owner.pitch=.245
+            if owner and j.watch and j.watch.target(j.stage):
+                from pnw.night_watch import HIDES
+                key=j.watch.target(j.stage)
+                if math.dist((x,z),HIDES[key][1])<1:
+                    for animal,px,py,pz,_ in v.subjects:
+                        if animal==key:
+                            owner.yaw=math.atan2(px-x,pz-z)
+                            owner.pitch=math.atan2(v.frame_camera[0][1]-py,math.hypot(px-x,pz-z))
+                            break
+            if j.trip and v.hint_until>v.age:return
             v.photo_hint='Reached '+v.path_name+' · Explore for field radio'
             v.hint_until=v.age+4
             return

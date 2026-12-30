@@ -245,7 +245,7 @@ def append_animals(vertices,high=False,animals=ENCOUNTERS):
         if species in models:
             spans.append(models[species])
             continue
-        low_mesh=species in REGIONAL and not (high and math.hypot(x,z)<30)
+        low_mesh=species in REGIONAL and not (high and (math.hypot(x,z)<30 or REGIONAL[species].form=='otter'))
         frames=FOX_FRAMES if species in FOX_ASSETS else 3
         first=len(vertices)//7
         offset=len(indices)
@@ -326,7 +326,7 @@ def bird_excursion(age,index):
     return dx,dz,(3.+index%4)*math.sin(angle/2)**2,heading,True
 
 
-def encounters(field,origin,spans,age,fed=False,observer=(0.,0.),subjects=None,optics=None,hatch=False,fly=None,fish_key='trout',kept_brook=False):
+def encounters(field,origin,spans,age,fed=False,observer=(0.,0.),subjects=None,optics=None,hatch=False,fly=None,fish_key='trout',kept_brook=False,reactions=None):
     draws=[]
     for i,((key,x,z,_),(first,stride,frames,index,count)) in enumerate(zip(ENCOUNTERS,spans)):
         if kept_brook and key=='brook_trout#1':continue
@@ -343,6 +343,8 @@ def encounters(field,origin,spans,age,fed=False,observer=(0.,0.),subjects=None,o
                 approach=min(1.,math.hypot(x-observer[0],z-observer[1])/14.)
                 dx*=approach
                 dz*=approach
+            if reactions and key in reactions.responses:
+                dx,dz,heading,moving=reactions.pose(key,x,z,dx,dz,heading,moving,observer)
             x+=dx
             z+=dz
             seconds=(17/24)/frames if species=='fox' else .38
@@ -369,7 +371,7 @@ def encounters(field,origin,spans,age,fed=False,observer=(0.,0.),subjects=None,o
             if species=='north_american_river_otter':
                 x+=1.8*math.sin(age*.38);z+=.6*math.cos(age*.38)
                 heading=math.degrees(math.atan2(.6*math.sin(age*.38),1.8*math.cos(age*.38)))
-                altitude=.04+.04*math.cos(age*2.)
+                altitude=-.209+.013*math.cos(age*2.)-(reactions.dive if reactions else 0.)
             if spec.form in PERCHES:altitude=1.6
             if spec.form in PERCH_FLIGHT:
                 dx,dz,lift,orientation,flight=bird_excursion(age,i)
@@ -401,7 +403,11 @@ def encounters(field,origin,spans,age,fed=False,observer=(0.,0.),subjects=None,o
             level=channel().water_height(x,z)
             if level is None:continue
         bed=surface(field,origin.x+x,origin.z+z)
-        if level is None:y=bed-origin.y+altitude
+        if species=='north_american_river_otter':
+            stage=channel().water_height(x,z)
+            if stage is None:continue
+            y=stage-origin.y+altitude
+        elif level is None:y=bed-origin.y+altitude
         else:
             hold=max(bed+.025,level-.53)
             rise=trout_rise(local_age,hatch) if species=='trout' else 0.
@@ -409,7 +415,7 @@ def encounters(field,origin,spans,age,fed=False,observer=(0.,0.),subjects=None,o
                 rise=0.
                 hold+=(level-.16-hold)*min(1.,fly[2]/2.)
             y=hold+(level+.20-hold)*rise-origin.y
-        shadow=0. if altitude>.05 or distance>38 else ENCOUNTERS[i][3]
+        shadow=0. if species=='north_american_river_otter' or altitude>.05 or distance>38 else ENCOUNTERS[i][3]
         slope_x=surface(field,origin.x+x+1,origin.z+z)-origin.y-y if shadow else 0.
         slope_z=surface(field,origin.x+x,origin.z+z+1)-origin.y-y if shadow else 0.
         draw=AnimalDraw(first+frame*stride,first+((frame+1)%frames)*stride,
@@ -888,7 +894,9 @@ class RainierView:
     @property
     def pace(self):
         sprint=(1.1 if self.wind_down else 2.0) if self.run_toggle or self.shift_keys else 0.
-        return max(self.paces[self.pace_index][1],sprint)
+        speed=max(self.paces[self.pace_index][1],sprint)
+        watch=self.career.journal.watch
+        return speed*watch.pace if watch and not self.regional else speed
 
     def toggle_snow_brake(self):
         self.winter_gear.braked=not self.winter_gear.braked
@@ -1057,6 +1065,8 @@ class RainierView:
         self.focus_key=None
         self.bluff_target=None
         self.tent=self.story=False
+        from pnw.trail_animals import Reactions
+        self.reactions=Reactions()
         self.weather=0
         self.auto_weather=False
         self.time_mode=0
@@ -3868,7 +3878,10 @@ class RainierView:
                 self.gait=FootGait(camera[2])
             else:
                 self.gait.advance(camera[0]-self.camera[0],camera[1]-self.camera[1],camera[2],elapsed,camera[3])
-            if not self.notebook:self.career.tick(elapsed)
+            if not self.notebook:
+                self.career.tick(elapsed)
+                if not self.regional:
+                    self.reactions.update(camera,step,elapsed,self.subjects)
             self.camera=camera;self.age=age;self.pixel_dirty=True
             if self.career.journal.trip and not (self.notebook or self.travel_job or self.party):
                 self.career.journal.tick(self,step,elapsed)
@@ -4315,11 +4328,14 @@ class RainierView:
         self.frame_camera=((x,eye,z,yaw,pitch),rect[2]/rect[3])
         optics=(*self.frame_camera,self.zoom) if self.binoculars or self.lens else None
         daylight=(1.,.43,.04,.52+.48*math.cos(self.age*math.tau/720))[self.time_mode]
+        watch=self.career.journal.watch if not self.regional else None
+        if watch:
+            daylight=watch.light(daylight,self.career.journal.stage)
         hatch=self.weather==0 and self.season in (0,3) and daylight>.35
         fly=self.fishing.position(self.age)
         chasing=(*fly[:2],self.age-self.fishing.bite) if self.fishing.state in ('bite','fight','landed') else None
         if self.regional:commands=summit_dancers(self.climb,field,origin,spans)
-        else:commands=encounters(field,origin,spans,self.age,self.trail.fed,(x,z),self.subjects,optics,hatch,chasing,self.fishing.target,self.fishing.kept_brook)
+        else:commands=encounters(field,origin,spans,self.age,self.trail.fed and not watch,(x,z),self.subjects,optics,hatch,chasing,self.fishing.target,self.fishing.kept_brook,self.reactions)
         # Road audio is mixed after the nearest traffic and tunnel state are known.
         if self.road:
             vx=self.road.speed*math.sin(self.road.heading)
@@ -4422,8 +4438,14 @@ class RainierView:
             key,px,py,pz,size=perch_subject(self)
             spotting=spotting+[(key,px-origin.x,py-origin.y,pz-origin.z,size)]
         if self.lens or self.binoculars:
+            # Near a survey blind, prefer the assigned animal over smaller
+            # background wildlife. Explicit taps still select any subject.
+            tracked=self.focus_key
+            if watch and self.lens and watch.at_hide(self,self.career.journal.stage):
+                tracked=watch.target(self.career.journal.stage)
             self.focus_key=sighting(self.frame_camera[0],.5,.5,self.frame_camera[1],spotting,
-                lambda px,pz:self.terrain_height(px+origin.x,pz+origin.z)-origin.y,zoom=focal,tracked=self.focus_key)
+                lambda px,pz:self.terrain_height(px+origin.x,pz+origin.z)-origin.y,zoom=focal,
+                tracked=tracked)
         focus=self.shutter
         for key,fx,fy,fz,size in self.subjects:
             if key!=focus:continue
@@ -4436,6 +4458,7 @@ class RainierView:
         photo_index=next((i for i,p in enumerate(self.subjects) if p[0]==self.shutter),-1)
         if 'Night vision' in self.career.active and self.on_city_foot():daylight=max(.52,daylight)
         sun_angle=(.64,-.82,.64,.64-self.age*math.tau/720)[self.time_mode]
+        if watch and (watch.cooking or watch.supper):sun_angle=-.82
         center=(0,0)
         self.photo_upload_bytes=0
         if self.upload:self.present_city_tiles(ctx,())
@@ -5639,6 +5662,9 @@ class RainierView:
                 rooms(ctx.handle,data_frame,(C.c_float*len(blocks))(*blocks),len(blocks)//4)
             else:rooms(ctx.handle,None,None,0)
         street_lamps=[]
+        if watch and watch.fuel and watch.at_camp(self):
+            from pnw.river_camp import RING
+            street_lamps.extend((RING[0]-origin.x,self.terrain_height(*RING)+.42-origin.y,RING[1]-origin.z,0.))
         if sound_region and self.edit_tile and not deep:
             from pnw.world_edits import HEARTH,FIRE_RING,inside,closest
             home=inside(self.edit_tile.lots,x,z)
@@ -5712,6 +5738,7 @@ class RainierView:
                 species=self.shutter.split('#')[0]
                 save_photo(species,rect[2],rect[3],bytes(pixels))
                 self.photo_hint=NAMES[species];self.review_key=self.shutter;self.cue=1
+                if watch:watch.photo(self,journal,species)
             except OSError:self.photo_hint='Save failed'
             self.hint_until=self.age+2.
             self.shutter=None
@@ -5838,6 +5865,8 @@ class RainierView:
                         for offset in (.7,1.6):ink.fill((bx+offset,by+bh/2-.6,.55,1.2),0xFFE3AAFF)
                     else:
                         for i in range(4):ink.fill((bx+.7+i*.3,by+bh/2-.6+i*.12,.32,1.2-i*.24),0xD3EDD5FF)
+            if watch and self.lens and watch.at_hide(self,journal.stage) and watch.still<2:
+                ink.label(1,7,'Hold still · %.1fs'%max(.1,2-watch.still),0xFFF6DA)
             if self.age<self.hint_until and self.photo_hint:
                 if self.on_city_foot():ink.fill((.5,5,min(w-2,len(self.photo_hint)+1),1.1),0x122024DA)
                 ink.label(1,5,self.photo_hint[:w-2],0xFFF6DA)
@@ -5921,6 +5950,10 @@ class RainierView:
                             ink.fill((bx-.15,by,.3,.7),0xFFD15AFF)
                 ox,oz=(camera_x,camera_z) if scouting else (x,z)
                 draw_delivery(ink,order,job.pay if job else self.delivery_pay,ox,oz,yaw,room,bool(self.road),w-2,job)
+            if watch and not (self.notebook or self.binoculars or self.lens or self.radio_ride):
+                text=watch.condition()[:w-6]
+                ink.fill((1,9,len(text)+1,1.3),0x173B32EE)
+                ink.label(1.5,9,text,0xFFF6DA)
             if not self.radio_ride and (self.path_search or self.path_steps):
                 tip='Finding a trail…' if self.path_search else f'{self.path_name.capitalize()} · {math.dist(self.path_steps[-1],(x,z)):.0f} m'
                 ink.fill((1,7,len(tip)+1,1.3),0x254137EE)

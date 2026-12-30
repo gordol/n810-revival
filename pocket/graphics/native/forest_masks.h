@@ -53,17 +53,19 @@ static GLuint forest_masks(void){
   }
   /* Uneven, upturned tips at the edges of overlapping conifer tiers. */
   for(int i=0;i<33;i++){
-   float y=68+i*12.8f+21*forest_sample(&rng),h=y/512;
+   float y=95+i*12.3f+15*forest_sample(&rng),h=y/512;
    float reach=238*s*powf(1-h,.71f)*(.42f+.58f*forest_sample(&rng));
+   float bend=forest_sample(&rng);
+   forest_shoot(p,2,256,y,reach*.84f,-(.84f*(82-36*.84f)+bend*9)*(1-h),3.4f,188);
    for(int j=0;j<55;j++){
-    float t=j/55.f,drop=t*(82-36*t)*(1-h);
+    float t=j/55.f,drop=t*(82-36*t+9*bend-17*t*t)*(1-h);
     forest_shoot(p,2,256+reach*t,y-drop,reach*.09f,
       (forest_sample(&rng)-.51f)*(61-38*h),3,112+135*forest_sample(&rng));
    }
   }
  }
  forest_shoot(p,1,256,0,0,508,7,198);
- forest_shoot(p,2,256,35,0,469,13,163);
+ forest_shoot(p,2,256,0,0,511,10,211);
  /* Hanging epiphytes. Strands share tufts, then split into smaller tufts. */
  for(int i=0;i<36;i++){
   float x=43+i*12,depth=46+452*forest_sample(&rng);

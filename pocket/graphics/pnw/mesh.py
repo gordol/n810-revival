@@ -187,15 +187,35 @@ def study(spec,phase,low=False):
                     limb(pts[2],(tip-.25,.19+lift,span*.91*side),.021,.002,back)
             for i in range(3 if form!='bat' else 1):
                 limb((.085-i*.055,.155,.025*side),(.104-i*.09,.07,.109*side),.009,.003,mark)
+    elif form=='otter':
+        # A long, low swimmer. The spine undulates below the chin and the
+        # hind feet scull alongside the tail instead of standing on the water.
+        loft([(-.69,.13,.12*motion,.008,.009),(-.55,.15,.075*motion,.035,.034),
+              (-.39,.163,.028*motion,.054,.048),(-.25,.18,0,.088,.088),
+              (-.10,.18+.012*motion,0,.109,.105),(.07,.184,0,.094,.092),
+              (.19,.21,0,.074,.074),(.26,.24,0,.063,.067)],coat)
+        oval(.27,.254,0,.109,.082,.085,back)
+        oval(.345,.238,0,.068,.042,.062,belly)
+        oval(.397,.254,0,.022,.016,.036,0x201f21)
+        for side in (-1,1):
+            oval(.215,.299,.071*side,.024,.024,.013,mark)
+            oval(.329,.277,.064*side,.012,.012,.009,0x171417)
+            oval(.335,.281,.070*side,.003,.003,.003,0xd4cbae)
+            for i in range(3):
+                limb((.37,.241-i*.006,.052*side),(.34+i*.03,.224,.135*side),.0018,.0004,0xd2be9c)
+            for x in (-.25,.095):
+                foot=(x-.10,.115+side*.032*motion,(.134+.024*motion)*side)
+                limb((x,.164,.065*side),foot,.033,.021,back)
+                oval(*foot,.049,.019,.026,mark)
     else:
         ungulate=form in ('deer','elk')
-        height=.49 if ungulate else .19 if form in ('weasel','otter','vole','mouse') else .26
+        height=.49 if ungulate else .19 if form in ('weasel','vole','mouse') else .26
         oval(-.04,height,0,.31,.14,.12,coat)
         hy=height+(.25 if ungulate else .08)+.012*motion
         limb((.14,height+.02,0),(.25,hy,0),.109,.074,back)
         oval(.27,hy,0,.14,.086,.084,back)
         oval(.37,hy-.03,0,.078,.054,.055,belly)
-        tail=.47 if form in ('otter','weasel','mouse','raccoon','skunk') else .26 if form=='beaver' else .08
+        tail=.47 if form in ('weasel','mouse','raccoon','skunk') else .26 if form=='beaver' else .08
         loft([(-.3-tail,height*.48,.017*motion,.009,.009),(-.31-tail*.6,height*.64,0,.023,.065 if form=='beaver' else .028),
               (-.25,height,0,.048,.053)],mark)
         for side in (-1,1):

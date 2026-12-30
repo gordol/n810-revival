@@ -204,16 +204,19 @@ def regional_stand(field,base_y,cx,cz,surface,lookout,meadow=None,*,rainforest=F
                 line=1990+100*math.sin(x*.0017)+55*math.cos(z*.0021)
                 fraction=max(0.,min(1.,(line-y)/190))
                 if rng.random()>=fraction*(.76+.19*math.sin(x*.036+math.sin(z*.024))):continue
-                h=parkland_height(rng,fraction)
-                distant.append((x,y-base_y,z,h,rng.uniform(.17,.26)*h,rng.random()*math.pi))
+                h=rng.uniform(26.,54.) if rainforest else parkland_height(rng,fraction)
+                distant.append((x,y-base_y,z,h,rng.uniform(.135,.21)*h,rng.random()*math.pi))
     slots=(250000-len(vertices)//7)//12
     visible=min(slots,len(distant))
     for k in range(visible):
         x,y,z,h,r,a=distant[k*len(distant)//visible]
+        # Two full UV planes, rooted below grade. The old pair of nested
+        # triangles cut the branch tips off and left the trunks in midair.
+        lean=.052*h*math.sin(x+z)
+        shade=.93+.12*math.sin(z*7.-x)
         for heading,light in ((a,.9),(a+math.pi/2,1.05)):
             u,v=math.cos(heading),math.sin(heading)
-            for rise,width,peak in ((.09,1.,.76),(.44,.63,1.)):
-                for side,level in ((-1,rise),(0,peak),(1,rise+.04)):
-                    vertices.extend((x+side*r*width*u,y+h*level,z+side*r*width*v,
-                                     (1+side)*.5,.28*light,.21*light,.54+.02*level))
+            for side,t in ((-1,0),(1,0),(-1,1),(-1,1),(1,0),(1,1)):
+                vertices.extend((x+side*r*u+lean*t,y-.35+(h+.35)*t,z+side*r*v-.5*lean*t,
+                                 (1+side)*.5,.29*light*shade,.205*light*shade,.54+.02*t))
     return vertices,canopy

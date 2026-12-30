@@ -74,6 +74,7 @@ class Fishing:
     def __init__(self,rng=None):
         self.rng=rng or random.Random()
         self.kept_brook=False
+        self.brook_available=False
         self.lift=None
         self.target='trout'
         self.state='idle'
@@ -160,6 +161,7 @@ class Fishing:
     def keep(self):
         if self.state=='landed' and self.target=='brook_trout#1':
             self.kept_brook=True
+            self.brook_available=True
             self.state='idle'
             self.note='Brook trout kept'
 

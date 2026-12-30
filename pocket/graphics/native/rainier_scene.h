@@ -274,6 +274,9 @@ static GLuint rainier_program(void){
   "if(fineWindow.z>0. && max(abs(f.x),abs(f.y))<=fineWindow.z)pos.y+=surveyOffset(.5+f/(2.*fineWindow.z),fineDelta,fineSamples);"
   "else if(mediumWindow.z>0. && max(abs(m.x),abs(m.y))<=mediumWindow.z)pos.y+=surveyOffset(.5+m/(2.*mediumWindow.z),mediumDelta,mediumSamples);}"
   "relativePos=pos-waterEye;"
+  "if(regional==0 && animal==0 && abs(tint.a-.58)<.0001){"
+  "float phase=waterTime*6.+pos.z*17.+pos.x*11.;"
+  "relativePos.xy+=tint.r*vec2(.047*sin(phase),.09*sin(phase*1.6));}"
   // river_camp.arm encodes eight arms in .102 to .1098. Keep two pairs
   // anchored around the limb while a third releases and winds back on.
   "if(animal==0 && tint.a>=.10199 && tint.a<.1099){"
@@ -611,7 +614,7 @@ static GLuint rainier_program(void){
   "}"
   // Distant crown vertices encode lateral position in red and height in alpha.
   "if(regional!=0 && tint.a>.539 && tint.a<.561){float h=(tint.a-.54)*50.;"
-  "vec2 uv=vec2(.5+(tint.r-.5)*.86,.11+h*.88);float shape=texture2D(foliage,uv).b;"
+  "vec2 uv=vec2(tint.r,h);float shape=texture2D(foliage,uv).b;"
   "if(shape<mix(.38,.17,smoothstep(.01,.12,length(fwidth(uv)))))discard;"
   "float light=.65+.55*shape+.19*noise(pos.xz*1.4);col=vec3(.55*tint.g,tint.g,tint.b)*light;}"
   "if(regional==2 && abs(tint.a-.252)<.0001){"
@@ -1156,6 +1159,10 @@ static GLuint rainier_program(void){
   "float fade=smoothstep(22.,65.,surfaceDistance)*(1.-smoothstep(940.,1400.,surfaceDistance))*(1.-smoothstep(.13,.66,daylight));"
   "vec3 spill=field.r*vec3(.38,.205,.07)+(field.g+field.b)*vec3(.27,.30,.35);"
   "lit+=spill*fade*(earth?.52:1.)*(.56+col*1.25+wet*.52);}"
+  "if(regional==0 && animal==0 && abs(tint.a-.58)<.0001){"
+  "if(streetLampCount==0)discard;"
+  "float heat=clamp(1.-tint.r+.48*(noise(pos.xy*12.-vec2(0.,waterTime*3.))-.5),0.,1.);"
+  "lit=vec3(1.1,.16+.78*heat*heat,.034+.22*pow(heat,5.));}"
   "if(!inRoom && streetLampCount>0 && distanceToEye<140.)lit+=streetLight(col,roadMirror,wet);"
   "if(headlampCount>0 && distanceToEye<220.){vec3 beam=roadLight(col,roadMirror,wet,paintCoverage);"
   "if(waterSurface){float ripple=noise(pos.xz*vec2(.95,5.2)+vec2(.6,-1.4)*waterTime);"
@@ -1176,7 +1183,7 @@ static GLuint rainier_program(void){
   "vec2 p=vec2(pos.x+pos.y-.16*pos.z,pos.z);"
   "float bark=noise(p*vec2(77.,8.)+noise(p*8.)*1.9);"
   "lit*=.65+.64*bark+.19*noise(p*91.);}"
-  "if(animal==0 && (abs(tint.a-.112)<.0001 || (abs(tint.a-.48)<.0001 && rangeM<54. && highDetail!=0))){"
+  "if(animal==0 && (abs(tint.a-.112)<.0001 || abs(tint.a-.111)<.0001 || (abs(tint.a-.48)<.0001 && rangeM<54. && highDetail!=0))){"
   "vec2 p=vec2(pos.x+.61*pos.z,pos.y);float warp=noise(p*vec2(2.7,1.1));"
   "float grain=.62*noise(p*vec2(18.,2.)+warp*2.)+.38*noise(vec2(pos.z-pos.x*.57,pos.y)*vec2(48.,6.));"
   "float moss=smoothstep(.51,.78,warp+.48*(noise(p*18.)-.5));"

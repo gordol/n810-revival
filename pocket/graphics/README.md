@@ -67,6 +67,19 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
     Washington extract (`WASHINGTON_PBF`). Trail data ©
     [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
     under ODbL. Use the route only in the game.
+  * **Night watch** starts in Ohanapecosh. Reopen **Expeditions** to walk
+    to supplies, gather them, build camp, filter water at the trout bank
+    and pick berries or keep a brook trout. Stay by the stove for six
+    seconds while supper cooks. Rain soaks you and burns through logs
+    faster. Rest in the tent, drink from the flask and douse the fire
+    before setting out. Low warmth, energy or hydration slows your walk.
+    Choose the fox clearing or otter bank at dusk. Walk quietly, stand
+    still within five metres of the lookout for two seconds, then use
+    **Camera** to photograph the animal. Return to camp for the other
+    patrol or **Sleep until dawn** to file your photos. Each of the three
+    outcomes pays once. Filing both photos solo earns a hiking invitation.
+    The outing advances the light for supper and patrols, then returns
+    to the usual time of day.
   * **Forest field notes** is a binocular survey. In each forest use
     **Pocket field radio → Investigate the eight-arm rumour** or find the
     low branch yourself. Stand within nine metres, raise **Binoculars**

@@ -4,6 +4,7 @@ import random
 from geometry import Vec
 
 CAMP=(-6.,15.)
+RING=(CAMP[0],CAMP[1]+2.5)
 LEGEND=(-11.,29.)
 OVERLOOK=(516.,544.,596.,537.)
 
@@ -26,15 +27,88 @@ def ellipsoid(face,x,y,z,rx,ry,rz,color,material=0.,lean=0.):
 def campsite(height,face):
     x,z=CAMP
     def foot(dx,dz):return Vec(x+dx,height(x+dx,z+dz)+.02,z+dz)
-    for side in (-1,1):
-        near,far=foot(side*1.15,-1.4),foot(side*1.15,1.4)
-        a,b=foot(0,-1.4),foot(0,1.4)
-        top=Vec(a.x,a.y+1.48,a.z);end=Vec(b.x,b.y+1.48,b.z)
-        face(near,top,far,(191,112,52),.57);face(far,top,end,(204,130,65),.57)
-        face(far,end,b,(159,94,49),.57)
-        flap=foot(side*.38,-1.4)
-        face(near,flap,top,(171,100,48),.57)
-        face(flap,a,top,(46,48,38),.57)
+    # Bent flysheet with stitched hems, arched doorway and two hoop poles.
+    # Each hoop follows the grade under both of its feet.
+    def seam(a,b,thickness,tone):
+        # Thin triangular tubing around the fly and guy lines.
+        from geometry import cross,unit,sub
+        d=unit(sub(b,a))
+        u=unit(cross(d,Vec(0,0,1)))
+        v=cross(d,u)
+        for k in range(4):
+            t=k*math.tau/3
+            offset=[thickness*(i*math.sin(t)+j*math.cos(t)) for i,j in zip(u,v)]
+            c,e=(Vec(*(i+j for i,j in zip(p,offset))) for p in (a,b))
+            if k:
+                face(prev,c,end,tone,.57)
+                face(c,e,end,tone,.57)
+            prev,end=c,e
+    last=None
+    for j in range(9):
+        depth=(j-4)/4
+        row=[]
+        for i in range(17):
+            angle=math.pi*i/16
+            t=math.sin(angle)
+            p=foot(1.18*math.cos(angle)*(1.-.13*depth**4),depth*1.48)
+            row.append(Vec(p.x,p.y+1.52*t*(1.-.26*depth**4),p.z))
+        if last:
+            for i in range(16):
+                color=(50,62,53) if i in (0,15) else (200,121,50) if 4<=i<12 else (145,65,32)
+                face(row[i],last[i],row[i+1],color,.57)
+                face(last[i],last[i+1],row[i+1],color,.57)
+        if j in (1,7):
+            for a,b in zip(row,row[1:]):
+                seam(a,b,.022,(62,58,49))
+            for i in (4,12):
+                p=row[i]
+                peg=foot(math.copysign(1.96,p.x-x),depth*1.89)
+                seam(p,peg,.006,(227,183,96))
+                seam(peg,Vec(peg.x+.06,peg.y+.14,peg.z),.015,(123,137,146))
+        if j in (0,8):
+            inside=[]
+            for i,p in enumerate(row):
+                u=(p.x-x)*.64
+                q=foot(u,depth*1.5)
+                inside.append(Vec(q.x,q.y+.12+(p.y-q.y)*.74,q.z))
+            for i,(a,b) in enumerate(zip(row,row[1:])):
+                c,d=inside[i:i+2]
+                face(a,b,c,(199,106,53),.57)
+                face(b,d,c,(185,94,43),.57)
+                seam(c,d,.018,(52,53,47))
+                face(c,d,foot(0,depth*1.50),(51,63,62),.57)
+            seam(inside[0],inside[-1],.019,(54,50,43))
+            seam(inside[8],foot(.001,depth*1.505),.013,(127,135,128))
+            for p in (inside[0],inside[-1]):
+                face(p,foot(0,depth*1.50),foot(p.x-x,depth*1.48),(40,50,46),.57)
+        last=row
+    # Stove, enamel pot and bail beside the dry bag.
+    p=foot(-1.51,1.07)
+    for y0,y1,r,tone in ((0.,.15,.103,(158,56,39)),(.15,.21,.052,(70,73,75)),
+                         (.21,.37,.149,(78,121,127)),(.37,.387,.157,(219,216,194)),
+                         (.387,.398,.152,(115,131,133)),(.398,.425,.036,(30,31,27))):
+        top=Vec(p.x,p.y+y1,p.z)
+        for i in range(17):
+            a=i*math.tau/16
+            l,h=(Vec(p.x+r*math.cos(a),p.y+dy,p.z+r*math.sin(a)) for dy in (y0,y1))
+            if i:
+                face(bot,cap,l,tone,.57)
+                face(l,cap,h,tone,.57)
+                face(cap,top,h,tone,.57)
+            bot,cap=l,h
+    for i in range(13):
+        a=i*math.pi/12
+        h=Vec(p.x+.156*math.cos(a),p.y+.318+.18*math.sin(a),p.z)
+        if i:seam(last,h,.007,(169,164,160))
+        last=h
+    # Bedroll and a pack on the dry side of the tent.
+    for dx,dz,dy,rx,ry,rz,tone in (
+            (1.46,-.1,.32,.21,.34,.24,(62,87,85)),
+            (1.46,-.1,.64,.23,.10,.33,(116,133,97)),
+            (1.63,-.1,.29,.10,.18,.16,(68,95,93)),
+            (1.53,.5,.14,.16,.15,.33,(172,78,38))):
+        p=foot(dx,dz)
+        ellipsoid(face,p.x,p.y+dy,p.z,rx,ry,rz,tone,.57)
 
     x,z=LEGEND
     y=height(x,z)
@@ -113,10 +187,34 @@ def camp_materials(height,face):
         else:wood(x,z,1.65,.18,material)
     x,z=CAMP
     wood(x+1.7,z+2.,2.1,.23,.63)
+    wood(x,z+2.4,.78,.084,.63)
+    wood(x,z+2.6,.73,.072,.63)
+    # Red carries height above the embers for the flame shader.
+    rng=random.Random(781)
+    for i in range(13):
+        angle=i*2.4
+        r=.25*math.sqrt(i/13)
+        u,w=x+r*math.cos(angle),z+2.5+r*math.sin(angle)
+        y=height(u,w)+.085
+        h=rng.uniform(.37,.66)-r
+        phase=rng.uniform(0,math.tau)
+        for k in range(5):
+            t=k/5
+            radius=.084*(1.-t*t)
+            ring=[Vec(u+.075*math.sin(phase+t*7)*t+radius*math.cos(a),y+t*h,
+                      w+.043*t+radius*math.sin(a)) for a in (j*math.tau/5 for j in range(5))]
+            if k:
+                for j in range(5):
+                    face(last[j-1],ring[j-1],ring[j],(0,0,0),.58,across=(t-.2,t,t))
+                    face(last[j-1],ring[j],last[j],(0,0,0),.58,across=(t-.2,t,t-.2))
+            last=ring
+        for j in range(5):face(last[j-1],last[j],Vec(u+.065,y+h,w),(0,0,0),.58,across=(.8,.8,1.))
     for i in range(7):
         a=i*math.tau/7
         px,pz=x+.55*math.cos(a),z+2.5+.55*math.sin(a)
-        ellipsoid(face,px,height(px,pz)+.08,pz,.23,.15,.19,(117,116,104),.63)
+        shade=rng.uniform(.55,.91)
+        ellipsoid(face,px,height(px,pz)+.065,pz,rng.uniform(.18,.245),rng.uniform(.103,.16),.19,
+                  (117*shade,116*shade,104*shade),.63)
 
 
 def octopus_perch(sites):
@@ -236,24 +334,25 @@ def tassels(face,rng,p,length):
 
 def sprays(face,rng,base,angle,size):
     """Layered side shoots on a drooping evergreen spray."""
-    for i in range(9):
-        a=angle+rng.uniform(-.2,.2)
-        u,w=math.cos(a),math.sin(a)
-        length=size*rng.uniform(.64,1.)
-        p=Vec(base.x+.05*i*u,base.y-.017*i,base.z+.05*i*w)
+    u,w=math.cos(angle),math.sin(angle)
+    end=Vec(base.x+.86*size*u,base.y-.16*size,base.z+.86*size*w)
+    limb(face,[(*base,.029*size),(*end,.005*size)],rng,5)
+    for i in range(7):
+        t=i/7
+        p=Vec(*(v+t*(y-v) for v,y in zip(base,end)))
         for side in (-1,1):
-            d=a+side*rng.uniform(.28,.88)
-            x,z=math.cos(d)*length,math.sin(d)*length
-            end=Vec(p.x+x,p.y-length*.41,p.z+z)
-            mid=Vec(p.x+.58*x,p.y-.13*length,p.z+.58*z)
-            hue=rng.uniform(.6,1.15)
-            for k in range(8):
-                t=k*.125
-                begin=Vec(*(v+t*(y-v) for v,y in zip(p,end)))
-                edge=Vec(begin.x+.075*x,begin.y+.008,begin.z+.075*z)
-                tip=Vec(begin.x+.28*x-.17*z*side,begin.y-.04,begin.z+.28*z+.17*x*side)
-                face(begin,edge,tip,(62*hue,109*hue,62*hue),.505)
-            face(p,mid,end,(39,80,54),.505)
+            d=angle+side*rng.uniform(.48,1.24)
+            length=size*rng.uniform(.64,1.)*(1.-.58*t)
+            dx,dz=math.cos(d)*length,math.sin(d)*length
+            tip=Vec(p.x+dx,p.y-length*.26,p.z+dz)
+            mid=Vec(p.x+.52*dx,p.y-.20*length,p.z+.52*dz)
+            hue=rng.uniform(.68,1.21)
+            tone=(0,108*hue,65*hue)
+            for sign in (-1,1):
+                edge=Vec(mid.x-sign*.27*dz,mid.y-.13*length,mid.z+sign*.27*dx)
+                across=(.5,.5,.5+.5*sign)
+                face(p,mid,edge,tone,(.113,.1155,.1155),across=across)
+                face(mid,tip,edge,tone,(.1155,.118,.1155),across=across)
 
 
 def rainforest_tree(x,y,z,face):

@@ -172,7 +172,12 @@ def spruce_sprays(x,y,z,h,t,angle,needles,face,rng,crown_base,breadth):
         # All three forks sit on this descending woody rib.
         start=Vec(x,level,z)
         end=Vec(x+.8*reach*u,level-.224*reach,z+.8*reach*v)
-        face(start,Vec(x,level-.014*reach,z),end,(96,78,56),.48)
+        # A tapered rib stays visible edge-on. The final section sits
+        # inside the forks, each of which starts on its centreline.
+        radius=min(.084,reach*.023)
+        rim=[Vec(x-radius*v*c,level+radius*s,z+radius*u*c)
+             for c,s in ((1,0),(0,1),(-1,0),(0,-1))]
+        for i,p in enumerate(rim):face(rim[i-1],p,end,(112,86,57),.111)
         for k in range(3):
             f=.24+.25*k
             root=Vec(x+reach*f*u,level-reach*.28*f,z+reach*f*v)

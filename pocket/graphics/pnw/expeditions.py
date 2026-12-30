@@ -6,9 +6,10 @@ from pnw.backcountry import Charter,follow,paradise
 from pnw.river_camp import CAMP,LEGEND
 from pnw.river_walk import BUSHES,FOX
 
-KNOCKS,OUT,SUMMIT,DESERT,CANOPY=1,2,3,4,5
-TITLES=('','Three knocks','Walk out','Sea to summit','Sound to desert','Forest field notes')
-ENDINGS=('','Recording filed','Location protected','Walked out','Evacuated','Columbia Crest','Columbia River','Knocks confirmed','Two forests surveyed')
+KNOCKS,OUT,SUMMIT,DESERT,CANOPY,WATCH=1,2,3,4,5,6
+TITLES=('','Three knocks','Walk out','Sea to summit','Sound to desert','Forest field notes','Night watch')
+ENDINGS=('','Recording filed','Location protected','Walked out','Evacuated','Columbia Crest','Columbia River','Knocks confirmed','Two forests surveyed',
+         'Fox patrol','Otter patrol','Double patrol')
 RIDGE=(-130.,305.)
 LISTEN=(-11.,20.)
 
@@ -33,15 +34,24 @@ def heading(camera,point):
 class Journal:
     def __init__(self,record=None):
         if record is None:record=[0,0,0,100,0]
+        from pnw.night_watch import Watch
+        self.watch=None
+        if isinstance(record,list) and len(record)==6 and record[0]==WATCH and isinstance(record[5],dict):
+            try:self.watch=Watch(**record[5])
+            except TypeError as error:raise ValueError('Invalid watch inventory') from error
+            record=record[:5]
         if not isinstance(record,list) or len(record)!=5 or any(type(i)!=int for i in record):
             raise ValueError('Invalid expedition record')
         self.trip,self.stage,self.ends,self.reserve,self.food=record
-        if not (0<=self.trip<len(TITLES) and 0<=self.stage<=(0,4,3,2,2,3)[self.trip]
+        if not (0<=self.trip<len(TITLES) and 0<=self.stage<=(0,4,3,2,2,3,4)[self.trip]
                 and 0<=self.ends<(1<<len(ENDINGS)) and 0<=self.reserve<=100 and 0<=self.food<=2):
             raise ValueError('Invalid expedition stage')
+        if self.trip==WATCH and (not self.watch or self.stage==4 and not self.watch.photos):
+            raise ValueError('Incomplete watch record')
         self.listen=self.next_knock=0.
 
     def resume(self,v):
+        if self.watch:self.watch.resume(v)
         # Both valley trips require the player to have built camp before
         # stage one. Restore that shelter along with the return objective.
         if self.trip in (KNOCKS,OUT) and self.stage:
@@ -65,10 +75,15 @@ class Journal:
         return False
 
     def record(self):
-        return [self.trip,self.stage,self.ends,round(self.reserve),self.food]
+        record=[self.trip,self.stage,self.ends,round(self.reserve),self.food]
+        if self.watch:
+            from dataclasses import asdict
+            record.append(asdict(self.watch))
+        return record
 
     def progress(self,v,note,ending=0,*,stage=None):
         if ending:
+            self.watch=None
             self.ends|=1<<ending
             self.trip=self.stage=0
         else:self.stage=self.stage+1 if stage is None else stage
@@ -117,6 +132,7 @@ class Journal:
             return 'Climb summit ice · raise the flag',None
 
     def hint(self,v):
+        if self.watch:return self.watch.hint(v,self.stage)
         if self.trip==CANOPY:return self.survey_hint(v)
         if self.trip in (KNOCKS,OUT) and not self.stage and not v.regional:
             if v.supplies!=7:return 'Field radio · gather camp supplies'
@@ -140,6 +156,7 @@ class Journal:
 
     def tick(self,v,step,elapsed):
         if not self.trip:return
+        if self.watch:return self.watch.tick(v,self,step,elapsed)
         if self.trip==CANOPY:
             from pnw.river_camp import TREE_OCTOPUS
             site=self.survey_site(v)
@@ -213,6 +230,9 @@ class Journal:
             for i,label in enumerate(ENDINGS):
                 if self.ends&(1<<i):yield 'Log · '+label,'log',i
         else:
+            if self.watch:
+                for label,action,value in self.watch.actions(v,self):
+                    yield label,'watch',(action,value)
             if self.trip==CANOPY and self.stage==3:
                 yield 'File field notes with the park survey','file',None
             if not v.regional and self.trip in (KNOCKS,OUT) and self.stage==0:
@@ -247,7 +267,8 @@ class Journal:
         yield 'Back','return',None
 
     def select(self,v,action,value):
-        if action=='guide':
+        if action=='watch' and self.watch:self.watch.select(v,self,*value)
+        elif action=='guide':
             from pnw.field_trips import guide
             guide(v,self.focus(v)[0],value)
         elif action=='fly':
@@ -260,9 +281,11 @@ class Journal:
             v.path_steps=[]
             v.climb=SummitClimb.approach(v.camera[:2],value,v.walk_height)
         elif action=='start':
-            if self.trip in (KNOCKS,OUT,SUMMIT) and (v.path_steps or v.path_search):
+            if self.trip in (KNOCKS,OUT,SUMMIT,WATCH) and (v.path_steps or v.path_search):
                 v.path_search=v.destination=None
                 v.path_steps=[]
+            from pnw.night_watch import Watch
+            self.watch=Watch(supplies=v.supplies,built=int(v.camp_built)) if value==WATCH else None
             self.trip,self.stage,self.food,self.reserve=value,0,0,100
             self.listen=self.next_knock=0.
             v.photo_hint=self.hint(v) if value else 'Trip ended'

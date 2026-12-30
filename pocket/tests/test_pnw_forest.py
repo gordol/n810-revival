@@ -36,6 +36,14 @@ class ForestTests(unittest.TestCase):
         def stand(x):
             trees,shade=regional_stand(field,0,x,0,lambda f,x,z:180.,None,rainforest=True)
             self.assertLessEqual(len(trees)//7,250000)
+            cards=[trees[i:i+7] for i in range(0,len(trees),7) if .539<trees[i+6]<.561]
+            self.assertTrue(cards)
+            self.assertEqual(len(cards)%12,0)
+            for i in range(0,len(cards),6):
+                corners={(v[3],round((v[6]-.54)/.02)) for v in cards[i:i+6]}
+                self.assertEqual(corners,{(0,0),(1,0),(0,1),(1,1)})
+                self.assertLess(min(v[1] for v in cards[i:i+6]),180)
+                self.assertGreater(max(v[1] for v in cards[i:i+6]),180)
             return shade
         west,east=stand(0),stand(96)
         self.assertEqual(list(rain_trees()),list(rain_trees()))

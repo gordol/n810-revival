@@ -39,11 +39,15 @@ class FieldTests(unittest.TestCase):
                 self.assertTrue(all(.14<math.hypot(p.x,p.y)<.28 for p in path))
                 self.assertLess(path[12].x*path[-1].x,0)
         ids=set()
-        def face(a,b,c,color,material=0.):
-            if isinstance(material,tuple):
+        needles=set()
+        def face(a,b,c,color,material=0.,*,across=None):
+            if across is not None:
+                needles.update(material)
+            elif isinstance(material,tuple):
                 ids.update(math.floor((m-.102)*1000+.0001) for m in material)
         river_camp.tree_octopus(0,0,0,face)
         self.assertEqual(ids,set(range(8)))
+        self.assertEqual(needles,{.113,.1155,.118})
 
     def test_summit_builder_joins_reversed_ways_but_not_crossings(self):
         from prepare_summit_trail import route
