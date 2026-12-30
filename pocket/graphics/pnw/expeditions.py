@@ -6,9 +6,9 @@ from pnw.backcountry import Charter,follow,paradise
 from pnw.river_camp import CAMP,LEGEND
 from pnw.river_walk import BUSHES,FOX
 
-KNOCKS,OUT,SUMMIT,DESERT=1,2,3,4
-TITLES=('','Three knocks','Walk out','Sea to summit','Sound to desert')
-ENDINGS=('','Recording filed','Location protected','Walked out','Evacuated','Columbia Crest','Columbia River','Knocks confirmed')
+KNOCKS,OUT,SUMMIT,DESERT,CANOPY=1,2,3,4,5
+TITLES=('','Three knocks','Walk out','Sea to summit','Sound to desert','Forest field notes')
+ENDINGS=('','Recording filed','Location protected','Walked out','Evacuated','Columbia Crest','Columbia River','Knocks confirmed','Two forests surveyed')
 RIDGE=(-130.,305.)
 LISTEN=(-11.,20.)
 
@@ -36,8 +36,8 @@ class Journal:
         if not isinstance(record,list) or len(record)!=5 or any(type(i)!=int for i in record):
             raise ValueError('Invalid expedition record')
         self.trip,self.stage,self.ends,self.reserve,self.food=record
-        if not (0<=self.trip<len(TITLES) and 0<=self.stage<=(0,4,3,2,2)[self.trip]
-                and 0<=self.ends<256 and 0<=self.reserve<=100 and 0<=self.food<=2):
+        if not (0<=self.trip<len(TITLES) and 0<=self.stage<=(0,4,3,2,2,3)[self.trip]
+                and 0<=self.ends<(1<<len(ENDINGS)) and 0<=self.reserve<=100 and 0<=self.food<=2):
             raise ValueError('Invalid expedition stage')
         self.listen=self.next_knock=0.
 
@@ -67,15 +67,32 @@ class Journal:
     def record(self):
         return [self.trip,self.stage,self.ends,round(self.reserve),self.food]
 
-    def progress(self,v,note,ending=0):
+    def progress(self,v,note,ending=0,*,stage=None):
         if ending:
             self.ends|=1<<ending
             self.trip=self.stage=0
-        else:self.stage+=1
+        else:self.stage=self.stage+1 if stage is None else stage
         self.listen=0.
         v.photo_hint=note
         v.hint_until=v.age+6
         v.career.save(v)
+
+    def survey_site(self,v):
+        # Each forest contributes one bit, so either expedition order works.
+        if not v.perch:return 0
+        return 1 if not v.regional else 2 if v.outing=='hoh' else 0
+
+    def survey_hint(self,v):
+        if self.stage==3:return 'Field radio · Expeditions · File field notes'
+        site=self.survey_site(v)
+        if not site or self.stage&site:
+            if self.stage==1:return 'Explore · On foot · Hoh Rain Forest walk'
+            if self.stage==2:return 'Explore · Return to Ohanapecosh'
+            return 'Visit Ohanapecosh or the Hoh Rain Forest'
+        if math.dist(v.camera[:2],v.perch)>9:
+            return 'Field radio · Investigate the eight-arm rumour'
+        if self.listen:return f'Tree octopus · hold steady {max(.1,2-self.listen):.1f}s'
+        return 'Binoculars · look up at the low branch'
 
     def focus(self,v):
         if self.trip==KNOCKS:
@@ -100,6 +117,7 @@ class Journal:
             return 'Climb summit ice · raise the flag',None
 
     def hint(self,v):
+        if self.trip==CANOPY:return self.survey_hint(v)
         if self.trip in (KNOCKS,OUT) and not self.stage and not v.regional:
             if v.supplies!=7:return 'Field radio · gather camp supplies'
             if v.camp_built and not v.tent:return 'Camp & sky · pitch tent'
@@ -122,6 +140,18 @@ class Journal:
 
     def tick(self,v,step,elapsed):
         if not self.trip:return
+        if self.trip==CANOPY:
+            from pnw.river_camp import TREE_OCTOPUS
+            site=self.survey_site(v)
+            if (not site or self.stage&site or step>.03 or not v.binoculars
+                    or v.focus_key!=TREE_OCTOPUS or math.dist(v.camera[:2],v.perch)>9):
+                self.listen=0.
+                return
+            self.listen+=min(.25,max(0.,elapsed))
+            if self.listen>=2-1e-6:
+                place='Ohanapecosh' if site==1 else 'Hoh'
+                self.progress(v,place+' · observation saved',stage=self.stage|site)
+            return
         here=v.camera[:2]
         if self.trip in CROSSINGS:
             stops=CROSSINGS[self.trip]
@@ -183,6 +213,8 @@ class Journal:
             for i,label in enumerate(ENDINGS):
                 if self.ends&(1<<i):yield 'Log · '+label,'log',i
         else:
+            if self.trip==CANOPY and self.stage==3:
+                yield 'File field notes with the park survey','file',None
             if not v.regional and self.trip in (KNOCKS,OUT) and self.stage==0:
                 yield 'Open camp controls','return',None
             if self.trip in (KNOCKS,OUT) and not v.regional:
@@ -236,6 +268,14 @@ class Journal:
             v.photo_hint=self.hint(v) if value else 'Trip ended'
             v.hint_until=v.age+5
             v.career.save(v)
+        elif action=='file' and self.trip==CANOPY and self.stage==3:
+            from pnw.professions import Labor
+            note='Two forests surveyed · perch locations withheld'
+            if not self.ends&(1<<8):
+                pay=Labor('19-1023.00',90).quote(v).pay
+                v.wallet+=pay
+                note+=f' · +${pay}'
+            self.progress(v,note,8)
         elif action=='finish':
             from pnw.field_trips import ROWAN,HIKE
             from pnw.field_radio import ASSIGNMENTS

@@ -67,6 +67,14 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
     Washington extract (`WASHINGTON_PBF`). Trail data ©
     [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
     under ODbL. Use the route only in the game.
+  * **Forest field notes** is a binocular survey. In each forest use
+    **Pocket field radio → Investigate the eight-arm rumour** or find the
+    low branch yourself. Stand within nine metres, raise **Binoculars**
+    and hold the tree octopus in focus for two seconds. Lower them to
+    see the next destination. Visit the forests in either order using
+    **Explore → On foot → Hoh Rain Forest walk** and **Explore → Return
+    to Ohanapecosh**. Each observation saves separately. Choose
+    **Expeditions → File field notes** for a one-time wildlife survey payment.
 * **Pocket field radio → Investigate the eight-arm rumour** guides you to
   a [fictional tree octopus](https://zapatopi.net/treeoctopus/) in the
   Ohanapecosh valley or Hoh Rain Forest (`make -C pocket gui GUI_OUTING=hoh`).

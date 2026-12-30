@@ -128,6 +128,14 @@ def octopus_perch(sites):
 HOH_PERCH=(-4.2,12.)
 
 
+TREE_OCTOPUS='Tree octopus'
+
+
+def perch_subject(v):
+    x,z=perch_tip(*v.perch)
+    return TREE_OCTOPUS,x,v.terrain_height(*v.perch)+2.18,z,.45
+
+
 def perch_tip(x,z):
     # The valley site is the trunk centre. In the Hoh the site marks
     # the clearing in front of it. Both boughs grow toward the trail.

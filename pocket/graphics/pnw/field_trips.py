@@ -252,11 +252,11 @@ def guide_step(v,x,z,owner=None):
             v.path_steps.pop(0)
         if not v.path_steps:
             if owner and v.path_name==OCTOPUS and v.perch:
-                from pnw.river_camp import perch_tip
-                px,pz=perch_tip(*v.perch)
+                from pnw.river_camp import perch_subject
+                _,px,py,pz,_=perch_subject(v)
                 dx=px-x
                 owner.yaw=math.atan2(dx,pz-z)
-                owner.pitch=-math.atan2(v.terrain_height(*v.perch)+2.18-v.terrain_height(x,z)-1.25,
+                owner.pitch=-math.atan2(py-v.terrain_height(x,z)-1.25,
                                         math.hypot(dx,pz-z))
                 v.photo_hint='Eight arms · one tree · see the guidebook'
                 v.hint_until=v.age+5

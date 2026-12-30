@@ -4417,6 +4417,10 @@ class RainierView:
         if self.binoculars and not self.regional:
             spotting=self.subjects+[(f'Berries {i+1}',bx,self.elevation(bx,bz)-origin.y+.48,bz,1.2)
                 for i,(bx,bz) in enumerate(BUSHES) if (bx,bz) not in self.trail.picked]
+        if self.binoculars and self.perch and (not self.regional or self.outing=='hoh'):
+            from pnw.river_camp import perch_subject
+            key,px,py,pz,size=perch_subject(self)
+            spotting=spotting+[(key,px-origin.x,py-origin.y,pz-origin.z,size)]
         if self.lens or self.binoculars:
             self.focus_key=sighting(self.frame_camera[0],.5,.5,self.frame_camera[1],spotting,
                 lambda px,pz:self.terrain_height(px+origin.x,pz+origin.z)-origin.y,zoom=focal,tracked=self.focus_key)
@@ -5850,6 +5854,8 @@ class RainierView:
                 for offset in (-1.,1.):
                     ink.fill((cx+offset,cy-.36,.16,.72),0xFFE6A4FF)
                 label=NAMES.get(self.focus_key.split('#')[0],self.focus_key)[:w-4]
+                from pnw.expeditions import CANOPY
+                if journal.trip==CANOPY and journal.listen:label=journal.hint(self)[:w-4]
                 ink.fill((1,5,len(label)+1,1.2),0x1E352CDB)
                 ink.label(1.5,5,label,0xFFF6DA)
             elif self.on_city_foot() and not (street.partner or self.lens or self.binoculars):

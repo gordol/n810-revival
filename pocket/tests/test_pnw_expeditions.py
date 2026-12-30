@@ -93,6 +93,52 @@ class ExpeditionTests(unittest.TestCase):
         self.assertFalse(trips.Journal().trip)
         with self.assertRaises(ValueError):trips.Journal([1,-1,0,0,0])
 
+    def test_forest_survey_needs_uninterrupted_focus_in_both_forests(self):
+        from pnw.river_camp import TREE_OCTOPUS,HOH_PERCH,perch_subject
+        from pnw.river_explore import sighting
+        v=self.v
+        v.terrain_height=lambda x,z:0.
+        before=v.wallet
+        for sites in ((1,2),(2,1)):
+            self.choose('Forest field notes')
+            for site in sites:
+                v.regional=site==2
+                v.outing='hoh' if v.regional else None
+                v.perch=HOH_PERCH if v.regional else (-10.,12.)
+                x,z=v.perch
+                v.camera=x+3.8,z,0.,0.
+                _,px,py,pz,_=target=perch_subject(v)
+                def aim(yaw):
+                    pitch=-math.atan2(py-1.25,math.hypot(px-x-3.8,pz-z))
+                    return sighting((x+3.8,1.25,z,yaw,pitch),.5,.5,1.5,[target],v.terrain_height,zoom=4.)
+                journal=v.career.journal
+                v.focus_key=aim(math.atan2(px-x-3.8,pz-z))
+                self.assertEqual(v.focus_key,TREE_OCTOPUS)
+                v.binoculars=False
+                for _ in range(10):journal.tick(v,0,.25)
+                self.assertFalse(journal.listen)
+                v.binoculars=True
+                for _ in range(7):journal.tick(v,0,.25)
+                self.assertGreater(journal.listen,1.)
+                v.focus_key=aim(0.)
+                journal.tick(v,0,.25)
+                self.assertFalse(journal.listen)
+                v.focus_key=TREE_OCTOPUS
+                for _ in range(18):journal.tick(v,0,.25)
+                v.career.load(v,v.career.path)
+                if site==sites[0]:
+                    self.assertEqual(v.career.journal.stage,site)
+                    self.assertNotIn('file',[a for _,a,_ in v.career.journal.rows(v)])
+            self.assertEqual(v.career.journal.stage,3)
+            self.choose('File field notes')
+            v.career.load(v,v.career.path)
+            self.assertFalse(v.career.journal.trip)
+            self.assertEqual(v.career.journal.ends,1<<8)
+            if sites[0]==1:
+                paid=v.wallet
+                self.assertGreater(paid,before)
+            else:self.assertEqual(v.wallet,paid)
+
     def test_walk_out_uses_real_trail_and_finite_rations_in_rain(self):
         v=self.v
         v.weather=2
