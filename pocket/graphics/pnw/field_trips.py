@@ -30,6 +30,7 @@ class Circle:
         self.look,*self.memories=record
         self.guest=self.last=self.cooking=None
         self.phase=0.
+        self.last_walk=None
         self.offer=None
         self.next_offer=75.
         self.round=0
@@ -127,11 +128,13 @@ class Circle:
             # Blend a shallow reach with the standing pose while preparing food.
             pose=self.phase if self.cooking.moving else 14.36-.31*math.cos(self.cooking.prep*7.54)
             return 0,a,view.walk_height(a,b),b,self.cooking.heading,pose,self.appearance
+        book=getattr(getattr(view,'career',None),'fieldbook',None)
         if self.last is None or math.dist(self.last,(x,z))>7:
             # Arrive in sight, on the same side of walls and streams.
             self.last=None
             distances=(1.72,.91) if self.cooking else (1.72,)
-            for gap,turn in ((d,t) for d in distances for t in (.38,-.38,1.4,-1.4,math.pi)):
+            turns=(1.36,-1.36,.38,-.38,math.pi) if book and book.nearby(view) else (.38,-.38,1.4,-1.4,math.pi)
+            for gap,turn in ((d,t) for d in distances for t in turns):
                 p=x+gap*math.sin(yaw+turn),z+gap*math.cos(yaw+turn)
                 if not view.regional:
                     if max(map(abs,p))>1023 or channel().water_height(*p) is not None:continue
@@ -144,6 +147,26 @@ class Circle:
                 break
             if self.last is None:return
         a,b=self.last
+        # Join the player for supper. Approach on the nearer side of the
+        # hearth and leave space in front of the shelter for the player.
+        now=getattr(view,'age',0.)
+        elapsed=0. if self.last_walk is None else min(.25,max(0.,now-self.last_walk))
+        self.last_walk=now
+        if book and book.meal and book.camp and book.nearby(view,5)==book.camp:
+            o=book.camp.frame
+            u,d=o.local(a,b)
+            if d<-1.:
+                tx,tz=o.point(.92 if u>=0 else -.92,-1.88)
+                distance=math.dist(self.last,(tx,tz))
+                step=min(distance,elapsed*1.65)
+                if step>.001:
+                    a+=step*(tx-a)/distance
+                    b+=step*(tz-b)/distance
+                    self.phase=(self.phase+step*10)%12
+                    self.last=a,b
+                facing=(tx,tz) if distance>.04 else (x,z)
+                return (0,a,view.walk_height(a,b),b,math.degrees(math.atan2(facing[0]-a,facing[1]-b)),
+                        self.phase if distance>.04 else 12.5,self.appearance)
         distance=math.dist(self.last,(x,z))
         moving=distance>1.8
         if moving:
@@ -265,6 +288,29 @@ def guide_step(v,x,z,owner=None):
                 v.photo_hint='Eight arms · one tree · see the guidebook'
                 v.hint_until=v.age+5
                 return
+            if v.path_name=='Approach clearing':
+                v.photo_hint='Fieldcraft · choose the next leg or walk around obstacles'
+                v.hint_until=v.age+5
+                return
+            if owner and v.path_name=='Scout clearing':
+                owner.yaw=v.career.fieldbook.scout_yaw
+                owner.pitch=.2
+                v.photo_hint='Level ground · Fieldcraft → Mark a clearing'
+                v.hint_until=v.age+5
+                return
+            if owner and v.path_name in ('Field camp','Field trail'):
+                b=v.career.fieldbook
+                if v.path_name=='Field camp':
+                    p=b.nearby(v)
+                    if p:owner.yaw=p.yaw
+                    owner.pitch=.16
+                elif b.camp:
+                    owner.yaw=b.bearing
+                    owner.pitch=.62
+                    if b.proof==2:
+                        tx,tz=b.point(40)
+                        owner.pitch=math.atan2(v.walk_height(x,z)+1.-v.walk_height(tx,tz),10.)
+                return
             j=v.career.journal
             if owner and j.watch and v.path_name=='camp':
                 owner.yaw=math.atan2(CAMP[0]-x,CAMP[1]-z)
@@ -286,12 +332,18 @@ def guide_step(v,x,z,owner=None):
 
 
 class FieldRadio(HikeMenu):
+    field_open=False
     journal_open=False
 
     def rows(self):
         v=self.view
         here=v.camera[:2]
         circle=v.career.circle
+        if self.field_open:
+            for label,action in v.career.fieldbook.rows(v):
+                yield label,'field',action
+            yield 'Back','radio',None
+            return
         if self.journal_open:
             yield from v.career.journal.rows(v)
             return
@@ -357,13 +409,20 @@ class FieldRadio(HikeMenu):
         for i,name in enumerate(NEIGHBORS):
             if circle.guest is None and circle.memories[i]:
                 yield 'Invite '+name+' along','invite',i
-        if not v.party:yield 'Expeditions','trips',None
+        if not v.party and not getattr(getattr(v.career,'fieldbook',None),'camp',None):yield 'Expeditions','trips',None
+        from pnw.fieldcraft import available
+        if hasattr(v.career,'fieldbook') and available(v):
+            yield 'Fieldcraft · camp & trails','fieldcraft',None
         if not v.regional:yield 'Change walker · '+LOOKS[circle.look],'look',None
         yield 'Back','back',None
 
     def lines(self,width):
         v=self.view
         if v.travel_job:return ('Ride requested','Preparing your destination…')
+        if self.field_open:
+            b=v.career.fieldbook
+            title=f'Fieldcraft · {b.wood} poles · craft {b.craft} · growing {b.growing} · tracking {b.tracking} · endings {b.awards.bit_count()}/3'
+            return (title[:width-2],*(r[0][:width-2] for r in self.rows()))
         if self.journal_open:
             from pnw.expeditions import TITLES
             journal=v.career.journal
@@ -382,6 +441,14 @@ class FieldRadio(HikeMenu):
         name,action,value=rows[int(y)-1]
         club=v.career.circle
         v.travel_error=''
+        if action in ('fieldcraft','radio'):
+            self.field_open=action=='fieldcraft'
+            self.selected_row=None
+            return True
+        if action=='field':
+            v.photo_hint=v.career.fieldbook.select(v,value)
+            v.hint_until=v.age+5
+            return False
         if action in ('trips','return'):
             self.journal_open=action=='trips'
             self.selected_row=None
@@ -467,6 +534,9 @@ class FieldRadio(HikeMenu):
                 message='Supper by the tent · stamina restored'
         else:
             message=club.invite(value)
+            if v.career.fieldbook.camp:
+                v.career.fieldbook.friend=value if value is not None else -1
+                v.career.save(v)
             if value==ROWAN:message+=' · brought a tent and stove'
             if value==JULES:message+=' · climb together for route tips'
             if action=='meet':

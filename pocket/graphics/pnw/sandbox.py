@@ -113,6 +113,11 @@ def execute(v,line):
     if line=='reset confirm':
         if v.career.waypoint and v.career.waypoint[0]=='Your lot':v.career.waypoint=None
         v.career.edits.clear()
+        if hasattr(v.career,'fieldbook'):
+            book=v.career.fieldbook
+            book.end()
+            book.sites.clear()
+            book.key=book.tile=None
         v.career.household.walking=False
         v.career.household.order=-1
         v.career.edition+=1

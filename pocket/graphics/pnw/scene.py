@@ -16,6 +16,7 @@ from pnw.elevation import Elevation,surface
 from pnw import fremont_lookout as lookout
 from pnw import paradise_meadow as paradise
 from pnw.river_channel import TROUT_POOL
+from pnw.park_wildlife import trail_world,SPECIES as PARK_SPECIES
 from pnw.river_camp import CAMP, OVERLOOK, SUPPLIES, camp_materials, campsite, river_stones
 from pnw.river_detail import RiverQuality, shade_tree
 from pnw.forest_floor import blade, broadleaf_clump, fern, nurse_log, snag, spruce_sprays, trail_cover
@@ -23,7 +24,7 @@ from pnw.rainier_habitat import forest_sites,regional_stand,ridge_grass,understo
 from pnw import municipal, local_drives, fremont_troll, market_visit, town_walk
 from pnw.traffic import BODY_SIZE,PARKED_CYCLE_MASS,VEHICLE_MASS,MAX_DRIVE_STEP,traffic_step,vehicle_type,vehicle_paint,mirror_alerts,spray_flags
 from pnw.locomotion import FootGait
-from pnw.foot_traffic import rainwear
+from pnw.foot_traffic import RAINCOAT,rainwear
 from pnw.street_life import StreetLife
 from pnw.winter_gear import WinterGear
 from pnw import coastal_sites, ferries, rail
@@ -45,9 +46,11 @@ GROUND_ROLL=('boarding','taxi','parked','takeoff','rollout')
 def prepare_outing(outing,ground_source,autopilot=False,pack=None,trip=None,rate=1.):
     if outing=="terrain-pack":
         from pnw.pack_outing import pack_world
-        return pack_world(pack),None,None,None,None
+        return trail_world(pack_world,pack),None,None,None,None
     from pnw.outings import StreetRide,build_world,is_road_ride
-    world=build_world(outing)
+    from pnw import town_walk
+    extra=outing=='hoh' or outing in town_walk.TOWNS or town_walk.local_visit(outing)
+    world=trail_world(build_world,outing) if extra else build_world(outing)
     if outing in ('hoh','scuba',*market_visit.FLOORS):return world,None,None,None,None
     from pnw.seattle_places import BridgeRoads
     from pnw.vehicle_impact import StreetObstacles
@@ -862,7 +865,7 @@ MAX_TRIP_FRAME_SECONDS=3.
 
 class RainierView:
     radio_ride=None
-    edit_tile=edit_key=edit_walls=None
+    field_tile=edit_tile=edit_key=edit_walls=None
     upper_room=None
     upper_drop=0.
     freight_decks=()
@@ -3005,7 +3008,7 @@ class RainierView:
         self.travel_error=''
         self.travel_pool=ThreadPoolExecutor(max_workers=1)
         from pnw.river_scene_cache import summit_world
-        self.travel_job=self.travel_pool.submit(summit_world)
+        self.travel_job=self.travel_pool.submit(trail_world,summit_world)
 
     def check_trail_edge(self,owner):
         if self.party or self.notebook or self.travel_job or self.travel_error or not self.camera:return
@@ -3577,7 +3580,7 @@ class RainierView:
             if self.job is None:
                 self.pool=ThreadPoolExecutor(max_workers=1)
                 from pnw.river_scene_cache import valley_world
-                self.job=self.pool.submit(valley_world,self.quality.high,self.plant_sites)
+                self.job=self.pool.submit(trail_world,valley_world,self.quality.high,self.plant_sites)
             if not self.job.done():return
             try:self.world=self.job.result()
             except MemoryError:
@@ -3880,6 +3883,7 @@ class RainierView:
                 self.gait.advance(camera[0]-self.camera[0],camera[1]-self.camera[1],camera[2],elapsed,camera[3])
             if not self.notebook:
                 self.career.tick(elapsed)
+                if self.career.fieldbook.camp:self.career.fieldbook.tick(self,step,elapsed)
                 if not self.regional:
                     self.reactions.update(camera,step,elapsed,self.subjects)
             self.camera=camera;self.age=age;self.pixel_dirty=True
@@ -4325,16 +4329,20 @@ class RainierView:
             return rect
         draw=ctx.lib.pocket_scene_rainier
         self.subjects=[]
+        from pnw.fieldcraft import region,available
+        fieldbook=self.career.fieldbook
+        on_trip=fieldbook.camp and fieldbook.camp.area==region(self) and available(self)
         self.frame_camera=((x,eye,z,yaw,pitch),rect[2]/rect[3])
         optics=(*self.frame_camera,self.zoom) if self.binoculars or self.lens else None
         daylight=(1.,.43,.04,.52+.48*math.cos(self.age*math.tau/720))[self.time_mode]
         watch=self.career.journal.watch if not self.regional else None
+        if on_trip and fieldbook.meal:daylight=.39
         if watch:
             daylight=watch.light(daylight,self.career.journal.stage)
         hatch=self.weather==0 and self.season in (0,3) and daylight>.35
         fly=self.fishing.position(self.age)
         chasing=(*fly[:2],self.age-self.fishing.bite) if self.fishing.state in ('bite','fight','landed') else None
-        if self.regional:commands=summit_dancers(self.climb,field,origin,spans)
+        if self.regional:commands=summit_dancers(self.climb,field,origin,spans[:-len(PARK_SPECIES)])
         else:commands=encounters(field,origin,spans,self.age,self.trail.fed and not watch,(x,z),self.subjects,optics,hatch,chasing,self.fishing.target,self.fishing.kept_brook,self.reactions)
         # Road audio is mixed after the nearest traffic and tunnel state are known.
         if self.road:
@@ -4462,9 +4470,17 @@ class RainierView:
         center=(0,0)
         self.photo_upload_bytes=0
         if self.upload:self.present_city_tiles(ctx,())
+        field_tile=None
+        if fieldbook.sites:
+            from pnw.field_shelter import tile
+            field_tile=tile(self,x,z,origin)
+        field_changed=self.field_tile is not field_tile
+        self.field_tile=field_tile
         stand_ptr=None
         upload_shade=self.upload
         sound_region=self.outing not in (None,'hoh','terrain-pack')
+        if not sound_region and (field_changed or self.upload):
+            self.present_city_tiles(ctx,(field_tile,) if field_tile else ())
         if self.upload:
             from pnw.quad import ASSETS
             road=getattr(self.world[0],'road_surface',None)
@@ -4616,12 +4632,12 @@ class RainierView:
             if home and mission and mission.name=='Moving day' and mission.house.entry==home:
                 boxes=mission.house.boxes(mission)
             upcoming=self.neighborhood.upcoming_tiles() if mover and not deep and stand is None else ()
-            if changed or stand is not None or magnified or distant or self.optic_tiles_visible or boxes is not self.porch_boxes or upcoming:
+            if field_changed or changed or stand is not None or magnified or distant or self.optic_tiles_visible or boxes is not self.porch_boxes or upcoming:
                 self.porch_boxes=boxes
-                if self.edit_tile or boxes:
+                if self.edit_tile or boxes or field_tile:
                     from pnw.regional_scenery import flight_cache_limits
                     capacity=flight_cache_limits().gpu_slots if hasattr(ctx.lib,'pocket_scene_city_tiles_sized') else 98
-                    extras=tuple(tile for tile in (self.edit_tile,boxes) if tile)
+                    extras=tuple(tile for tile in (self.edit_tile,boxes,field_tile) if tile)
                     tiles=(*tiles[:capacity-len(extras)],*extras)
                 self.present_city_tiles(ctx,tiles,upcoming)
             self.optic_tiles_visible=bool(magnified or distant)
@@ -4903,7 +4919,7 @@ class RainierView:
         from pnw import block_power
         street.offline=block_power.offline(self,x,z)
         company=(self.career.circle.guest is not None and not (self.party or choosing or self.radio_ride)
-                 and (local_walk or not self.regional))
+                 and (local_walk or not sound_region) and not (self.ski or self.climb or self.bike))
         if local_walk or company:
             street.prepare(self.age,self.submit_asset,self.sound and not (paused or book))
         elif street.last is not None:
@@ -5576,12 +5592,15 @@ class RainierView:
                     slopes=(.22*self.gait.weight*math.sin(self.gait.phase*math.tau/12),0.)
                 if pose[0]==8 and self.outing in ferries.SERVICES:
                     slopes=(ferries.SERVICES[self.outing].wake(self.ride_time),0.)
-                if pose[0]==0 and pose[5]<14 and (self.weather in (2,5) or street.gestures):
+                if pose[0]==0 and pose[5]<14 and (self.weather in (2,5) or street.gestures or (company and not sound_region)):
                     key=int(pose[6])
                     indoors=self.neighborhood and self.neighborhood.room and self.neighborhood.room.contains(pose[1],pose[3])
                     dwelling=getattr(self.neighborhood,'home',None)
                     if dwelling and dwelling.contains(pose[1],pose[3]):indoors=True
                     outfit=key if indoors else rainwear(key,pose[1],pose[3],self.weather)
+                    if company and not sound_region and street.companion and street.companion[0]==key:
+                        if pose[2]+origin.y>=2200 or self.season==2 or self.weather in (2,5):
+                            outfit=key|RAINCOAT
                     pose=(*pose[:6],outfit|street.gestures.get(key,0))
                 # Uniform codes travel in a private pose range only after
                 # animation, collision, rainwear and identity matching.
@@ -5597,6 +5616,17 @@ class RainierView:
             if sightings and self.road and abs(self.road.speed)>2:moving.append((x,ground(x,z),z))
             commands=animals(sightings,spans,self.age,x,z,lambda u,v:self.terrain_height(u,v)-origin.y,
                              self.neighborhood.encounters.alerts,moving)
+        fieldbook.subject=None
+        if on_trip and fieldbook.proof not in (4,5) and len(spans)>=len(PARK_SPECIES) and not self.climb:
+            from pnw.park_wildlife import animals
+            cx,cz=fieldbook.point(40)
+            trail=animals([(fieldbook.species(),cx,cz,fieldbook.day)],spans[-len(PARK_SPECIES):],self.age,x,z,
+                          lambda u,v:self.terrain_height(u,v)-origin.y,fieldbook.alerts)
+            if trail:
+                actor=trail[0]
+                key,size=PARK_SPECIES[fieldbook.species()]
+                fieldbook.subject=(key,actor.x,actor.y+size*.36,actor.z,size)
+                commands=(AnimalDraw*(1+min(63,len(commands))))(actor,*commands[:63])
         needed=set(range(min(2,len(hikers)//3)))
         if self.fly_start is not False or choosing:needed.update((0,1))
         if self.road and self.road.has_cabin and self.career.circle.guest is not None:
@@ -5662,6 +5692,9 @@ class RainierView:
                 rooms(ctx.handle,data_frame,(C.c_float*len(blocks))(*blocks),len(blocks)//4)
             else:rooms(ctx.handle,None,None,0)
         street_lamps=[]
+        if on_trip and fieldbook.meal and fieldbook.camp.distance((x,z))<20:
+            hx,hz=fieldbook.camp.frame.point(0,-2.)
+            street_lamps.extend((hx-origin.x,self.terrain_height(hx,hz)+.42-origin.y,hz-origin.z,0.))
         if watch and watch.fuel and watch.at_camp(self):
             from pnw.river_camp import RING
             street_lamps.extend((RING[0]-origin.x,self.terrain_height(*RING)+.42-origin.y,RING[1]-origin.z,0.))
@@ -5950,6 +5983,8 @@ class RainierView:
                             ink.fill((bx-.15,by,.3,.7),0xFFD15AFF)
                 ox,oz=(camera_x,camera_z) if scouting else (x,z)
                 draw_delivery(ink,order,job.pay if job else self.delivery_pay,ox,oz,yaw,room,bool(self.road),w-2,job)
+            if on_trip and not (self.notebook or self.binoculars or self.lens or self.radio_ride):
+                ink.label(1,8,fieldbook.hint(self)[:w-5],0xFFF6DA)
             if watch and not (self.notebook or self.binoculars or self.lens or self.radio_ride):
                 text=watch.condition()[:w-6]
                 ink.fill((1,9,len(text)+1,1.3),0x173B32EE)

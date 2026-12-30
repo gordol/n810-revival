@@ -12,6 +12,7 @@ from pnw.outings import terrain_grid_mesh
 @dataclass(frozen=True)
 class TrailField(HeightField):
     track: tuple=()
+    map_key: str=''
 
 
 def pack_world(directory):
@@ -50,7 +51,7 @@ def pack_world(directory):
     route=directory/'trail.tsv'
     points=track(route,(west,south,east,north,width,depth,nx,nz)) if route.is_file() else ()
     field = TrailField(nx, nz, Vec(-(nx-1)*dx/2, 0, -(nz-1)*dz/2),
-                        dx, dz, tuple(values), 'meters', points)
+                        dx, dz, tuple(values), 'meters', points, 'pack:'+','.join(f'{v:.7f}' for v in manifest['bbox']))
     mesh = terrain_grid_mesh(field, values, None, 'terrain-pack')
     add_canopy(mesh,field,manifest['bbox'])
     count = len(mesh)//7

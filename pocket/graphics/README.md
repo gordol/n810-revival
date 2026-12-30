@@ -38,6 +38,33 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   three. The same actions are available by radio when you are close.
   Rowan lends a tent and stove, and Jules highlights a route to the top
   in pink during a climb. **Rescue to base camp** returns you to the clearing.
+* On foot, open **Explore → Pocket field radio → Fieldcraft**. Face
+  level, dry ground four metres ahead and **Mark a clearing**. Outside
+  the city you can **Scout for level ground** and walk there first.
+  The career keeps up to 32 sites across maps. Offline packs use their
+  geographic bounds as the save key. **Return to clearing** shows the
+  nearest bearing and walks a checked leg. Go around obstacles on foot.
+  **Dismantle clearing** removes an idle site. Resetting world edits
+  also removes camps.
+  * Invite Rowan or Jules, gather poles, make a hatchet, then build a
+    lean-to. **Begin three-day trip** with a friend or solo. Reopen
+    Fieldcraft to follow prints, inspect feeding sign and stand still
+    facing the animal. Each day you can instead patch the roof or
+    tend the nursery. Cook at camp with a packed ration or share food
+    from home. Sleep to advance the field day. Survey, stewardship and
+    mixed trips have separate completion marks. **End trip** keeps the
+    shelter. The other Expeditions are available again after the trip.
+  * Make a digging stick to dig a planting bed. Saplings mature in
+    three field days. Cut your own trees and replant the stumps. A
+    rack dries split wood overnight. Craft three times to unlock a
+    saw for better timber yield and home benches, shelves and planters.
+    Nursery care and greenhouse harvests both build growing skill.
+    At level two you can sow saved seed and harvest an extra greenhouse
+    tomato. Field crops take two field days. The home farm still uses
+    real time. Tracking practice shortens the observation time.
+  * These are simulated signs, wildlife and growth rates. A planting
+    bed changes the campsite mesh. It does not excavate the elevation
+    map or remove trees from the source survey.
 * **Pocket field radio → Expeditions** tracks one optional solo outing at
   a time. Reopen it for directions and actions. **End trip** keeps your
   completed log. The two valley trips start with a shelter at base camp.

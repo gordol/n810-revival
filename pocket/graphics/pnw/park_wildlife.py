@@ -125,3 +125,17 @@ def animals(sites,spans,age,x,z,ground,alerts=None,vehicles=()):
                         cycle-f,px,ground(px,pz)+lift,pz,yaw,.32,0.,0.)))
     draws=[d for _,d in sorted(visible,key=lambda pair:pair[0])[:8]]
     return (AnimalDraw*len(draws))(*draws)
+
+
+def trail_world(loader,*args):
+    """Attach survey animals on the loader thread after reading the baked scene.
+
+    Preserve the terrain count and any local animation indices. Never store
+    extra spans in a terrain pack or invalidate a valley cache for this.
+    """
+    field,origin,mesh,count,indices,spans,base,shade=loader(*args)
+    extra,poses=attach(mesh)
+    offset=len(indices)
+    indices.extend(extra)
+    combined=[*spans,*((first,stride,n,start+offset,size) for first,stride,n,start,size in poses)]
+    return field,origin,mesh,count,indices,combined,base,shade

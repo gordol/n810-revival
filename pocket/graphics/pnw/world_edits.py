@@ -98,6 +98,8 @@ def site_clear(view,obj):
     lot=obj.kind=='lot'
     r=clearance(obj.kind)
     x,z=obj.x,obj.z
+    sites=getattr(getattr(view.career,'fieldbook',None),'sites',())
+    if any(p.area=='sound' and p.distance((x,z))<r+3 for p in sites):return False
     for o in view.career.edits:
         if o.kind=='lot' and not lot and obj.kind in ('path','hedge','fence','lamp','planter') and o.stage==6:
             u,v=o.local(x,z)
@@ -213,10 +215,13 @@ def build(view,command):
             stock[INDEX['Seed & feed']]-=1
             return commit(o,replace(o,key=o.key|((now+CROP_TIME)<<8)),0,'Watered & fed · ready in 3 minutes')
         if now<ready:return f'Growing · {ready-now} seconds left'
-        harvest=(('Tomato',3),('Milk',1),('Eggs',2))
+        book=getattr(career,'fieldbook',None)
+        tomatoes=4 if book and book.growing>=2 else 3
+        harvest=(('Tomato',tomatoes),('Milk',1),('Eggs',2))
         if any(stock[INDEX[k]]+n>99 for k,n in harvest):return 'Make space in your pantry'
         for k,n in harvest:stock[INDEX[k]]+=n
-        return commit(o,replace(o,key=o.key&~CROP_MASK),0,'Harvested 3 tomatoes, milk and 2 eggs')
+        if book:book.growing+=1
+        return commit(o,replace(o,key=o.key&~CROP_MASK),0,f'Harvested {tomatoes} tomatoes, milk and 2 eggs')
     if command in UPGRADES:
         if o.stage!=6:return 'Finish the house first'
         flag,cost=UPGRADES[command]

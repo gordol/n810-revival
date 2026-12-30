@@ -917,7 +917,7 @@ static GLuint rainier_program(void){
    * reflection of the procedural sky. The glass draw never writes depth. */
   "if(regional==2 && animal==0 && abs(tint.a-.298)<.0001){"
   RAINIER_GLASS "}"
-  "if(regional==2 && animal==0 && abs(tint.a-.297)<.0001){"
+  "if(animal==0 && abs(tint.a-.297)<.0001){"
   /* Firebox coordinates travel with the house, even across terrain rebases. */
   "float t=waterTime,x=tint.r*2.-1.,h=tint.g;"
   "float u=x+h*(.13*sin(9.*h-t*5.)+.105*sin(t*7.+8.*x));"
@@ -998,7 +998,8 @@ static GLuint rainier_program(void){
   "col=mix(col,vec3(.79,.85,.88),cover*.88);}}"
   /* Regional photographs and baked terrain need the same alpine shading.
    * Use the rendered triangle slope for rock exposure on steep faces. */
-  "bool alpine=groundLayer && !waterSurface && animal==0 && pos.y+originY>1550.;"
+  "bool packLand=regional==1 && abs(tint.a-.197)<.0001;"
+  "bool alpine=(groundLayer || packLand) && !waterSurface && animal==0 && pos.y+originY>1550.;"
   "if(alpine || (regional!=0 && tint.a>=.979 && pos.y+originY>2350.)){"
   "float up=clamp((tint.a-.98)*50.,0.,1.);float elev=pos.y+originY;"
   "float seams=.59*noise(pos.xz*.013)+.28*noise(pos.xz*.043)+.13*noise(pos.xz*.12);"
@@ -1029,7 +1030,7 @@ static GLuint rainier_program(void){
   "col=mix(col,ice,cover*mix(.83,1.,close));}"
   "else col=mix(col,mix(rock,snow,smoothstep(.78,.94,retention)),smoothstep(2350.,2750.,elev));}"
   // Keep aerial colours at long range and preserve snow, water and paved streets.
-  "bool earth=abs(tint.a-.521)<.0001 || tint.a>.979 || (regional==2 && tint.a>=.1969 && tint.a<=.2191);"
+  "bool earth=packLand || abs(tint.a-.521)<.0001 || tint.a>.979 || (regional==2 && tint.a>=.1969 && tint.a<=.2191);"
   // Interpolated vertex distances can be hundreds of metres off on coarse tiles.
   "float surfaceDistance=earth||ocean?length(relativePos):distanceToEye;"
   "if(animal==0 && earth && !waterSurface && surfaceDistance<220. && pos.y+originY<2000.){"
