@@ -99,7 +99,8 @@ def site_clear(view,obj):
     r=clearance(obj.kind)
     x,z=obj.x,obj.z
     sites=getattr(getattr(view.career,'fieldbook',None),'sites',())
-    if any(p.area=='sound' and p.distance((x,z))<r+3 for p in sites):return False
+    if any(p.area=='sound' and (p.distance((x,z))<r+3 or
+           (p.yard and math.dist((x,z),p.yard.location(p,1))<r+3)) for p in sites):return False
     for o in view.career.edits:
         if o.kind=='lot' and not lot and obj.kind in ('path','hedge','fence','lamp','planter') and o.stage==6:
             u,v=o.local(x,z)

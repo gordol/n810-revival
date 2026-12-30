@@ -75,6 +75,7 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
  if(model->program)return 0;
  const char *vs="#version 120\n"
   "uniform float blend,face,skinTile;uniform int outfit,pantCut;uniform vec4 shape;varying vec3 body,uv;varying float light;"
+  "uniform vec3 gripLeft,gripRight,restHand;uniform float workLean;"
   "uniform vec3 task;uniform int seated,player;uniform vec4 motion;uniform vec2 toes;uniform float nod;uniform vec3 ankle[2];"
   "uniform int fallen;uniform vec2 joints[11];"
   "vec2 bone(vec2 p,int a,int b,float h,float f,float endH,float endF){"
@@ -128,11 +129,20 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
   "if(gl_MultiTexCoord0.z<.5 && body.y>.58 && body.y<1.06)sleeve=1.;else sleeve*=smoothstep(.61,.75,body.y);"
   "if(gl_MultiTexCoord0.z>1.5)sleeve=0.;"
   // Keep both hands on the carton throughout the walk cycle.
+  "if(task.z>1.5){"
+  "float coreBend=smoothstep(.77,1.44,body.y);"
+  "pos.z+=workLean*coreBend;pos.y-=.53*workLean*coreBend;"
+  "vec3 grip=mix(gripLeft,gripRight,side);vec3 rest=vec3(sign(body.x)*abs(restHand.x),restHand.yz);"
+  "float reach=clamp((1.38-body.y)/max(.1,1.38-rest.y),0.,1.);"
+  "vec3 arm=body+(grip-rest)*reach;"
+  "arm.z-=.088*sin(3.14159*reach);arm.x+=.052*sign(body.x)*sin(3.14159*reach);"
+  "pos=mix(pos,arm,sleeve);"
+  "}else{"
   "pos=mix(pos,body,sleeve*task.z);"
   "vec2 arm=pos.yz-vec2(1.12,0.);"
   "pos.yz+=sleeve*(1.-smoothstep(1.065,1.18,body.y))*(swivel(arm,.90*f)-arm);"
   "arm=pos.yz-vec2(1.37,0.);pos.yz+=sleeve*(swivel(arm,.52*f)-arm);"
-  "pos.z+=.062*task.x*smoothstep(.85,1.52,body.y);}"
+  "pos.z+=.062*task.x*smoothstep(.85,1.52,body.y);}}"
   "if(gl_MultiTexCoord0.z>1.5&&gl_MultiTexCoord0.z<2.5){float leg=1.-smoothstep(.49,.78,body.y);"
   "if(pantCut==2||pantCut==4)pos+=n*(.010*leg*smoothstep(.10,.19,body.y));}"
   "if(gl_MultiTexCoord0.z>.5&&gl_MultiTexCoord0.z<1.5){"
@@ -281,6 +291,22 @@ int pocket_scene_market_person(void *ptr,unsigned slot,const void *data,unsigned
  return 0;
 }
 
+/* One transform drives the grip targets and the tool. Angles are measured
+ * around the worker's lateral axis. Positive pitch drives the head down. */
+struct workstroke { float y,z,pitch,lean; };
+static struct workstroke field_stroke(int job,float clock,float pose){
+ float lift=.5f+.5f*cosf(clock*(job==14?7.f:4.8f));
+ float swing=lift*lift*(3.f-2.f*lift);
+ switch(job){
+ case 10:return (struct workstroke){1.03f+.018f*sinf(pose*1.0472f),.364f,0,.03f};
+ case 11:return (struct workstroke){.93f+.47f*swing,.47f,-1.21f*swing+.4f,.17f*(1.f-swing)};
+ case 12:return (struct workstroke){.73f+.38f*lift,.45f,.78f-.38f*lift,.32f*(1.f-lift)};
+ case 13:return (struct workstroke){.96f,.39f+.16f*sinf(clock*7.f),.27f,.16f+.07f*sinf(clock*7.f)};
+ case 14:return (struct workstroke){1.02f+.23f*swing,.44f,.36f-1.32f*swing,.11f*(1.f-swing)};
+ default:return (struct workstroke){.71f+.1f*lift,.37f,0,.31f};
+ }
+}
+
 static void market_person_render(struct posed_person *model,int kind,float pose,const float *coat,float face,unsigned identity,float anchors[2][3],const float *motion,const float *rig,int shell,unsigned lod,int duty,float clock){
  if(!model->program)return;
  /* Strides wrap. The standing keys share planted feet. A throw or
@@ -397,12 +423,25 @@ static void market_person_render(struct posed_person *model,int kind,float pose,
  glUniform3fv(glGetUniformLocation(model->program,"trousers"),1,market_dyes[market_choice(identity,4,20)]);
  glUniform3fv(glGetUniformLocation(model->program,"footwear"),1,market_dyes[market_choice(identity,6,20)]);
  glUniform3fv(glGetUniformLocation(model->program,"coat"),1,coat);
+ if(duty>=10){
+  struct workstroke w=field_stroke(duty,clock,pose);
+  float reach=duty==10 || duty==15?0.f:.105f;
+  float span=reach?.045f:.201f;
+  float dy=reach*sinf(w.pitch),dz=reach*cosf(w.pitch);
+  glUniform3fv(glGetUniformLocation(model->program,"restHand"),1,model->attachments[12][0]);
+  glUniform3f(glGetUniformLocation(model->program,"gripLeft"),-span,w.y+dy,w.z-dz);
+  glUniform3f(glGetUniformLocation(model->program,"gripRight"),span,w.y-dy,w.z+dz);
+  glUniform1f(glGetUniformLocation(model->program,"workLean"),w.lean);
+  glUniform3f(glGetUniformLocation(model->program,"task"),1.f,1.f,2.f);
+  duty=motion?0:6;
+ }else{
  int carrying=duty>=7;
  if(carrying)duty=duty==9?0:3;
  float effort=duty && duty!=3 && pose>=12.f && pose<14.f && !rig?1.f:0.f;
  float beat=clock*(duty==6?5.f:3.2f)+identity%13;
  glUniform3f(glGetUniformLocation(model->program,"task"),
              carrying?.87f:effort*(.76f+.23f*sinf(beat)),carrying?.87f:effort*(.68f+.27f*cosf(beat)),carrying);
+ }
  glUniform1i(glGetUniformLocation(model->program,"worker"),duty?duty:kind==1);
  if(lod && model->walk_mesh){
   size_t offset=lod==2?model->walk_count[0]*sizeof(uint32_t):0;

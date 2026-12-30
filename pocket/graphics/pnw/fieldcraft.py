@@ -6,6 +6,7 @@ stages and dates are saved. Growth is evaluated on visits, never per tree tick.
 from dataclasses import astuple,dataclass
 import math
 
+from pnw.homestead import Yard,carrying,ROOF
 from pnw.world_edits import Edit,closest,site_clear
 
 HATCHET,SPADE,SAW=1,2,4
@@ -42,6 +43,7 @@ class Site:
     planted:int=0
     gathered:int=0
     stacked:int=0
+    yard:Yard|None=None
 
     @property
     def frame(self):
@@ -56,7 +58,7 @@ def bounded(value,limit):
 
 
 def valid(p,day):
-    return (type(p.area)==str and 0<len(p.area)<=128 and
+    return ((p.yard is None or p.yard.valid(day)) and type(p.area)==str and 0<len(p.area)<=128 and
             all(type(a) in (int,float) and abs(a)<30000000 for a in (p.x,p.z)) and
             type(p.yaw) in (int,float) and abs(p.yaw)<=math.pi and bounded(p.flags,15) and
             all(bounded(a,day) for a in (p.sow,p.planted,p.gathered,p.stacked)))
@@ -144,6 +146,9 @@ def direct(v,target,label):
 
 class Fieldbook:
     def __init__(self,record=None):
+        self.crew=None
+        self.stroke=None
+        self.look=None
         self.day=1
         self.awards=0
         self.wood=self.tools=self.craft=self.growing=self.tracking=0
@@ -163,7 +168,10 @@ class Fieldbook:
             (self.day,self.wood,self.tools,self.craft,self.growing,self.tracking,rows,self.base,
              self.nights,self.proof,self.meal,self.surveys,self.restorations,self.friend,self.bearing,self.awards)=record
             if not isinstance(rows,list) or len(rows)>MAX_SITES:raise ValueError
-            self.sites=[Site(*row) for row in rows if isinstance(row,list) and len(row)==9]
+            for row in rows:
+                if not isinstance(row,list) or len(row) not in (9,10):raise ValueError
+                y=Yard(*row[9]) if len(row)==10 and row[9] is not None else None
+                self.sites.append(Site(*row[:9],y))
             if len(self.sites)!=len(rows):raise ValueError
         except (TypeError,ValueError):
             raise ValueError('Invalid fieldbook') from None
@@ -280,6 +288,7 @@ class Fieldbook:
                 if self.proof<3 or self.proof==5:
                     yield ('Tend nursery instead of tracking today' if p.flags&BED
                            else 'Repair shelter for the day'),'tend'
+        if self.crew or carrying(v):return
         if p and v.career.circle.guest is None:
             yield 'Invite Rowan · camp together','rowan'
             yield 'Invite Jules · camp together','jules'
@@ -299,7 +308,7 @@ class Fieldbook:
             if not p.flags&SHELTER:
                 if self.tools&HATCHET and self.wood>=4:yield 'Build cedar lean-to · 4 poles','shelter'
             elif not c and self.day<999997:
-                if not v.career.journal.trip:yield 'Begin three-day trip','begin'
+                if not v.career.journal.trip and not (p.yard and 0<p.yard.stage<ROOF):yield 'Begin three-day trip','begin'
                 yield 'Rest overnight · advance one day','rest'
             if self.tools&SPADE and not p.flags&BED:yield 'Dig a garden bed','bed'
             if p.flags&BED:
@@ -312,7 +321,7 @@ class Fieldbook:
             if p.flags&RACK:
                 if p.stacked and self.day>p.stacked and h.count('Dry firewood')<=96:yield 'Bundle dry firewood','bundle'
                 if not p.stacked and self.wood>=2:yield 'Split and stack wood · 2 poles','stack'
-            if p!=c:yield 'Dismantle clearing','remove'
+            if p!=c:yield ('Dismantle cabin & woodlot' if p.yard else 'Dismantle clearing'),'remove'
         if region(v)=='sound' and self.tools&HATCHET and self.wood<=22:
             if closest(v.career.edits,*v.camera[:2],('fir',),4):yield 'Fell your planted fir','fir'
         if self.tools&SAW and self.wood>=4:
@@ -340,7 +349,8 @@ class Fieldbook:
         if action=='mark':
             x,z,yaw=v.camera[:3]
             p=Site(region(v),round(x+4*math.sin(yaw),2),round(z+4*math.cos(yaw),2),math.remainder(yaw,math.tau))
-            if any(s.area==p.area and s.distance((p.x,p.z))<9 for s in self.sites) or not clearing(v,p):
+            if any(s.area==p.area and (s.distance((p.x,p.z))<9 or
+                       (s.yard and math.dist((p.x,p.z),s.yard.location(s,1))<8)) for s in self.sites) or not clearing(v,p):
                 return 'Face clear, level ground · avoid water and structures'
             self.sites.append(p)
             note='Clearing marked · gather poles here'

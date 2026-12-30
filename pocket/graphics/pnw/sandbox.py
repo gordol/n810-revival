@@ -116,6 +116,7 @@ def execute(v,line):
         if hasattr(v.career,'fieldbook'):
             book=v.career.fieldbook
             book.end()
+            book.crew=None
             book.sites.clear()
             book.key=book.tile=None
         v.career.household.walking=False

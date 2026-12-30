@@ -16,6 +16,7 @@ from pnw.elevation import Elevation,surface
 from pnw import fremont_lookout as lookout
 from pnw import paradise_meadow as paradise
 from pnw.river_channel import TROUT_POOL
+from pnw import homestead
 from pnw.park_wildlife import trail_world,SPECIES as PARK_SPECIES
 from pnw.river_camp import CAMP, OVERLOOK, SUPPLIES, camp_materials, campsite, river_stones
 from pnw.river_detail import RiverQuality, shade_tree
@@ -898,6 +899,7 @@ class RainierView:
     def pace(self):
         sprint=(1.1 if self.wind_down else 2.0) if self.run_toggle or self.shift_keys else 0.
         speed=max(self.paces[self.pace_index][1],sprint)
+        if homestead.carrying(self):speed=min(.65,speed)
         watch=self.career.journal.watch
         return speed*watch.pace if watch and not self.regional else speed
 
@@ -3859,6 +3861,15 @@ class RainierView:
                 local=self.cabin_walk.move(*local)
                 owner.x,owner.z=sailing.deck_position((0.,0.,0.),hull,local)
             else:owner.x,owner.z=sailing.deck_position(hull,hull,(owner.x,owner.z))
+        if self.career.fieldbook.sites and self.camera and not arriving and not (self.road or self.glider):
+            a,b=self.camera[:2]
+            distance=math.hypot(owner.x-a,owner.z-b)
+            if .0001<distance<5 and not homestead.blocked(self,a,b):
+                n=math.ceil(distance/.18)
+                if any(homestead.blocked(self,a+(owner.x-a)*i/n,b+(owner.z-b)*i/n) for i in range(1,n+1)):
+                    owner.x,owner.z=a,b
+                    self.destination=None
+                    self.path_steps=[]
         camera=(owner.x,owner.z,owner.yaw,owner.pitch)
         age=now-owner.started-owner.paused_total+self.world_time_offset
         if self.fishing.state!='idle':
@@ -3883,6 +3894,7 @@ class RainierView:
                 self.gait.advance(camera[0]-self.camera[0],camera[1]-self.camera[1],camera[2],elapsed,camera[3])
             if not self.notebook:
                 self.career.tick(elapsed)
+                if self.career.fieldbook.crew:self.career.fieldbook.crew.step(self,elapsed)
                 if self.career.fieldbook.camp:self.career.fieldbook.tick(self,step,elapsed)
                 if not self.regional:
                     self.reactions.update(camera,step,elapsed,self.subjects)
@@ -4204,6 +4216,11 @@ class RainierView:
         return x,z
 
     def walk_height(self,x,z):
+        base=self.unedited_height(x,z)
+        if not hasattr(self,"career") or not self.career.fieldbook.sites:return base
+        return homestead.floor(self,x,z,base)
+
+    def unedited_height(self,x,z):
         if self.road and self.road.crossing and math.hypot(x-self.road.x,z-self.road.z)<12.:return 2.3
         slip=self.vehicle_slip or (self.road and self.road.trip_slip)
         if slip:
@@ -4476,11 +4493,23 @@ class RainierView:
             field_tile=tile(self,x,z,origin)
         field_changed=self.field_tile is not field_tile
         self.field_tile=field_tile
+        if self.upload or field_changed:
+            cuts=[(p.x,p.z,math.cos(p.yaw),-math.sin(p.yaw)) for p in fieldbook.sites
+                  if p.area==region(self) and p.yard and p.yard.stage]
+            upload_cuts=ctx.lib.pocket_scene_excavations
+            upload_cuts.argtypes=[C.c_void_p,C.POINTER(C.c_float),C.c_int]
+            ctx.check(upload_cuts(ctx.handle,(C.c_float*(4*len(cuts)))(*(a for row in cuts for a in row)),len(cuts)))
         stand_ptr=None
         upload_shade=self.upload
         sound_region=self.outing not in (None,'hoh','terrain-pack')
-        if not sound_region and (field_changed or self.upload):
-            self.present_city_tiles(ctx,(field_tile,) if field_tile else ())
+        carried=None
+        if fieldbook.sites and available(self):
+            from pnw.yard_mesh import carried_tile
+            carried=carried_tile(self,origin)
+        moving_load=bool(carried or getattr(self,'had_load',False))
+        self.had_load=bool(carried)
+        if not sound_region and (field_changed or self.upload or moving_load):
+            self.present_city_tiles(ctx,tuple(t for t in (field_tile,carried) if t))
         if self.upload:
             from pnw.quad import ASSETS
             road=getattr(self.world[0],'road_surface',None)
@@ -4632,12 +4661,12 @@ class RainierView:
             if home and mission and mission.name=='Moving day' and mission.house.entry==home:
                 boxes=mission.house.boxes(mission)
             upcoming=self.neighborhood.upcoming_tiles() if mover and not deep and stand is None else ()
-            if field_changed or changed or stand is not None or magnified or distant or self.optic_tiles_visible or boxes is not self.porch_boxes or upcoming:
+            if moving_load or field_changed or changed or stand is not None or magnified or distant or self.optic_tiles_visible or boxes is not self.porch_boxes or upcoming:
                 self.porch_boxes=boxes
-                if self.edit_tile or boxes or field_tile:
+                if self.edit_tile or boxes or field_tile or carried:
                     from pnw.regional_scenery import flight_cache_limits
                     capacity=flight_cache_limits().gpu_slots if hasattr(ctx.lib,'pocket_scene_city_tiles_sized') else 98
-                    extras=tuple(tile for tile in (self.edit_tile,boxes,field_tile) if tile)
+                    extras=tuple(tile for tile in (self.edit_tile,boxes,field_tile,carried) if tile)
                     tiles=(*tiles[:capacity-len(extras)],*extras)
                 self.present_city_tiles(ctx,tiles,upcoming)
             self.optic_tiles_visible=bool(magnified or distant)
@@ -5374,6 +5403,11 @@ class RainierView:
                     elif gear.kind=='Skis':body_heading=gear_heading
                     if gear.kind!='Snowshoes':identity=2|(1<<17)|(2<<18)  # Use the planted or seated pose.
                     if gear.kind=='Sled':foot-=.32
+                elif not choosing and available(self):
+                    if homestead.carrying(self):phase=400+min(12.,phase)
+                    elif fieldbook.stroke and self.age<fieldbook.stroke[1]:
+                        body_heading=fieldbook.stroke[2]
+                        phase=200+20*fieldbook.stroke[0]+12.
                 poses=poses[:actor_limit-1]+[(0,x,foot,z,math.degrees(body_heading),phase,identity)]
             motion=ctx.lib.pocket_scene_avatar_motion
             motion.argtypes=[C.c_void_p]+[C.c_float]*7
@@ -5607,6 +5641,10 @@ class RainierView:
                 if uniforms and pose[0]==0 and 0<=pose[5]<14:
                     duty=uniforms.get(int(pose[6])&0x3ffff)
                     if duty:pose=(*pose[:5],200+20*duty+pose[5],pose[6])
+                if (fieldbook.crew and company and pose[0]==0 and street.companion
+                        and (int(pose[6])&0x3ffff)==street.companion[0]):
+                    duty=fieldbook.crew.duty
+                    pose=(*pose[:5],200+20*duty+min(12.5,pose[5]),*pose[6:])
                 packed.extend((*pose,*slopes))
             market=(C.c_float*len(packed))(*packed)
         if sound_region and not deep and spans and self.neighborhood and self.outing not in market_visit.FLOORS:

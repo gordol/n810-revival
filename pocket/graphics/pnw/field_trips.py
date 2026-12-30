@@ -129,6 +129,9 @@ class Circle:
             pose=self.phase if self.cooking.moving else 14.36-.31*math.cos(self.cooking.prep*7.54)
             return 0,a,view.walk_height(a,b),b,self.cooking.heading,pose,self.appearance
         book=getattr(getattr(view,'career',None),'fieldbook',None)
+        if book and book.crew and book.crew.pose:
+            a,b,angle,phase=book.crew.pose
+            return 0,a,view.walk_height(a,b),b,math.degrees(angle),phase,self.appearance
         if self.last is None or math.dist(self.last,(x,z))>7:
             # Arrive in sight, on the same side of walls and streams.
             self.last=None
@@ -288,6 +291,9 @@ def guide_step(v,x,z,owner=None):
                 v.photo_hint='Eight arms · one tree · see the guidebook'
                 v.hint_until=v.age+5
                 return
+            if owner and v.path_name=='Work site':
+                owner.yaw,owner.pitch=v.career.fieldbook.look
+                return
             if v.path_name=='Approach clearing':
                 v.photo_hint='Fieldcraft · choose the next leg or walk around obstacles'
                 v.hint_until=v.age+5
@@ -332,6 +338,7 @@ def guide_step(v,x,z,owner=None):
 
 
 class FieldRadio(HikeMenu):
+    yard_open=False
     field_open=False
     journal_open=False
 
@@ -339,6 +346,11 @@ class FieldRadio(HikeMenu):
         v=self.view
         here=v.camera[:2]
         circle=v.career.circle
+        if self.yard_open:
+            from pnw import homestead
+            for label,action in homestead.rows(v):yield label,'yard',action
+            yield 'Back','radio',None
+            return
         if self.field_open:
             for label,action in v.career.fieldbook.rows(v):
                 yield label,'field',action
@@ -413,12 +425,18 @@ class FieldRadio(HikeMenu):
         from pnw.fieldcraft import available
         if hasattr(v.career,'fieldbook') and available(v):
             yield 'Fieldcraft · camp & trails','fieldcraft',None
+            from pnw import homestead
+            if v.career.fieldbook.crew or homestead.carrying(v) or homestead.local(v):yield 'Homestead · woodlot & cabin','yard_menu',None
         if not v.regional:yield 'Change walker · '+LOOKS[circle.look],'look',None
         yield 'Back','back',None
 
     def lines(self,width):
         v=self.view
         if v.travel_job:return ('Ride requested','Preparing your destination…')
+        if self.yard_open:
+            from pnw import homestead
+            title=homestead.title(v)
+            return (title[:width-2],*(r[0][:width-2] for r in self.rows()))
         if self.field_open:
             b=v.career.fieldbook
             title=f'Fieldcraft · {b.wood} poles · craft {b.craft} · growing {b.growing} · tracking {b.tracking} · endings {b.awards.bit_count()}/3'
@@ -441,7 +459,13 @@ class FieldRadio(HikeMenu):
         name,action,value=rows[int(y)-1]
         club=v.career.circle
         v.travel_error=''
-        if action in ('fieldcraft','radio'):
+        if action=='yard':
+            from pnw import homestead
+            v.photo_hint=homestead.select(v,value)
+            v.hint_until=v.age+5
+            return False
+        if action in ('fieldcraft','yard_menu','radio'):
+            self.yard_open=action=='yard_menu'
             self.field_open=action=='fieldcraft'
             self.selected_row=None
             return True

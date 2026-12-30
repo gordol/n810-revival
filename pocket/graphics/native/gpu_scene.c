@@ -52,6 +52,7 @@ struct gpu_scene {
  GLuint grid_indices[FLIGHT_GRID_MAX+1],empty_map,empty_photo,survey_delta[2];GLfloat survey_window[2][3],survey_extent[2];
  GLuint roadbed_buffer;unsigned roadbed_count;GLfloat roadbed_area[3];
  struct river_bounds roadbed_bounds,*roadbed_blocks;
+ GLfloat excavations[32][4];int excavation_count;
  GLfloat opening_frames[48][4],opening_sections[48][4],opening_widths[48][4],opening_bounds[4];int opening_count;
  GLfloat runway_frames[8][4],runway_sizes[8][2];int runway_count;
  struct photo_upload {GLuint texture;unsigned size,level,row,slot;} photo_staging[4];

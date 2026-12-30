@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'graphics'))
 from geometry import HeightField,Vec
-from pnw import fieldcraft as fc,field_shelter,world_edits
+from pnw import fieldcraft as fc,field_shelter,homestead as yard,world_edits
 from pnw.pack_outing import TrailField
 from pnw.scene import RainierView
 
@@ -118,3 +118,68 @@ class FieldTests(unittest.TestCase):
         self.assertIsNone(field_shelter.tile(v,0,0,v.world[1]))
         b.sites[0].yaw=float('nan')
         with self.assertRaises(ValueError):fc.Fieldbook(b.record())
+
+    def woodlot(self):
+        b=self.play('mark rowan gather axe dig shelter saw')
+        legacy=b.record()
+        legacy[6][0].pop()
+        self.assertIsNone(fc.Fieldbook(legacy).sites[0].yard)
+        self.assertIn('planted',yard.select(self.v,'start'))
+        self.play('rest rest rest')
+        return b.sites[0]
+
+    def test_excavation_follows_ground_then_cabin_has_door_and_floor(self):
+        v=self.v
+        p=self.woodlot()
+        for cut in (1,2):
+            yard.select(v,'dig')
+            self.assertAlmostEqual(v.walk_height(0,4),180-.35*cut)
+            self.assertEqual(v.walk_height(0,6),180)
+            self.assertIsNotNone(field_shelter.tile(v,0,0,v.world[1]))
+        yard.select(v,'fill')
+        self.assertAlmostEqual(v.walk_height(0,4),179.65)
+        p.yard.stage=yard.SHOP
+        self.assertAlmostEqual(v.walk_height(0,4),180.23)
+        self.assertTrue(yard.blocked(v,1.,2.84))
+        self.assertFalse(yard.blocked(v,0,2.84))
+        self.assertTrue(yard.blocked(v,1.4,4))
+
+    def test_carry_saved_and_cannot_duplicate_timber(self):
+        v=self.v
+        p=self.woodlot()
+        self.assertNotIn('cut0',dict((a,l) for l,a in yard.rows(v)))
+        v.camera=(*p.yard.station(p,'tree0'),0.,0.)
+        for act in ('cut0','load0','load0'):yard.select(v,act)
+        v.career.load(v,v.career.path)
+        y=v.career.fieldbook.sites[0].yard
+        self.assertEqual((y.trees[0],y.load),(-1,1))
+        v.camera=(0.,0.,0.,0.)
+        for act in ('unload','unload','mill','mill'):yard.select(v,act)
+        self.assertEqual((y.logs,y.boards,y.load),(0,4,0))
+        y.trees[1]=-3
+        with self.assertRaises(ValueError):fc.Fieldbook(v.career.fieldbook.record())
+
+    def test_friend_reserves_logs_and_completes_every_stage(self):
+        v=self.v
+        p=self.woodlot()
+        b=v.career.fieldbook
+        v.career.circle.last=(1.72,0.)
+        yard.select(v,'help')
+        seen=set()
+        stages=set()
+        interrupted=False
+        for _ in range(1800):
+            if not b.crew:break
+            seen.add(b.crew.duty)
+            stages.add(p.yard.stage)
+            if b.crew.carry>=0 and not interrupted:
+                yard.select(v,'cancel')
+                self.assertEqual(p.yard.trees[0],-2)
+                yard.select(v,'help')
+                interrupted=True
+            b.crew.step(v,.1)
+        self.assertIsNone(b.crew)
+        self.assertEqual(stages,set(range(yard.SHOP+1)))
+        self.assertTrue(set(range(10,16))<=seen)
+        self.assertEqual((p.yard.trees,p.yard.logs,p.yard.boards),([0,0,0],0,0))
+        self.assertEqual(fc.Fieldbook(b.record()).record(),b.record())

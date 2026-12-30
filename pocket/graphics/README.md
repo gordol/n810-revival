@@ -65,6 +65,19 @@ it. **Explore → Pocket field radio** lets you change walkers in the valley.
   * These are simulated signs, wildlife and growth rates. A planting
     bed changes the campsite mesh. It does not excavate the elevation
     map or remove trees from the source survey.
+* **Pocket field radio → Homestead** appears near a marked clearing.
+  Build a cedar shelter, hatchet, digging stick and frame saw in Fieldcraft.
+  Plant a woodlot and rest three nights. Dig twice, or backfill to undo
+  the cut. Walk to a mature fir, fell it and bring the two lengths back
+  separately. Unload at the sawbuck and mill each length into four planks.
+  The footings through the joinery bench cost 24 planks in total.
+  Walk inside the finished workshop with two spare planks to make furniture
+  for home. Replant stumps to keep building.
+  * Invite a friend in Fieldcraft and choose **Ask friend** in Homestead.
+    Stay within 25 m. Stopping a shift or reloading leaves unfinished loads
+    at the stump. Completed work and your own carried log survive a reload.
+  * Excavations change the visible ground and walking height at the site.
+    The cabin replaces the shelter. Dismantling removes the whole site.
 * **Pocket field radio → Expeditions** tracks one optional solo outing at
   a time. Reopen it for directions and actions. **End trip** keeps your
   completed log. The two valley trips start with a shelter at base camp.

@@ -1859,7 +1859,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
   const float *p=actors+9*i;
   int kind=(int)p[0];
   float pose=p[5],travel=i<s->wheel_count?s->wheel_travel[i]:0.f;
-  int duty=kind==0 && pose>=240.f && pose<394.f?(int)(pose-200.f)/20:0;
+  int duty=kind==0 && pose>=240.f && pose<514.f?(int)(pose-200.f)/20:0;
   if(duty)pose-=200.f+20.f*duty;
   int active=(int)i==s->motion_actor;
   int road_vehicle=kind==5 || (kind>=10 && kind<=12) || kind==14 || kind==15 ||
@@ -1950,7 +1950,7 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
     * without changing stride, shoe anchors or the simulated heading. */
    float glance[7]={1,0,0,0,0,0,0};
    const float *motion=(identity&65536u)?s->avatar_motion:NULL;
-   if(kind==0 && !rig && (identity&(1u<<17)) && (identity>>20)){
+   if(kind==0 && duty<10 && !rig && (identity&(1u<<17)) && (identity>>20)){
     int side=(int)((identity>>20)&1u)-(int)((identity>>21)&1u);
     glance[3]=side*(shell?.14f:.38f);
     if(identity&(1u<<22))glance[6]=.057f*sinf(age*9.f)+.031f*sinf(age*5.f);
@@ -1978,8 +1978,71 @@ static void market_people(struct gpu_scene *s,const float *actors,unsigned count
    market_person_render(&s->people[kind==0 && (seed&1)],kind,pose,kind==1?coats[3+seed]:coat,
                       kind==1?0.f:((int)((seed>>2)&15u)-7)*.009f,kind==0?seed:0,anchors,motion,rig,shell,lod,duty,age);
    if(indoor)glPopAttrib();
-   /* A carried parcel shares the interpolated walker transform and LOD. */
-   if(duty>=7 && !rig){
+   /* Tools and cargo share the interpolated walker transform and LOD. */
+   if(duty>=11 && duty<=14 && !rig){
+    struct workstroke w=field_stroke(duty,age,pose);
+    glPushMatrix();glTranslatef(0,w.y,w.z);glRotatef(w.pitch*57.29578f,1,0,0);
+    float length=duty==12?.85f:duty==14?.38f:.62f;
+    market_panel(0,-.019f,(length-.19f)*.5f,.019f,.038f,(length+.19f)*.5f,.52f,.32f,.14f);
+    if(duty==12){
+     market_panel(0,-.042f,length,.106f,.046f,.163f,.26f,.29f,.28f);
+     market_panel(0,-.041f,length+.164f,.093f,.023f,.017f,.63f,.66f,.61f);
+    }else if(duty==13){
+     market_panel(0,-.129f,.37f,.011f,.123f,.349f,.59f,.63f,.64f);
+     for(int j=0;j<15;j++)market_panel(0,-.144f,.04f+j*.045f,.01f,.018f,.012f,.34f,.36f,.34f);
+    }else{
+     market_panel(0,-.091f,length,.045f,.164f,.052f,.24f,.25f,.24f);
+     if(duty==11)market_panel(0,-.148f,length,.021f,.077f,.102f,.57f,.58f,.54f);
+    }
+    glPopMatrix();
+   }else if(duty==10 && !rig){
+    /* Broken bark ridges follow the taper between the two cut ends. */
+    struct workstroke w=field_stroke(duty,age,pose);
+    glPushMatrix();glTranslatef(0,w.y,w.z);
+    glBegin(GL_QUAD_STRIP);
+    for(int j=0;j<=14;j++){
+     float a=j*.448799f,y=.124f*cosf(a),z=.124f*sinf(a);
+     float t=.71f+.16f*cosf(a)+.21f*(j%2);
+     glColor3f(.42f*t,.24f*t,.12f*t);glNormal3f(0,cosf(a),sinf(a));
+     glVertex3f(-.97f,y,z);glVertex3f(.97f,y*.87f,z*.87f);
+    }
+    glEnd();
+    glBegin(GL_QUADS);
+    for(int j=0;j<112;j++){
+     float a=j*2.4f, start=-.957f+1.58f*(.5f+.5f*sinf(5.32f*j));
+     float length=.13f+.085f*(1.f+cosf(2.14f*j)),t=.63f+.19f*cosf(.31f*j);
+     glColor3f(.42f*t,.24f*t,.12f*t);glNormal3f(0,cosf(a),sinf(a));
+     for(int k=0;k<4;k++){
+      float x=start+length*(k==1 || k==2),r=.118f-.0083f*x;
+      float angle=a+(k>1?.082f:0.f)+(k==1 || k==2?.04f:0.f);
+      glVertex3f(x,r*cosf(angle),r*sinf(angle));
+     }
+    }
+    glEnd();
+    for(int side=-1;side<=1;side+=2){
+     float radius=side==1?.108f:.124f;
+     glBegin(GL_TRIANGLE_FAN);glNormal3f(side,0,0);glColor3f(.78f,.53f,.26f);
+     glVertex3f(side*.97f,0,0);
+     for(int j=0;j<=14;j++){
+      float a=j*side*.448799f;
+      glVertex3f(side*.97f,radius*cosf(a),radius*sinf(a));
+     }
+     glEnd();
+    }
+    for(int side=-1;side<=1;side+=2){
+     for(int k=1;k<=5;k++){
+      float radius=k*(side==1?.017f:.021f);
+      glColor3f(.53f,.31f,.155f);
+      glBegin(GL_LINE_LOOP);
+      for(int j=0;j<16;j++){
+       float a=j*.392699f;
+       glVertex3f(side*.971f,radius*cosf(a),radius*sinf(a));
+      }
+      glEnd();
+     }
+    }
+    glPopMatrix();
+   }else if(duty>=7 && duty<=9 && !rig){
     postal_carton(0,.88f,.354f);
     if(duty==8)postal_carton(0,1.143f,.354f);
    }

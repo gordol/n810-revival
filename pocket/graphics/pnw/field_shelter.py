@@ -12,28 +12,11 @@ def draw(o,ground,face,site,book):
     def point(u,v,h=0):
         x,z=o.point(u,v)
         return x,ground(x,z)+h,z
-    def quad(a,b,c,d,color,material=0.):
-        face((a,b,c,a,c,d),color,material)
-    def log(a,b,radius,taper=1.,color=(.39,.22,.105),sides=7):
-        # Two perpendicular unit vectors normal to the pole.
-        x,y,z=(q-p for p,q in zip(a,b))
-        length=math.hypot(x,y,z)
-        if length<.001:return
-        t=math.atan2(x,z)
-        u=(math.cos(t),0.,-math.sin(t))
-        v=(-y*math.sin(t)/length,math.hypot(x,z)/length,-y*math.cos(t)/length)
-        for k in range(sides+1):
-            angle=k*math.tau/sides
-            offset=[radius*(c*math.cos(angle)+s*math.sin(angle)) for c,s in zip(u,v)]
-            p=tuple(l+d for l,d in zip(a,offset))
-            q=tuple(l+d*taper for l,d in zip(b,offset))
-            if k:
-                shade=.79+.19*math.sin(angle)+rng.uniform(-.05,.05)
-                quad(last,p,q,end,tuple(n*shade for n in color))
-                face((end,q,b),tuple(.82*c for c in color),0.)
-            last,end=p,q
-
-    if site.flags&SHELTER:
+    quad,log=woodwork(face,rng)
+    if site.yard:
+        from pnw.yard_mesh import draw_yard
+        draw_yard(site,book,ground,quad,log,face)
+    if site.flags&SHELTER and not (site.yard and site.yard.stage):
         # Sloping split-log windbreak backed with bark. Bed raised off the duff.
         for side in (-1,1):
             x=1.28*side
@@ -71,7 +54,7 @@ def draw(o,ground,face,site,book):
                  point(x+.12,.31,.26),point(x,.31,.26),tone)
             log(point(x,-.64,.24),point(x,.3,.26),.009,1.,(.13,.21,.19))
         log(point(-.87,-.55,.35),point(-.87,.19,.35),.116,1,(.63,.45,.23))
-    else:
+    elif not site.flags&SHELTER:
         for side in (-1,1):
             log(point(side,0,-.08),point(side,0,.62),.038)
             log(point(side,0,.52),point(side,0,.59),.048,1,(.94,.39,.06))
@@ -166,7 +149,9 @@ def tile(v,x,z,origin):
     data=array('f')
     opaque=mesh_writer(data)
     def face(points,color,material):
-        if material==.297:
+        if isinstance(color[0],tuple):
+            for p,c in zip(points,color):data.extend((*p,*c,material))
+        elif material==.297:
             for p,uv in zip(points,((0,0),(1,0),(1,1),(0,0),(1,1),(0,1))):
                 data.extend((*p,*uv,0.,material))
         else:opaque(points,color,material)
@@ -177,3 +162,40 @@ def tile(v,x,z,origin):
     book.tile=FlightTile(memoryview(data)) if data else None
     book.key=key
     return book.tile
+
+
+def woodwork(face,rng):
+    def quad(a,b,c,d,color,material=0.):
+        face((a,b,c,a,c,d),color,material)
+    def log(a,b,radius,taper=1.,color=(.39,.22,.105),sides=7):
+        # Two perpendicular unit vectors normal to the pole.
+        x,y,z=(q-p for p,q in zip(a,b))
+        length=math.hypot(x,y,z)
+        if length<.001:return
+        t=math.atan2(x,z)
+        u=(math.cos(t),0.,-math.sin(t))
+        v=(-y*math.sin(t)/length,math.hypot(x,z)/length,-y*math.cos(t)/length)
+        timber=radius>=.035 and color[0]>1.25*color[2]
+        mat=(.475 if abs(y)>length*.7 else .474) if timber else 0.
+        for k in range(sides+1):
+            angle=k*math.tau/sides
+            offset=[radius*(c*math.cos(angle)+s*math.sin(angle)) for c,s in zip(u,v)]
+            p=tuple(l+d for l,d in zip(a,offset))
+            q=tuple(l+d*taper for l,d in zip(b,offset))
+            if k:
+                shade=.79+.19*math.sin(angle)+rng.uniform(-.05,.05)
+                quad(last,p,q,end,tuple(n*shade for n in color),mat)
+                cap=(.555,.37,.197) if timber else tuple(.82*c for c in color)
+                face((end,q,b),cap,0.)
+                face((p,last,a),cap,0.)
+                if timber and radius>=.085 and length>.25:
+                    # Irregular growth rings on the exposed end grain.
+                    for center,edge,nxt,sign in ((a,last,p,-1),(b,q,end,1)):
+                        def at(vertex,f):
+                            return tuple(c+f*(e-c)+sign*.001*l/length
+                                         for c,e,l in zip(center,vertex,(x,y,z)))
+                        for f in (.31,.56,.82):
+                            quad(at(edge,f),at(nxt,f),at(nxt,f+.047),at(edge,f+.047),(.41,.245,.12))
+            last,end=p,q
+
+    return quad,log

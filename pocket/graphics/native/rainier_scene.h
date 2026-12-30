@@ -437,6 +437,7 @@ static GLuint rainier_program(void){
   "if(hit>.05){vec3 needles=vec3(.12,.24,.18)*(.74+.35*noise(p.xz*.35))*(.24+.76*daylight);"
   "return mix(sky,needles,hit);}}return sky;}"
   REGIONAL_WATER_AND_COVERAGE
+  "uniform int excavationCount;uniform vec4 excavations[32];"
   "uniform int openingCount;uniform vec4 openingFrames[48],openingSections[48],openingWidths[48],openingBounds;"
   "bool insidePassage(){if(openingCount==0 || any(lessThan(pos.xz,openingBounds.xy)) || any(greaterThan(pos.xz,openingBounds.zw)))return false;"
   "for(int i=0;i<48;i++){if(i>=openingCount)break;vec4 f=openingFrames[i],s=openingSections[i];vec2 d=pos.xz-f.xy;"
@@ -1033,6 +1034,27 @@ static GLuint rainier_program(void){
   "bool earth=packLand || abs(tint.a-.521)<.0001 || tint.a>.979 || (regional==2 && tint.a>=.1969 && tint.a<=.2191);"
   // Interpolated vertex distances can be hundreds of metres off on coarse tiles.
   "float surfaceDistance=earth||ocean?length(relativePos):distanceToEye;"
+  // The local mesh supplies the walls and floor inside each open cut.
+  "if(excavationCount>0 && animal==0 && (soil || earth || fern) && surfaceDistance<90.){"
+  "for(int i=0;i<32;i++){if(i>=excavationCount)break;vec4 f=excavations[i];vec2 d=pos.xz-f.xy;"
+  "vec2 q=abs(vec2(dot(d,f.zw),dot(d,vec2(-f.w,f.z))));"
+  "if(fern && q.x<2.43 && q.y<2.65)discard;"
+  "q/=vec2(1.50,1.28);q*=q;if(dot(q,q)<1.)discard;}}"
+  // Soil strata use world metres. Project onto the cut as well as the floor.
+  "if(animal==0 && tint.a>=.4739 && tint.a<=.4761){"
+  "vec2 uv=abs(tint.a-.474)<.0001?vec2(pos.x+pos.z,pos.y):vec2(pos.x-pos.z,pos.y+.7*pos.z);"
+  "if(abs(tint.a-.475)<.0001)uv=vec2(pos.y,pos.x+pos.z);"
+  "float knots=noise(uv*vec2(2.,6.));"
+  "float grain=noise(vec2(uv.x*3.,uv.y*76.+knots*2.));"
+  "float fiber=noise(uv*vec2(11.,215.));"
+  "col=tint.rgb*(.66+.36*knots+.33*grain+.22*(fiber-.5));}"
+  "if(animal==0 && abs(tint.a-.477)<.0001){"
+  "vec2 p=pos.xz+pos.y*vec2(.73,1.28);col=tint.rgb;"
+  "float chips=noise(p*43.);float stone=noise(p*13.7);"
+  "float bedding=noise(vec2(p.x*3.+p.y,19.*pos.y+1.3*stone));"
+  "float grain=texture2D(groundDetail,p*.82).a;"
+  "col*=.51+.52*grain+.46*bedding+.38*(chips-.5);"
+  "col=mix(col,vec3(.36,.315,.263)*(.56+.76*grain),smoothstep(.85,.97,stone+.18*(chips-.5)));}"
   "if(animal==0 && earth && !waterSurface && surfaceDistance<220. && pos.y+originY<2000.){"
   "vec4 tile=texture2D(groundDetail,pavingUV*.47);float near=1.-smoothstep(40.,220.,surfaceDistance);"
   "float green=smoothstep(.0,.061,col.g-max(col.b,col.r*.92));"
@@ -2458,6 +2480,14 @@ int pocket_scene_survey_delta(void *ptr,unsigned slot,const float *delta){
  return 0;
 }
 
+int pocket_scene_excavations(void *ptr,const float *frames,int count){
+ struct gpu_scene *s=ptr;
+ if(!s || count<0 || count>32 || (count && !frames))return SDL_SetError("Invalid excavation list");
+ s->excavation_count=count;
+ if(count)memcpy(s->excavations,frames,(size_t)count*sizeof(s->excavations[0]));
+ return 0;
+}
+
 int pocket_scene_openings(void *ptr,const float *frames,const float *sections,const float *widths,int count){
  struct gpu_scene *s=ptr;
  if(!s || count<0 || count>48 || (count && (!frames || !sections || !widths)))return -1;
@@ -3385,6 +3415,9 @@ int pocket_scene_rainier(void *ptr,int x,int y,int w,int h,const float *vertices
  glActiveTexture(GL_TEXTURE0);
  GLint photo_area=glGetUniformLocation(s->rainier_program,"photoArea");
  glUniform3f(photo_area,0,0,0);
+ glUniform1i(glGetUniformLocation(s->rainier_program,"excavationCount"),s->excavation_count);
+ if(s->excavation_count)
+  glUniform4fv(glGetUniformLocation(s->rainier_program,"excavations"),s->excavation_count,s->excavations[0]);
  glUniform1i(glGetUniformLocation(s->rainier_program,"openingCount"),s->opening_count);
  if(s->opening_count){
   glUniform4fv(glGetUniformLocation(s->rainier_program,"openingFrames"),s->opening_count,s->opening_frames[0]);
